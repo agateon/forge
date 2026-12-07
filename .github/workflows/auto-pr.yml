@@ -1,0 +1,158 @@
+name: Auto PR & Merge
+
+on:
+  push:
+    branches:
+      - "feat/**"
+      - "fix/**"
+      - "chore/**"
+      - "refactor/**"
+      - "docs/**"
+    paths-ignore:
+      - ".agents/lock.json"
+      - ".agents/archive/**"
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: auto-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  auto-pr:
+    name: Create PR & Merge on Green CI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .agents/config.json
+
+      - name: Resolve default branch from config.json
+        run: |
+          DEFAULT_BRANCH="main"
+          if [ -f .agents/config.json ]; then
+            CFG_BRANCH=$(jq -r '.default_branch // empty' .agents/config.json)
+            if [ -n "$CFG_BRANCH" ]; then
+              DEFAULT_BRANCH="$CFG_BRANCH"
+            fi
+          fi
+          echo "DEFAULT_BRANCH=$DEFAULT_BRANCH" >> "$GITHUB_ENV"
+
+      - name: Create PR if missing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_BRANCH: ${{ github.ref_name }}
+        run: |
+          PR_NUM=$(gh pr list --repo "${{ github.repository }}" --head "$HEAD_BRANCH" --base "$DEFAULT_BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$PR_NUM" ]; then
+            PR_URL=$(gh pr create --repo "${{ github.repository }}" --base "$DEFAULT_BRANCH" --head "$HEAD_BRANCH" --title "$HEAD_BRANCH" --body "Automated PR from \`$HEAD_BRANCH\` (commit ${{ github.sha }}).")
+            echo "Created PR: $PR_URL"
+            PR_NUM=$(gh pr list --repo "${{ github.repository }}" --head "$HEAD_BRANCH" --base "$DEFAULT_BRANCH" --state open --json number --jq '.[0].number')
+          else
+            echo "Found existing PR #$PR_NUM"
+          fi
+          echo "PR_NUM=$PR_NUM" >> "$GITHUB_ENV"
+
+      - name: Wait for push CI (protocol + project tests) & merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          for i in $(seq 1 60); do
+            RUN_JSON=$(gh run list --repo "${{ github.repository }}" --commit "$SHA" --workflow ci.yml --event push --json databaseId,status,conclusion --jq '.[0] // empty')
+            if [ -n "$RUN_JSON" ]; then
+              RUN_ID=$(echo "$RUN_JSON" | jq -r '.databaseId')
+              STATUS=$(echo "$RUN_JSON" | jq -r '.status')
+              CONCLUSION=$(echo "$RUN_JSON" | jq -r '.conclusion')
+              echo "CI status=$STATUS conclusion=$CONCLUSION"
+              if [ "$STATUS" = "completed" ]; then
+                if [ "$CONCLUSION" != "success" ]; then
+                  echo "CI failed ($CONCLUSION), aborting merge."
+                  exit 1
+                fi
+                JOBS_JSON=$(gh run view "$RUN_ID" --repo "${{ github.repository }}" --json jobs)
+                JOBS=$(echo "$JOBS_JSON" | jq '.jobs | length')
+                NON_PROTOCOL_JOBS=$(echo "$JOBS_JSON" | jq '[.jobs[] | select(.name != "protocol-gate" and .conclusion == "success")] | length')
+                case "$JOBS" in
+                  '' | *[!0-9]*)
+                    echo "Could not read a job count for run $RUN_ID (got '$JOBS'); refusing to treat it as green."
+                    exit 1
+                    ;;
+                esac
+                if [ "$JOBS" -eq 0 ]; then
+                  echo "Run $RUN_ID completed with zero jobs: recycled signal, not evidence of a green CI. Aborting merge."
+                  exit 1
+                fi
+                if [ "$NON_PROTOCOL_JOBS" -eq 0 ]; then
+                  echo "Run $RUN_ID only executed protocol-gate without any passing project build/test job. Refusing auto-merge."
+                  exit 1
+                fi
+                gh pr merge "$PR_NUM" --repo "${{ github.repository }}" --merge --delete-branch
+                exit 0
+              fi
+            fi
+            sleep 10
+          done
+          echo "Timed out waiting for CI."
+          exit 1
+
+      - name: Verify CI on default branch after merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          MERGE_SHA=$(gh pr view "$PR_NUM" --repo "${{ github.repository }}" --json mergeCommit --jq '.mergeCommit.oid // empty')
+          if [ -z "$MERGE_SHA" ]; then
+            echo "No mergeCommit recorded for PR #$PR_NUM; cannot verify $DEFAULT_BRANCH."
+            exit 1
+          fi
+          DISPATCH_TS=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          echo "Verifying $DEFAULT_BRANCH at/after merge commit $MERGE_SHA (dispatch >= $DISPATCH_TS)"
+          DISPATCHED=0
+          for attempt in $(seq 1 5); do
+            if gh workflow run ci.yml --repo "${{ github.repository }}" --ref "$DEFAULT_BRANCH"; then
+              DISPATCHED=1
+              break
+            fi
+            echo "workflow_dispatch attempt $attempt failed; waiting 5s for GitHub workflow indexing..."
+            sleep 5
+          done
+          if [ "$DISPATCHED" -ne 1 ]; then
+            echo "Failed to dispatch ci.yml on $DEFAULT_BRANCH after 5 attempts."
+            exit 1
+          fi
+          for i in $(seq 1 90); do
+            RUN_JSON=$(gh run list --repo "${{ github.repository }}" --branch "$DEFAULT_BRANCH" --workflow ci.yml --event workflow_dispatch --limit 5 --json databaseId,status,conclusion,createdAt,headSha --jq "[.[] | select(.headSha == \"$MERGE_SHA\" or .createdAt >= \"$DISPATCH_TS\")][0] // empty")
+            if [ -n "$RUN_JSON" ]; then
+              RUN_ID=$(echo "$RUN_JSON" | jq -r '.databaseId')
+              STATUS=$(echo "$RUN_JSON" | jq -r '.status')
+              CONCLUSION=$(echo "$RUN_JSON" | jq -r '.conclusion')
+              HEAD_SHA=$(echo "$RUN_JSON" | jq -r '.headSha')
+              echo "$DEFAULT_BRANCH CI (sha=$HEAD_SHA) status=$STATUS conclusion=$CONCLUSION"
+              if [ "$STATUS" = "completed" ]; then
+                if [ "$CONCLUSION" != "success" ]; then
+                  echo "$DEFAULT_BRANCH CI failed ($CONCLUSION) for $HEAD_SHA."
+                  exit 1
+                fi
+                JOBS=$(gh run view "$RUN_ID" --repo "${{ github.repository }}" --json jobs --jq '.jobs | length')
+                case "$JOBS" in
+                  '' | *[!0-9]*)
+                    echo "Could not read a job count for $DEFAULT_BRANCH run $RUN_ID (got '$JOBS')."
+                    exit 1
+                    ;;
+                esac
+                if [ "$JOBS" -eq 0 ]; then
+                  echo "$DEFAULT_BRANCH run $RUN_ID completed with zero jobs; refusing to treat it as green."
+                  exit 1
+                fi
+                echo "$DEFAULT_BRANCH CI green for $HEAD_SHA."
+                exit 0
+              fi
+            fi
+            sleep 10
+          done
+          echo "Timed out waiting for CI on $DEFAULT_BRANCH."
+          exit 1
