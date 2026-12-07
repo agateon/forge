@@ -95,7 +95,7 @@ jobs:
                 exit 0
               fi
             fi
-            sleep 10
+            if [ "$i" -le 15 ]; then sleep 3; else sleep 10; fi
           done
           echo "Timed out waiting for CI."
           exit 1
@@ -152,7 +152,7 @@ jobs:
                 exit 0
               fi
             fi
-            sleep 10
+            if [ "$i" -le 15 ]; then sleep 3; else sleep 10; fi
           done
           echo "Timed out waiting for CI on $DEFAULT_BRANCH."
           exit 1
