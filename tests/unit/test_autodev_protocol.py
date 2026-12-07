@@ -724,3 +724,58 @@ tasks:
     errs = "\n".join(proto.verify_diff(tmp_path, base_ref="HEAD"))
     assert "Goal transition violation" in errs
     assert "Anti-evasion split violation" in errs
+
+
+def test_proto_protected_docs_supports_directory_globs(tmp_path: Path) -> None:
+    """Regression: protected_docs glob entries (e.g. docs/frozen/**) block DONE jumps and write_scope."""
+    _init_git_repo(tmp_path)
+    tasks_yaml = """goal_id: G2
+tasks:
+  - id: T101
+    status: TODO
+    write_scope:
+      - docs/
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+"""
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "unlocked",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 1,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml=tasks_yaml,
+    )
+    (tmp_path / ".agents/config.json").write_text(
+        json.dumps(
+            {
+                "protocol": {
+                    "doc_only_globs": ["*.md", "docs/**/*.md"],
+                    "protected_docs": [".agents/current/GOAL.md", "docs/frozen/**"],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "docs/frozen").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "docs/frozen/spec.md").write_text("# Frozen Spec v1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=tmp_path, check=True)
+
+    (tmp_path / "docs/frozen/spec.md").write_text("# Tampered\n", encoding="utf-8")
+    (tmp_path / ".agents/current/TASKS.yaml").write_text(
+        tasks_yaml.replace("status: TODO", "status: DONE"), encoding="utf-8"
+    )
+    errs = "\n".join(
+        proto.verify_diff(tmp_path, base_ref="HEAD", task_id="T101", strict_scope=True)
+    )
+    assert "cannot jump TODO -> DONE" in errs
+    assert "write_scope violation" in errs
+    assert "docs/frozen/spec.md" in errs

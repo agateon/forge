@@ -283,7 +283,7 @@ def _glob_to_regex(pattern: str) -> re.Pattern[str]:
 
 
 def _matches_glob(path_posix: str, pattern: str) -> bool:
-    norm = pattern.strip().lstrip("./")
+    norm = re.sub(r"^(?:\./)+", "", pattern.strip())
     if not norm:
         return False
     if norm.endswith("/"):
@@ -293,13 +293,17 @@ def _matches_glob(path_posix: str, pattern: str) -> bool:
     return bool(_glob_to_regex(norm).match(path_posix))
 
 
+def _is_protected_doc(path_posix: str, protected_docs: list[str]) -> bool:
+    return any(_matches_glob(path_posix, entry) for entry in protected_docs)
+
+
 def _is_doc_only_path(
     path_posix: str,
     protected_docs: list[str],
     doc_only_globs: list[str] | None = None,
 ) -> bool:
     """Allow non-protected Markdown files matching configured `doc_only_globs` outside `.agents/`."""
-    if path_posix in protected_docs:
+    if _is_protected_doc(path_posix, protected_docs):
         return False
     if path_posix.startswith(".agents/"):
         return False
@@ -315,7 +319,7 @@ def _path_in_scope(
     state_prefix: str,
     protected_docs: list[str],
 ) -> bool:
-    if path_posix in protected_docs:
+    if _is_protected_doc(path_posix, protected_docs):
         return False
     if path_posix == ".agents/lock.json" or path_posix.startswith(state_prefix):
         return True
@@ -1044,12 +1048,12 @@ def verify_diff(
             )
 
     # Protected docs MUST be checked BEFORE excluding state_prefix!
-    protected_touched = [f for f in changed_files if f in protected_docs]
+    protected_touched = [f for f in changed_files if _is_protected_doc(f, protected_docs)]
     non_state_changes = [
         f
         for f in changed_files
         if f != ".agents/lock.json"
-        and (f in protected_docs or not f.startswith(state_prefix))
+        and (_is_protected_doc(f, protected_docs) or not f.startswith(state_prefix))
     ]
     has_code_or_protected_change = bool(protected_touched) or any(
         not _is_doc_only_path(f, protected_docs, doc_only_globs) for f in non_state_changes
@@ -1107,7 +1111,7 @@ def verify_diff(
         else:
             # Even when write_scope is omitted, strict_scope still protects GOAL.md and protocol scripts.
             for f in changed_files:
-                if f in protected_docs or f.startswith(".agents/scripts/"):
+                if _is_protected_doc(f, protected_docs) or f.startswith(".agents/scripts/"):
                     errors.append(
                         f"write_scope violation on {task_id}: modified protected path {f!r} without explicit write_scope"
                     )
