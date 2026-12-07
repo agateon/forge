@@ -80,7 +80,7 @@ def _glob_to_regex(pattern: str) -> re.Pattern[str]:
 
 def _matches_any_glob(path_posix: str, globs: list[str]) -> bool:
     for g in globs:
-        norm = g.strip().lstrip("./")
+        norm = re.sub(r"^(?:\./)+", "", g.strip())
         if not norm:
             continue
         if norm.endswith("/"):
