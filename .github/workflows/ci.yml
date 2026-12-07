@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "dev/**", "feat/**", "fix/**", "chore/**", "docs/**"]
+    branches: [main, "dev/**", "feat/**", "fix/**", "chore/**", "refactor/**", "docs/**"]
     paths-ignore:
       - ".agents/lock.json"
       - ".agents/archive/**"
