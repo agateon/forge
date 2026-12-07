@@ -1,3 +1,3 @@
 # Decisions
 
-- `T000`: Retain `.agents/` as the workspace state & AAIF skill directory (see `docs/ADR-001-directory-convention.md`).
+- `T000`: Extracted generic protocol, deterministic scripts, skill entrypoint, templates, and unit tests from `agateon/agateon-legacy` (`669ad7f1`).

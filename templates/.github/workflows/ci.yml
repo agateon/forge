@@ -42,6 +42,9 @@ jobs:
       - name: Forge protocol state-machine check
         run: python3 .agents/scripts/proto.py check
       - name: Forge transition guardrail check
-        run: python3 .agents/scripts/proto.py verify-diff --base-ref HEAD~1
+        run: |
+          if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            python3 .agents/scripts/proto.py verify-diff --base-ref HEAD~1
+          fi
       - name: Repo hygiene & docs link check
         run: python3 .agents/scripts/hygiene_check.py
