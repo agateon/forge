@@ -24,7 +24,7 @@ def test_forge_scripts_shell_syntax_and_zero_project_leaks() -> None:
 
 
 def test_install_sh_with_ci_idempotent_and_non_python_repo(tmp_path: Path) -> None:
-    """install.sh --with-ci sets up .gitignore/.github/CLAUDE.md idempotently and passes init.sh in TS repo."""
+    """install.sh --with-ci sets up .gitignore/.github/CLAUDE.md idempotently, passes init.sh, and has zero CLAUDE.md orphan warning."""
     target = tmp_path / "ts-app"
     target.mkdir()
     subprocess.run(["git", "init", "-b", "main", str(target)], check=True, capture_output=True)
@@ -39,7 +39,7 @@ def test_install_sh_with_ci_idempotent_and_non_python_repo(tmp_path: Path) -> No
     # Run twice to verify idempotency
     for _ in range(2):
         res = subprocess.run(
-            ["sh", str(REPO_ROOT / "templates" / "install.sh"), str(target), "--with-ci"],
+            ["sh", str(REPO_ROOT / "templates" / "install.sh"), str(target), "--with-auto-pr"],
             capture_output=True,
             text=True,
         )
@@ -48,8 +48,17 @@ def test_install_sh_with_ci_idempotent_and_non_python_repo(tmp_path: Path) -> No
     assert (target / "AGENTS.md").is_file()
     assert (target / "CLAUDE.md").is_file()
     assert (target / ".github" / "workflows" / "ci.yml").is_file()
+    assert (target / ".github" / "workflows" / "auto-pr.yml").is_file()
     assert (target / ".agents" / "scripts" / "forge-loop.sh").is_file()
     assert (target / ".agents" / "skills" / "autodev-protocol" / "SKILL.md").is_file()
+
+    # CI template must separate protocol-gate from project-tests; auto-pr must require non-protocol jobs
+    ci_text = (target / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "protocol-gate:" in ci_text
+    assert "project-tests:" in ci_text
+    auto_pr_text = (target / ".github" / "workflows" / "auto-pr.yml").read_text(encoding="utf-8")
+    assert "paths-ignore:" in auto_pr_text
+    assert "NON_PROTOCOL_JOBS" in auto_pr_text
 
     gi_lines = [ln.strip() for ln in (target / ".gitignore").read_text(encoding="utf-8").splitlines() if ln.strip()]
     assert gi_lines.count(".tmp/") == 1
@@ -59,10 +68,11 @@ def test_install_sh_with_ci_idempotent_and_non_python_repo(tmp_path: Path) -> No
 
     init_res = subprocess.run(["sh", ".agents/scripts/init.sh"], cwd=target, capture_output=True, text=True)
     assert init_res.returncode == 0, f"init.sh failed:\n{init_res.stdout}\n{init_res.stderr}"
+    assert "CLAUDE.md" not in init_res.stdout
 
 
 def test_forge_loop_dry_run_and_custom_harness_drain(tmp_path: Path) -> None:
-    """forge-loop.sh drains remaining TODO tasks via FORGE_HARNESS_CMD and stops cleanly on completed/SKIP."""
+    """forge-loop.sh drains remaining TODO tasks via FORGE_HARNESS_CMD, cleans PID file, and breaks on repeated failures."""
     target = tmp_path / "loop-app"
     target.mkdir()
     subprocess.run(["git", "init", "-b", "main", str(target)], check=True, capture_output=True)
@@ -82,6 +92,22 @@ def test_forge_loop_dry_run_and_custom_harness_drain(tmp_path: Path) -> None:
     assert dry.returncode == 0
     assert "DRY_RUN prompt:" in dry.stdout
     assert "CLAIM IMPLEMENT T000" in dry.stdout
+    assert not (target / ".tmp" / "forge-loop.pid").exists()
+
+    # Consecutive failure circuit breaker stops after FORGE_MAX_CONSECUTIVE_FAILURES
+    fail_env = os.environ.copy()
+    fail_env["FORGE_HARNESS_CMD"] = "exit 7"
+    fail_env["FORGE_MAX_CONSECUTIVE_FAILURES"] = "2"
+    fail_res = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--sleep", "0", "--max-rounds", "5"],
+        cwd=target,
+        env=fail_env,
+        capture_output=True,
+        text=True,
+    )
+    assert fail_res.returncode == 1
+    assert "2/2 consecutive failures" in fail_res.stderr
+    assert not (target / ".tmp" / "forge-loop.pid").exists()
 
     # Now simulate a real drain loop where custom harness marks T000 DONE and stops cleanly
     env = os.environ.copy()
@@ -112,6 +138,7 @@ def test_forge_loop_dry_run_and_custom_harness_drain(tmp_path: Path) -> None:
     assert "round=1 decision=CLAIM mode=IMPLEMENT task=T000" in drain.stdout
     assert "round=2 decision=READY_TO_RELEASE" in drain.stdout
     assert "round=3 decision=SKIP" in drain.stdout
+    assert not (target / ".tmp" / "forge-loop.pid").exists()
 
 
 def test_custom_integration_branch_and_6_harness_cas_race(tmp_path: Path) -> None:
@@ -217,3 +244,4 @@ def test_wrong_branch_guard_and_status_command(tmp_path: Path) -> None:
     assert s_dev["branch"]["ok"] is True
     assert s_dev["next"]["decision"] == "CLAIM"
     assert s_dev["tasks"].get("TODO") == 1
+    assert s_dev["local_loop_running"] is False

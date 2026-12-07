@@ -5,6 +5,7 @@ set -eu
 TARGET_DIR=""
 WITH_CI=0
 WITH_AUTO_PR=0
+FORGE_REF="${FORGE_REF:-main}"
 
 for arg in "$@"; do
   case "$arg" in
@@ -12,6 +13,7 @@ for arg in "$@"; do
     --with-auto-pr) WITH_CI=1; WITH_AUTO_PR=1 ;;
     -h|--help)
       echo "Usage: sh install.sh [TARGET_DIR] [--with-ci] [--with-auto-pr]"
+      echo "Env:   FORGE_REF=<branch|tag|sha> (default: main)"
       exit 0
       ;;
     -*)
@@ -58,14 +60,14 @@ fetch_or_copy() {
   if [ -n "$FORGE_ROOT" ]; then
     cp "$FORGE_ROOT/$rel_src" "$dst_path"
   else
-    curl -fsSL "https://raw.githubusercontent.com/agateon/forge/main/$rel_src" -o "$dst_path"
+    curl -fsSL "https://raw.githubusercontent.com/agateon/forge/${FORGE_REF}/$rel_src" -o "$dst_path"
   fi
 }
 
 if [ -n "$FORGE_ROOT" ]; then
   echo "[forge:install] Installing from local checkout: $FORGE_ROOT"
 else
-  echo "[forge:install] Downloading Forge assets from GitHub (agateon/forge)..."
+  echo "[forge:install] Downloading Forge assets from GitHub (agateon/forge@${FORGE_REF})..."
 fi
 
 # Always sync generic protocol, skill, and scripts
@@ -75,7 +77,11 @@ fetch_or_copy ".agents/scripts/proto.py" ".agents/scripts/proto.py" 1
 fetch_or_copy ".agents/scripts/hygiene_check.py" ".agents/scripts/hygiene_check.py" 1
 fetch_or_copy ".agents/scripts/init.sh" ".agents/scripts/init.sh" 1
 fetch_or_copy ".agents/scripts/forge-loop.sh" ".agents/scripts/forge-loop.sh" 1
-chmod +x "$TARGET_DIR/.agents/scripts/init.sh" "$TARGET_DIR/.agents/scripts/forge-loop.sh"
+chmod +x \
+  "$TARGET_DIR/.agents/scripts/init.sh" \
+  "$TARGET_DIR/.agents/scripts/forge-loop.sh" \
+  "$TARGET_DIR/.agents/scripts/proto.py" \
+  "$TARGET_DIR/.agents/scripts/hygiene_check.py"
 
 # Initialize project-private templates only if absent
 for f in config.json PLAYBOOK.md lock.json; do

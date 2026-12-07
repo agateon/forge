@@ -1,8 +1,9 @@
 """Behavior-level tests for AutoDev Protocol v7.0 deterministic FSM and hygiene gates.
 
 Ensures every blocking guardrail in `.agents/scripts/proto.py` and
-`.agents/scripts/hygiene_check.py` actually fires (anti-empty-guard verification)
-and enforces 100% project-agnosticism across generic protocol assets.
+`.agents/scripts/hygiene_check.py` actually fires (anti-empty-guard verification),
+enforces 100% project-agnosticism across generic protocol assets, and verifies
+rule stratification (hard invariants vs configurable defaults vs soft caps).
 """
 
 from __future__ import annotations
@@ -186,7 +187,7 @@ tasks:
 
 
 def test_proto_check_blocks_invariants_and_keeps_v62_compat(tmp_path: Path) -> None:
-    """Regression for P1-3 (fail-open checks) and P1-4 (v6.2 acquiring compat vs --strict-lock)."""
+    """Hard invariants block; empirical soft caps (DECISIONS.md, review_rounds) warn unless --strict-soft-caps."""
     future = (datetime.now(UTC) + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
     bad_yaml = """goal_id: G2
 tasks:
@@ -218,17 +219,21 @@ tasks:
     (tmp_path / ".agents/current/DECISIONS.md").write_text(
         "\n".join(f"- line {i}" for i in range(90)) + "\n", encoding="utf-8"
     )
-    # Default mode allows legacy v6.2 'acquiring' with warning, but blocks real errors
+    # Default mode blocks hard invariants, keeps v6.2 'acquiring' compat, and treats soft caps as warnings
     errs_compat = "\n".join(proto.check_invariants(tmp_path, strict_lock=False))
     assert "acquiring" not in errs_compat
     assert "cycle" in errs_compat
     assert "must be BLOCKED" in errs_compat
-    assert "review_rounds=3" in errs_compat
-    assert "DECISIONS.md" in errs_compat
+    assert "review_rounds=3" not in errs_compat
+    assert "DECISIONS.md" not in errs_compat
 
-    # Strict mode blocks legacy 'acquiring' too
-    errs_strict = "\n".join(proto.check_invariants(tmp_path, strict_lock=True))
-    assert "acquiring" in errs_strict
+    # Strict modes enforce legacy 'acquiring' and soft caps when explicitly requested
+    errs_strict_lock = "\n".join(proto.check_invariants(tmp_path, strict_lock=True))
+    assert "acquiring" in errs_strict_lock
+
+    errs_strict_soft = "\n".join(proto.check_invariants(tmp_path, strict_soft_caps=True))
+    assert "review_rounds=3" in errs_strict_soft
+    assert "DECISIONS.md" in errs_strict_soft
 
 
 def test_proto_verify_diff_blocks_protected_docs_untracked_and_self_widened_scope(
@@ -295,6 +300,142 @@ tasks:
     assert "Anti-evasion split violation" in split_errs
 
 
+def test_proto_yaml_4space_lists_quoted_commas_and_takeover_blocked_all(tmp_path: Path) -> None:
+    """Regression: 4-space YAML lists, quoted commas, non-id-first task blocks, and BLOCKED_ALL takeover."""
+    tasks_yaml = """goal_id: G2
+tasks:
+  - title: "Task with, comma"
+    id: T101
+    status: TODO
+    depends_on:
+    - T000
+    context_files: ["docs/a,b.md", "src/main.py"]
+    fail_count: 2
+    review_rounds: 0
+  - id: T000
+    status: DONE
+    depends_on: []
+"""
+    parsed = proto.parse_tasks_yaml(tasks_yaml)
+    t101 = next(t for t in parsed["tasks"] if t["id"] == "T101")
+    assert t101["depends_on"] == ["T000"]
+    assert t101["context_files"] == ["docs/a,b.md", "src/main.py"]
+
+    past = (datetime.now(UTC) - timedelta(minutes=60)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "locked",
+            "owner": "dead_slot",
+            "task_id": "T101",
+            "fencing_token": 7,
+            "acquired_at": past,
+            "heartbeat_at": past,
+            "expire_at": past,
+        },
+        tasks_yaml=tasks_yaml,
+    )
+    msg_file = tmp_path / "block_msg.txt"
+    rc = proto.cmd_lock(
+        tmp_path,
+        owner="slot_2",
+        task_id=None,
+        capabilities=set(),
+        write_commit_msg=msg_file,
+    )
+    # Bumping T101 -> BLOCKED leaves no claimable tasks: must exit 2 and unlock cleanly at epoch 8
+    assert rc == 2
+    lock_after = json.loads((tmp_path / ".agents/lock.json").read_text(encoding="utf-8"))
+    assert lock_after["status"] == "unlocked"
+    assert lock_after["fencing_token"] == 8
+    assert "block T101 epoch 8" in msg_file.read_text(encoding="utf-8")
+
+    parsed_after = proto.parse_tasks_yaml(
+        (tmp_path / ".agents/current/TASKS.yaml").read_text(encoding="utf-8")
+    )
+    t101_after = next(t for t in parsed_after["tasks"] if t["id"] == "T101")
+    assert t101_after["fail_count"] == 3
+    assert t101_after["status"] == "BLOCKED"
+
+
+def test_proto_lock_task_validation_doc_globs_and_multi_commit_base_sha(tmp_path: Path) -> None:
+    """Regression: explicit --task-id validation, doc_only_globs enforcement, and --base-ref auto."""
+    _init_git_repo(tmp_path)
+    tasks_yaml = """goal_id: G2
+tasks:
+  - id: T000
+    status: DONE
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+  - id: T101
+    status: TODO
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+"""
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "unlocked",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 1,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml=tasks_yaml,
+    )
+    (tmp_path / ".agents/config.json").write_text(
+        json.dumps({"protocol": {"doc_only_globs": ["docs/**/*.md"]}}), encoding="utf-8"
+    )
+    (tmp_path / "src").mkdir(exist_ok=True)
+    (tmp_path / "src/app.py").write_text("v = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=tmp_path, check=True)
+
+    # Explicit --task-id rejects unknown or already DONE tasks
+    assert proto.cmd_lock(tmp_path, owner="s1", task_id="NOPE", capabilities=set()) == 1
+    assert proto.cmd_lock(tmp_path, owner="s1", task_id="T000", capabilities=set()) == 1
+
+    # Valid lock records base_sha
+    assert proto.cmd_lock(tmp_path, owner="s1", task_id="T101", capabilities=set()) == 0
+    lock_data = json.loads((tmp_path / ".agents/lock.json").read_text(encoding="utf-8"))
+    assert lock_data.get("base_sha")
+
+    # 1. Markdown outside configured doc_only_globs (src/NOTES.md) cannot jump TODO -> DONE
+    (tmp_path / "src/NOTES.md").write_text("# notes\n", encoding="utf-8")
+    (tmp_path / ".agents/current/TASKS.yaml").write_text(
+        tasks_yaml.replace("status: TODO", "status: DONE"), encoding="utf-8"
+    )
+    errs_glob = "\n".join(proto.verify_diff(tmp_path, base_ref="auto", task_id="T101"))
+    assert "cannot jump TODO -> DONE" in errs_glob
+
+    # 2. Multi-commit split (commit 1 = code, commit 2 = TASKS.yaml TODO -> DONE) caught by --base-ref auto
+    (tmp_path / "src/NOTES.md").unlink()
+    (tmp_path / ".agents/current/TASKS.yaml").write_text(tasks_yaml, encoding="utf-8")
+    (tmp_path / "src/app.py").write_text("v = 2\n", encoding="utf-8")
+    subprocess.run(["git", "add", "src/app.py"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "code only"], cwd=tmp_path, check=True)
+
+    (tmp_path / ".agents/current/TASKS.yaml").write_text(
+        tasks_yaml.replace("status: TODO", "status: DONE"), encoding="utf-8"
+    )
+    errs_split = "\n".join(proto.verify_diff(tmp_path, base_ref="auto", task_id="T101"))
+    assert "cannot jump TODO -> DONE" in errs_split
+
+    # 3. Empty write_scope under --strict-scope still blocks protected scripts
+    (tmp_path / ".agents/scripts").mkdir(parents=True, exist_ok=True)
+    (tmp_path / ".agents/scripts/evil.py").write_text("pass\n", encoding="utf-8")
+    errs_scope = "\n".join(
+        proto.verify_diff(tmp_path, base_ref="auto", task_id="T101", strict_scope=True)
+    )
+    assert ".agents/scripts/evil.py" in errs_scope
+
+
 def test_hygiene_phase_filter_strict_contracts(tmp_path: Path) -> None:
     _init_git_repo(tmp_path)
     _write_min_repo(
@@ -320,6 +461,51 @@ def test_hygiene_phase_filter_strict_contracts(tmp_path: Path) -> None:
 
     assert hygiene.main(["--repo-root", str(tmp_path), "--strict-contracts", "--phase", "P1"]) == 0
     assert hygiene.main(["--repo-root", str(tmp_path), "--strict-contracts"]) == 1
+
+
+def test_hygiene_language_agnostic_contracts_unphased_fallback_and_orphan_self_ref(
+    tmp_path: Path,
+) -> None:
+    """Language-agnostic contract markers (TS/Go), unphased --phase fallback, and orphan self-ref."""
+    _init_git_repo(tmp_path)
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "unlocked",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 1,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml="goal_id: G1\ntasks:\n  - id: T0\n    status: DONE\n",
+        goal_md="# Goal\n- G1-C1: TypeScript API contract\n- G1-C2: Go worker contract\n",
+    )
+    (tmp_path / "tests").mkdir(exist_ok=True)
+    (tmp_path / "tests/api.test.ts").write_text(
+        "// contract: G1-C1\ntest('api', () => {});\n", encoding="utf-8"
+    )
+    (tmp_path / "pkg").mkdir(exist_ok=True)
+    (tmp_path / "pkg/worker_test.go").write_text(
+        '// @contract G1-C2\npackage pkg\n', encoding="utf-8"
+    )
+    (tmp_path / "docs").mkdir(exist_ok=True)
+    # Self-referencing orphan doc must still be flagged as orphan!
+    (tmp_path / "docs/orphan_self.md").write_text(
+        "# Orphan\nSee docs/orphan_self.md and orphan_self.md\n", encoding="utf-8"
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=tmp_path, check=True)
+
+    # Language-agnostic strict contracts pass with zero Python tests, and --phase P1 falls back cleanly
+    assert hygiene.main(["--repo-root", str(tmp_path), "--strict-contracts", "--phase", "P1"]) == 0
+
+    all_files = hygiene._git_tracked_files(tmp_path)
+    md_files = [f for f in all_files if f.endswith(".md")]
+    orphans = hygiene.find_orphan_docs(tmp_path, all_files, md_files, hygiene.DEFAULT_ENTRYPOINTS)
+    assert "docs/orphan_self.md" in orphans
 
 
 def test_proto_lock_and_unlock_write_shell_safe_commit_msg(tmp_path: Path) -> None:

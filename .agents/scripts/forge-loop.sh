@@ -11,6 +11,7 @@ OWNER="${FORGE_OWNER:-forge-loop}"
 CAPABILITIES="${FORGE_CAPABILITIES:-}"
 MAX_ROUNDS="${FORGE_MAX_ROUNDS:-50}"
 SLEEP_SECS="${FORGE_SLEEP_SECS:-2}"
+MAX_FAILURES="${FORGE_MAX_CONSECUTIVE_FAILURES:-3}"
 DRY_RUN=0
 
 while [ $# -gt 0 ]; do
@@ -34,15 +35,28 @@ if [ -x "$REPO_ROOT/.venv/bin/python" ]; then
   PYTHON_BIN="$REPO_ROOT/.venv/bin/python"
 fi
 
+PID_FILE="$REPO_ROOT/.tmp/forge-loop.pid"
+mkdir -p "$REPO_ROOT/.tmp"
+echo "$$" > "$PID_FILE"
+trap 'rm -f "$PID_FILE"' EXIT INT TERM
+
 ROUND=0
+CONSECUTIVE_FAILURES=0
 while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
   ROUND=$((ROUND + 1))
 
   if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
-    git pull --ff-only >/dev/null 2>&1 || true
+    if ! git pull --ff-only >/dev/null 2>&1; then
+      echo "[forge:loop] ERROR: git pull --ff-only failed (dirty working tree or diverged branch). Aborting." >&2
+      exit 1
+    fi
   fi
 
-  NEXT_JSON="$($PYTHON_BIN .agents/scripts/proto.py next --json ${CAPABILITIES:+--capabilities "$CAPABILITIES"})"
+  if [ -n "$CAPABILITIES" ]; then
+    NEXT_JSON="$($PYTHON_BIN .agents/scripts/proto.py next --json --capabilities "$CAPABILITIES")"
+  else
+    NEXT_JSON="$($PYTHON_BIN .agents/scripts/proto.py next --json)"
+  fi
   DECISION="$($PYTHON_BIN -c 'import json,sys; print(json.loads(sys.argv[1]).get("decision",""))' "$NEXT_JSON")"
   TASK_ID="$($PYTHON_BIN -c 'import json,sys; print(json.loads(sys.argv[1]).get("task_id") or "")' "$NEXT_JSON")"
   MODE="$($PYTHON_BIN -c 'import json,sys; print(json.loads(sys.argv[1]).get("mode") or "")' "$NEXT_JSON")"
@@ -65,13 +79,14 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
         exit 0
       fi
 
+      HARNESS_RC=0
       if [ -n "${FORGE_HARNESS_CMD:-}" ]; then
-        FORGE_PROMPT="$PROMPT" FORGE_DECISION="$DECISION" FORGE_TASK_ID="$TASK_ID" FORGE_MODE="$MODE" FORGE_OWNER="$OWNER" sh -c "$FORGE_HARNESS_CMD"
+        FORGE_PROMPT="$PROMPT" FORGE_DECISION="$DECISION" FORGE_TASK_ID="$TASK_ID" FORGE_MODE="$MODE" FORGE_OWNER="$OWNER" sh -c "$FORGE_HARNESS_CMD" || HARNESS_RC=$?
       else
         case "$HARNESS" in
-          codex) codex exec "$PROMPT" ;;
-          claude) claude -p "$PROMPT" ;;
-          opencode) opencode run "$PROMPT" ;;
+          codex) codex exec "$PROMPT" || HARNESS_RC=$? ;;
+          claude) claude -p "$PROMPT" || HARNESS_RC=$? ;;
+          opencode) opencode run "$PROMPT" || HARNESS_RC=$? ;;
           dsh)
             echo "[forge:loop] DSH CLI flags vary by version; use DSH native automation or set FORGE_HARNESS_CMD." >&2
             exit 2
@@ -81,6 +96,17 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
             exit 2
             ;;
         esac
+      fi
+
+      if [ "$HARNESS_RC" -ne 0 ]; then
+        CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
+        echo "[forge:loop] WARN: Harness exited with code $HARNESS_RC ($CONSECUTIVE_FAILURES/$MAX_FAILURES consecutive failures)." >&2
+        if [ "$CONSECUTIVE_FAILURES" -ge "$MAX_FAILURES" ]; then
+          echo "[forge:loop] ERROR: Reached max consecutive harness failures ($MAX_FAILURES). Stopping." >&2
+          exit 1
+        fi
+      else
+        CONSECUTIVE_FAILURES=0
       fi
       ;;
     *)

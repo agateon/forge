@@ -24,11 +24,11 @@ Branch switching, lock checks, scheduled/loop startup, and gate enforcement are 
 
 ## Core Capabilities
 
-- **Goal-First Contracts**: Numbered acceptance clauses (`.agents/current/GOAL.md`) bound to objective tests and evidence.
-- **Deterministic State Machine (`proto.py`)**: Zero-dependency Python 3.11+ CLI governing task selection (`next`), named 45-minute leases and monotonic `fencing_token` (`lock` / `unlock`), invariant validation (`check`), and transition diff guardrails (`verify-diff`).
-- **Hygiene & Contract Gates (`hygiene_check.py`)**: Repository-wide broken link detection, configurable stale-term scanning, orphan doc checks, and contract coverage checks.
+- **Goal-First Contracts**: Numbered acceptance clauses (`.agents/current/GOAL.md`) bound to language-agnostic project tests and real-environment evidence.
+- **Deterministic State Machine (`proto.py`)**: Zero-dependency Python 3.11+ CLI enforcing hard invariants (`status`, `next`, `lock`, `unlock`, `check`, `verify-diff`) while keeping empirical thresholds configurable or advisory.
+- **Hygiene & Contract Gates (`hygiene_check.py`)**: Repository-wide broken link detection, configurable stale-term scanning, orphan doc checks, and language-agnostic contract coverage checks.
 - **AAIF Skill Entrypoint**: `.agents/skills/autodev-protocol/SKILL.md` provides a concise 5-step progressive-disclosure wrapper loaded on demand by compatible harnesses.
-- **Cross-Session Memory & Recovery**: Append-only `DECISIONS.md` (capped at 80 lines), single-snapshot `HANDOFF.md`, `PROGRESS.jsonl`, and `archive/` history.
+- **Cross-Session Memory & Recovery**: Append-only `DECISIONS.md` (recommended ~80-line soft cap), single-snapshot `HANDOFF.md`, `PROGRESS.jsonl`, and `archive/` history.
 
 ## Manual CLI Install (Optional)
 

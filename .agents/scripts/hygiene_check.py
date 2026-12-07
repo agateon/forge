@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """AutoDev Protocol v7.0 — Project-agnostic repository hygiene & contract gate.
 
-Reads project-specific stale patterns and standard entrypoints from `.agents/config.json`
-so the gate script itself contains zero project-specific hardcoding.
+Reads project-specific stale patterns, entrypoints, and language-agnostic contract
+test globs/markers from `.agents/config.json` so the gate script contains zero
+project- or language-specific hardcoding.
 
 Checks:
 1. Full-repo Markdown broken local relative links (excluding archive/ and fenced code blocks).
 2. Stale/superseded claims configured in `.agents/config.json`.
-3. Executable Goal contract coverage (`G*-C*` clauses in `.agents/current/GOAL.md`
-   mapped to `@pytest.mark.contract("G*-C*")` in `tests/`), with optional `--phase <P>`.
-4. Orphan / unreferenced Markdown file detection (surfaced for `T998` disposal).
+3. Language-agnostic Goal contract coverage (`G*-C*` clauses in `.agents/current/GOAL.md`
+   mapped to contract markers in project tests), with optional non-over-blocking `--phase <P>`.
+4. Orphan / unreferenced Markdown file detection (excluding self-references, surfaced for `T998`).
 """
 
 from __future__ import annotations
@@ -26,7 +27,22 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 CLAUSE_ID_RE = re.compile(r"\b(G\d+-C\d+)\b")
 PHASE_TAG_RE = re.compile(r"\[(?:phase:)?(P\d+)\]", re.IGNORECASE)
-CONTRACT_MARK_RE = re.compile(r"""@pytest\.mark\.contract\(\s*["'](G\d+-C\d+)["']\s*\)""")
+
+DEFAULT_CONTRACT_MARKER_PATTERNS: list[str] = [
+    r"""(?:@?pytest\.mark\.)?contract\(\s*["'](G\d+-C\d+)["']\s*\)""",
+    r"""(?:(?<![A-Za-z0-9_])@?contract\s*[:=]\s*|(?<![A-Za-z0-9_])@contract\s+)(G\d+-C\d+)\b""",
+]
+
+DEFAULT_CONTRACT_TEST_GLOBS: list[str] = [
+    "tests/**",
+    "test/**",
+    "spec/**",
+    "__tests__/**",
+    "**/*_test.*",
+    "**/*.test.*",
+    "**/*.spec.*",
+    "**/test_*.*",
+]
 
 DEFAULT_ENTRYPOINTS: set[str] = {
     "README.md",
@@ -38,14 +54,61 @@ DEFAULT_ENTRYPOINTS: set[str] = {
 }
 
 
-def _load_hygiene_config(repo_root: Path) -> tuple[list[tuple[str, str]], set[str]]:
+def _glob_to_regex(pattern: str) -> re.Pattern[str]:
+    i = 0
+    n = len(pattern)
+    out: list[str] = ["^"]
+    while i < n:
+        if pattern[i : i + 3] == "**/":
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern[i : i + 2] == "**":
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    out.append("$")
+    return re.compile("".join(out))
+
+
+def _matches_any_glob(path_posix: str, globs: list[str]) -> bool:
+    for g in globs:
+        norm = g.strip().lstrip("./")
+        if not norm:
+            continue
+        if norm.endswith("/"):
+            if path_posix.startswith(norm):
+                return True
+        elif path_posix == norm or _glob_to_regex(norm).match(path_posix):
+            return True
+    return False
+
+
+def _load_hygiene_config(
+    repo_root: Path,
+) -> tuple[list[tuple[str, str]], set[str], list[str], list[re.Pattern[str]]]:
     cfg_path = repo_root / ".agents/config.json"
     if not cfg_path.is_file():
-        return [], set(DEFAULT_ENTRYPOINTS)
+        return (
+            [],
+            set(DEFAULT_ENTRYPOINTS),
+            list(DEFAULT_CONTRACT_TEST_GLOBS),
+            [re.compile(p) for p in DEFAULT_CONTRACT_MARKER_PATTERNS],
+        )
     cfg = json.loads(cfg_path.read_text(encoding="utf-8")).get("hygiene", {})
     stale = [(str(item[0]), str(item[1])) for item in cfg.get("stale_patterns", [])]
     entrypoints = set(cfg.get("standard_entrypoints", DEFAULT_ENTRYPOINTS))
-    return stale, entrypoints
+    test_globs = list(cfg.get("contract_test_globs", DEFAULT_CONTRACT_TEST_GLOBS))
+    raw_markers = list(cfg.get("contract_marker_patterns", DEFAULT_CONTRACT_MARKER_PATTERNS))
+    marker_patterns = [re.compile(str(p)) for p in raw_markers]
+    return stale, entrypoints, test_globs, marker_patterns
 
 
 def _git_tracked_files(repo_root: Path) -> list[str]:
@@ -75,6 +138,13 @@ def _is_archived(rel_posix: str) -> bool:
     return rel_posix.startswith(("docs/archive/", ".agents/archive/"))
 
 
+def _extract_link_target(raw_inside: str) -> str:
+    s = raw_inside.strip()
+    if s.startswith("<") and ">" in s:
+        return s[1 : s.index(">")].strip()
+    return s.split()[0] if s else ""
+
+
 def check_broken_links(repo_root: Path, md_files: list[str]) -> list[str]:
     errors: list[str] = []
     for rel in md_files:
@@ -85,7 +155,7 @@ def check_broken_links(repo_root: Path, md_files: list[str]) -> list[str]:
             continue
         cleaned = _strip_fenced_code(md_path.read_text(encoding="utf-8"))
         for match in LINK_RE.finditer(cleaned):
-            raw_target = match.group(1).strip().split()[0]
+            raw_target = _extract_link_target(match.group(1))
             if not raw_target or raw_target.startswith(("#", "http://", "https://", "mailto:")):
                 continue
             target_no_anchor = raw_target.split("#", 1)[0]
@@ -117,28 +187,62 @@ def check_stale_claims(
 def find_orphan_docs(
     repo_root: Path, all_files: list[str], md_files: list[str], entrypoints: set[str]
 ) -> list[str]:
-    corpus_parts: list[str] = []
+    """Detect Markdown files not referenced by any OTHER non-archived repository file."""
+    file_texts: dict[str, str] = {}
     for rel in all_files:
         if _is_archived(rel):
             continue
         p = repo_root / rel
-        if p.is_file() and p.suffix in {".md", ".py", ".yaml", ".yml", ".toml", ".sh", ".json"}:
-            corpus_parts.append(p.read_text(encoding="utf-8", errors="ignore"))
-    corpus = "\n".join(corpus_parts)
+        if p.is_file() and p.suffix in {
+            ".md",
+            ".py",
+            ".yaml",
+            ".yml",
+            ".toml",
+            ".sh",
+            ".json",
+            ".ts",
+            ".tsx",
+            ".js",
+            ".jsx",
+            ".go",
+            ".rs",
+        }:
+            file_texts[rel] = p.read_text(encoding="utf-8", errors="ignore")
 
     orphans: list[str] = []
     for rel in md_files:
         if _is_archived(rel) or rel in entrypoints or rel.startswith(".agents/current/"):
             continue
         name = Path(rel).name
-        if rel not in corpus and (name == "README.md" or name not in corpus):
+        referenced = False
+        for other_rel, text in file_texts.items():
+            if other_rel == rel:
+                continue
+            if rel in text or (name != "README.md" and name in text):
+                referenced = True
+                break
+        if not referenced:
             orphans.append(rel)
     return orphans
 
 
-def _extract_goal_clauses(goal_text: str, phase: str | None = None) -> list[str]:
+def _extract_goal_clauses(
+    goal_text: str, phase: str | None = None
+) -> tuple[list[str], bool]:
+    """Extract Goal contract clauses.
+
+    Returns (clauses, used_unphased_fallback). When `--phase` is supplied against
+    a simple single-phase GOAL.md that contains no `[P*]` tags at all, falls back
+    to all `G*-C*` clauses instead of causing unnecessary phase-tag blocking.
+    """
+    all_clauses = sorted(set(CLAUSE_ID_RE.findall(goal_text)))
     if not phase:
-        return sorted(set(CLAUSE_ID_RE.findall(goal_text)))
+        return all_clauses, False
+
+    has_any_phase_tag = bool(PHASE_TAG_RE.search(goal_text))
+    if not has_any_phase_tag:
+        return all_clauses, True
 
     target = phase.upper()
     if not target.startswith("P"):
@@ -152,28 +256,47 @@ def _extract_goal_clauses(goal_text: str, phase: str | None = None) -> list[str]
         tags = {t.upper() for t in PHASE_TAG_RE.findall(line)}
         if target in tags:
             matched.update(clauses_in_line)
-    return sorted(matched)
+    return sorted(matched), False
 
 
 def check_goal_contracts(
-    repo_root: Path, all_files: list[str], *, phase: str | None = None
-) -> tuple[list[str], list[str]]:
+    repo_root: Path,
+    all_files: list[str],
+    *,
+    phase: str | None = None,
+    test_globs: list[str] | None = None,
+    marker_patterns: list[re.Pattern[str]] | None = None,
+) -> tuple[list[str], list[str], bool]:
     goal_path = repo_root / ".agents/current/GOAL.md"
     if not goal_path.is_file():
-        return [], []
-    goal_clauses = _extract_goal_clauses(goal_path.read_text(encoding="utf-8"), phase=phase)
+        return [], [], False
+    goal_clauses, unphased_fallback = _extract_goal_clauses(
+        goal_path.read_text(encoding="utf-8"), phase=phase
+    )
     if not goal_clauses:
-        return [], []
+        return [], [], unphased_fallback
+
+    globs = test_globs if test_globs is not None else DEFAULT_CONTRACT_TEST_GLOBS
+    patterns = (
+        marker_patterns
+        if marker_patterns is not None
+        else [re.compile(p) for p in DEFAULT_CONTRACT_MARKER_PATTERNS]
+    )
 
     mapped: set[str] = set()
     for rel in all_files:
-        if rel.startswith("tests/") and rel.endswith(".py"):
-            p = repo_root / rel
-            if p.is_file():
-                mapped.update(CONTRACT_MARK_RE.findall(p.read_text(encoding="utf-8")))
+        if _is_archived(rel) or rel.startswith(".agents/") or rel.endswith(".md"):
+            continue
+        if not _matches_any_glob(rel, globs):
+            continue
+        p = repo_root / rel
+        if p.is_file():
+            text = p.read_text(encoding="utf-8", errors="ignore")
+            for pat in patterns:
+                mapped.update(pat.findall(text))
 
     unmapped = [cid for cid in goal_clauses if cid not in mapped]
-    return goal_clauses, unmapped
+    return goal_clauses, unmapped, unphased_fallback
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -186,24 +309,30 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--strict-contracts",
         action="store_true",
-        help="Fail if any G*-C* clause in .agents/current/GOAL.md lacks a @pytest.mark.contract test.",
+        help="Fail if any G*-C* clause in .agents/current/GOAL.md lacks a mapped contract test.",
     )
     parser.add_argument(
         "--phase",
         default=None,
-        help="Optional phase filter (e.g. P1, P2) for mid-Goal Phase Gate contract checks.",
+        help="Optional phase filter (e.g. P1, P2) for multi-phase Goal contract checks.",
     )
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
 
-    stale_patterns, entrypoints = _load_hygiene_config(repo_root)
+    stale_patterns, entrypoints, test_globs, marker_patterns = _load_hygiene_config(repo_root)
     all_files = _git_tracked_files(repo_root)
     md_files = [f for f in all_files if f.endswith(".md")]
 
     broken_links = check_broken_links(repo_root, md_files)
     stale_claims = check_stale_claims(repo_root, md_files, stale_patterns)
     orphans = find_orphan_docs(repo_root, all_files, md_files, entrypoints)
-    goal_clauses, unmapped_clauses = check_goal_contracts(repo_root, all_files, phase=args.phase)
+    goal_clauses, unmapped_clauses, unphased_fallback = check_goal_contracts(
+        repo_root,
+        all_files,
+        phase=args.phase,
+        test_globs=test_globs,
+        marker_patterns=marker_patterns,
+    )
 
     failed = False
     if broken_links:
@@ -219,11 +348,18 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  - {item}")
 
     if goal_clauses:
-        scope_label = f" (phase {args.phase.upper()})" if args.phase else ""
+        if unphased_fallback and args.phase:
+            print(
+                f"[hygiene] INFO: GOAL.md has no [P*] phase tags; checking all {len(goal_clauses)} clauses "
+                f"instead of blocking on --phase {args.phase!r}."
+            )
+            scope_label = ""
+        else:
+            scope_label = f" (phase {args.phase.upper()})" if args.phase else ""
         print(
             f"[hygiene] Goal contract clauses{scope_label}: "
             f"{len(goal_clauses) - len(unmapped_clauses)}/{len(goal_clauses)} "
-            f"mapped to @pytest.mark.contract tests"
+            f"mapped to contract tests"
         )
         if unmapped_clauses:
             prefix = "FAIL" if args.strict_contracts else "INFO"

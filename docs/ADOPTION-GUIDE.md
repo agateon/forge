@@ -20,22 +20,24 @@ Ask any terminal-capable coding agent in your repository:
 curl -fsSL https://raw.githubusercontent.com/agateon/forge/main/templates/install.sh | bash -s -- . --with-ci
 ```
 
-*(Pass `--with-auto-pr` to also install `auto-pr.yml`, or run `sh /path/to/forge/templates/install.sh /path/to/your-repo --with-ci` offline.)*
+*(Pass `--with-auto-pr` to also install `auto-pr.yml`, set `FORGE_REF=<tag|sha>` to pin a release, or run `sh /path/to/forge/templates/install.sh /path/to/your-repo --with-ci` offline.)*
 
 This initializes `.agents/` (`PROTOCOL.md`, `skills/autodev-protocol/SKILL.md`, `scripts/`, `config.json`, `PLAYBOOK.md`, `lock.json`, `current/`), `AGENTS.md`, `CLAUDE.md` (if absent), `.github/workflows/ci.yml` (with `--with-ci`), and adds `.tmp/` to `.gitignore`.
 
-## 2. Configure Project-Specific Rules (Only 2 Files)
+## 2. Configure Project-Specific Rules (Only 2 Files + CI Test Job)
 
 1. **`.agents/config.json`**:
    - `project_name`: Your project name.
    - `default_branch`: Usually `main`.
    - `integration_branch`: Configurable per project (default `dev/auto-dev`, or any branch such as `dev/forge` / `dev/next`). Ensure `.github/workflows/ci.yml` includes the same branch pattern.
    - `hygiene.stale_patterns`: Optional deprecated terms to flag across docs.
-2. **`.agents/PLAYBOOK.md`**: Document your tech stack, build/test commands, and hard engineering invariants (keep under 200 lines).
+   - `hygiene.contract_test_globs` / `hygiene.contract_marker_patterns`: Optional overrides for custom test paths or contract marker syntax.
+2. **`.agents/PLAYBOOK.md`**: Document your tech stack, build/test commands, and hard engineering invariants (recommended <= 200 lines).
+3. **`.github/workflows/ci.yml` (`project-tests` job)**: Protocol checks (`protocol-gate`) are intentionally separate from business verification. Configure your real build and test command (e.g., `npm ci && npm test`, `pytest -q`, `go test ./...`, `cargo test`) in the `project-tests` job—`auto-pr.yml` refuses to auto-merge unless a non-protocol project test job passes.
 
 ## 3. Author Your First Goal & Validate
 
-1. Write numbered acceptance clauses (`G1-C1..Cn`) in `.agents/current/GOAL.md`.
+1. Write numbered acceptance clauses (`G1-C1..Cn`) in `.agents/current/GOAL.md` (optional `[P1]`/`[P2]` phase tags for large multi-phase Goals).
 2. Define dependency-ordered tasks in `.agents/current/TASKS.yaml` (starting with `T000` bootstrap and ending with `T998` hygiene/audit and optional `T999` end-to-end verification).
 3. Validate locally:
 
@@ -44,7 +46,7 @@ python3 .agents/scripts/proto.py check
 python3 .agents/scripts/hygiene_check.py
 ```
 
-*(Note: `--strict-contracts` in `hygiene_check.py` scans for `@pytest.mark.contract("G*-Cn")` annotations and is intended for Python/pytest projects; non-Python projects should run `hygiene_check.py` without `--strict-contracts`.)*
+*(`hygiene_check.py --strict-contracts` is language-agnostic: it scans project test files across Python, TypeScript/JS, Go, Rust, etc. for `@pytest.mark.contract("G1-C1")`, `contract("G1-C1")`, or comment/tag markers like `// contract: G1-C1` / `# contract: G1-C1`. If `GOAL.md` has no `[P*]` tags, `--phase` safely falls back to all clauses instead of blocking.)*
 
 ## 4. Execution Modes & Multi-Harness Matrix
 
