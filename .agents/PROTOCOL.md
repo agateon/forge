@@ -70,7 +70,7 @@
   - 动态一分为二拆分过肥任务时，**子任务必须继承父任务 `fail_count` 与 `review_rounds`**（由 `proto.py verify-diff` 阻断校验），严禁借拆分逃避熔断。
 
 #### 2. 分布式互斥、零克隆预检与确定性抢锁（45 分钟固定租约）
-1. **零拉取远程预检**：拉库前通过 GitHub Contents API（`Accept: application/vnd.github.raw`，禁用 `raw.githubusercontent.com`）直查集成分支 `.agents/lock.json`：
+1. **零拉取远程预检**：拉库前按仓库可见性零源码查锁——公开库通过无鉴权 GitHub Contents API（`Accept: application/vnd.github.raw`，禁用 `raw.githubusercontent.com`）直查集成分支 `.agents/lock.json`；**私有库禁止在命令行读取 `~/.git-credentials` 拼装认证头**，改用 Git 原生凭据执行无源码极简浅克隆（`git clone --depth 1 --filter=blob:none --no-checkout --branch <BRANCH> --single-branch <REPO_URL> <PRECHECK_DIR>`）后 `git -C <PRECHECK_DIR> show HEAD:.agents/lock.json`：
    - `completed` 或 `halted`：全局软停机生效，零克隆直接 `SKIP`；
    - `locked` 或 `releasing` 且未过期：无论 `owner` 是谁，零克隆直接 `SKIP`。
 2. **确定性选任务与实名抢锁（Git Ref CAS）**：
@@ -115,7 +115,7 @@
 
 1. **命令与工具**：每次仅执行**单一独立命令**，严禁 `&&`、`;`、`||`、管道或 heredoc；**文件提交模式**——严禁使用 `git commit -m "..."` 传入含括号/引号/冒号或长文本参数，一律先由文件写入工具或 `proto.py lock/unlock --write-commit-msg "$TMPDIR/commit_msg.txt"` 写纯文本文件，再单独执行 `git commit -F "$TMPDIR/commit_msg.txt"`；**门禁与写操作分轮节流**——`verify_cmd`、`proto.py check`、`proto.py verify-diff` 必须全部返回 `0` 后再进入下一轮提交流程，且 `git commit -F` 与 `git push` 独立回合顺序执行，严禁与前置修改/加锁/解锁脚本在同一批工具调用中排队。
 2. **工作区**：预检放行后创建 `WORK_ROOT=$(pwd)/project_work/run_$(date +%s)` 与 `TMPDIR="$WORK_ROOT/.tmp"`，单条执行 `git clone --branch <BRANCH> --single-branch <REPO_URL> "$WORK_ROOT/repo"`。
-3. **凭证与只读查询**：复用持久化 `~/.gitconfig` 与 `~/.git-credentials`；锁预检与 CI 查询均用无鉴权公开 `curl` GET。
+3. **凭证与只读查询**：复用持久化 `~/.gitconfig` 与 `~/.git-credentials`；公开库锁预检与 CI 查询用无鉴权公开 `curl` GET，私有库锁预检一律用 `git clone --depth 1 --filter=blob:none --no-checkout` + `git show HEAD:.agents/lock.json`（交由 Git 原生凭据处理，严禁在命令中读取 `~/.git-credentials`）。
 4. **平台特有禁令与隔离**：严禁明文 PAT；严禁执行 `git clean -fd` 或 `rm -rf`，所有临时文件统一走 `$TMPDIR`（优先置于仓外 `$WORK_ROOT/.tmp`，仓内仅允许回退到被 `.gitignore` 忽略的 `.tmp/`，严禁自造其他临时目录）；每次唤醒严禁重复执行 `git config --global credential.helper`、`chmod ~/.git-credentials` 或 `git credential fill`；无本地特需能力时遇仅剩 `node_requirement: local_*` 直接 `SKIP`。
 
 ### Adapter 3B：DSH 本地沙盒（`platform="dsh"`，`target: "new"`）
@@ -180,7 +180,7 @@
 </harness_adapter>
 
 <fast_lock_precheck>
-按适配器只读方式查询远端 `.agents/lock.json`（GitHub Contents API `Accept: application/vnd.github.raw`，禁用 `raw.githubusercontent.com`）：
+按仓库可见性与适配器只读查询远端 `.agents/lock.json`（公开库用无鉴权 GitHub Contents API `Accept: application/vnd.github.raw`；私有库用 `git clone --depth 1 --filter=blob:none --no-checkout --branch <BRANCH> --single-branch <REPO_URL> <PRECHECK_DIR>` 后 `git show HEAD:.agents/lock.json`，严禁在命令中读取 `~/.git-credentials` 或使用 heredoc）：
 - 若 `status` 为 `"completed"` 或 `"halted"`：零拉库直接退出，仅回复：`SKIP: 本期 Goal 已终止（<status>，epoch <fencing_token>），等待新目标重启。`
 - 若 `status` 为 `"locked"` 或 `"releasing"` 且当前 UTC 早于 `expire_at`：无论 `owner` 是谁，零拉库直接退出，仅回复：`SKIP: 槽位 <owner> 正在执行 <task_id>（<status>，epoch <fencing_token>，租约至 <expire_at>），本轮跳过。`
 </fast_lock_precheck>
