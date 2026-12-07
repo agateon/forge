@@ -2,7 +2,34 @@
 # Install Agateon Forge (.agents/ protocol, scripts, skill, and starter templates) into a target repo.
 set -eu
 
-TARGET_DIR="${1:-.}"
+TARGET_DIR=""
+WITH_CI=0
+WITH_AUTO_PR=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --with-ci) WITH_CI=1 ;;
+    --with-auto-pr) WITH_CI=1; WITH_AUTO_PR=1 ;;
+    -h|--help)
+      echo "Usage: sh install.sh [TARGET_DIR] [--with-ci] [--with-auto-pr]"
+      exit 0
+      ;;
+    -*)
+      echo "Unknown option: $arg" >&2
+      exit 2
+      ;;
+    *)
+      if [ -z "$TARGET_DIR" ]; then
+        TARGET_DIR="$arg"
+      else
+        echo "Unexpected argument: $arg" >&2
+        exit 2
+      fi
+      ;;
+  esac
+done
+
+TARGET_DIR="${TARGET_DIR:-.}"
 if [ ! -d "$TARGET_DIR" ]; then
   echo "ERROR: Target directory does not exist: $TARGET_DIR" >&2
   exit 1
@@ -19,55 +46,62 @@ fi
 
 mkdir -p "$TARGET_DIR/.agents/scripts" "$TARGET_DIR/.agents/skills/autodev-protocol" "$TARGET_DIR/.agents/current"
 
+fetch_or_copy() {
+  rel_src="$1"
+  rel_dst="$2"
+  overwrite="$3"
+  dst_path="$TARGET_DIR/$rel_dst"
+  if [ "$overwrite" -eq 0 ] && [ -e "$dst_path" ]; then
+    return 0
+  fi
+  mkdir -p "$(dirname "$dst_path")"
+  if [ -n "$FORGE_ROOT" ]; then
+    cp "$FORGE_ROOT/$rel_src" "$dst_path"
+  else
+    curl -fsSL "https://raw.githubusercontent.com/agateon/forge/main/$rel_src" -o "$dst_path"
+  fi
+}
+
 if [ -n "$FORGE_ROOT" ]; then
-  echo "[forge:install] Installing from local Forge checkout: $FORGE_ROOT"
-  cp "$FORGE_ROOT/.agents/PROTOCOL.md" "$TARGET_DIR/.agents/PROTOCOL.md"
-  cp "$FORGE_ROOT/.agents/skills/autodev-protocol/SKILL.md" "$TARGET_DIR/.agents/skills/autodev-protocol/SKILL.md"
-  cp "$FORGE_ROOT/.agents/scripts/proto.py" "$TARGET_DIR/.agents/scripts/proto.py"
-  cp "$FORGE_ROOT/.agents/scripts/hygiene_check.py" "$TARGET_DIR/.agents/scripts/hygiene_check.py"
-  cp "$FORGE_ROOT/.agents/scripts/init.sh" "$TARGET_DIR/.agents/scripts/init.sh"
-  chmod +x "$TARGET_DIR/.agents/scripts/init.sh"
-
-  for f in config.json PLAYBOOK.md lock.json; do
-    if [ ! -e "$TARGET_DIR/.agents/$f" ]; then
-      cp "$FORGE_ROOT/templates/.agents/$f" "$TARGET_DIR/.agents/$f"
-    fi
-  done
-  for f in GOAL.md TASKS.yaml DECISIONS.md HANDOFF.md PROGRESS.jsonl; do
-    if [ ! -e "$TARGET_DIR/.agents/current/$f" ]; then
-      cp "$FORGE_ROOT/templates/.agents/current/$f" "$TARGET_DIR/.agents/current/$f"
-    fi
-  done
-  for doc in AGENTS.md CLAUDE.md; do
-    if [ ! -e "$TARGET_DIR/$doc" ]; then
-      cp "$FORGE_ROOT/templates/$doc" "$TARGET_DIR/$doc"
-    fi
-  done
+  echo "[forge:install] Installing from local checkout: $FORGE_ROOT"
 else
-  BASE_URL="https://raw.githubusercontent.com/agateon/forge/main"
-  echo "[forge:install] Downloading Forge assets from $BASE_URL ..."
-  curl -fsSL "$BASE_URL/.agents/PROTOCOL.md" -o "$TARGET_DIR/.agents/PROTOCOL.md"
-  curl -fsSL "$BASE_URL/.agents/skills/autodev-protocol/SKILL.md" -o "$TARGET_DIR/.agents/skills/autodev-protocol/SKILL.md"
-  curl -fsSL "$BASE_URL/.agents/scripts/proto.py" -o "$TARGET_DIR/.agents/scripts/proto.py"
-  curl -fsSL "$BASE_URL/.agents/scripts/hygiene_check.py" -o "$TARGET_DIR/.agents/scripts/hygiene_check.py"
-  curl -fsSL "$BASE_URL/.agents/scripts/init.sh" -o "$TARGET_DIR/.agents/scripts/init.sh"
-  chmod +x "$TARGET_DIR/.agents/scripts/init.sh"
-
-  for f in config.json PLAYBOOK.md lock.json; do
-    if [ ! -e "$TARGET_DIR/.agents/$f" ]; then
-      curl -fsSL "$BASE_URL/templates/.agents/$f" -o "$TARGET_DIR/.agents/$f"
-    fi
-  done
-  for f in GOAL.md TASKS.yaml DECISIONS.md HANDOFF.md PROGRESS.jsonl; do
-    if [ ! -e "$TARGET_DIR/.agents/current/$f" ]; then
-      curl -fsSL "$BASE_URL/templates/.agents/current/$f" -o "$TARGET_DIR/.agents/current/$f"
-    fi
-  done
-  for doc in AGENTS.md CLAUDE.md; do
-    if [ ! -e "$TARGET_DIR/$doc" ]; then
-      curl -fsSL "$BASE_URL/templates/$doc" -o "$TARGET_DIR/$doc"
-    fi
-  done
+  echo "[forge:install] Downloading Forge assets from GitHub (agateon/forge)..."
 fi
 
-echo "[forge:install] Done. Run: python3 .agents/scripts/proto.py check"
+# Always sync generic protocol, skill, and scripts
+fetch_or_copy ".agents/PROTOCOL.md" ".agents/PROTOCOL.md" 1
+fetch_or_copy ".agents/skills/autodev-protocol/SKILL.md" ".agents/skills/autodev-protocol/SKILL.md" 1
+fetch_or_copy ".agents/scripts/proto.py" ".agents/scripts/proto.py" 1
+fetch_or_copy ".agents/scripts/hygiene_check.py" ".agents/scripts/hygiene_check.py" 1
+fetch_or_copy ".agents/scripts/init.sh" ".agents/scripts/init.sh" 1
+fetch_or_copy ".agents/scripts/forge-loop.sh" ".agents/scripts/forge-loop.sh" 1
+chmod +x "$TARGET_DIR/.agents/scripts/init.sh" "$TARGET_DIR/.agents/scripts/forge-loop.sh"
+
+# Initialize project-private templates only if absent
+for f in config.json PLAYBOOK.md lock.json; do
+  fetch_or_copy "templates/.agents/$f" ".agents/$f" 0
+done
+for f in GOAL.md TASKS.yaml DECISIONS.md HANDOFF.md PROGRESS.jsonl; do
+  fetch_or_copy "templates/.agents/current/$f" ".agents/current/$f" 0
+done
+for doc in AGENTS.md CLAUDE.md; do
+  fetch_or_copy "templates/$doc" "$doc" 0
+done
+
+# Optional CI & Auto-PR workflows
+if [ "$WITH_CI" -eq 1 ]; then
+  fetch_or_copy "templates/.github/workflows/ci.yml" ".github/workflows/ci.yml" 0
+fi
+if [ "$WITH_AUTO_PR" -eq 1 ]; then
+  fetch_or_copy "templates/.github/workflows/auto-pr.yml" ".github/workflows/auto-pr.yml" 0
+fi
+
+# Ensure .tmp/ is gitignored (idempotent)
+GITIGNORE="$TARGET_DIR/.gitignore"
+if [ ! -f "$GITIGNORE" ]; then
+  printf ".tmp/\n" > "$GITIGNORE"
+elif ! grep -qxF ".tmp/" "$GITIGNORE" && ! grep -qxF ".tmp" "$GITIGNORE"; then
+  printf "\n.tmp/\n" >> "$GITIGNORE"
+fi
+
+echo "[forge:install] Done. Verify with: python3 .agents/scripts/proto.py check"

@@ -12,8 +12,19 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True)
 
 
-def test_install_sh_and_non_python_repo_bootstrap(tmp_path: Path) -> None:
-    """Non-Python repos with a tests/ folder must pass init.sh cleanly without failing on pytest exit 5."""
+def test_forge_scripts_shell_syntax_and_zero_project_leaks() -> None:
+    """All shell scripts pass sh -n and forge-loop.sh contains zero project-specific leaks."""
+    for rel in [".agents/scripts/init.sh", ".agents/scripts/forge-loop.sh", "templates/install.sh"]:
+        res = subprocess.run(["sh", "-n", str(REPO_ROOT / rel)], capture_output=True, text=True)
+        assert res.returncode == 0, f"sh -n failed for {rel}: {res.stderr}"
+
+    loop_text = (REPO_ROOT / ".agents/scripts/forge-loop.sh").read_text(encoding="utf-8")
+    for token in ["agateon", "Agateon", "PRODUCT-BASELINE", "9 个一等概念"]:
+        assert token not in loop_text
+
+
+def test_install_sh_with_ci_idempotent_and_non_python_repo(tmp_path: Path) -> None:
+    """install.sh --with-ci sets up .gitignore/.github/CLAUDE.md idempotently and passes init.sh in TS repo."""
     target = tmp_path / "ts-app"
     target.mkdir()
     subprocess.run(["git", "init", "-b", "main", str(target)], check=True, capture_output=True)
@@ -21,24 +32,86 @@ def test_install_sh_and_non_python_repo_bootstrap(tmp_path: Path) -> None:
     _git(target, "config", "user.email", "dev@example.com")
 
     (target / "README.md").write_text("# TS App\n", encoding="utf-8")
+    (target / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
     (target / "tests").mkdir()
     (target / "tests" / "app.test.ts").write_text("test('ok', () => {});\n", encoding="utf-8")
 
-    res = subprocess.run(
-        ["sh", str(REPO_ROOT / "templates" / "install.sh"), str(target)],
-        capture_output=True,
-        text=True,
-    )
-    assert res.returncode == 0, res.stderr
+    # Run twice to verify idempotency
+    for _ in range(2):
+        res = subprocess.run(
+            ["sh", str(REPO_ROOT / "templates" / "install.sh"), str(target), "--with-ci"],
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 0, res.stderr
+
     assert (target / "AGENTS.md").is_file()
     assert (target / "CLAUDE.md").is_file()
+    assert (target / ".github" / "workflows" / "ci.yml").is_file()
+    assert (target / ".agents" / "scripts" / "forge-loop.sh").is_file()
     assert (target / ".agents" / "skills" / "autodev-protocol" / "SKILL.md").is_file()
+
+    gi_lines = [ln.strip() for ln in (target / ".gitignore").read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert gi_lines.count(".tmp/") == 1
 
     _git(target, "add", ".")
     _git(target, "commit", "-m", "init")
 
     init_res = subprocess.run(["sh", ".agents/scripts/init.sh"], cwd=target, capture_output=True, text=True)
     assert init_res.returncode == 0, f"init.sh failed:\n{init_res.stdout}\n{init_res.stderr}"
+
+
+def test_forge_loop_dry_run_and_custom_harness_drain(tmp_path: Path) -> None:
+    """forge-loop.sh drains remaining TODO tasks via FORGE_HARNESS_CMD and stops cleanly on completed/SKIP."""
+    target = tmp_path / "loop-app"
+    target.mkdir()
+    subprocess.run(["git", "init", "-b", "main", str(target)], check=True, capture_output=True)
+    _git(target, "config", "user.name", "dev")
+    _git(target, "config", "user.email", "dev@example.com")
+    (target / "README.md").write_text("# Loop App\n", encoding="utf-8")
+    subprocess.run(["sh", str(REPO_ROOT / "templates" / "install.sh"), str(target)], check=True, capture_output=True)
+    _git(target, "add", ".")
+    _git(target, "commit", "-m", "init")
+
+    dry = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--dry-run", "--owner", "ci-test"],
+        cwd=target,
+        capture_output=True,
+        text=True,
+    )
+    assert dry.returncode == 0
+    assert "DRY_RUN prompt:" in dry.stdout
+    assert "CLAIM IMPLEMENT T000" in dry.stdout
+
+    # Now simulate a real drain loop where custom harness marks T000 DONE and stops cleanly
+    env = os.environ.copy()
+    harness_script = tmp_path / "mock_harness.py"
+    harness_script.write_text(
+        "import json, os\n"
+        "from pathlib import Path\n"
+        "dec = os.environ.get('FORGE_DECISION')\n"
+        "if dec == 'CLAIM':\n"
+        "    p = Path('.agents/current/TASKS.yaml')\n"
+        "    p.write_text(p.read_text().replace('status: TODO', 'status: DONE'))\n"
+        "elif dec == 'READY_TO_RELEASE':\n"
+        "    lp = Path('.agents/lock.json')\n"
+        "    d = json.loads(lp.read_text())\n"
+        "    d['status'] = 'completed'\n"
+        "    lp.write_text(json.dumps(d))\n",
+        encoding="utf-8",
+    )
+    env["FORGE_HARNESS_CMD"] = f"python3 {harness_script}"
+    drain = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--sleep", "0", "--max-rounds", "5"],
+        cwd=target,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert drain.returncode == 0, drain.stderr
+    assert "round=1 decision=CLAIM mode=IMPLEMENT task=T000" in drain.stdout
+    assert "round=2 decision=READY_TO_RELEASE" in drain.stdout
+    assert "round=3 decision=SKIP" in drain.stdout
 
 
 def test_custom_integration_branch_and_6_harness_cas_race(tmp_path: Path) -> None:
