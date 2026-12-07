@@ -50,6 +50,10 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
   echo "[forge:loop] round=$ROUND decision=$DECISION mode=$MODE task=$TASK_ID"
 
   case "$DECISION" in
+    WRONG_BRANCH)
+      echo "[forge:loop] ERROR: Wrong branch. Switch to config.json integration_branch and pull first." >&2
+      exit 1
+      ;;
     SKIP|SKIP_CAPABILITY|BLOCKED_ALL)
       echo "[forge:loop] Stopping cleanly ($DECISION)."
       exit 0
@@ -68,7 +72,10 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
           codex) codex exec "$PROMPT" ;;
           claude) claude -p "$PROMPT" ;;
           opencode) opencode run "$PROMPT" ;;
-          dsh) dsh --headless "$PROMPT" ;;
+          dsh)
+            echo "[forge:loop] DSH CLI flags vary by version; use DSH native automation or set FORGE_HARNESS_CMD." >&2
+            exit 2
+            ;;
           *)
             echo "[forge:loop] Unknown harness '$HARNESS'. Set FORGE_HARNESS_CMD for custom runners." >&2
             exit 2

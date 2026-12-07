@@ -228,12 +228,69 @@ def _path_in_scope(
     return False
 
 
+
+def _current_branch(repo_root: Path) -> str | None:
+    try:
+        proc = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0:
+            name = proc.stdout.strip()
+            return name if name and name != "HEAD" else None
+    except OSError:
+        pass
+    return None
+
+
+def _branch_exists(repo_root: Path, branch: str) -> bool:
+    for ref in (f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"):
+        proc = subprocess.run(
+            ["git", "show-ref", "--verify", "--quiet", ref],
+            cwd=repo_root,
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode == 0:
+            return True
+    return False
+
+
+def check_integration_branch(repo_root: Path) -> tuple[bool, str | None, str]:
+    full_cfg = load_config(repo_root)
+    expected = str(full_cfg.get("integration_branch") or "dev/auto-dev").strip()
+    current = _current_branch(repo_root)
+    if current is None or not expected:
+        return True, current, expected
+    if current == expected:
+        return True, current, expected
+    if _branch_exists(repo_root, expected):
+        return False, current, expected
+    return True, current, expected
+
+
 def compute_next(
     repo_root: Path,
     *,
     capabilities: set[str],
     now: datetime | None = None,
+    allow_any_branch: bool = False,
 ) -> dict[str, Any]:
+    if not allow_any_branch:
+        ok_branch, cur_branch, exp_branch = check_integration_branch(repo_root)
+        if not ok_branch:
+            return {
+                "decision": "WRONG_BRANCH",
+                "current_branch": cur_branch,
+                "expected_branch": exp_branch,
+                "reason": (
+                    f"Currently on '{cur_branch}' instead of integration branch '{exp_branch}'. "
+                    f"Run: git fetch origin {exp_branch} && git checkout {exp_branch} && git pull --ff-only"
+                ),
+            }
     now_utc = (now or datetime.now(UTC)).astimezone(UTC)
     lock_path = repo_root / ".agents/lock.json"
     tasks_path = repo_root / ".agents/current/TASKS.yaml"
@@ -791,6 +848,57 @@ def verify_diff(
     return errors
 
 
+
+def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int:
+    ok_branch, cur_branch, exp_branch = check_integration_branch(repo_root)
+    lock_path = repo_root / ".agents/lock.json"
+    tasks_path = repo_root / ".agents/current/TASKS.yaml"
+    lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.is_file() else {}
+    tasks_doc = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")) if tasks_path.is_file() else {"tasks": []}
+    counts: dict[str, int] = {}
+    for t in tasks_doc.get("tasks", []):
+        st = str(t.get("status", "UNKNOWN"))
+        counts[st] = counts.get(st, 0) + 1
+    nxt = compute_next(repo_root, capabilities=capabilities)
+    loop_running = False
+    try:
+        ps = subprocess.run(["pgrep", "-f", "forge-loop.sh"], capture_output=True, text=True, check=False)
+        loop_running = ps.returncode == 0 and bool(ps.stdout.strip())
+    except OSError:
+        loop_running = False
+
+    payload = {
+        "branch": {
+            "current": cur_branch,
+            "expected": exp_branch,
+            "ok": ok_branch,
+        },
+        "goal_id": tasks_doc.get("goal_id", ""),
+        "lock": {
+            "status": lock.get("status", "unknown"),
+            "owner": lock.get("owner") or "",
+            "task_id": lock.get("task_id") or "",
+            "fencing_token": lock.get("fencing_token", 0),
+            "expire_at": lock.get("expire_at") or "",
+        },
+        "tasks": counts,
+        "next": nxt,
+        "local_loop_running": loop_running,
+    }
+    if as_json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        b_tag = "OK" if ok_branch else f"WRONG_BRANCH (expected {exp_branch})"
+        print(f"[forge:status] branch={cur_branch or 'detached'} [{b_tag}] | goal={payload['goal_id'] or '-'}")
+        print(
+            f"[forge:status] lock={payload['lock']['status']} owner={payload['lock']['owner'] or '-'} "
+            f"task={payload['lock']['task_id'] or '-'} epoch={payload['lock']['fencing_token']}"
+        )
+        print(f"[forge:status] tasks={counts} | local_loop={'running' if loop_running else 'stopped'}")
+        print(f"[forge:status] next={nxt['decision']} task={nxt.get('task_id', '-')} {nxt.get('reason', '')}")
+    return 0 if ok_branch else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AutoDev Protocol v7.0 deterministic FSM CLI")
     parser.add_argument(
@@ -800,9 +908,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
+    p_status = sub.add_parser("status", help="Show branch check, lock state, task counts, and loop status")
+    p_status.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
+    p_status.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
     p_next = sub.add_parser("next", help="Compute lock status and next claimable task")
     p_next.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
     p_next.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+    p_next.add_argument("--allow-any-branch", action="store_true", help="Skip integration_branch guard")
 
     p_lock = sub.add_parser("lock", help="Acquire named lease in .agents/lock.json")
     p_lock.add_argument("--owner", required=True, help="Slot owner ID")
@@ -836,8 +949,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
 
+    if args.cmd == "status":
+        return cmd_status(repo_root, capabilities=_parse_capabilities(args.capabilities), as_json=args.as_json)
+
     if args.cmd == "next":
-        res = compute_next(repo_root, capabilities=_parse_capabilities(args.capabilities))
+        res = compute_next(
+            repo_root,
+            capabilities=_parse_capabilities(args.capabilities),
+            allow_any_branch=args.allow_any_branch,
+        )
         if args.as_json:
             print(json.dumps(res, ensure_ascii=False, indent=2))
         else:

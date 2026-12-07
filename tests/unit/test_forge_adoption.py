@@ -179,3 +179,41 @@ def test_custom_integration_branch_and_6_harness_cas_race(tmp_path: Path) -> Non
     assert lock_state["status"] == "locked"
     assert lock_state["owner"] == winners[0]
     assert lock_state["fencing_token"] == 1
+
+
+def test_wrong_branch_guard_and_status_command(tmp_path: Path) -> None:
+    """proto.py next/lock refuse to run on main when integration_branch exists; status reports clearly."""
+    target = tmp_path / "branch-guard"
+    target.mkdir()
+    subprocess.run(["git", "init", "-b", "main", str(target)], check=True, capture_output=True)
+    _git(target, "config", "user.name", "dev")
+    _git(target, "config", "user.email", "dev@example.com")
+    (target / "README.md").write_text("# Guard App\n", encoding="utf-8")
+    subprocess.run(["sh", str(REPO_ROOT / "templates" / "install.sh"), str(target)], check=True, capture_output=True)
+    _git(target, "add", ".")
+    _git(target, "commit", "-m", "init")
+    _git(target, "branch", "dev/auto-dev")
+
+    # Still on main while dev/auto-dev exists -> WRONG_BRANCH
+    nxt_main = json.loads(subprocess.check_output(["python3", ".agents/scripts/proto.py", "next", "--json"], cwd=target, text=True))
+    assert nxt_main["decision"] == "WRONG_BRANCH"
+    assert nxt_main["current_branch"] == "main"
+    assert nxt_main["expected_branch"] == "dev/auto-dev"
+
+    lock_main = subprocess.run(["python3", ".agents/scripts/proto.py", "lock", "--owner", "bad-node"], cwd=target, capture_output=True, text=True)
+    assert lock_main.returncode == 1
+    assert "WRONG_BRANCH" in lock_main.stdout
+
+    status_main = subprocess.run(["python3", ".agents/scripts/proto.py", "status", "--json"], cwd=target, capture_output=True, text=True)
+    assert status_main.returncode == 1
+    s_main = json.loads(status_main.stdout)
+    assert s_main["branch"]["ok"] is False
+
+    # Switch to dev/auto-dev -> OK & CLAIM
+    _git(target, "checkout", "dev/auto-dev")
+    status_dev = subprocess.run(["python3", ".agents/scripts/proto.py", "status", "--json"], cwd=target, capture_output=True, text=True)
+    assert status_dev.returncode == 0
+    s_dev = json.loads(status_dev.stdout)
+    assert s_dev["branch"]["ok"] is True
+    assert s_dev["next"]["decision"] == "CLAIM"
+    assert s_dev["tasks"].get("TODO") == 1

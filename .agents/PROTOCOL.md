@@ -120,15 +120,15 @@
 
 ### Adapter 3B：DSH 本地沙盒（`platform="dsh"`，`target: "new"`）
 
-1. **命令与工具**：允许 `&&`/`|`/`workdir` 与 `timeout 300s`；文本读写优先用原生工具；代码改动须跨轮 `IN_REVIEW`。
-2. **工作区**：复用被 `.gitignore` 忽略的 `<WORKSPACE>/<local_tmp_dir>/autodev-repo`（拉取前与解锁后与远端集成分支硬对齐并 `git clean -fd`）；Goal 置 `completed` 后清理缓存目录。
+1. **命令与工具**：允许 `&&`/`|`/`workdir` 与 `timeout 300s`；文本读写优先用原生工具；代码改动须跨轮 `IN_REVIEW`。持续自主推进优先使用 DSH 原生自动化/定时任务（或通过 `FORGE_HARNESS_CMD` 自定义 CLI 启动命令）。
+2. **工作区与分支**：进入仓库后第一步先校验并切至 `.agents/config.json` 指定的 `integration_branch`（运行 `python3 .agents/scripts/proto.py status`），严禁在 `main` 上查看或认领任务；可复用 `<WORKSPACE>/<local_tmp_dir>/autodev-repo`（拉取前与解锁后与远端集成分支对齐），Goal 置 `completed` 后清理缓存目录。
 3. **凭证与只读查询**：保留原 `HOME`，按需传 `GIT_TERMINAL_PROMPT=0 GH_PROMPT_DISABLED=1 TMPDIR=/tmp/work-tmp`；只读 `gh api -H "Accept: application/vnd.github.raw"` 查锁与 CI。
 4. **平台特有禁令与隔离**：严禁 `rm -rf`、`sandbox_permissions` 及触碰宿主机敏感配置目录或系统 Python。
 
 ### Adapter 3C：本地 CLI Harness 节点（`platform="local-cli"`，如 OpenCode / Claude Code / Codex）
 
 1. **命令与工具**：允许标准 bash 与 `timeout 300s`；结构化批处理使用对应 Harness 的 JSON 输出模式；代码改动遵守跨轮 `IN_REVIEW`。
-2. **工作区**：复用 `<WORKSPACE>/<local_tmp_dir>/local-repo`，每轮起止与远端集成分支对齐；测试全部使用临时隔离目录与临时状态路径。
+2. **工作区与分支**：运行 `proto.py` 或 `forge-loop.sh` 前必须先切至 `.agents/config.json` 指定的 `integration_branch` 并 `git pull --ff-only`；每轮起止与远端集成分支对齐，测试全部使用临时隔离目录与临时状态路径。
 3. **凭证与只读查询**：复用只读 `gh api` 或无鉴权 `curl` 查锁与 CI；具备本地真实目标环境时，**优先承担 `node_requirement: local_*` 的 L3 端到端验收任务**并回写 `.agents/current/L3-EVIDENCE.md`。
 4. **平台特有禁令与隔离**：严禁触碰宿主机 `~/.ssh`、`~/.aws` 及用户全局应用配置。
 
