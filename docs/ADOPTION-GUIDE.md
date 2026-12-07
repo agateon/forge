@@ -20,11 +20,15 @@ Or install offline from a local checkout of `agateon/forge`:
 sh /path/to/forge/templates/install.sh /path/to/your-repo
 ```
 
-This initializes `.agents/` (`PROTOCOL.md`, `skills/autodev-protocol/SKILL.md`, `scripts/`, `config.json`, `PLAYBOOK.md`, `lock.json`, `current/`) and `AGENTS.md` (if absent). Add `.tmp/` to your `.gitignore`.
+This initializes `.agents/` (`PROTOCOL.md`, `skills/autodev-protocol/SKILL.md`, `scripts/`, `config.json`, `PLAYBOOK.md`, `lock.json`, `current/`), `AGENTS.md`, and `CLAUDE.md` (if absent). Add `.tmp/` to your `.gitignore`.
 
 ## 2. Configure Project-Specific Rules (Only 2 Files)
 
-1. **`.agents/config.json`**: Set `project_name`, `default_branch` (e.g. `main`), `integration_branch` (e.g. `dev/auto-dev`), and optional `hygiene.stale_patterns`.
+1. **`.agents/config.json`**:
+   - `project_name`: Your project name.
+   - `default_branch`: Usually `main`.
+   - `integration_branch`: Configurable per project (default `dev/auto-dev`, or any branch such as `dev/forge` / `dev/next`). Ensure `.github/workflows/ci.yml` includes the same branch pattern.
+   - `hygiene.stale_patterns`: Optional deprecated terms to flag across docs.
 2. **`.agents/PLAYBOOK.md`**: Document your tech stack, build/test commands, and hard engineering invariants (keep under 200 lines).
 
 ## 3. Author Your First Goal
@@ -42,11 +46,11 @@ python3 .agents/scripts/hygiene_check.py
 
 ## 4. Wire CI & Optional Auto-PR
 
-Copy `templates/.github/workflows/ci.yml` (and optionally `auto-pr.yml`) into your repository's `.github/workflows/`. If using `auto-pr.yml`, ensure `dev/auto-dev` exists and branch protection is configured on `main`.
+Copy `templates/.github/workflows/ci.yml` (and optionally `auto-pr.yml`) into your repository's `.github/workflows/`. If using `auto-pr.yml`, ensure your configured `integration_branch` exists and branch protection is configured on `main`.
 
-## 5. Run Autonomous Agents
+## 5. Multi-Harness Collaboration Rules
 
-Point any compatible agent (Claude Code, Codex, OpenCode, Gemini Task Sandbox, etc.) to `AGENTS.md` and `.agents/skills/autodev-protocol/SKILL.md`. Agents will:
-1. Pre-check `.agents/lock.json` before cloning.
-2. Acquire a 45-minute named lease via `proto.py lock --owner <SLOT_ID>`.
-3. Execute one task slice per turn, pass `verify_cmd` + `proto.py check` + `proto.py verify-diff`, and release the lease via `proto.py unlock`.
+Multiple harnesses (Codex, OpenCode, Claude Code, DSH, Gemini Task Sandbox) can share the same repository concurrently if they follow two rules:
+
+1. **Lease Discipline for Integration Branch Writes**: Only nodes with persistent `git push` access that execute `proto.py next` → `proto.py lock` → `git push` → work → `proto.py unlock` may push to `integration_branch`. The non-force `git push` acts as a deterministic CAS lock so only one agent holds the lease at a time.
+2. **Interactive / Credential-Less Sessions**: Sessions without direct `git push` credentials (or ad-hoc human interactive sessions) should work on feature branches (`feat/*`) via Pull Requests or act in read-only review/planning mode rather than pushing uncoordinated commits to `integration_branch`.

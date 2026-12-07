@@ -41,5 +41,5 @@ jobs:
           fi
       - name: Repo hygiene & docs link check
         run: python3 .agents/scripts/hygiene_check.py
-      - name: Run protocol unit tests
-        run: pytest -q tests/unit/test_autodev_protocol.py
+      - name: Run unit & adoption tests
+        run: pytest -q tests/unit

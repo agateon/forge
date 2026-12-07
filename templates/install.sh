@@ -38,9 +38,11 @@ if [ -n "$FORGE_ROOT" ]; then
       cp "$FORGE_ROOT/templates/.agents/current/$f" "$TARGET_DIR/.agents/current/$f"
     fi
   done
-  if [ ! -e "$TARGET_DIR/AGENTS.md" ]; then
-    cp "$FORGE_ROOT/templates/AGENTS.md" "$TARGET_DIR/AGENTS.md"
-  fi
+  for doc in AGENTS.md CLAUDE.md; do
+    if [ ! -e "$TARGET_DIR/$doc" ]; then
+      cp "$FORGE_ROOT/templates/$doc" "$TARGET_DIR/$doc"
+    fi
+  done
 else
   BASE_URL="https://raw.githubusercontent.com/agateon/forge/main"
   echo "[forge:install] Downloading Forge assets from $BASE_URL ..."
@@ -61,9 +63,11 @@ else
       curl -fsSL "$BASE_URL/templates/.agents/current/$f" -o "$TARGET_DIR/.agents/current/$f"
     fi
   done
-  if [ ! -e "$TARGET_DIR/AGENTS.md" ]; then
-    curl -fsSL "$BASE_URL/templates/AGENTS.md" -o "$TARGET_DIR/AGENTS.md"
-  fi
+  for doc in AGENTS.md CLAUDE.md; do
+    if [ ! -e "$TARGET_DIR/$doc" ]; then
+      curl -fsSL "$BASE_URL/templates/$doc" -o "$TARGET_DIR/$doc"
+    fi
+  done
 fi
 
 echo "[forge:install] Done. Run: python3 .agents/scripts/proto.py check"
