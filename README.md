@@ -4,15 +4,16 @@
 
 **Agateon Forge** (short: **Forge**) is a project-agnostic autonomous software engineering protocol and deterministic tooling suite. It turns AI coding agents into disciplined, resumable, lease-coordinated collaborators driven by verifiable goals rather than ad-hoc chat prompts.
 
-## One-Sentence Agent Bootstrap
+## Short Commands (No Long Prompts to Memorize)
 
-You do not need to configure files manually. Open any terminal-capable coding agent (Codex, Claude Code, OpenCode, DSH) inside your repository and send **one sentence**:
+Branch switching, lock checks, scheduled/loop startup, and gate enforcement are encoded in `.agents/skills/autodev-protocol/SKILL.md`. You only need short plain commands:
 
-> **Set up `https://github.com/agateon/forge` in this repository (`install.sh --with-ci`, integration branch `dev/auto-dev`) and start working on: `<your goal in one sentence>`**
-
-The agent will install `.agents/`, configure `.agents/config.json` and `.agents/PLAYBOOK.md` for your tech stack, initialize `.agents/current/{GOAL.md,TASKS.yaml}`, verify gates, and begin execution.
-
-To continue work later, simply say: **"Advance one round following the Forge protocol."**
+| Scenario | Say to Your Agent |
+| :--- | :--- |
+| **New repo setup** | `Set up https://github.com/agateon/forge and start working on: <your goal>` |
+| **Check real status** | `Check Forge status` |
+| **Start autonomous dev** | `Start Forge autonomous development` |
+| **Run one round** | `Advance one Forge round` |
 
 ## Two Execution Modes
 

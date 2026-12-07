@@ -4,15 +4,16 @@
 
 **Agateon Forge**（简称 **Forge**）是一套**项目无关**的自主软件工程协议与确定性工具集。它将概率性的 AI 编码 Agent 约束在可验证的目标契约、确定性状态机、租约互斥与自动化门禁之内，实现跨会话、异构节点协作与低人类注意力消耗的自主研发。
 
-## 一句话接入（无需手动配置）
+## 3 句极简口令（不用记长提示词）
 
-在任意项目的终端 Agent（Codex、Claude Code、OpenCode、DSH 等）里，直接发这一句话即可完成初始化并开干：
+所有切分支、查锁、配定时任务和跑门禁的细节都已写进 `.agents/skills/autodev-protocol/SKILL.md`，你平时只需说最简短的一句：
 
-> **参考 `https://github.com/agateon/forge` 为当前项目接入 Agateon Forge（执行 `install.sh --with-ci` 并初始化集成分支），然后按协议启动开发，本期目标是：<用一句话说清你要做什么>**
-
-Agent 会自动安装 `.agents/`、根据项目技术栈写好 `.agents/config.json` 与 `.agents/PLAYBOOK.md`、生成 `.agents/current/{GOAL.md,TASKS.yaml}`、跑通自检并启动研发。
-
-之后每次让它继续推进，只需一句：**“按 Forge 协议继续推进一轮。”**
+| 场景 | 直接对 Agent 说 |
+| :--- | :--- |
+| **新项目接入** | `用 https://github.com/agateon/forge 接入并开工，目标：<你的目标>` |
+| **看真实进度** | `按 Forge 看下当前进度` |
+| **开启自动开发** | `按 Forge 开启自动开发` |
+| **手动推一轮** | `按 Forge 推进一轮` |
 
 ## 两种自主运行模式
 
