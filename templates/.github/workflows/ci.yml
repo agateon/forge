@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "dev/**"
+      - "feat/**"
+      - "fix/**"
+      - "chore/**"
+      - "refactor/**"
+      - "docs/**"
+    paths-ignore:
+      - ".agents/lock.json"
+      - ".agents/archive/**"
+  pull_request:
+    branches:
+      - main
+      - "dev/**"
+    paths-ignore:
+      - ".agents/lock.json"
+      - ".agents/archive/**"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  protocol-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Forge protocol state-machine check
+        run: python3 .agents/scripts/proto.py check
+      - name: Forge transition guardrail check
+        run: python3 .agents/scripts/proto.py verify-diff --base-ref HEAD~1
+      - name: Repo hygiene & docs link check
+        run: python3 .agents/scripts/hygiene_check.py

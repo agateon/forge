@@ -1,0 +1,14 @@
+goal_id: G1
+tasks:
+  - id: T000
+    milestone: G1
+    title: Verify baseline environment and test suite
+    context_files:
+      - .agents/PLAYBOOK.md
+    bdd_criteria:
+      - Baseline tests pass
+    status: TODO
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
