@@ -18,17 +18,17 @@
 ## 两种自主运行模式
 
 1. **连续自驱模式（无需定时器，本地/长会话首选）**：
-   运行 `.agents/scripts/forge-loop.sh --harness codex`（支持 `codex`、`claude`、`opencode`、`dsh` 或自定义 `FORGE_HARNESS_CMD`）。每完成一个任务切片立刻解锁推送，1 秒后自动拉起**全新独立上下文**接力下一环（天然隔离“实施者”与“独立评审者”），直到整个 Goal 完工或遇阻停机。
+   运行 `.agents/scripts/forge-loop.sh --harness codex`（支持 `codex`、`claude`、`opencode`、`dsh` 或自定义 `FORGE_HARNESS_CMD`）。每完成一个任务切片立刻解锁推送，自动拉起**全新独立上下文**接力下一环（天然隔离“实施者”与“独立评审者”），直到整个 Goal 完工或遇阻停机。
 2. **定时无人值守模式（定时器驱动）**：
    适合原生支持定时唤醒的云端沙箱（如 Gemini Task），或通过本机 `crontab` / GitHub Actions `schedule:` 定期唤醒 CLI 执行一轮切片（见 [`.agents/PROTOCOL.md`](.agents/PROTOCOL.md) 模板 B）。
 
 ## 核心能力
 
-- **Goal 驱动契约**：通过 `.agents/current/GOAL.md` 声明编号验收条款，与实际测试和运行证据绑定。
-- **确定性状态机（`proto.py`）**：零第三方依赖的 Python 3.11+ CLI，统一管控任务路由（`next`）、45 分钟命名租约与单调 `fencing_token`（`lock` / `unlock`）、结构校验（`check`）与变更范围守卫（`verify-diff`）。
-- **仓库卫生与契约门禁（`hygiene_check.py`）**：全仓 Markdown 断链扫描、配置化陈旧词检测、孤儿文档与契约覆盖率校验。
+- **Goal 驱动契约**：通过 `.agents/current/GOAL.md` 声明编号验收条款，复用项目原生测试体系与语言无关契约标记绑定真实证据。
+- **确定性状态机（`proto.py`）**：零第三方依赖的 Python 3.11+ CLI，强制校验硬不变量（`status` / `next` / `lock` / `unlock` / `check` / `verify-diff`），同时将经验阈值保持为可配置默认项或非阻断提醒。
+- **仓库卫生与契约门禁（`hygiene_check.py`）**：全仓 Markdown 断链扫描、配置化陈旧词检测、孤儿文档与语言无关契约覆盖率校验。
 - **AAIF 技能入口**：`.agents/skills/autodev-protocol/SKILL.md` 作为精简的 5 步渐进披露入口，让兼容 AAIF 的 Harness 按需加载执行剧本。
-- **跨会话记忆与恢复**：追加式 `DECISIONS.md`（硬限 80 行）、覆写式交接快照 `HANDOFF.md`、审计账本 `PROGRESS.jsonl` 与历史归档 `archive/`。
+- **跨会话记忆与恢复**：追加式 `DECISIONS.md`（建议约 80 行软上限）、覆写式交接快照 `HANDOFF.md`、审计账本 `PROGRESS.jsonl` 与历史归档 `archive/`。
 
 ## 手动一键安装（可选）
 

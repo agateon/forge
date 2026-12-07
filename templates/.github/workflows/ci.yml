@@ -30,6 +30,7 @@ permissions:
   contents: read
 
 jobs:
+  # 1. Protocol & hygiene gate (state-machine invariants, diff guardrails, broken links)
   protocol-gate:
     runs-on: ubuntu-latest
     steps:
@@ -48,3 +49,16 @@ jobs:
           fi
       - name: Repo hygiene & docs link check
         run: python3 .agents/scripts/hygiene_check.py
+
+  # 2. Project build, unit/integration tests & acceptance checks
+  # Replace the placeholder step below with your real language toolchain & test command
+  # (e.g. `npm ci && npm test`, `pytest -q`, `go test ./...`, `cargo test`).
+  # auto-pr.yml requires BOTH `protocol-gate` and `project-tests` to pass before merging.
+  project-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run project build & test suite
+        run: |
+          echo "ERROR: Configure your real project build/test command in .github/workflows/ci.yml (project-tests job) before enabling auto-merge." >&2
+          exit 1

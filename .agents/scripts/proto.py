@@ -2,23 +2,27 @@
 """AutoDev Protocol v7.0 — Deterministic Finite-State Machine & Guardrail CLI.
 
 100% project-agnostic, Python 3.11+ stdlib-only (zero third-party dependencies).
-Moves hard protocol invariants out of advisory prose into executable blocking checks:
+Distinguishes inviolable hard invariants (blocking, exit 1) from configurable
+engineering defaults and non-blocking empirical guidance (warnings):
+  - status:      Show branch guard, lock state, task counts, and repo-local loop status.
   - next:        Deterministically compute lock state & next claimable task.
-  - lock:        Acquire named lease (fencing_token+1, concrete task_id) and
-                 auto-increment fail_count BEFORE selecting the next task on expired takeover.
+  - lock:        Acquire named lease (fencing_token+1, concrete validated task_id,
+                 base_sha anchor) and auto-increment fail_count BEFORE selecting the
+                 next task on expired takeover.
   - unlock:      Release lease while preserving monotonic fencing_token.
-  - check:       Blocking (exit 1) validation of lock.json, TASKS.yaml DAG/invariants,
-                 DECISIONS.md line cap, and PROGRESS.jsonl format.
-  - verify-diff: Blocking (exit 1) validation of commit transitions (no code/protected-doc
-                 straight to DONE, untracked files included, base-ref write_scope check,
-                 anti-evasion split inheritance).
+  - check:       Blocking validation of hard invariants (lock.json, TASKS.yaml DAG,
+                 fail_count breaker, PROGRESS.jsonl) + non-blocking warnings for
+                 empirical soft caps (DECISIONS.md length, review_rounds threshold).
+  - verify-diff: Blocking validation of commit transitions (doc_only_globs honored,
+                 no code/protected-doc straight to DONE, untracked files included,
+                 base-ref write_scope check, anti-evasion split inheritance).
 """
 
 from __future__ import annotations
 
 import argparse
-import fnmatch
 import json
+import os
 import re
 import subprocess
 import sys
@@ -28,6 +32,7 @@ from typing import Any
 
 VALID_LOCK_STATUSES = {"unlocked", "locked", "releasing", "completed", "halted"}
 VALID_TASK_STATUSES = {"TODO", "IN_PROGRESS", "IN_REVIEW", "DONE", "BLOCKED", "DEFERRED"}
+CLAIMABLE_TASK_STATUSES = {"TODO", "IN_PROGRESS", "IN_REVIEW"}
 VALID_PROGRESS_ACTIONS = {
     "bootstrap",
     "implement",
@@ -89,6 +94,29 @@ def _strip_inline_comment(raw: str) -> str:
     return raw.strip()
 
 
+def _split_inline_list(inner: str) -> list[str]:
+    """Split a YAML inline list body on commas outside quotes."""
+    parts: list[str] = []
+    buf: list[str] = []
+    in_single = False
+    in_double = False
+    for ch in inner:
+        if ch == "'" and not in_double:
+            in_single = not in_single
+            buf.append(ch)
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+            buf.append(ch)
+        elif ch == "," and not in_single and not in_double:
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    if buf:
+        parts.append("".join(buf))
+    return parts
+
+
 def _parse_scalar(raw: str) -> Any:
     val = _strip_inline_comment(raw)
     if not val:
@@ -103,7 +131,7 @@ def _parse_scalar(raw: str) -> Any:
         inner = val[1:-1].strip()
         if not inner:
             return []
-        return [_parse_scalar(part) for part in inner.split(",")]
+        return [_parse_scalar(part) for part in _split_inline_list(inner)]
     if val.lower() == "true":
         return True
     if val.lower() == "false":
@@ -116,11 +144,17 @@ def _parse_scalar(raw: str) -> Any:
 
 
 def parse_tasks_yaml(text: str) -> dict[str, Any]:
-    """Stdlib-only parser for AutoDev TASKS.yaml schema (no PyYAML required)."""
+    """Stdlib-only parser for AutoDev TASKS.yaml schema (no PyYAML required).
+
+    Supports standard YAML indentation variants (0/2/4-space task items and
+    same-indent or deeper-indent block sequences under task keys).
+    """
     data: dict[str, Any] = {"tasks": []}
     current_task: dict[str, Any] | None = None
     current_list_key: str | None = None
     in_tasks = False
+    item_indent: int | None = None
+    key_indent: int | None = None
 
     for raw_line in text.splitlines():
         if not raw_line.strip() or raw_line.lstrip().startswith("#"):
@@ -128,9 +162,11 @@ def parse_tasks_yaml(text: str) -> dict[str, Any]:
         indent = len(raw_line) - len(raw_line.lstrip(" "))
         stripped = raw_line.strip()
 
-        if indent == 0:
+        if indent == 0 and not (in_tasks and stripped.startswith("- ")):
             current_task = None
             current_list_key = None
+            item_indent = None
+            key_indent = None
             if _strip_inline_comment(stripped) == "tasks:":
                 in_tasks = True
                 continue
@@ -143,35 +179,59 @@ def parse_tasks_yaml(text: str) -> dict[str, Any]:
         if not in_tasks:
             continue
 
-        if indent == 2 and stripped.startswith("- "):
+        # Block list item belonging to current_list_key (allows same-indent or deeper `- ` under key)
+        if (
+            current_task is not None
+            and current_list_key is not None
+            and key_indent is not None
+            and indent >= key_indent
+            and stripped.startswith("- ")
+        ):
+            lst = current_task.setdefault(current_list_key, [])
+            if isinstance(lst, list):
+                lst.append(_parse_scalar(stripped[2:]))
+            continue
+
+        # New task item (`- id: ...` or `- <any_key>: ...`)
+        if stripped.startswith("- ") and (item_indent is None or indent == item_indent):
+            item_indent = indent
+            key_indent = indent + 2
             current_task = {}
             data["tasks"].append(current_task)
             current_list_key = None
             rest = stripped[2:].strip()
             if ":" in rest:
                 k, v = rest.split(":", 1)
-                current_task[k.strip()] = _parse_scalar(v)
+                key = k.strip()
+                val_str = _strip_inline_comment(v)
+                if val_str == "":
+                    current_task[key] = []
+                    current_list_key = key
+                else:
+                    current_task[key] = _parse_scalar(val_str)
             continue
 
         if current_task is None:
             continue
 
-        if indent == 4 and ":" in stripped and not stripped.startswith("- "):
-            k, v = stripped.split(":", 1)
-            key = k.strip()
-            val_str = _strip_inline_comment(v)
-            if val_str == "":
-                current_task[key] = []
-                current_list_key = key
-            else:
-                current_task[key] = _parse_scalar(val_str)
-                current_list_key = None
-            continue
-
-        if indent >= 6 and stripped.startswith("- ") and current_list_key is not None:
-            lst = current_task.setdefault(current_list_key, [])
-            if isinstance(lst, list):
-                lst.append(_parse_scalar(stripped[2:]))
+        if (
+            item_indent is not None
+            and indent > item_indent
+            and ":" in stripped
+            and not stripped.startswith("- ")
+        ):
+            if key_indent is None or indent < key_indent:
+                key_indent = indent
+            if indent == key_indent:
+                k, v = stripped.split(":", 1)
+                key = k.strip()
+                val_str = _strip_inline_comment(v)
+                if val_str == "":
+                    current_task[key] = []
+                    current_list_key = key
+                else:
+                    current_task[key] = _parse_scalar(val_str)
+                    current_list_key = None
 
     return data
 
@@ -197,13 +257,56 @@ def _parse_capabilities(raw: str) -> set[str]:
     return {item.strip() for item in raw.split(",") if item.strip()}
 
 
-def _is_doc_only_path(path_posix: str, protected_docs: list[str]) -> bool:
-    """Strictly allow non-protected Markdown files outside `.agents/` (never scripts/code)."""
+def _glob_to_regex(pattern: str) -> re.Pattern[str]:
+    """Convert a POSIX path glob (supporting `**/` zero-or-more dirs, `*`, `?`) to regex."""
+    i = 0
+    n = len(pattern)
+    out: list[str] = ["^"]
+    while i < n:
+        if pattern[i : i + 3] == "**/":
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern[i : i + 2] == "**":
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    out.append("$")
+    return re.compile("".join(out))
+
+
+def _matches_glob(path_posix: str, pattern: str) -> bool:
+    norm = pattern.strip().lstrip("./")
+    if not norm:
+        return False
+    if norm.endswith("/"):
+        return path_posix.startswith(norm)
+    if path_posix == norm:
+        return True
+    return bool(_glob_to_regex(norm).match(path_posix))
+
+
+def _is_doc_only_path(
+    path_posix: str,
+    protected_docs: list[str],
+    doc_only_globs: list[str] | None = None,
+) -> bool:
+    """Allow non-protected Markdown files matching configured `doc_only_globs` outside `.agents/`."""
     if path_posix in protected_docs:
         return False
     if path_posix.startswith(".agents/"):
         return False
-    return path_posix.endswith(".md")
+    if not path_posix.endswith(".md"):
+        return False
+    globs = doc_only_globs if doc_only_globs is not None else DEFAULT_CONFIG["protocol"]["doc_only_globs"]
+    return any(_matches_glob(path_posix, g) for g in globs)
 
 
 def _path_in_scope(
@@ -217,16 +320,9 @@ def _path_in_scope(
     if path_posix == ".agents/lock.json" or path_posix.startswith(state_prefix):
         return True
     for entry in scope_entries:
-        norm = entry.strip().lstrip("./")
-        if not norm:
-            continue
-        if norm.endswith("/"):
-            if path_posix.startswith(norm):
-                return True
-        elif path_posix == norm or fnmatch.fnmatch(path_posix, norm):
+        if _matches_glob(path_posix, entry):
             return True
     return False
-
 
 
 def _current_branch(repo_root: Path) -> str | None:
@@ -244,6 +340,22 @@ def _current_branch(repo_root: Path) -> str | None:
     except OSError:
         pass
     return None
+
+
+def _current_head_sha(repo_root: Path) -> str:
+    try:
+        proc = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0:
+            return proc.stdout.strip()
+    except OSError:
+        pass
+    return ""
 
 
 def _branch_exists(repo_root: Path, branch: str) -> bool:
@@ -421,41 +533,100 @@ def compute_next(
 
 
 def _bump_task_fail_count_in_yaml(tasks_path: Path, task_id: str, max_fail: int) -> tuple[int, bool]:
-    """Increment fail_count for `task_id` regardless of field order; set BLOCKED if >= max_fail."""
+    """Increment fail_count for `task_id` regardless of field order or missing fail_count; set BLOCKED if >= max_fail."""
     lines = tasks_path.read_text(encoding="utf-8").splitlines()
-    block_start: int | None = None
-    block_end = len(lines)
+    in_tasks = False
+    item_indent: int | None = None
+    block_starts: list[int] = []
 
-    for idx, line in enumerate(lines):
-        if line.startswith("  - id:"):
-            tid = str(_parse_scalar(line.split(":", 1)[1]))
-            if block_start is not None:
-                block_end = idx
+    for idx, raw_line in enumerate(lines):
+        if not raw_line.strip() or raw_line.lstrip().startswith("#"):
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+        stripped = raw_line.strip()
+        if indent == 0 and not (in_tasks and stripped.startswith("- ")):
+            if _strip_inline_comment(stripped) == "tasks:":
+                in_tasks = True
+                continue
+            if in_tasks:
                 break
-            if tid == task_id:
-                block_start = idx
+            continue
+        if in_tasks and stripped.startswith("- "):
+            if item_indent is None:
+                item_indent = indent
+            if indent == item_indent:
+                block_starts.append(idx)
 
-    if block_start is None:
+    if not block_starts or item_indent is None:
         return 0, False
 
+    key_indent = item_indent + 2
+    target_range: tuple[int, int] | None = None
+    for b_idx, start in enumerate(block_starts):
+        end = block_starts[b_idx + 1] if b_idx + 1 < len(block_starts) else len(lines)
+        for idx in range(start, end):
+            line = lines[idx]
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            indent = len(line) - len(line.lstrip(" "))
+            stripped = line.strip()
+            if idx == start and stripped.startswith("- "):
+                rest = stripped[2:].strip()
+                if rest.startswith("id:"):
+                    if str(_parse_scalar(rest.split(":", 1)[1])) == task_id:
+                        target_range = (start, end)
+                        break
+            elif indent == key_indent and stripped.startswith("id:"):
+                if str(_parse_scalar(stripped.split(":", 1)[1])) == task_id:
+                    target_range = (start, end)
+                    break
+        if target_range is not None:
+            break
+
+    if target_range is None:
+        return 0, False
+
+    block_start, block_end = target_range
     status_idx: int | None = None
+    status_prefix = " " * key_indent
     fail_idx: int | None = None
+    fail_prefix = " " * key_indent
+    last_content_idx = block_start
+
     for idx in range(block_start, block_end):
-        stripped = lines[idx].strip()
-        if stripped.startswith("status:"):
-            status_idx = idx
-        elif stripped.startswith("fail_count:"):
-            fail_idx = idx
+        line = lines[idx]
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        last_content_idx = idx
+        indent = len(line) - len(line.lstrip(" "))
+        stripped = line.strip()
+        if idx == block_start and stripped.startswith("- "):
+            rest = stripped[2:].strip()
+            if rest.startswith("status:"):
+                status_idx = idx
+                status_prefix = " " * item_indent + "- "
+            elif rest.startswith("fail_count:"):
+                fail_idx = idx
+                fail_prefix = " " * item_indent + "- "
+        elif indent == key_indent and not stripped.startswith("- "):
+            if stripped.startswith("status:"):
+                status_idx = idx
+                status_prefix = " " * key_indent
+            elif stripped.startswith("fail_count:"):
+                fail_idx = idx
+                fail_prefix = " " * key_indent
 
-    if fail_idx is None:
-        return 0, False
+    if fail_idx is not None:
+        old_val = int(_parse_scalar(lines[fail_idx].split(":", 1)[1]))
+        new_fail = old_val + 1
+        lines[fail_idx] = f"{fail_prefix}fail_count: {new_fail}"
+    else:
+        new_fail = 1
+        lines.insert(last_content_idx + 1, f"{' ' * key_indent}fail_count: {new_fail}")
 
-    old_val = int(_parse_scalar(lines[fail_idx].split(":", 1)[1]))
-    new_fail = old_val + 1
-    lines[fail_idx] = f"    fail_count: {new_fail}"
     became_blocked = False
     if new_fail >= max_fail and status_idx is not None:
-        lines[status_idx] = "    status: BLOCKED"
+        lines[status_idx] = f"{status_prefix}status: BLOCKED"
         became_blocked = True
 
     tasks_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -479,28 +650,69 @@ def cmd_lock(
         return 1
 
     # Bump expired task BEFORE choosing final target so we never lock a newly BLOCKED task.
-    if plan.get("expired_takeover_task"):
+    expired_tid = plan.get("expired_takeover_task")
+    if expired_tid:
+        prev_next_epoch = int(plan["next_epoch"])
         new_fail, blocked = _bump_task_fail_count_in_yaml(
             repo_root / ".agents/current/TASKS.yaml",
-            plan["expired_takeover_task"],
+            expired_tid,
             int(cfg["max_fail_count"]),
         )
         print(
-            f"[proto] Expired lease takeover: {plan['expired_takeover_task']} "
+            f"[proto] Expired lease takeover: {expired_tid} "
             f"fail_count -> {new_fail}" + (" (BLOCKED)" if blocked else "")
         )
         plan = compute_next(repo_root, capabilities=capabilities, now=now_utc)
         if plan["decision"] != "CLAIM":
-            print(f"[proto] After takeover, cannot lock: {plan['decision']} — {plan.get('reason', '')}")
-            return 1
+            # Release the expired lock cleanly with monotonic fencing_token so the
+            # caller can commit/push the BLOCKED transition without leaving a stuck lease.
+            unlocked = {
+                "schema_version": 2,
+                "status": "unlocked",
+                "owner": "",
+                "task_id": "",
+                "fencing_token": prev_next_epoch,
+                "acquired_at": "",
+                "heartbeat_at": "",
+                "expire_at": "",
+            }
+            (repo_root / ".agents/lock.json").write_text(
+                json.dumps(unlocked, indent=2) + "\n", encoding="utf-8"
+            )
+            if write_commit_msg is not None:
+                write_commit_msg.parent.mkdir(parents=True, exist_ok=True)
+                write_commit_msg.write_text(
+                    f"chore: release expired lease and block {expired_tid} epoch {prev_next_epoch}\n",
+                    encoding="utf-8",
+                )
+            print(
+                f"[proto] After takeover, cannot lock: {plan['decision']} — {plan.get('reason', '')}. "
+                f"Released expired lock at epoch {prev_next_epoch}; commit & push TASKS.yaml + lock.json."
+            )
+            return 2
 
     target_id = (task_id or plan["task_id"]).strip()
     if not target_id or target_id == "acquiring":
         print("[proto] FAIL: Refusing to acquire lock without concrete task_id.")
         return 1
 
+    # Validate explicit --task-id against TASKS.yaml so callers cannot lock DONE/BLOCKED/unknown IDs.
+    if task_id is not None:
+        tasks_path = repo_root / ".agents/current/TASKS.yaml"
+        parsed = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
+        task_map = {str(t.get("id", "")).strip(): t for t in parsed.get("tasks", [])}
+        if target_id not in task_map:
+            print(f"[proto] FAIL: Unknown task_id {target_id!r} not found in TASKS.yaml.")
+            return 1
+        target_status = str(task_map[target_id].get("status", ""))
+        if target_status not in CLAIMABLE_TASK_STATUSES:
+            print(
+                f"[proto] FAIL: Task {target_id!r} has status {target_status!r} and is not claimable."
+            )
+            return 1
+
     expire_utc = now_utc + timedelta(minutes=int(cfg["lease_minutes"]))
-    lock_payload = {
+    lock_payload: dict[str, Any] = {
         "schema_version": 2,
         "status": "locked",
         "owner": owner,
@@ -510,6 +722,10 @@ def cmd_lock(
         "heartbeat_at": _format_iso_utc(now_utc),
         "expire_at": _format_iso_utc(expire_utc),
     }
+    head_sha = _current_head_sha(repo_root)
+    if head_sha:
+        lock_payload["base_sha"] = head_sha
+
     lock_path = repo_root / ".agents/lock.json"
     lock_path.write_text(json.dumps(lock_payload, indent=2) + "\n", encoding="utf-8")
     if write_commit_msg is not None:
@@ -552,15 +768,24 @@ def cmd_unlock(repo_root: Path, *, write_commit_msg: Path | None = None) -> int:
     return 0
 
 
-def check_invariants(repo_root: Path, *, strict_lock: bool = False) -> list[str]:
-    """Blocking invariant checks across lock.json, TASKS.yaml, DECISIONS.md, PROGRESS.jsonl."""
+def check_invariants(
+    repo_root: Path,
+    *,
+    strict_lock: bool = False,
+    strict_soft_caps: bool = False,
+) -> list[str]:
+    """Blocking invariant checks across lock.json, TASKS.yaml, and PROGRESS.jsonl.
+
+    Empirical soft caps (DECISIONS.md line count, review_rounds threshold) emit
+    non-blocking warnings by default so they never override effective delivery.
+    """
     cfg = load_config(repo_root)["protocol"]
     errors: list[str] = []
 
     lock_path = repo_root / ".agents/lock.json"
     tasks_path = repo_root / ".agents/current/TASKS.yaml"
 
-    # 1. lock.json (mandatory whenever .agents/current/TASKS.yaml exists)
+    # 1. lock.json (hard invariant whenever .agents/current/TASKS.yaml exists)
     if tasks_path.is_file() and not lock_path.is_file():
         errors.append(".agents/lock.json: missing while .agents/current/TASKS.yaml exists")
 
@@ -635,9 +860,14 @@ def check_invariants(repo_root: Path, *, strict_lock: bool = False) -> list[str]
                     f".agents/current/TASKS.yaml: task {tid} invalid review_rounds {rr!r}"
                 )
             elif rr > max_rev:
-                errors.append(
-                    f".agents/current/TASKS.yaml: task {tid} review_rounds={rr} exceeds max {max_rev}"
+                msg = (
+                    f".agents/current/TASKS.yaml: task {tid} review_rounds={rr} exceeds soft threshold {max_rev} "
+                    "(never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)"
                 )
+                if strict_soft_caps:
+                    errors.append(msg)
+                else:
+                    print(f"[proto] WARN: {msg}")
 
         # Dependency existence + DAG cycle check (3-color DFS)
         for tid, t in task_map.items():
@@ -669,17 +899,22 @@ def check_invariants(repo_root: Path, *, strict_lock: bool = False) -> list[str]
                 )
                 break
 
-    # 3. DECISIONS.md line cap
+    # 3. DECISIONS.md soft line cap (advisory by default so doc length never blocks valid delivery)
     decisions_path = repo_root / ".agents/current/DECISIONS.md"
     if decisions_path.is_file():
         line_count = len(decisions_path.read_text(encoding="utf-8").splitlines())
         max_lines = int(cfg["max_decisions_lines"])
         if line_count > max_lines:
-            errors.append(
-                f".agents/current/DECISIONS.md: {line_count} lines exceeds cap of {max_lines} lines"
+            msg = (
+                f".agents/current/DECISIONS.md: {line_count} lines exceeds soft cap of {max_lines} lines "
+                "(consider pruning obsolete notes)"
             )
+            if strict_soft_caps:
+                errors.append(msg)
+            else:
+                print(f"[proto] WARN: {msg}")
 
-    # 4. PROGRESS.jsonl format
+    # 4. PROGRESS.jsonl format (hard invariant)
     progress_path = repo_root / ".agents/current/PROGRESS.jsonl"
     if progress_path.is_file():
         for lineno, raw in enumerate(
@@ -706,6 +941,29 @@ def check_invariants(repo_root: Path, *, strict_lock: bool = False) -> list[str]
     return errors
 
 
+def _resolve_base_ref(repo_root: Path, base_ref: str) -> str:
+    if base_ref != "auto":
+        return base_ref
+    lock_path = repo_root / ".agents/lock.json"
+    if lock_path.is_file():
+        try:
+            lock = json.loads(lock_path.read_text(encoding="utf-8"))
+            base_sha = str(lock.get("base_sha", "")).strip()
+            if base_sha:
+                chk = subprocess.run(
+                    ["git", "rev-parse", "--verify", base_sha],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if chk.returncode == 0:
+                    return base_sha
+        except (OSError, json.JSONDecodeError):
+            pass
+    return "HEAD"
+
+
 def verify_diff(
     repo_root: Path,
     *,
@@ -716,18 +974,19 @@ def verify_diff(
     """Blocking transition audit comparing current working tree/HEAD against `base_ref`."""
     cfg = load_config(repo_root)["protocol"]
     errors: list[str] = []
+    resolved_ref = _resolve_base_ref(repo_root, base_ref)
 
     ref_check = subprocess.run(
-        ["git", "rev-parse", "--verify", base_ref],
+        ["git", "rev-parse", "--verify", resolved_ref],
         cwd=repo_root,
         capture_output=True,
         text=True,
     )
     if ref_check.returncode != 0:
-        return [f"Invalid base_ref {base_ref!r}: {ref_check.stderr.strip()}"]
+        return [f"Invalid base_ref {resolved_ref!r}: {ref_check.stderr.strip()}"]
 
     diff_proc = subprocess.run(
-        ["git", "diff", "--name-only", base_ref],
+        ["git", "diff", "--name-only", resolved_ref],
         cwd=repo_root,
         capture_output=True,
         text=True,
@@ -749,7 +1008,7 @@ def verify_diff(
     )
 
     old_tasks_proc = subprocess.run(
-        ["git", "show", f"{base_ref}:.agents/current/TASKS.yaml"],
+        ["git", "show", f"{resolved_ref}:.agents/current/TASKS.yaml"],
         cwd=repo_root,
         capture_output=True,
         text=True,
@@ -766,6 +1025,7 @@ def verify_diff(
     new_tasks = {t["id"]: t for t in new_parsed.get("tasks", [])}
 
     protected_docs = list(cfg["protected_docs"])
+    doc_only_globs = list(cfg.get("doc_only_globs", DEFAULT_CONFIG["protocol"]["doc_only_globs"]))
     state_prefix = str(cfg["state_files_prefix"])
 
     # Cross-Goal rollover guard: allow Goal replacement ONLY when previous Goal is 100% DONE/DEFERRED.
@@ -792,7 +1052,7 @@ def verify_diff(
         and (f in protected_docs or not f.startswith(state_prefix))
     ]
     has_code_or_protected_change = bool(protected_touched) or any(
-        not _is_doc_only_path(f, protected_docs) for f in non_state_changes
+        not _is_doc_only_path(f, protected_docs, doc_only_globs) for f in non_state_changes
     )
 
     if not skip_same_goal_rules:
@@ -835,7 +1095,7 @@ def verify_diff(
                         f"fail_count>={req_fail} and review_rounds>={req_rev} from replaced/deferred task"
                     )
 
-    # Rule 3: Optional strict write_scope check (always anchored to committed `old_tasks`!)
+    # Rule 3: Strict write_scope check (always anchored to committed `old_tasks`!)
     if strict_scope and task_id and task_id in old_tasks:
         scope = old_tasks[task_id].get("write_scope") or []
         if scope:
@@ -844,9 +1104,30 @@ def verify_diff(
                     errors.append(
                         f"write_scope violation on {task_id}: modified {f!r} outside {scope}"
                     )
+        else:
+            # Even when write_scope is omitted, strict_scope still protects GOAL.md and protocol scripts.
+            for f in changed_files:
+                if f in protected_docs or f.startswith(".agents/scripts/"):
+                    errors.append(
+                        f"write_scope violation on {task_id}: modified protected path {f!r} without explicit write_scope"
+                    )
 
     return errors
 
+
+def _is_local_loop_running(repo_root: Path) -> bool:
+    """Check repo-local PID file written by forge-loop.sh (avoids cross-repo pgrep collisions)."""
+    pid_file = repo_root / ".tmp/forge-loop.pid"
+    if not pid_file.is_file():
+        return False
+    try:
+        pid = int(pid_file.read_text(encoding="utf-8").strip())
+        if pid <= 0:
+            return False
+        os.kill(pid, 0)
+        return True
+    except (ValueError, OSError):
+        return False
 
 
 def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int:
@@ -860,12 +1141,7 @@ def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int
         st = str(t.get("status", "UNKNOWN"))
         counts[st] = counts.get(st, 0) + 1
     nxt = compute_next(repo_root, capabilities=capabilities)
-    loop_running = False
-    try:
-        ps = subprocess.run(["pgrep", "-f", "forge-loop.sh"], capture_output=True, text=True, check=False)
-        loop_running = ps.returncode == 0 and bool(ps.stdout.strip())
-    except OSError:
-        loop_running = False
+    loop_running = _is_local_loop_running(repo_root)
 
     payload = {
         "branch": {
@@ -940,9 +1216,14 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Also reject legacy v6.2 task_id='acquiring' placeholder",
     )
+    p_check.add_argument(
+        "--strict-soft-caps",
+        action="store_true",
+        help="Also treat empirical soft caps (DECISIONS.md lines, review_rounds threshold) as errors",
+    )
 
     p_vdiff = sub.add_parser("verify-diff", help="Blocking transition & write_scope audit")
-    p_vdiff.add_argument("--base-ref", default="HEAD~1", help="Git ref to diff against")
+    p_vdiff.add_argument("--base-ref", default="HEAD~1", help="Git ref to diff against (or 'auto' to use lock.json base_sha)")
     p_vdiff.add_argument("--task-id", default=None, help="Task ID for write_scope verification")
     p_vdiff.add_argument("--strict-scope", action="store_true", help="Fail on write_scope escape")
 
@@ -983,13 +1264,17 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     if args.cmd == "check":
-        errs = check_invariants(repo_root, strict_lock=args.strict_lock)
+        errs = check_invariants(
+            repo_root,
+            strict_lock=args.strict_lock,
+            strict_soft_caps=args.strict_soft_caps,
+        )
         if errs:
             print("[proto] FAIL: Protocol state invariant violations:")
             for e in errs:
                 print(f"  - {e}")
             return 1
-        print("[proto] OK: lock.json, TASKS.yaml, DECISIONS.md, and PROGRESS.jsonl invariants valid.")
+        print("[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.")
         return 0
 
     if args.cmd == "verify-diff":

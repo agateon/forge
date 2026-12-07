@@ -23,6 +23,7 @@
     "standard_entrypoints": [
       "README.md",
       "AGENTS.md",
+      "CLAUDE.md",
       ".agents/PROTOCOL.md",
       ".agents/PLAYBOOK.md",
       ".agents/skills/autodev-protocol/SKILL.md"
