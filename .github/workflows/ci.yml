@@ -88,6 +88,8 @@ jobs:
           fi
       - name: Repo hygiene & docs link check
         run: python3 .agents/scripts/hygiene_check.py
+      - name: Version & changelog check
+        run: python3 scripts/bump_version.py check
       - name: Test the exact claim base
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/claim/')
         run: git checkout --detach HEAD^

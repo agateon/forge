@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  verify-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pytest
+        run: pip install --no-cache-dir --disable-pip-version-check -q pytest
+      - name: Verify tag matches VERSION and CHANGELOG.md
+        run: python3 scripts/bump_version.py check --tag "${GITHUB_REF_NAME}"
+      - name: Protocol & hygiene gates
+        run: |
+          python3 .agents/scripts/proto.py check
+          python3 .agents/scripts/hygiene_check.py --strict-contracts
+      - name: Run unit & adoption tests
+        run: pytest -q tests/unit
+      - name: Extract release notes
+        run: python3 scripts/bump_version.py notes "${GITHUB_REF_NAME}" > /tmp/release_notes.md
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; skipping."
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file /tmp/release_notes.md
+          fi

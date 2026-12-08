@@ -220,7 +220,7 @@ tasks:
     (tmp_path / ".agents/current/DECISIONS.md").write_text(
         "\n".join(f"- line {i}" for i in range(90)) + "\n", encoding="utf-8"
     )
-    # Default mode blocks hard invariants, keeps v6.2 'acquiring' compat, and treats soft caps as warnings
+    # Default mode blocks hard invariants, keeps legacy 'acquiring' compat, and treats soft caps as warnings
     errs_compat = "\n".join(proto.check_invariants(tmp_path, strict_lock=False))
     assert "acquiring" not in errs_compat
     assert "cycle" in errs_compat
