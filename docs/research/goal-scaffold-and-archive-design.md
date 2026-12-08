@@ -1,7 +1,7 @@
 # 收敛定稿：Goal 驱动立项、Skill 层 Spec Kit 复用、自主回补闭环与 `proto.py archive`
 
 - **状态**：Final Converged Design（v3）· 进入实施与真实项目验证
-- **基线**：`agateon/forge` `main` @ `1e540ba`（AutoDev Protocol v7.0）
+- **基线**：`agateon/forge` `main` @ `1e540ba`（AutoDev Protocol）
 - **关联文档**：[下一代软件工程方法提案](next-generation-engineering-method.md) · [工程方法设计收口](engineering-method-closure.md) · [交付验收记录](../../.agents/RELEASE-ACCEPTANCE.md)
 
 ---

@@ -1,6 +1,6 @@
 # Forge Research & Design Index
 
-Design proposals, method closures, and empirical evidence behind Agateon Forge (AutoDev Protocol v7.0):
+Design proposals, method closures, and empirical evidence behind Agateon Forge (AutoDev Protocol):
 
 | Document | Scope | Status |
 | :--- | :--- | :--- |

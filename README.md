@@ -50,7 +50,7 @@ Full setup, multi-harness coordination rules, and custom `integration_branch` co
 
 | Path | Purpose |
 | :--- | :--- |
-| `.agents/PROTOCOL.md` | Full AutoDev Protocol v7.0 specification |
+| `.agents/PROTOCOL.md` | Full AutoDev Protocol specification |
 | `.agents/CONNECTOR-ADAPTER.md` | Connector execution adapter (3D) & hosted MCP boundary |
 | `.agents/RELEASE-ACCEPTANCE.md` | Release acceptance baseline & evidence record rules |
 | `.agents/scripts/` | `proto.py`, `hygiene_check.py`, `connector_turn.py`, `init.sh`, `forge-loop.sh` |
