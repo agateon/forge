@@ -1,4 +1,4 @@
-"""Behavior-level tests for AutoDev Protocol v7.0 deterministic FSM and hygiene gates.
+"""Behavior-level tests for AutoDev Protocol deterministic FSM and hygiene gates.
 
 Ensures every blocking guardrail in `.agents/scripts/proto.py` and
 `.agents/scripts/hygiene_check.py` actually fires (anti-empty-guard verification),

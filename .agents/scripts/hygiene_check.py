@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AutoDev Protocol v7.0 — Project-agnostic repository hygiene & contract gate.
+"""AutoDev Protocol — Project-agnostic repository hygiene & contract gate.
 
 Reads project-specific stale patterns, entrypoints, ignore globs, and language-agnostic
 contract test globs/markers from `.agents/config.json` so the gate script contains zero
@@ -393,7 +393,7 @@ def check_oversized_evidence(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="AutoDev repository hygiene gate (v7.0)")
+    parser = argparse.ArgumentParser(description="AutoDev repository hygiene gate")
     parser.add_argument(
         "--repo-root",
         default=str(REPO_ROOT),

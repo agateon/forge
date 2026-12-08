@@ -1,6 +1,6 @@
-# AutoDev Protocol — 分布式多 Agent 自主研发通用协议（v7.0）
+# AutoDev Protocol — 分布式多 Agent 自主研发通用协议
 
-> **核心哲学**：**人类创始人注意力是最稀缺的资产。** 本协议是 **100% 项目无关**的分布式异构多 Agent 自主研发标准（可直接复用于任何软件仓库；所有项目私有规则收敛在 `.agents/config.json` 与 `.agents/PLAYBOOK.md`）。v7.0 吸收 2026 前沿长程 Agent 实证（Executable FSM、Planner/Generator/Evaluator 分离、事前写域解耦、跨会话决策记忆与渐进披露 `SKILL.md`）：**把真正不可违反的硬不变量下沉为阻断级确定性脚本（`proto.py` + `hygiene_check.py`），把经验阈值保留为可配置默认项或非阻断提醒**，用 AAIF `SKILL.md` 做按需渐进披露，让异构集群在零人工打扰下稳健推进大 Goal、按期收口并优雅停机。
+> **核心哲学**：**人类创始人注意力是最稀缺的资产。** 本协议是 **100% 项目无关**的分布式异构多 Agent 自主研发标准（可直接复用于任何软件仓库；所有项目私有规则收敛在 `.agents/config.json` 与 `.agents/PLAYBOOK.md`）。本协议吸收 2026 前沿长程 Agent 实证（Executable FSM、Planner/Generator/Evaluator 分离、事前写域解耦、跨会话决策记忆与渐进披露 `SKILL.md`）：**把真正不可违反的硬不变量下沉为阻断级确定性脚本（`proto.py` + `hygiene_check.py`），把经验阈值保留为可配置默认项或非阻断提醒**，用 AAIF `SKILL.md` 做按需渐进披露，让异构集群在零人工打扰下稳健推进大 Goal、按期收口并优雅停机。
 
 ---
 
@@ -32,7 +32,7 @@
 <项目根目录>/
 ├── AGENTS.md                        # 极简入口索引
 └── .agents/
-    ├── PROTOCOL.md                  # 【通用协议】设计总规范（本文件，v7.0，零项目硬编码）
+    ├── PROTOCOL.md                  # 【通用协议】设计总规范（本文件，零项目硬编码）
     ├── config.json                  # 【项目私有配置】唯一项目信息单源（分支名、陈旧词表、门禁阈值与契约规则）
     ├── PLAYBOOK.md                  # 【项目私有手册】建议 <= 200 行（技术栈、构建/测试命令、项目红线与避坑）
     ├── scripts/                     # 【可执行状态机与门禁 — 零第三方依赖 Python 3.11+ & POSIX sh】
@@ -156,12 +156,12 @@ T999 须为 `DONE`，其余任务为 `DONE` 或经授权 `DEFERRED`，且 `proto
 
 ## 附录：零冗余可组合提示词模板
 
-> **向后兼容说明**：v7.0 不改动 `lock.json` Schema v2 与单锁 CAS 机制；所有新增确定性守卫收敛在 `.agents/scripts/proto.py`、`hygiene_check.py` 与 `.agents/config.json` 中。**已按 v6.2 / v6.3 / v6.4 模板 B 创建的定时槽位无需重建即可直接兼容运行**；新建槽位时使用下方 v7.0 模板。
+> **向后兼容说明**：当前协议不改动 `lock.json` Schema v2 与单锁 CAS 机制；所有新增确定性守卫收敛在 `.agents/scripts/proto.py`、`hygiene_check.py` 与 `.agents/config.json` 中。**已按历史模板 B 创建的定时槽位无需重建即可直接兼容运行**；新建槽位时使用下方模板。
 
 ### 模板 A：项目初始化 / 新一期 Goal 启动（一次性执行）
 
 ```text
-你是本项目的「分布式多 Agent 协作基础设施架构师」。本次不写业务功能代码，请参照 `.agents/PROTOCOL.md`（v7.0）并遵守当前运行平台的 `<harness_adapter>` 规范，搭建或重启零打扰自运行体系：
+你是本项目的「分布式多 Agent 协作基础设施架构师」。本次不写业务功能代码，请参照 `.agents/PROTOCOL.md`并遵守当前运行平台的 `<harness_adapter>` 规范，搭建或重启零打扰自运行体系：
 - 仓库地址：<REPO_URL>
 - 默认分支：<DEFAULT_BRANCH，默认 main>
 - 集成分支：<BRANCH，如 dev/auto-dev>
@@ -178,7 +178,7 @@ T999 须为 `DONE`，其余任务为 `DONE` 或经授权 `DEFERRED`，且 `proto
 
 ```xml
 <role>
-作为 <PROJECT_NAME> 项目的自主研发节点，请在每次唤醒时严格遵循 `.agents/skills/autodev-protocol/SKILL.md`、`.agents/PROTOCOL.md`（v7.0）与 `.agents/PLAYBOOK.md`，通过 `.agents/scripts/proto.py` 推进一轮零打扰自主研发。
+作为 <PROJECT_NAME> 项目的自主研发节点，请在每次唤醒时严格遵循 `.agents/skills/autodev-protocol/SKILL.md`、`.agents/PROTOCOL.md`与 `.agents/PLAYBOOK.md`，通过 `.agents/scripts/proto.py` 推进一轮零打扰自主研发。
 </role>
 
 <node_config>
@@ -208,7 +208,7 @@ Adapter 3D 使用 Connector 在同一不可变 SHA 读取锁；后续直接遵�
 
 <execution_loop>
 Adapter 3D 按 CONNECTOR-ADAPTER.md 执行同一工程循环，不能以此模板的 Native Git 命令替代其候选门禁。
-完整细则以 `.agents/skills/autodev-protocol/SKILL.md` 与 `.agents/PROTOCOL.md`（v7.0）为准，按 5 步执行：
+完整细则以 `.agents/skills/autodev-protocol/SKILL.md` 与 `.agents/PROTOCOL.md`为准，按 5 步执行：
 1. 同步与确定性抢锁：同步集成分支后运行 `python3 .agents/scripts/proto.py next --json`；`SKIP`/`SKIP_CAPABILITY`/`BLOCKED_ALL` 直接退出；`RECOVER_RELEASE` 核查释放 PR 与主干 CI；否则运行 `python3 .agents/scripts/proto.py lock --owner <SLOT_ID>` 提交并执行非强推 `git push`（仅 push 返回 0 视为持锁，冲突立刻 SKIP；若退出码为 2 说明接管后剩余任务均已 BLOCKED，提交推送 `TASKS.yaml` 与 `lock.json` 后退出）。
 2. 自举与按需加载：持锁后运行 `./.agents/scripts/init.sh`；仅读 `PLAYBOOK.md`、`.agents/current/{GOAL.md,TASKS.yaml,DECISIONS.md,HANDOFF.md}`、`PROGRESS.jsonl` 末 5 行及目标任务 `context_files`。
 3. 单轮单切片推进：`REVIEW` 模式做独立评审（`review_reject` 退回 `TODO` 且仅打回时 `review_rounds+1`；达轮次阈值绝不自动放行真实验收阻塞，优先自主修复/重切，仅无法自主化解时置 `BLOCKED`）；`IMPLEMENT`/`REWORK` 模式按 BDD/TDD 复用项目原生测试体系绑定契约标记。

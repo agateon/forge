@@ -1,5 +1,5 @@
 #!/bin/sh
-# Forge (AutoDev Protocol v7.0) bootstrap & baseline health check (POSIX sh).
+# Forge (AutoDev Protocol) bootstrap & baseline health check (POSIX sh).
 set -eu
 
 REPO_ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"

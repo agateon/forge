@@ -50,7 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/agateon/forge/main/templates/instal
 
 | 路径 | 用途 |
 | :--- | :--- |
-| `.agents/PROTOCOL.md` | 完整自主研发协议规范（AutoDev Protocol v7.0） |
+| `.agents/PROTOCOL.md` | 完整自主研发协议规范（AutoDev Protocol） |
 | `.agents/CONNECTOR-ADAPTER.md` | Connector 执行适配规范（3D）与托管 MCP 能力边界 |
 | `.agents/RELEASE-ACCEPTANCE.md` | 发布验收基线与证据记录规范 |
 | `.agents/scripts/` | `proto.py`、`hygiene_check.py`、`connector_turn.py`、`init.sh`、`forge-loop.sh` |

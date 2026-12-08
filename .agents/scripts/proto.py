@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AutoDev Protocol v7.0 — Deterministic Finite-State Machine & Guardrail CLI.
+"""AutoDev Protocol — Deterministic Finite-State Machine & Guardrail CLI.
 
 100% project-agnostic, Python 3.11+ stdlib-only (zero third-party dependencies).
 Distinguishes inviolable hard invariants (blocking, exit 1) from configurable
@@ -1007,8 +1007,8 @@ def check_invariants(
                         )
                     else:
                         print(
-                            "[proto] WARN: legacy v6.2 task_id='acquiring' detected; "
-                            "v7.0 slots should pass concrete task_id."
+                            "[proto] WARN: legacy task_id='acquiring' detected; "
+                            "active slots should pass concrete task_id."
                         )
                 if not str(lock.get("owner", "")).strip():
                     errors.append(".agents/lock.json: active locked lease missing owner")
@@ -2399,7 +2399,7 @@ def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="AutoDev Protocol v7.0 deterministic FSM CLI")
+    parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
     parser.add_argument(
         "--repo-root",
         default=str(Path(__file__).resolve().parents[2]),
