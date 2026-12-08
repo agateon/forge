@@ -21,6 +21,7 @@ engineering defaults and non-blocking empirical guidance (warnings):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -388,6 +389,14 @@ def check_integration_branch(repo_root: Path) -> tuple[bool, str | None, str]:
     return True, current, expected
 
 
+def _task_readiness(
+    task: dict[str, Any], done_ids: set[str], capabilities: set[str]
+) -> tuple[bool, str]:
+    dependencies_met = all(dep in done_ids for dep in (task.get("depends_on") or []))
+    capability = str(task.get("node_requirement") or "").strip()
+    return dependencies_met, capability if capability and capability not in capabilities else ""
+
+
 def compute_next(
     repo_root: Path,
     *,
@@ -462,6 +471,9 @@ def compute_next(
 
     remaining = [t for t in tasks if t.get("status") not in {"DONE", "DEFERRED"}]
     if not remaining:
+        release_errors = _release_task_errors(repo_root, parsed)
+        if release_errors:
+            return {"decision": "BLOCKED_ALL", "reason": release_errors[0], "epoch": epoch}
         return {
             "decision": "READY_TO_RELEASE",
             "reason": "All tasks DONE/DEFERRED",
@@ -469,22 +481,24 @@ def compute_next(
         }
 
     # Priority 1: IN_REVIEW (independent cross-round review)
-    review_candidates = [t for t in tasks if t.get("status") == "IN_REVIEW"]
+    review_candidates: list[dict[str, Any]] = []
     # Priority 2: Crashed IN_PROGRESS or rejected TODO (review_rounds > 0) with deps satisfied
     # Priority 3: Regular TODO with deps satisfied
     ready_todos: list[dict[str, Any]] = []
     capability_blocked: list[dict[str, Any]] = []
     for t in tasks:
-        if t.get("status") not in {"TODO", "IN_PROGRESS"}:
+        if t.get("status") not in CLAIMABLE_TASK_STATUSES:
             continue
-        deps = t.get("depends_on") or []
-        if not all(d in done_ids for d in deps):
+        dependencies_met, missing_capability = _task_readiness(t, done_ids, capabilities)
+        if not dependencies_met:
             continue
-        req = str(t.get("node_requirement") or "").strip()
-        if req and req not in capabilities:
+        if missing_capability:
             capability_blocked.append(t)
             continue
-        ready_todos.append(t)
+        if t.get("status") == "IN_REVIEW":
+            review_candidates.append(t)
+        else:
+            ready_todos.append(t)
 
     ready_todos.sort(
         key=lambda t: (
@@ -714,6 +728,14 @@ def cmd_lock(
                 f"[proto] FAIL: Task {target_id!r} has status {target_status!r} and is not claimable."
             )
             return 1
+        done_ids = {
+            tid for tid, task in task_map.items() if task.get("status") in {"DONE", "DEFERRED"}
+        }
+        dependencies_met, missing_capability = _task_readiness(task_map[target_id], done_ids, capabilities)
+        if not dependencies_met or missing_capability:
+            reason = f"missing capability {missing_capability}" if dependencies_met else "unfinished dependencies"
+            print(f"[proto] FAIL: Task {target_id!r} is not ready: {reason}.")
+            return 1
 
     expire_utc = now_utc + timedelta(minutes=int(cfg["lease_minutes"]))
     lock_payload: dict[str, Any] = {
@@ -772,11 +794,171 @@ def cmd_unlock(repo_root: Path, *, write_commit_msg: Path | None = None) -> int:
     return 0
 
 
+def _release_git(repo_root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(["git", *args], cwd=repo_root, capture_output=True)
+
+
+def _release_record(repo_root: Path, name: str) -> dict[str, Any]:
+    path = repo_root / ".agents/current" / name
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"{name}: missing regular file")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] != 1:
+        raise ValueError(f"{name}: expected a version 1 JSON object")
+    return data
+
+
+def _release_text(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _release_artifact(repo_root: Path, evidence: dict[str, Any]) -> bool:
+    relpath = evidence.get("artifact")
+    digest = evidence.get("sha256")
+    if not isinstance(relpath, str) or not isinstance(digest, str):
+        return False
+    rel = Path(relpath)
+    if rel.is_absolute() or ".." in rel.parts:
+        return False
+    path = repo_root / rel
+    root = repo_root / ".agents/current/evidence"
+    try:
+        if root.resolve() != root or not path.resolve().is_relative_to(root):
+            return False
+        if path.is_symlink() or not path.is_file():
+            return False
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest() == digest
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def _candidate_changes(repo_root: Path, candidate: str) -> list[str]:
+    # Receipt writes and orchestration checkpoints happen after the product commit.
+    metadata = {
+        ".agents/lock.json",
+        ".agents/current/TASKS.yaml",
+        ".agents/current/HANDOFF.md",
+        ".agents/current/PROGRESS.jsonl",
+        ".agents/current/RELEASE.json",
+        ".agents/current/L3-EVIDENCE.md",
+    }
+    changed: set[str] = set()
+    for args in (
+        ("diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", candidate, "--"),
+        ("diff", "--cached", "--no-ext-diff", "--no-renames", "--name-only", "-z", candidate, "--"),
+        ("ls-files", "--others", "--exclude-standard", "-z"),
+    ):
+        result = _release_git(repo_root, *args)
+        if result.returncode:
+            raise ValueError("candidate comparison failed")
+        changed.update(os.fsdecode(path) for path in result.stdout.split(b"\0") if path)
+    return sorted(
+        path for path in changed
+        if path not in metadata and not path.startswith(".agents/current/evidence/")
+    )
+
+
+def check_release(repo_root: Path, goal_id: str) -> list[str]:
+    """Check recorded release eligibility for a product candidate and its Goal."""
+    try:
+        baseline = _release_record(repo_root, "ACCEPTANCE.json")
+        receipt = _release_record(repo_root, "RELEASE.json")
+        if baseline.get("goal_id") != goal_id or receipt.get("goal_id") != goal_id or not goal_id:
+            return ["release: acceptance baseline and receipt must match the current goal_id"]
+        candidate = receipt.get("candidate")
+        if not isinstance(candidate, str) or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", candidate):
+            return ["release: candidate must be a full Git commit ID"]
+        resolved = _release_git(repo_root, "cat-file", "-t", candidate)
+        if resolved.returncode or resolved.stdout.strip() != b"commit":
+            return ["release: candidate commit unavailable"]
+        drift = _candidate_changes(repo_root, candidate)
+        if drift:
+            return [f"release: candidate differs from current product or baseline: {', '.join(drift)}"]
+        # Read the anchored requirements; the comparison already checks index and worktree.
+        goal = (repo_root / ".agents/current/GOAL.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeError, ValueError, RuntimeError) as exc:
+        return [f"release: {exc}"]
+
+    clauses = set(re.findall(r"\b(G\d+-C\d+)\b", goal))
+    obligations = baseline.get("obligations")
+    results = receipt.get("results")
+    if not clauses or not isinstance(obligations, dict) or not clauses <= obligations.keys():
+        return ["release: the baseline must cover every numbered Goal clause"]
+    if not isinstance(results, dict):
+        return ["release: results must be an object keyed by obligation ID"]
+
+    errors: list[str] = []
+    applicable: set[str] = set()
+    has_target = False
+    for obligation_id, obligation in obligations.items():
+        prefix = f"release: {obligation_id}"
+        if not isinstance(obligation, dict) or not _release_text(obligation.get("criterion")):
+            errors.append(f"{prefix}: missing criterion")
+            continue
+        applicability = obligation.get("applicability")
+        if "independent" in obligation and type(obligation["independent"]) is not bool:
+            errors.append(f"{prefix}: independent must be a boolean")
+            continue
+        if applicability == "NOT_APPLICABLE":
+            if not all(_release_text(obligation.get(key)) for key in ("reason", "authority_ref")):
+                errors.append(f"{prefix}: non-applicability requires a reason and authority reference")
+            continue
+        if applicability != "REQUIRED" or obligation.get("environment") not in ("TARGET", "CONTROLLED"):
+            errors.append(f"{prefix}: invalid applicability or required environment")
+            continue
+        applicable.add(obligation_id)
+        has_target |= obligation["environment"] == "TARGET"
+        result = results.get(obligation_id)
+        if not isinstance(result, dict):
+            errors.append(f"{prefix}: missing result")
+            continue
+        if result.get("execution") != "OBSERVED" or result.get("verdict") != "PASS":
+            errors.append(f"{prefix}: needs OBSERVED/PASS; got {result.get('execution')!r}/{result.get('verdict')!r}")
+            continue
+        if result.get("environment") != obligation["environment"]:
+            errors.append(f"{prefix}: evidence environment does not match the baseline")
+            continue
+        if not all(_release_text(result.get(key)) for key in ("entrypoint", "observation", "verifier")):
+            errors.append(f"{prefix}: missing entrypoint, observation or verifier")
+            continue
+        if obligation.get("independent") is True:
+            producer = result.get("producer")
+            if not _release_text(producer) or producer.strip() == result["verifier"].strip():
+                errors.append(f"{prefix}: independent verification requires distinct producer and verifier")
+                continue
+        if not _release_artifact(repo_root, result):
+            errors.append(f"{prefix}: missing, out-of-scope or changed evidence artifact")
+    if not has_target:
+        errors.append("release: the baseline requires at least one applicable TARGET obligation")
+    unexpected = sorted(results.keys() - applicable)
+    if unexpected:
+        errors.append(f"release: results for unknown or inapplicable obligations: {', '.join(unexpected)}")
+    return errors
+
+
+def _release_task_errors(
+    repo_root: Path, parsed: dict[str, Any], *, require: bool = False
+) -> list[str]:
+    gate = next((task for task in parsed.get("tasks", []) if task.get("id") == "T999"), None)
+    if gate is None:
+        if require or (repo_root / ".agents/current/ACCEPTANCE.json").exists():
+            return ["release: current Goal requires a T999 task"]
+        return []
+    status = gate.get("status")
+    if status == "DEFERRED" or (require and status != "DONE"):
+        return ["release: T999 must be DONE with valid target-environment evidence"]
+    if status == "DONE":
+        return check_release(repo_root, str(parsed.get("goal_id", "")))
+    return []
+
+
 def check_invariants(
     repo_root: Path,
     *,
     strict_lock: bool = False,
     strict_soft_caps: bool = False,
+    require_release: bool = False,
 ) -> list[str]:
     """Blocking invariant checks across lock.json, TASKS.yaml, and PROGRESS.jsonl.
 
@@ -793,6 +975,7 @@ def check_invariants(
     if tasks_path.is_file() and not lock_path.is_file():
         errors.append(".agents/lock.json: missing while .agents/current/TASKS.yaml exists")
 
+    lock: dict[str, Any] = {}
     if lock_path.is_file():
         try:
             lock = json.loads(lock_path.read_text(encoding="utf-8"))
@@ -833,6 +1016,13 @@ def check_invariants(
     if tasks_path.is_file():
         parsed = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
         tasks: list[dict[str, Any]] = parsed.get("tasks", [])
+        has_release_task = any(task.get("id") == "T999" for task in tasks)
+        releasing = has_release_task and lock.get("status") in {"releasing", "completed"}
+        errors.extend(_release_task_errors(repo_root, parsed, require=require_release or releasing))
+        if (require_release or releasing) and any(
+            task.get("status") not in {"DONE", "DEFERRED"} for task in tasks
+        ):
+            errors.append("release: current Goal still has unfinished tasks")
         if not tasks:
             errors.append(".agents/current/TASKS.yaml: contains no tasks")
         seen_ids: set[str] = set()
@@ -903,6 +1093,9 @@ def check_invariants(
                 )
                 break
 
+    elif require_release or lock.get("status") in {"releasing", "completed"}:
+        errors.append("release: missing TASKS.yaml")
+
     # 3. DECISIONS.md soft line cap (advisory by default so doc length never blocks valid delivery)
     decisions_path = repo_root / ".agents/current/DECISIONS.md"
     if decisions_path.is_file():
@@ -968,12 +1161,137 @@ def _resolve_base_ref(repo_root: Path, base_ref: str) -> str:
     return "HEAD"
 
 
+def _goal_clauses(goal: str) -> dict[str, str]:
+    """Read numbered clauses as Markdown list entries, including continuation lines."""
+    clauses: dict[str, str] = {}
+    # Match each numbered list entry without consuming unrelated list items.
+    entries = re.split(r"(?m)^(?=[ \t]*[-*#]+[ \t]+)", goal)
+    for entry in entries:
+        first = entry.split("\n", 1)[0]
+        if not re.match(r"^[ \t]*[-*][ \t]+", first):
+            continue
+        clause = re.search(r"\bG\d+-C\d+\b", first)
+        if clause:
+            clauses[clause[0]] = " ".join(entry.split())
+    return clauses
+
+
+def _progress_entries(text: str) -> list[dict[str, Any]]:
+    entries = []
+    for raw in text.splitlines():
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(entry, dict):
+            entries.append(entry)
+    return entries
+
+
+def _baseline_transition(
+    old_baseline: str,
+    new_baseline: str,
+    old_goal: str,
+    new_goal: str,
+    old_tasks: dict[str, Any],
+    new_tasks: dict[str, Any],
+) -> tuple[list[str], str | None]:
+    path = ".agents/current/ACCEPTANCE.json"
+    if old_baseline == new_baseline and _goal_clauses(old_goal) == _goal_clauses(new_goal):
+        return [], None
+    if old_baseline and not new_baseline:
+        return ["baseline: cannot remove the active acceptance baseline"], None
+    if not new_baseline:
+        if "T999" in old_tasks and _goal_clauses(old_goal) != _goal_clauses(new_goal):
+            return ["baseline: revise the numbered Goal and its acceptance baseline in the same reviewed change"], None
+        return [], None
+    try:
+        old = json.loads(old_baseline)["obligations"] if old_baseline else {}
+        new = json.loads(new_baseline)["obligations"]
+        if not isinstance(old, dict) or not isinstance(new, dict):
+            raise ValueError("obligations must be objects")
+    except (TypeError, KeyError, ValueError) as exc:
+        return [f"baseline: {exc}"], None
+
+    errors = []
+    old_clauses, new_clauses = _goal_clauses(old_goal), _goal_clauses(new_goal)
+    authority = {
+        match.strip()
+        for match in re.findall(r"(?m)^- Acceptance authorization: (.+)$", new_goal)
+    }
+    semantic = ("criterion", "environment", "applicability", "independent", "refines")
+    affected = set(old) | set(new) | set(old_clauses) | set(new_clauses)
+    for key in sorted(affected):
+        previous, proposed = old.get(key, {}), new.get(key, {})
+        if not isinstance(previous, dict) or not isinstance(proposed, dict):
+            errors.append(f"baseline: {key} must be an obligation object")
+            continue
+        if not old_baseline and not old_goal:
+            continue
+        new_source = proposed.get("refines", key)
+        old_source = previous.get("refines", key) if key in old else new_source
+        if not isinstance(old_source, str) or not isinstance(new_source, str):
+            errors.append(f"baseline: {key} has an invalid refines reference")
+            continue
+        source_changed = old_clauses.get(old_source) != new_clauses.get(new_source)
+        if not old_baseline and key in old_clauses and key in new:
+            if proposed.get("environment") == "CONTROLLED" and "[CONTROLLED]" not in new_clauses.get(key, ""):
+                errors.append(f"baseline: initial CONTROLLED environment for {key} must be explicit in the Goal")
+            if proposed.get("applicability") == "NOT_APPLICABLE" and "[NOT_APPLICABLE]" not in new_clauses.get(key, ""):
+                errors.append(f"baseline: initial non-applicability for {key} must be explicit in the Goal")
+        if not old_baseline and key in old_clauses and key not in new:
+            errors.append(f"baseline: initial baseline must cover {key}")
+            continue
+        if old_baseline and not source_changed and key in old_clauses and key not in new:
+            errors.append(f"baseline: cannot remove {key} while its Goal clause remains")
+            continue
+
+        if key in new and key not in new_clauses and new_source not in new_clauses:
+            errors.append(f"baseline: {key} must reference a numbered Goal clause")
+        added_refinement = key not in old and key not in new_clauses and new_source in new_clauses
+        if added_refinement and proposed.get("applicability") != "REQUIRED":
+            errors.append(f"baseline: refinement {key} must add a required check")
+        changed = key in old and (
+            key not in new or any(previous.get(field) != proposed.get(field) for field in semantic)
+            or (previous.get("reason"), previous.get("authority_ref"))
+            != (proposed.get("reason"), proposed.get("authority_ref"))
+        )
+        needs_authority = source_changed or changed or (
+            not added_refinement and key in new and proposed.get("applicability") == "NOT_APPLICABLE"
+            and key not in old
+        )
+        if needs_authority:
+            # A removed obligation has no record left to carry the reference.
+            ref = proposed.get("authority_ref") if key in new else next(iter(authority), None)
+            if not _release_text(ref) or ref not in authority or ((key in old or key in old_clauses) and not source_changed):
+                errors.append(f"baseline: changing product obligation {key} requires a revised Goal clause and matching authorization")
+
+    reviewers = []
+    for tid, task in old_tasks.items():
+        scope = task.get("write_scope") or []
+        needed = [path]
+        if old_goal != new_goal:
+            needed.append(".agents/current/GOAL.md")
+        if (
+            task.get("status") in {"TODO", "IN_PROGRESS"}
+            and new_tasks.get(tid, {}).get("status") == "IN_REVIEW"
+            and all(any(_matches_glob(item, entry) for entry in scope) for item in needed)
+        ):
+            reviewers.append(tid)
+    if len(reviewers) != 1:
+        errors.append("baseline: use one pre-scoped task and submit the change as IN_REVIEW")
+        return errors, None
+    return errors, reviewers[0]
+
+
 def verify_diff(
     repo_root: Path,
     *,
     base_ref: str,
     task_id: str | None = None,
     strict_scope: bool = False,
+    target_ref: str | None = None,
+    baseline_proposals: dict[str, str] | None = None,
 ) -> list[str]:
     """Blocking transition audit comparing current working tree/HEAD against `base_ref`."""
     cfg = load_config(repo_root)["protocol"]
@@ -990,54 +1308,58 @@ def verify_diff(
         return [f"Invalid base_ref {resolved_ref!r}: {ref_check.stderr.strip()}"]
 
     diff_proc = subprocess.run(
-        ["git", "diff", "--name-only", resolved_ref],
+        ["git", "diff", "--name-only", "--no-renames", resolved_ref, *([target_ref] if target_ref else []), "--"],
         cwd=repo_root,
         capture_output=True,
         text=True,
         check=True,
     )
-    untracked_proc = subprocess.run(
-        ["git", "ls-files", "--others", "--exclude-standard"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    changed_files = sorted(
-        {
-            f.strip()
-            for f in (diff_proc.stdout.splitlines() + untracked_proc.stdout.splitlines())
-            if f.strip()
-        }
-    )
+    changed_files = set(diff_proc.stdout.splitlines())
+    if target_ref is None:
+        untracked = _release_git(repo_root, "ls-files", "--others", "--exclude-standard")
+        if untracked.returncode:
+            return ["Unable to list untracked files for transition audit"]
+        changed_files.update(os.fsdecode(untracked.stdout).splitlines())
+    changed_files = sorted(changed_files)
 
-    old_tasks_proc = subprocess.run(
-        ["git", "show", f"{resolved_ref}:.agents/current/TASKS.yaml"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-    )
-    new_tasks_path = repo_root / ".agents/current/TASKS.yaml"
-    if old_tasks_proc.returncode != 0 or not new_tasks_path.is_file():
+    def read_file(path: str, ref: str | None) -> str:
+        if ref is None:
+            file = repo_root / path
+            return file.read_text(encoding="utf-8") if file.is_file() else ""
+        result = _release_git(repo_root, "show", f"{ref}:{path}")
+        return result.stdout.decode("utf-8") if result.returncode == 0 else ""
+
+    current = ".agents/current/"
+    old_task_text = read_file(current + "TASKS.yaml", resolved_ref)
+    new_task_text = read_file(current + "TASKS.yaml", target_ref)
+    if not old_task_text or not new_task_text:
+        if old_task_text and read_file(current + "ACCEPTANCE.json", resolved_ref):
+            return ["baseline: cannot remove the active Goal and its task ledger"]
         return errors
 
-    old_parsed = parse_tasks_yaml(old_tasks_proc.stdout)
-    new_parsed = parse_tasks_yaml(new_tasks_path.read_text(encoding="utf-8"))
+    old_parsed = parse_tasks_yaml(old_task_text)
+    new_parsed = parse_tasks_yaml(new_task_text)
     old_goal_id = str(old_parsed.get("goal_id", "")).strip()
     new_goal_id = str(new_parsed.get("goal_id", "")).strip()
     old_tasks = {t["id"]: t for t in old_parsed.get("tasks", [])}
     new_tasks = {t["id"]: t for t in new_parsed.get("tasks", [])}
 
-    protected_docs = list(cfg["protected_docs"])
+    protected_docs = [*cfg["protected_docs"], ".agents/current/ACCEPTANCE.json"]
     doc_only_globs = list(cfg.get("doc_only_globs", DEFAULT_CONFIG["protocol"]["doc_only_globs"]))
     state_prefix = str(cfg["state_files_prefix"])
+
+    if "T999" in old_tasks and "T999" not in new_tasks and old_goal_id == new_goal_id:
+        errors.append("release: cannot remove T999 from the current Goal")
+    if target_ref is None:
+        errors.extend(_release_task_errors(repo_root, new_parsed))
 
     # Cross-Goal rollover guard: allow Goal replacement ONLY when previous Goal is 100% DONE/DEFERRED.
     is_cross_goal = bool(old_goal_id and new_goal_id and old_goal_id != new_goal_id)
     skip_same_goal_rules = False
     if is_cross_goal:
         unfinished_old = sorted(
-            tid for tid, t in old_tasks.items() if t.get("status") not in {"DONE", "DEFERRED"}
+            tid for tid, t in old_tasks.items()
+            if t.get("status") not in {"DONE", "DEFERRED"} or (tid == "T999" and t.get("status") != "DONE")
         )
         if not unfinished_old:
             skip_same_goal_rules = True
@@ -1046,6 +1368,48 @@ def verify_diff(
                 f"Goal transition violation: cannot change goal_id {old_goal_id!r} -> {new_goal_id!r} "
                 f"while previous Goal still has unfinished tasks: {unfinished_old}"
             )
+
+    if not is_cross_goal:
+        old_baseline = read_file(current + "ACCEPTANCE.json", resolved_ref)
+        new_baseline = read_file(current + "ACCEPTANCE.json", target_ref)
+        baseline_errors, proposal = _baseline_transition(
+            old_baseline, new_baseline,
+            read_file(current + "GOAL.md", resolved_ref), read_file(current + "GOAL.md", target_ref),
+            old_tasks, new_tasks,
+        )
+        errors.extend(baseline_errors)
+        if target_ref and baseline_proposals is not None:
+            old_progress = read_file(current + "PROGRESS.jsonl", resolved_ref)
+            new_progress = read_file(current + "PROGRESS.jsonl", target_ref)
+            if baseline_proposals and not new_progress.startswith(old_progress):
+                errors.append("baseline: preserve the progress history of pending reviews")
+            entries = _progress_entries(new_progress[len(old_progress):]) if new_progress.startswith(old_progress) else []
+            for tid, author in list(baseline_proposals.items()):
+                status = new_tasks.get(tid, {}).get("status")
+                if status in {None, "DEFERRED"}:
+                    errors.append(f"baseline: pending review task {tid} cannot be removed or deferred")
+                if status == "DONE":
+                    reviewed = any(
+                        entry.get("task_id") == tid and entry.get("action") == "review_pass"
+                        and _release_text(entry.get("node")) and entry["node"].strip() != author
+                        for entry in entries
+                    )
+                    if old_tasks[tid].get("status") != "IN_REVIEW" or not reviewed:
+                        errors.append(f"baseline: {tid} requires an independent review_pass")
+                    else:
+                        del baseline_proposals[tid]
+            if proposal:
+                authors = {
+                    entry["node"].strip() for entry in entries
+                    if entry.get("task_id") == proposal and entry.get("action") in {"implement", "review_fix"}
+                    and _release_text(entry.get("node"))
+                }
+                if len(authors) != 1:
+                    errors.append(f"baseline: {proposal} requires the implementing node in PROGRESS.jsonl")
+                else:
+                    baseline_proposals[proposal] = authors.pop()
+    elif baseline_proposals:
+        errors.append("baseline: cannot roll over a Goal with pending baseline review")
 
     # Protected docs MUST be checked BEFORE excluding state_prefix!
     protected_touched = [f for f in changed_files if _is_protected_doc(f, protected_docs)]
@@ -1116,6 +1480,58 @@ def verify_diff(
                         f"write_scope violation on {task_id}: modified protected path {f!r} without explicit write_scope"
                     )
 
+    return errors
+
+
+def verify_history(
+    repo_root: Path, base_ref: str, head_ref: str, *, require_reviewed_baseline: bool = True
+) -> list[str]:
+    """Validate each landed turn in the proposed history instead of its aggregate diff."""
+    base = _release_git(repo_root, "rev-parse", "--verify", "--end-of-options", f"{base_ref}^{{commit}}")
+    head = _release_git(repo_root, "rev-parse", "--verify", "--end-of-options", f"{head_ref}^{{commit}}")
+    if base.returncode or head.returncode:
+        return ["history: base and head must identify commits"]
+    base_sha, head_sha = base.stdout.decode().strip(), head.stdout.decode().strip()
+    history = _release_git(repo_root, "rev-list", "--topo-order", "--reverse", "--parents", f"{base_sha}..{head_sha}")
+    if history.returncode:
+        return ["history: unable to enumerate proposed commits"]
+    errors: list[str] = []
+    baseline_proposals: dict[str, str] = {}
+    for line in history.stdout.decode().splitlines():
+        commit, *parents = line.split()
+        if len(parents) > 1:
+            # Parents have already been audited. A merge may carry one parent's
+            # Goal and progress intact. Any fresh state edit belongs in its own turn.
+            protected = [
+                ".agents/current/TASKS.yaml", ".agents/current/GOAL.md",
+                ".agents/current/ACCEPTANCE.json", ".agents/current/PROGRESS.jsonl",
+            ]
+            carried = any(
+                _release_git(repo_root, "diff", "--quiet", parent, commit, "--", *protected).returncode == 0
+                for parent in parents
+            )
+            common = _release_git(repo_root, "merge-base", "--octopus", *parents)
+            changed_parents = [
+                parent for parent in parents
+                if common.returncode == 0 and _release_git(
+                    repo_root, "diff", "--quiet", common.stdout.decode().strip(), parent, "--", *protected,
+                ).returncode != 0
+            ]
+            if not carried or common.returncode or (
+                len(changed_parents) > 1 and any(
+                    _release_git(repo_root, "diff", "--quiet", parent, commit, "--", *protected).returncode != 0
+                    for parent in changed_parents
+                )
+            ):
+                errors.append(f"{commit[:12]}: history: resolve divergent Goal state in a separate audited turn")
+            continue
+        if parents:
+            problems = verify_diff(
+                repo_root, base_ref=parents[0], target_ref=commit, baseline_proposals=baseline_proposals,
+            )
+            errors.extend(f"{commit[:12]}: {problem}" for problem in problems)
+    if baseline_proposals and require_reviewed_baseline:
+        errors.append(f"baseline: missing independent review for {', '.join(sorted(baseline_proposals))}")
     return errors
 
 
@@ -1226,10 +1642,17 @@ def main(argv: list[str] | None = None) -> int:
         help="Also treat empirical soft caps (DECISIONS.md lines, review_rounds threshold) as errors",
     )
 
+    p_check.add_argument("--require-release", action="store_true", help="Require valid T999 closure")
+
     p_vdiff = sub.add_parser("verify-diff", help="Blocking transition & write_scope audit")
     p_vdiff.add_argument("--base-ref", default="HEAD~1", help="Git ref to diff against (or 'auto' to use lock.json base_sha)")
     p_vdiff.add_argument("--task-id", default=None, help="Task ID for write_scope verification")
     p_vdiff.add_argument("--strict-scope", action="store_true", help="Fail on write_scope escape")
+
+    p_history = sub.add_parser("verify-history", help="Audit the separate turns of a proposed merge")
+    p_history.add_argument("--base-ref", required=True)
+    p_history.add_argument("--head-ref", default="HEAD")
+    p_history.add_argument("--allow-pending-review", action="store_true")
 
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
@@ -1272,6 +1695,7 @@ def main(argv: list[str] | None = None) -> int:
             repo_root,
             strict_lock=args.strict_lock,
             strict_soft_caps=args.strict_soft_caps,
+            require_release=args.require_release,
         )
         if errs:
             print("[proto] FAIL: Protocol state invariant violations:")
@@ -1280,6 +1704,17 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print("[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.")
         return 0
+
+    if args.cmd == "verify-history":
+        problems = verify_history(
+            repo_root, args.base_ref, args.head_ref,
+            require_reviewed_baseline=not args.allow_pending_review,
+        )
+        for problem in problems:
+            print(f"[proto] FAIL: {problem}")
+        if not problems:
+            print("[proto] OK: Proposed history passed its turn-level guardrails.")
+        return int(bool(problems))
 
     if args.cmd == "verify-diff":
         errs = verify_diff(

@@ -38,6 +38,10 @@ curl -fsSL https://raw.githubusercontent.com/agateon/forge/main/templates/instal
 
 完整接入步骤、自定义集成分支与多端混用规范请见：[docs/ADOPTION-GUIDE.md](docs/ADOPTION-GUIDE.md)。
 
+## 工程方法研究
+
+[Forge 下一代软件工程方法与架构提案](docs/research/next-generation-engineering-method.md)
+
 ## 仓库结构
 
 | 路径 | 用途 |

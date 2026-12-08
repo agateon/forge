@@ -21,9 +21,17 @@ on:
       - ".agents/lock.json"
       - ".agents/archive/**"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      candidate_sha:
+        required: true
+        type: string
+    outputs:
+      required_checks:
+        value: ${{ jobs.protocol-gate.result == 'success' && jobs.project-tests.result == 'success' }}
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ inputs.candidate_sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -36,16 +44,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          ref: ${{ inputs.candidate_sha || github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - name: Forge protocol state-machine check
         run: python3 .agents/scripts/proto.py check
-      - name: Forge transition guardrail check
+      - name: Verify landed turns or proposed history
+        env:
+          CANDIDATE: ${{ inputs.candidate_sha }}
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
-            python3 .agents/scripts/proto.py verify-diff --base-ref HEAD~1
+          if [ -n "$CANDIDATE" ] || { [ "$EVENT" = pull_request ] && [ "$BASE_REF" = "$DEFAULT_BRANCH" ]; }; then
+            if [ -n "$CANDIDATE" ]; then
+              test "$(git rev-parse HEAD)" = "$CANDIDATE"
+            fi
+            git diff --quiet HEAD^2 HEAD -- .agents/current/TASKS.yaml .agents/current/GOAL.md \
+              .agents/current/ACCEPTANCE.json .agents/current/PROGRESS.jsonl
+            python3 .agents/scripts/proto.py verify-history --base-ref HEAD^1 --head-ref HEAD^2
+            python3 .agents/scripts/proto.py check --require-release
+          elif [ "$EVENT" = pull_request ]; then
+            python3 .agents/scripts/proto.py verify-history --base-ref HEAD^1 --head-ref HEAD^2 --allow-pending-review
+          elif [ "$EVENT" = push ] && git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
+            if git rev-parse --verify "$BEFORE^{commit}" >/dev/null 2>&1; then
+              if [ "$(git rev-parse HEAD^1)" = "$BEFORE" ] && ! git rev-parse --verify HEAD^2 >/dev/null 2>&1; then
+                python3 .agents/scripts/proto.py verify-diff --base-ref "$BEFORE"
+              else
+                python3 .agents/scripts/proto.py verify-history --base-ref "$BEFORE" --allow-pending-review
+              fi
+            elif ! git rev-parse --verify HEAD^2 >/dev/null 2>&1; then
+              python3 .agents/scripts/proto.py verify-diff --base-ref HEAD^1
+            fi
           fi
       - name: Repo hygiene & docs link check
         run: python3 .agents/scripts/hygiene_check.py
@@ -58,6 +91,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate_sha || github.sha }}
       - name: Run project build & test suite
         run: |
           echo "ERROR: Configure your real project build/test command in .github/workflows/ci.yml (project-tests job) before enabling auto-merge." >&2

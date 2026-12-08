@@ -59,3 +59,7 @@ python3 .agents/scripts/hygiene_check.py
 **Multi-Harness Rules**:
 - Only nodes with persistent `git push` access executing `proto.py next` → `proto.py lock` → `git push` → work → `proto.py unlock` may push to `integration_branch`.
 - `forge-loop.sh` spawns a **fresh isolated process** per task slice so `IMPLEMENT` and `IN_REVIEW` never share the same context window.
+
+## Release eligibility
+
+Use the [release acceptance records](../.agents/RELEASE-ACCEPTANCE.md) to define Goal obligations and retain candidate-bound observations for T999. Existing installations that use the optional CI and auto-merge workflows can adopt the updated templates after reviewing project-specific workflow changes.

@@ -72,6 +72,7 @@ fi
 
 # Always sync generic protocol, skill, and scripts
 fetch_or_copy ".agents/PROTOCOL.md" ".agents/PROTOCOL.md" 1
+fetch_or_copy ".agents/RELEASE-ACCEPTANCE.md" ".agents/RELEASE-ACCEPTANCE.md" 1
 fetch_or_copy ".agents/skills/autodev-protocol/SKILL.md" ".agents/skills/autodev-protocol/SKILL.md" 1
 fetch_or_copy ".agents/scripts/proto.py" ".agents/scripts/proto.py" 1
 fetch_or_copy ".agents/scripts/hygiene_check.py" ".agents/scripts/hygiene_check.py" 1
