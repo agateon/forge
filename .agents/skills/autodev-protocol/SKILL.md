@@ -7,6 +7,12 @@ description: Use when the user asks to check Forge progress, advance one round, 
 
 Do **not** memorize or recite `.agents/PROTOCOL.md` from memory. Drive every state transition through `.agents/scripts/proto.py` and load `.agents/PROTOCOL.md` only when resolving an edge case.
 
+## Select transport and driver
+
+Use Native Git when it is available. If the host can use GitHub only through a Connector, load [.agents/CONNECTOR-ADAPTER.md](../../CONNECTOR-ADAPTER.md) and follow Adapter 3D instead of the Native Git commands below. The same FSM and gates execute on exact staging commits in project CI. Without the required adapted CI, do not claim or write the integration branch. Never treat a partial checkout or a fabricated SHA as a candidate.
+
+Scheduled, continuous, and interactive drivers share this loop. In a bounded chat, advance eligible turns while the session is active, then leave a durable handoff; do not promise unattended execution or review your own work.
+
 ## User Intent Routing (Short Commands)
 
 Always sync to `integration_branch` (from `.agents/config.json`) first — **never** read `.agents/` state or claim tasks on `main`:

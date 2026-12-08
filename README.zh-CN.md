@@ -15,12 +15,16 @@
 | **开启自动开发** | `按 Forge 开启自动开发` |
 | **手动推一轮** | `按 Forge 推进一轮` |
 
-## 两种自主运行模式
+## 自主运行驱动与 Git 传输方式
 
 1. **连续自驱模式（无需定时器，本地/长会话首选）**：
    运行 `.agents/scripts/forge-loop.sh --harness codex`（支持 `codex`、`claude`、`opencode`、`dsh` 或自定义 `FORGE_HARNESS_CMD`）。每完成一个任务切片立刻解锁推送，自动拉起**全新独立上下文**接力下一环（天然隔离“实施者”与“独立评审者”），直到整个 Goal 完工或遇阻停机。
 2. **定时无人值守模式（定时器驱动）**：
    适合原生支持定时唤醒的云端沙箱（如 Gemini Task），或通过本机 `crontab` / GitHub Actions `schedule:` 定期唤醒 CLI 执行一轮切片（见 [`.agents/PROTOCOL.md`](.agents/PROTOCOL.md) 模板 B）。
+
+3. **交互接续模式**：在用户启动的有限会话内自主推进可执行任务，结束前保留交接。
+
+Native Git 与 [Connector 适配](.agents/CONNECTOR-ADAPTER.md) 是独立于运行驱动的传输方式，共用同一工程协议。仅 Connector 的节点通过真实 CI 候选及非强制 CAS 参与协作，须先完成项目接入与能力验证。
 
 ## 核心能力
 

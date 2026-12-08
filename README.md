@@ -15,12 +15,16 @@ Branch switching, lock checks, scheduled/loop startup, and gate enforcement are 
 | **Start autonomous dev** | `Start Forge autonomous development` |
 | **Run one round** | `Advance one Forge round` |
 
-## Two Execution Modes
+## Execution Drivers and Git Transports
 
 1. **Continuous Self-Driving Mode** (no cron/timer needed):
    Run `.agents/scripts/forge-loop.sh --harness codex` (supports `codex`, `claude`, `opencode`, `dsh`, or custom `FORGE_HARNESS_CMD`). Each task slice runs in a **fresh isolated session** so implementation and `IN_REVIEW` never share the same context, looping immediately until the Goal completes or blocks.
 2. **Scheduled Unattended Mode** (timer-driven):
    Ideal for cloud sandboxes with native cron triggers (e.g., Gemini Task) or local `crontab` / GitHub Actions `schedule:` runners using Template B in [`.agents/PROTOCOL.md`](.agents/PROTOCOL.md).
+
+3. **Interactive Mode**: Start a bounded autonomous session or advance one round, preserving the same shared state.
+
+Native Git and the [Connector adapter](.agents/CONNECTOR-ADAPTER.md) are transport choices, independent of the driver. Connector-only agents use exact GitHub CI staging commits and non-force CAS; project adoption and real capability checks are required.
 
 ## Core Capabilities
 

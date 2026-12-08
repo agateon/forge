@@ -57,7 +57,7 @@ python3 .agents/scripts/hygiene_check.py
 | **Interactive Session (e.g. ChatGPT Work)** | Human-in-the-loop planning, review, or feature PRs | Work on `feat/*` branches via PRs; do not push uncoordinated commits to `integration_branch` |
 
 **Multi-Harness Rules**:
-- Only nodes with persistent `git push` access executing `proto.py next` → `proto.py lock` → `git push` → work → `proto.py unlock` may push to `integration_branch`.
+- Only Native Git nodes following the FSM or Connector nodes following the [Connector adapter](../.agents/CONNECTOR-ADAPTER.md) may update `integration_branch`. Both require non-force coordination, exact candidate checks and the same independent review obligations.
 - `forge-loop.sh` spawns a **fresh isolated process** per task slice so `IMPLEMENT` and `IN_REVIEW` never share the same context window.
 
 ## Release eligibility

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "dev/**", "feat/**", "fix/**", "chore/**", "refactor/**", "docs/**"]
+    branches: [main, "dev/**", "feat/**", "fix/**", "chore/**", "refactor/**", "docs/**", "forge/connector/claim/**", "forge/connector/work/**"]
     paths-ignore:
       - ".agents/lock.json"
       - ".agents/archive/**"
@@ -36,14 +36,22 @@ jobs:
         with:
           ref: ${{ inputs.candidate_sha || github.sha }}
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - name: Install pytest
         run: pip install --disable-pip-version-check -q pytest
+      - name: Prepare Connector claim
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/claim/')
+        run: python3 .agents/scripts/connector_turn.py prepare --candidate "$GITHUB_SHA"
+      - name: Verify Connector work candidate
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
+        run: python3 .agents/scripts/connector_turn.py verify --candidate "$GITHUB_SHA"
       - name: Protocol state-machine check
         run: python3 .agents/scripts/proto.py check
       - name: Verify landed turns or proposed history
+        if: github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/forge/connector/')
         env:
           CANDIDATE: ${{ inputs.candidate_sha }}
           EVENT: ${{ github.event_name }}
@@ -73,5 +81,11 @@ jobs:
           fi
       - name: Repo hygiene & docs link check
         run: python3 .agents/scripts/hygiene_check.py
+      - name: Test the exact claim base
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/claim/')
+        run: git checkout --detach HEAD^
       - name: Run unit & adoption tests
         run: pytest -q tests/unit
+      - name: Seal verified Connector turn
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
+        run: python3 .agents/scripts/connector_turn.py seal --candidate "$GITHUB_SHA"
