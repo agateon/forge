@@ -1,12 +1,12 @@
 # Adopting Agateon Forge in Another Repository
 
-This guide explains how to equip any software repository with **Agateon Forge** (*Goal-Driven Autonomous Engineering*).
+This guide explains how to equip any new or existing software repository with **Agateon Forge** (*Goal-Driven Autonomous Engineering*).
 
 ## Prerequisites
 
 - **Python 3.11+** on the runner/machine (used only to execute `.agents/scripts/*.py`, with zero third-party Python packages required). Your target project can be written in any language (TypeScript, Go, Rust, Python, etc.).
 
-## 1. Install Into Your Repository
+## 1. Install or Upgrade Into Your Repository
 
 ### Option A: One-Sentence Agent Bootstrap (Recommended)
 
@@ -14,17 +14,19 @@ Ask any terminal-capable coding agent in your repository:
 
 > Set up `https://github.com/agateon/forge` in this repository (`install.sh --with-ci`, integration branch `dev/auto-dev`) and start working on: `<your goal>`
 
-### Option B: CLI Install
+### Option B: CLI Install (Pinned Release or `main`)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/main/templates/install.sh | bash -s -- . --with-ci
+FORGE_REF=v0.1.0 curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.1.0/templates/install.sh | bash -s -- . --with-ci
 ```
 
-*(Pass `--with-auto-pr` to also install `auto-pr.yml`, set `FORGE_REF=<tag|sha>` to pin a release, or run `sh /path/to/forge/templates/install.sh /path/to/your-repo --with-ci` offline.)*
+*(Pass `--with-auto-pr` to also install `auto-pr.yml`, omit `FORGE_REF` to install from `main`, or run `sh /path/to/forge/templates/install.sh /path/to/your-repo --with-ci` offline.)*
 
-This initializes `.agents/` (`PROTOCOL.md`, `skills/autodev-protocol/SKILL.md`, `scripts/`, `config.json`, `PLAYBOOK.md`, `lock.json`, `current/`), `AGENTS.md`, `CLAUDE.md` (if absent), `.github/workflows/ci.yml` (with `--with-ci`), and adds `.tmp/` to `.gitignore`.
+This initializes `.agents/` (`PROTOCOL.md`, `RELEASE-ACCEPTANCE.md`, `CONNECTOR-ADAPTER.md`, `skills/autodev-protocol/SKILL.md`, `scripts/`, `config.json`, `PLAYBOOK.md`, `lock.json`, `current/`), `AGENTS.md`, `CLAUDE.md` (if absent), `.github/workflows/ci.yml` (with `--with-ci`), and adds `.tmp/` to `.gitignore`.
 
-## 2. Configure Project-Specific Rules (Only 2 Files + CI Test Job)
+**Upgrading an existing adopted repository**: Re-running `install.sh` with a newer `FORGE_REF` refreshes all generic protocol docs, skills, and scripts while preserving project-private `config.json`, `PLAYBOOK.md`, `lock.json`, `current/`, `AGENTS.md`, `CLAUDE.md`, CI workflows, and your existing directory layout.
+
+## 2. Configure Project-Specific Rules (2 Files + CI Test Job + Integration Branch)
 
 1. **`.agents/config.json`**:
    - `project_name`: Your project name.
@@ -32,16 +34,18 @@ This initializes `.agents/` (`PROTOCOL.md`, `skills/autodev-protocol/SKILL.md`, 
    - `integration_branch`: Configurable per project (default `dev/auto-dev`, or any branch such as `dev/forge` / `dev/next`). Ensure `.github/workflows/ci.yml` includes the same branch pattern.
    - `hygiene.stale_patterns`: Optional deprecated terms to flag across docs.
    - `hygiene.ignore_globs`: Optional glob patterns (default `[]`, e.g. `["scripts/seed-data/**/*.md"]`) skipped by broken-link, stale-claim, and orphan-doc checks.
+   - `hygiene.standard_entrypoints`: Optional list of root/index Markdown files recognized as non-orphan entrypoints.
+   - `hygiene.max_evidence_file_kb`: Non-blocking warning threshold for `.agents/current/evidence/` files (default `512` KB).
    - `hygiene.contract_test_globs` / `hygiene.contract_marker_patterns`: Optional overrides for custom test paths or contract marker syntax.
 2. **`.agents/PLAYBOOK.md`**: Document your tech stack, build/test commands, and hard engineering invariants (recommended <= 200 lines).
 3. **`.github/workflows/ci.yml` (`project-tests` job)**: Protocol checks (`protocol-gate`) are intentionally separate from business verification. Configure your real build and test command (e.g., `npm ci && npm test`, `pytest -q`, `go test ./...`, `cargo test`) in the `project-tests` job—`auto-pr.yml` refuses to auto-merge unless a non-protocol project test job passes.
 
-   **Unified Reusable Workflow option for `protocol-gate`** (avoids copying gate updates into every host repo while enforcing identical intermediate-PR vs formal-delivery policies; keep the inline `protocol-gate` job if you need per-push `verify-diff` or Connector Adapter 3D staging steps):
+   **Unified Reusable Workflow option for `protocol-gate`** (avoids copying gate updates into every host repo while enforcing identical intermediate-PR vs formal-delivery policies; pin `@v0.1.0` or `@main`, and keep the inline `protocol-gate` job if you need per-push `verify-diff` or Connector Adapter 3D staging steps):
 
    ```yaml
    jobs:
      protocol-gate:
-       uses: agateon/forge/.github/workflows/protocol-gate.yml@main
+       uses: agateon/forge/.github/workflows/protocol-gate.yml@v0.1.0
        with:
          ref: ${{ inputs.candidate_sha || github.sha }}
          run_verify_history: ${{ inputs.candidate_sha != '' || github.event_name == 'pull_request' }}
@@ -52,6 +56,7 @@ This initializes `.agents/` (`PROTOCOL.md`, `skills/autodev-protocol/SKILL.md`, 
 
    - **Intermediate development** (`push` on `integration_branch`/`feat/**`, or `pull_request` into `integration_branch`): runs `proto.py check` + `hygiene_check.py`, and on intermediate PRs runs `verify-history --allow-pending-review` without blocking on `require_release`.
    - **Formal delivery** (`pull_request` into `default_branch`, or `auto-pr.yml` `workflow_call` with `inputs.candidate_sha`): verifies the exact candidate SHA, runs full `verify-history` (requiring independent baseline review and untouched merge-tree state files), and enforces `proto.py check --require-release`.
+4. **Create & switch to your integration branch**: Before running `proto.py status` or claiming tasks, create `integration_branch` from `default_branch` (e.g. `git checkout -b dev/auto-dev`).
 
 ## 3. Author Your First Goal & Validate
 
@@ -60,14 +65,14 @@ This initializes `.agents/` (`PROTOCOL.md`, `skills/autodev-protocol/SKILL.md`, 
 3. Optional CLI lifecycle helpers (zero third-party dependencies):
    - Archive a completed Goal cleanly to `.agents/archive/<goal_id>/` and enter `halted` dormant state (preserving `fencing_token`): `python3 .agents/scripts/proto.py archive`
    - Bootstrap a new Goal from a structured JSON spec (with `Authority Refs`, DAG check, `write_scope` overlap warnings, and `T001` holistic kickoff review by default): `python3 .agents/scripts/proto.py init-goal --from-json goal-spec.json`
-4. Validate locally:
+4. Validate locally on `integration_branch`:
 
 ```bash
 python3 .agents/scripts/proto.py check
 python3 .agents/scripts/hygiene_check.py
 ```
 
-*(`hygiene_check.py --strict-contracts` is language-agnostic: it scans project test files across Python, TypeScript/JS, Go, Rust, etc. for `@pytest.mark.contract("G1-C1")`, `contract("G1-C1")`, or comment/tag markers like `// contract: G1-C1` / `# contract: G1-C1`. If `GOAL.md` has no `[P*]` tags, `--phase` safely falls back to all clauses instead of blocking.)*
+*(If `hygiene_check.py` flags existing host directories or standalone docs, follow its printed `.agents/config.json` hints to whitelist `hygiene.ignore_globs` or `hygiene.standard_entrypoints`. `hygiene_check.py --strict-contracts` is language-agnostic: it scans project test files across Python, TypeScript/JS, Go, Rust, etc. for `@pytest.mark.contract("G1-C1")`, `contract("G1-C1")`, or comment/tag markers like `// contract: G1-C1` / `# contract: G1-C1`. If `GOAL.md` has no `[P*]` tags, `--phase` safely falls back to all clauses instead of blocking.)*
 
 ## Workspace 3-Zone Hygiene Contract (Project-Agnostic)
 
