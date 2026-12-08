@@ -38,6 +38,10 @@ curl -fsSL https://raw.githubusercontent.com/agateon/forge/main/templates/instal
 
 Full setup, multi-harness coordination rules, and custom `integration_branch` configuration: [docs/ADOPTION-GUIDE.md](docs/ADOPTION-GUIDE.md).
 
+## Engineering Method Research
+
+[Next-generation Forge engineering method and architecture proposal (Chinese)](docs/research/next-generation-engineering-method.md)
+
 ## Repository Layout
 
 | Path | Purpose |
