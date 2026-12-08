@@ -68,6 +68,9 @@ jobs:
 
   merge:
     needs: [prepare, candidate-ci]
+    concurrency:
+      group: auto-pr-merge-${{ needs.prepare.outputs.base }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

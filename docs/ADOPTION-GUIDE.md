@@ -36,16 +36,22 @@ This initializes `.agents/` (`PROTOCOL.md`, `skills/autodev-protocol/SKILL.md`, 
 2. **`.agents/PLAYBOOK.md`**: Document your tech stack, build/test commands, and hard engineering invariants (recommended <= 200 lines).
 3. **`.github/workflows/ci.yml` (`project-tests` job)**: Protocol checks (`protocol-gate`) are intentionally separate from business verification. Configure your real build and test command (e.g., `npm ci && npm test`, `pytest -q`, `go test ./...`, `cargo test`) in the `project-tests` job—`auto-pr.yml` refuses to auto-merge unless a non-protocol project test job passes.
 
-   **Minimal Reusable Workflow option for `protocol-gate`** (avoids copying gate updates into every host repo; keep the inline `protocol-gate` job if you need custom Connector Adapter 3D steps):
+   **Unified Reusable Workflow option for `protocol-gate`** (avoids copying gate updates into every host repo while enforcing identical intermediate-PR vs formal-delivery policies; keep the inline `protocol-gate` job if you need per-push `verify-diff` or Connector Adapter 3D staging steps):
 
    ```yaml
    jobs:
      protocol-gate:
        uses: agateon/forge/.github/workflows/protocol-gate.yml@main
        with:
-         run_verify_history: ${{ github.event_name == 'pull_request' }}
+         ref: ${{ inputs.candidate_sha || github.sha }}
+         run_verify_history: ${{ inputs.candidate_sha != '' || github.event_name == 'pull_request' }}
+         allow_pending_review: ${{ inputs.candidate_sha == '' && github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch }}
+         require_release: ${{ inputs.candidate_sha != '' || (github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch) }}
          run_hygiene: true
    ```
+
+   - **Intermediate development** (`push` on `integration_branch`/`feat/**`, or `pull_request` into `integration_branch`): runs `proto.py check` + `hygiene_check.py`, and on intermediate PRs runs `verify-history --allow-pending-review` without blocking on `require_release`.
+   - **Formal delivery** (`pull_request` into `default_branch`, or `auto-pr.yml` `workflow_call` with `inputs.candidate_sha`): verifies the exact candidate SHA, runs full `verify-history` (requiring independent baseline review and untouched merge-tree state files), and enforces `proto.py check --require-release`.
 
 ## 3. Author Your First Goal & Validate
 
@@ -72,6 +78,10 @@ python3 .agents/scripts/hygiene_check.py
 - Only Native Git nodes following the FSM or Connector nodes following the [Connector adapter](../.agents/CONNECTOR-ADAPTER.md) may update `integration_branch`. Both require non-force coordination, exact candidate checks and the same independent review obligations.
 - `forge-loop.sh` spawns a **fresh isolated process** per task slice so `IMPLEMENT` and `IN_REVIEW` never share the same context window.
 
-## Release eligibility
+## Release eligibility & concurrent-base protection
 
 Use the [release acceptance records](../.agents/RELEASE-ACCEPTANCE.md) to define Goal obligations and retain candidate-bound observations for T999. Existing installations that use the optional CI and auto-merge workflows can adopt the updated templates after reviewing project-specific workflow changes.
+
+When enabling `auto-pr.yml`, protect exact-candidate merges against concurrent `default_branch` updates at two layers:
+1. **Workflow serialization (built-in)**: `auto-pr.yml` places the `merge` job in `concurrency: { group: auto-pr-merge-${{ needs.prepare.outputs.base }}, cancel-in-progress: false }` so concurrent Auto-PR runs never race each other between `CHECKED_BASE == CURRENT_BASE` and `gh pr merge`.
+2. **Repository rule (recommended for manual/external merges)**: Enable GitHub Branch Protection or a Repository Ruleset on `default_branch` with **Require branches to be up to date before merging** (`strict: true`) and required checks (`protocol-gate`, `project-tests`), or enable **GitHub Merge Queue** so the server atomically rejects merges if `default_branch` moves outside `auto-pr.yml`.

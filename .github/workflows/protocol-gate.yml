@@ -71,8 +71,12 @@ jobs:
           python-version: ${{ inputs.python_version }}
       - name: Forge protocol state-machine check
         env:
+          EXPECTED_REF: ${{ inputs.ref }}
           REQUIRE_RELEASE: ${{ inputs.require_release }}
         run: |
+          if [ -n "$EXPECTED_REF" ] && printf '%s' "$EXPECTED_REF" | grep -Eq '^[0-9a-f]{40,64}$'; then
+            test "$(git rev-parse HEAD)" = "$EXPECTED_REF"
+          fi
           if [ "$REQUIRE_RELEASE" = "true" ]; then
             python3 .agents/scripts/proto.py check --require-release
           else
