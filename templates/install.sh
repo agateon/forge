@@ -73,8 +73,10 @@ fi
 # Always sync generic protocol, skill, and scripts
 fetch_or_copy ".agents/PROTOCOL.md" ".agents/PROTOCOL.md" 1
 fetch_or_copy ".agents/RELEASE-ACCEPTANCE.md" ".agents/RELEASE-ACCEPTANCE.md" 1
+fetch_or_copy ".agents/CONNECTOR-ADAPTER.md" ".agents/CONNECTOR-ADAPTER.md" 1
 fetch_or_copy ".agents/skills/autodev-protocol/SKILL.md" ".agents/skills/autodev-protocol/SKILL.md" 1
 fetch_or_copy ".agents/scripts/proto.py" ".agents/scripts/proto.py" 1
+fetch_or_copy ".agents/scripts/connector_turn.py" ".agents/scripts/connector_turn.py" 1
 fetch_or_copy ".agents/scripts/hygiene_check.py" ".agents/scripts/hygiene_check.py" 1
 fetch_or_copy ".agents/scripts/init.sh" ".agents/scripts/init.sh" 1
 fetch_or_copy ".agents/scripts/forge-loop.sh" ".agents/scripts/forge-loop.sh" 1
@@ -82,6 +84,7 @@ chmod +x \
   "$TARGET_DIR/.agents/scripts/init.sh" \
   "$TARGET_DIR/.agents/scripts/forge-loop.sh" \
   "$TARGET_DIR/.agents/scripts/proto.py" \
+  "$TARGET_DIR/.agents/scripts/connector_turn.py" \
   "$TARGET_DIR/.agents/scripts/hygiene_check.py"
 
 # Initialize project-private templates only if absent
