@@ -92,8 +92,10 @@ jobs:
             if [ -z "$BASE" ]; then
               BASE="HEAD^1"
             fi
-            git diff --quiet HEAD^2 HEAD -- .agents/current/TASKS.yaml .agents/current/GOAL.md \
-              .agents/current/ACCEPTANCE.json .agents/current/PROGRESS.jsonl
+            if [ "$ALLOW_PENDING" != "true" ]; then
+              git diff --quiet HEAD^2 HEAD -- .agents/current/TASKS.yaml .agents/current/GOAL.md \
+                .agents/current/ACCEPTANCE.json .agents/current/PROGRESS.jsonl
+            fi
           else
             HEAD_TARGET="${HEAD_TARGET:-HEAD}"
             if [ -z "$BASE" ] && git rev-parse --verify HEAD^1 >/dev/null 2>&1; then

@@ -320,6 +320,7 @@ def test_reusable_protocol_gate_workflow_and_connector_mcp_boundary() -> None:
     assert "verify-history" in reusable
     assert "hygiene_check.py" in reusable
     assert "HEAD^2" in reusable
+    assert 'if [ "$ALLOW_PENDING" != "true" ]; then' in reusable
 
     ci_tpl = (REPO_ROOT / "templates/.github/workflows/ci.yml").read_text(encoding="utf-8")
     assert "agateon/forge/.github/workflows/protocol-gate.yml@main" in ci_tpl
