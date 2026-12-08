@@ -1418,3 +1418,233 @@ def test_proto_init_goal_lifecycle_disjoint_scopes_and_no_overwrite(tmp_path: Pa
     assert proto.check_invariants(tmp_path) == []
     assert proto.verify_diff(tmp_path, base_ref=dormant_sha) == []
     assert proto.compute_next(tmp_path, capabilities=set(), allow_any_branch=True)["task_id"] == "T000"
+
+
+def test_full_t998_t999_remediation_loop_t001_non_bypass_and_immutable_archives(tmp_path: Path) -> None:
+    """End-to-end real-Git verification of T001 non-bypass, T998/T999 autonomous remediation, full-tree archive, and immutable archives."""
+    import hashlib
+
+    _init_git_repo(tmp_path)
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+
+    def commit(msg: str) -> str:
+        git("add", "-A")
+        git("commit", "-qm", msg)
+        return git("rev-parse", "HEAD")
+
+    (tmp_path / "docs").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "docs/spec.md").write_text("# Spec\nApp must print READY:v2\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text("# App\n[Spec](docs/spec.md)\n", encoding="utf-8")
+    # Seed a pre-existing historical archive G0 to verify immutability
+    (tmp_path / ".agents/archive/G0").mkdir(parents=True, exist_ok=True)
+    (tmp_path / ".agents/archive/G0/GOAL.md").write_text("# Historical G0\n", encoding="utf-8")
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "halted", "owner": "", "task_id": "", "fencing_token": 1, "expire_at": ""}) + "\n",
+        encoding="utf-8",
+    )
+    commit("seed repo with G0 archive")
+
+    # 1. init-goal with T010 attempting depends_on: [T000] must be wired behind T001
+    spec_path = tmp_path.parent / "spec_loop.json"
+    spec_path.write_text(
+        json.dumps({
+            "goal_id": "G2",
+            "title": "Deliver READY:v2",
+            "authority_refs": ["docs/spec.md"],
+            "clauses": [{"id": "G2-C1", "text": "CLI prints READY:v2 in target runtime"}],
+            "tasks": [{
+                "id": "T010",
+                "title": "Initial CLI implementation",
+                "clauses": ["G2-C1"],
+                "depends_on": ["T000"],
+                "write_scope": ["app.py"],
+                "verify_cmd": "python3 app.py",
+            }],
+        }),
+        encoding="utf-8",
+    )
+    assert proto.cmd_init_goal(tmp_path, from_json=spec_path, acceptance_mode="task", unlock=True) == 0
+    spec_path.unlink()
+    tasks_file = tmp_path / ".agents/current/TASKS.yaml"
+    parsed_init = proto.parse_tasks_yaml(tasks_file.read_text(encoding="utf-8"))
+    t010_init = next(t for t in parsed_init["tasks"] if t["id"] == "T010")
+    assert t010_init["depends_on"] == ["T001"]
+
+    # Manual bypass attempt (rewiring T010 -> [T000]) MUST fail check_invariants
+    tampered = tasks_file.read_text(encoding="utf-8").replace("depends_on: [T001]", "depends_on: [T000]", 1)
+    orig_tasks = tasks_file.read_text(encoding="utf-8")
+    tasks_file.write_text(tampered, encoding="utf-8")
+    assert any("must transitively depend on T001" in e for e in proto.check_invariants(tmp_path))
+    tasks_file.write_text(orig_tasks, encoding="utf-8")
+    base_sha = commit("initialize Goal G2")
+
+    # Helper to append progress
+    prog = tmp_path / ".agents/current/PROGRESS.jsonl"
+
+    def log_progress(node: str, task_id: str, action: str, summary: str) -> None:
+        with prog.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({
+                "ts": "2026-12-08T04:00:00Z", "node": node, "epoch": 1,
+                "task_id": task_id, "action": action, "commit": git("rev-parse", "HEAD"),
+                "verify_exit": 0, "summary": summary,
+            }) + "\n")
+
+    def save_tasks(tasks_list: list[dict[str, Any]]) -> None:
+        tasks_file.write_text(proto._render_tasks_yaml("G2", tasks_list), encoding="utf-8")
+
+    # 2. T000 DONE -> T001 proposes ACCEPTANCE.json -> independent reviewer approves T001
+    tasks_list = proto.parse_tasks_yaml(tasks_file.read_text(encoding="utf-8"))["tasks"]
+    tasks_list[0]["status"] = "DONE"  # T000
+    save_tasks(tasks_list)
+    commit("complete T000")
+
+    current = tmp_path / ".agents/current"
+    baseline = {
+        "schema_version": 1, "goal_id": "G2",
+        "obligations": {"G2-C1": {"criterion": "CLI prints READY:v2", "applicability": "REQUIRED", "environment": "TARGET"}},
+    }
+    (current / "ACCEPTANCE.json").write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
+    tasks_list[1]["status"] = "IN_REVIEW"  # T001
+    save_tasks(tasks_list)
+    log_progress("author-a", "T001", "implement", "propose baseline")
+    commit("T001 propose baseline")
+
+    tasks_list[1]["status"] = "DONE"
+    save_tasks(tasks_list)
+    log_progress("reviewer-b", "T001", "review_pass", "approve kickoff & baseline")
+    commit("T001 independent review pass")
+
+    # 3. T010 implements buggy v0 ("READY:v0") -> IN_REVIEW -> reviewer passes code review
+    app = tmp_path / "app.py"
+    app.write_text("print('READY:v0')\n", encoding="utf-8")
+    tasks_list[2]["status"] = "IN_REVIEW"  # T010
+    save_tasks(tasks_list)
+    log_progress("author-a", "T010", "implement", "initial app")
+    commit("T010 implement")
+
+    tasks_list[2]["status"] = "DONE"
+    save_tasks(tasks_list)
+    log_progress("reviewer-b", "T010", "review_pass", "T010 reviewed")
+    commit("T010 review pass")
+
+    # 4. T998 Convergence discovers gap ("READY:v0" != "READY:v2") -> appends T910 (rolling-wave) & keeps T998 TODO
+    assert proto.compute_next(tmp_path, capabilities=set(), allow_any_branch=True)["task_id"] == "T998"
+    t910 = {
+        "id": "T910", "milestone": "G2", "title": "Fix convergence gap to v1",
+        "clauses": ["G2-C1"], "write_scope": ["app.py"], "depends_on": ["T010"],
+        "status": "TODO", "fail_count": 0, "review_rounds": 0, "verify_cmd": "python3 app.py",
+    }
+    tasks_list.insert(3, t910)
+    t998 = next(t for t in tasks_list if t["id"] == "T998")
+    t998["depends_on"] = ["T010", "T910"]
+    save_tasks(tasks_list)
+    log_progress("author-a", "T998", "plan_update", "append T910 for convergence gap")
+    assert proto.check_invariants(tmp_path) == []
+    commit("T998 append remediation T910")
+
+    # FSM automatically selects T910 -> implement -> independent review -> T998 re-converges
+    assert proto.compute_next(tmp_path, capabilities=set(), allow_any_branch=True)["task_id"] == "T910"
+    app.write_text("print('READY:v1')\n", encoding="utf-8")
+    t910["status"] = "IN_REVIEW"
+    save_tasks(tasks_list)
+    log_progress("author-a", "T910", "implement", "bump to v1")
+    commit("T910 implement")
+
+    t910["status"] = "DONE"
+    save_tasks(tasks_list)
+    log_progress("reviewer-b", "T910", "review_pass", "T910 reviewed")
+    commit("T910 review pass")
+
+    assert proto.compute_next(tmp_path, capabilities=set(), allow_any_branch=True)["task_id"] == "T998"
+    t998["status"] = "DONE"
+    save_tasks(tasks_list)
+    commit("T998 converged first pass")
+    c1_sha = git("rev-parse", "HEAD")
+
+    # 5. T999 runs target verification on C1 -> observes OBSERVED/FAIL ("READY:v1" != "READY:v2")
+    # Instead of escalating to BLOCKED, appends T920, reopens T998 & keeps T999 TODO!
+    assert proto.compute_next(tmp_path, capabilities=set(), allow_any_branch=True)["task_id"] == "T999"
+    t920 = {
+        "id": "T920", "milestone": "G2", "title": "Fix T999 target failure to print READY:v2",
+        "clauses": ["G2-C1"], "write_scope": ["app.py"], "depends_on": ["T910"],
+        "status": "TODO", "fail_count": 0, "review_rounds": 0, "verify_cmd": "python3 app.py",
+    }
+    tasks_list.insert(4, t920)
+    t998["status"] = "TODO"
+    t998["depends_on"] = ["T010", "T910", "T920"]
+    save_tasks(tasks_list)
+    log_progress("verifier-c", "T999", "plan_update", "OBSERVED/FAIL on C1: got READY:v1, appended T920")
+    commit("T999 append autonomous fix T920")
+
+    # FSM selects T920 -> fixes app.py to READY:v2 -> independent review -> T998 re-converges on C2
+    assert proto.compute_next(tmp_path, capabilities=set(), allow_any_branch=True)["task_id"] == "T920"
+    app.write_text("print('READY:v2')\n", encoding="utf-8")
+    t920["status"] = "IN_REVIEW"
+    save_tasks(tasks_list)
+    log_progress("author-a", "T920", "implement", "fix output to READY:v2")
+    commit("T920 implement fix")
+
+    t920["status"] = "DONE"
+    save_tasks(tasks_list)
+    log_progress("reviewer-b", "T920", "review_pass", "T920 reviewed")
+    commit("T920 review pass")
+
+    t998["status"] = "DONE"
+    save_tasks(tasks_list)
+    c2_sha = commit("T998 re-converged on C2")
+
+    # Stale C1 evidence MUST be rejected on C2 because product changed!
+    ev = current / "evidence/run.txt"
+    ev.parent.mkdir(parents=True, exist_ok=True)
+    ev.write_text("READY:v2\n", encoding="utf-8")
+    t999 = next(t for t in tasks_list if t["id"] == "T999")
+    t999["status"] = "DONE"
+    save_tasks(tasks_list)
+    stale_receipt = {
+        "schema_version": 1, "goal_id": "G2", "candidate": c1_sha,
+        "results": {"G2-C1": {
+            "execution": "OBSERVED", "verdict": "PASS", "environment": "TARGET",
+            "entrypoint": "python3 app.py", "observation": "READY:v2", "verifier": "verifier-c",
+            "artifact": ".agents/current/evidence/run.txt", "sha256": hashlib.sha256(ev.read_bytes()).hexdigest(),
+        }},
+    }
+    (current / "RELEASE.json").write_text(json.dumps(stale_receipt, indent=2) + "\n", encoding="utf-8")
+    assert any("candidate differs" in e for e in proto.check_invariants(tmp_path, require_release=True))
+
+    # Re-verify on C2 -> passes check --require-release & verify-history!
+    stale_receipt["candidate"] = c2_sha
+    (current / "RELEASE.json").write_text(json.dumps(stale_receipt, indent=2) + "\n", encoding="utf-8")
+    assert proto.check_invariants(tmp_path, require_release=True) == []
+    assert proto.compute_next(tmp_path, capabilities=set(), allow_any_branch=True)["decision"] == "READY_TO_RELEASE"
+    commit("T999 verified on C2")
+    assert proto.verify_history(tmp_path, base_sha, "HEAD") == []
+
+    # 6. Normal archive MUST require formal delivery completion (lock.status == completed)
+    assert proto.cmd_archive(tmp_path) == 1  # still unlocked -> blocked!
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "completed", "owner": "", "task_id": "", "fencing_token": 1, "expire_at": ""}) + "\n",
+        encoding="utf-8",
+    )
+    completed_sha = commit("mark G2 completed after release")
+
+    assert proto.cmd_archive(tmp_path) == 0
+    # Full-tree protection: deleting archived evidence or modifying pre-existing G0 archive MUST fail verify_diff
+    arch_ev = tmp_path / ".agents/archive/G2/evidence/run.txt"
+    ev_bytes = arch_ev.read_bytes()
+    arch_ev.unlink()
+    assert proto.verify_diff(tmp_path, base_ref=completed_sha) != []
+    arch_ev.write_bytes(ev_bytes)
+
+    g0_goal = tmp_path / ".agents/archive/G0/GOAL.md"
+    g0_orig = g0_goal.read_text(encoding="utf-8")
+    g0_goal.write_text("# Tampered G0\n", encoding="utf-8")
+    assert any("read-only" in e for e in proto.verify_diff(tmp_path, base_ref=completed_sha))
+    g0_goal.write_text(g0_orig, encoding="utf-8")
+
+    # Clean archive passes verify_diff, check, and verify_history (normal CI path)
+    assert proto.verify_diff(tmp_path, base_ref=completed_sha) == []
+    commit("archive completed G2")
+    assert proto.check_invariants(tmp_path) == []
+    assert proto.verify_history(tmp_path, base_sha, "HEAD") == []
