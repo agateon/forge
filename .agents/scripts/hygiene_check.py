@@ -457,7 +457,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if broken_links:
         failed = True
-        print("[hygiene] FAIL: Broken Markdown links:")
+        print("[hygiene] FAIL: Broken Markdown links (fix the link, or exclude synthetic fixture paths via hygiene.ignore_globs in .agents/config.json):")
         for item in broken_links:
             print(f"  - {item}")
 
@@ -491,12 +491,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[hygiene] FAIL: No Goal clauses found matching --phase {args.phase!r}.")
 
     if orphans:
-        print("[hygiene] INFO: Unreferenced/orphan Markdown files (review in T998):")
+        print("[hygiene] INFO: Unreferenced/orphan Markdown files (review in T998: link from a tracked doc, add valid standalone entrypoints to hygiene.standard_entrypoints, exclude fixtures via hygiene.ignore_globs in .agents/config.json, or remove obsolete scratch):")
         for item in orphans:
             print(f"  - {item}")
 
     if oversized_evidence:
-        print(f"[hygiene] WARN: Evidence files exceeding {max_evidence_kb} KB soft cap (review/summarize in T998/T999):")
+        print(f"[hygiene] WARN: Evidence files exceeding {max_evidence_kb} KB soft cap (review/summarize in T998/T999, or adjust hygiene.max_evidence_file_kb in .agents/config.json):")
         for item, kb in oversized_evidence:
             print(f"  - {item} ({kb} KB)")
 
