@@ -57,7 +57,10 @@ This initializes `.agents/` (`PROTOCOL.md`, `skills/autodev-protocol/SKILL.md`, 
 
 1. Write numbered acceptance clauses (`G1-C1..Cn`) in `.agents/current/GOAL.md` (optional `[P1]`/`[P2]` phase tags for large multi-phase Goals).
 2. Define dependency-ordered tasks in `.agents/current/TASKS.yaml` (starting with `T000` bootstrap and ending with `T998` hygiene/audit and optional `T999` end-to-end verification).
-3. Validate locally:
+3. Optional CLI lifecycle helpers (zero third-party dependencies):
+   - Archive a completed Goal cleanly to `.agents/archive/<goal_id>/` and enter `halted` dormant state (preserving `fencing_token`): `python3 .agents/scripts/proto.py archive`
+   - Bootstrap a new Goal from a structured JSON spec (with `Authority Refs`, DAG check, `write_scope` overlap warnings, and `T001` holistic kickoff review by default): `python3 .agents/scripts/proto.py init-goal --from-json goal-spec.json`
+4. Validate locally:
 
 ```bash
 python3 .agents/scripts/proto.py check

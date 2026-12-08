@@ -1,6 +1,6 @@
 # Forge 工程方法设计收口
 
-适用于定时与连续研发。研究和候选对照见 [设计提案](next-generation-engineering-method.md) 与 [案例证据](engineering-method-evidence.md)。本轮将已知的发布资格误判和评审任务错误领取收敛到现有协议与代码。工程质量判断由工程责任人和独立验证者按下述规则承担。
+适用于定时与连续研发。研究和候选对照见 [设计提案](next-generation-engineering-method.md)、[案例证据](engineering-method-evidence.md) 与 [Goal 立项与归档收敛设计](goal-scaffold-and-archive-design.md)。本轮将已知的发布资格误判和评审任务错误领取收敛到现有协议与代码。工程质量判断由工程责任人和独立验证者按下述规则承担。
 
 ## 实质前置条件
 
