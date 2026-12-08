@@ -13,7 +13,7 @@
 3. **实跑证据说话（区分协议门禁与业务验收）**：严禁仅凭模型自述、自写 Mock 单测或“仅协议脚本绿灯”宣称完工。交付与自动合流必须同时具备协议门禁通过、真实项目构建/测试通过以及真实目标环境 L3 端到端验证证据。
 4. **分层治理：硬不变量 vs 可配置默认 vs 非阻断建议**：
    - **不可违反的硬不变量（阻断，返回非 0）**：锁 CAS / `fencing_token` 单调性、任务 DAG 无环、`fail_count` 崩溃熔断、防逃避拆分继承、受保护文档防篡改、禁止代码直跳 `DONE`、禁止直推默认分支与强推。
-   - **可配置工程默认规则（`.agents/config.json`）**：租约时长（`lease_minutes`）、熔断阈值（`max_fail_count` / `max_review_rounds`）、纯文档白名单（`doc_only_globs`）、集成分支（`integration_branch`）、多语言契约扫描规则（`contract_test_globs` / `contract_marker_patterns`）及文档扫描忽略路径（`hygiene.ignore_globs`）。
+   - **可配置工程默认规则（`.agents/config.json`）**：租约时长（`lease_minutes`）、熔断阈值（`max_fail_count` / `max_review_rounds`）、纯文档白名单（`doc_only_globs`）、集成分支（`integration_branch`）、多语言契约扫描规则（`contract_test_globs` / `contract_marker_patterns`）及文档卫生规则（`hygiene.ignore_globs` / `hygiene.standard_entrypoints` / `hygiene.max_evidence_file_kb`）。
    - **非阻断经验建议（`WARN` / 指南）**：单任务体量（参考 ~600 行 / ~8 文件）、Goal 体量、`DECISIONS.md` 软行限（参考 80 行）。经验阈值用于辅助拆分与防臃肿，**绝不凌驾于有效交付之上**。
 5. **风险适配与最小必要复杂度**：锁、状态机与验证强度随变更风险自适应（低风险纯文档快速流转，核心代码严格评审与测试），减少对未变更模块的重复验证；拒绝堆砌重型协调或冗余审批子系统。
 6. **代码即事实，机械扫全仓、异常驱动治理**：活文档与真实代码/CLI/架构保持同步；冻结规格平时不动、有实质冲突才整版修订；通过 `hygiene_check.py` 扫描全仓 `.md` 暴露断链、陈旧口径与孤儿文档，由 `T998` 集中处置（纳入索引、归档至 `docs/archive/` 或删除），不为健康文件写逐行打勾废话。
@@ -33,11 +33,14 @@
 ├── AGENTS.md                        # 极简入口索引
 └── .agents/
     ├── PROTOCOL.md                  # 【通用协议】设计总规范（本文件，零项目硬编码）
+    ├── CONNECTOR-ADAPTER.md         # 【通用协议】Connector 执行适配规范（Adapter 3D）
+    ├── RELEASE-ACCEPTANCE.md        # 【通用协议】交付验收基线与证据记录规范
     ├── config.json                  # 【项目私有配置】唯一项目信息单源（分支名、陈旧词表、门禁阈值与契约规则）
     ├── PLAYBOOK.md                  # 【项目私有手册】建议 <= 200 行（技术栈、构建/测试命令、项目红线与避坑）
     ├── scripts/                     # 【可执行状态机与门禁 — 零第三方依赖 Python 3.11+ & POSIX sh】
-    │   ├── proto.py                 # 确定性 FSM CLI（status / next / lock / unlock / check / verify-diff）
-    │   ├── hygiene_check.py         # 全仓断链、配置化陈旧口径、孤儿文档与语言无关 --strict-contracts [--phase]
+    │   ├── proto.py                 # 确定性 FSM CLI（status / next / lock / unlock / check / verify-diff / verify-history / archive / init-goal）
+    │   ├── hygiene_check.py         # 全仓断链、陈旧口径、孤儿文档、.tmp/ 误提交阻断、证据体积提醒与 --strict-contracts [--phase]
+    │   ├── connector_turn.py        # Adapter 3D 暂存分支 prepare / verify / seal 辅助脚本
     │   ├── init.sh                  # POSIX sh 环境自举 + proto.py check + hygiene_check + 基线测试
     │   └── forge-loop.sh            # 连续自驱循环驱动器（每切片全新隔离上下文，无定时器模式）
     ├── skills/                      # 【AAIF 渐进披露技能库】
