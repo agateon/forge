@@ -4,7 +4,9 @@ The release check derives readiness from the current Goal, its baseline, the can
 
 ## Establish the baseline
 
-Put each numbered GOAL.md clause into ACCEPTANCE.json. Add sub-obligations where one clause spans different environments, results or independence requirements. Set TARGET for a product obligation requiring the actual target environment. CONTROLLED suits a test environment when the original obligation permits it. Establish applicability and requirements before implementing the dependent slice. A non-applicable entry has a criterion, reason and authority_ref, and carries no result. Only the original authority can change applicability.
+- **Initial baseline.** Cover every numbered GOAL.md clause. Plan a task whose existing write scope covers ACCEPTANCE.json, submit it as IN_REVIEW, and record the implementing node in PROGRESS.jsonl. The independent node validates that the criteria preserve the original Goal and records review_pass. Initial CONTROLLED and NOT_APPLICABLE dispositions for a numbered clause must be explicit in that Goal clause with the corresponding marker. A non-applicable entry also requires a reason and an authority reference.
+- **Engineering refinement.** Add a required check under a new ID with `refines` set to its numbered Goal clause. Keep the original obligation in the baseline. Submit the refinement through the same scoped review.
+- **Product obligation change.** Revise the affected numbered Goal clause and its baseline together. The existing authorization lives in the Goal as a line such as `- Acceptance authorization: <reference>`. Each added or revised obligation carries the matching authority_ref where required. Scope the task for both files. The independent reviewer verifies the referenced authorization under the project's existing authority model. The gate compares committed versions and review records. The referenced authority and the semantic fidelity of the criteria remain the reviewer's responsibility.
 
 ```json
 {
@@ -53,3 +55,9 @@ Run `python3 .agents/scripts/proto.py check --require-release` before moving to 
 The gate checks the declared environment, result, digest, candidate and required distinct identities. The verifier confirms the provenance of those identities and whether the observation actually proves the criterion. The receiving project is responsible for required branch checks and any publication controls. The bundled template checks the proposed merge and binds the automated merge to the checked PR head. Strict repository branch enforcement is needed if the server must block merges following a concurrent base change.
 
 Upgrade active Goals by creating the baseline and recording existing trustworthy observations. If T999 currently says DONE without a valid receipt, resume verification under that Goal. Leave already archived Goals intact. To activate the template release gate in an existing project, update its CI and auto-merge workflow as well as the protocol scripts.
+
+## Turn audit and merge checks
+
+Use `verify-diff` against the lease base for a single implementation or review turn. A completed Goal may have many intermediate commits. For its merge candidate, `verify-history --base-ref HEAD^1 --head-ref HEAD^2` audits the introduced commits and requires the baseline's independent review. Then run `check --require-release` on the merge tree. Preserve the turn commits until release.
+
+Auto-PR runs the named protocol and product jobs on the proposed merge SHA. It verifies the head and current base before merging and checks the merged commit's tree and parents afterward. Default-branch verification accepts the named required jobs on the exact merged SHA. A default branch that has moved before dispatch or a changed actual merge leaves the delivery check unsuccessful. Existing repository rules can enforce an atomic base constraint at merge time.

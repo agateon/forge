@@ -5,6 +5,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -58,7 +60,8 @@ def test_install_sh_with_ci_idempotent_and_non_python_repo(tmp_path: Path) -> No
     assert "project-tests:" in ci_text
     auto_pr_text = (target / ".github" / "workflows" / "auto-pr.yml").read_text(encoding="utf-8")
     assert "paths-ignore:" in auto_pr_text
-    assert "NON_PROTOCOL_JOBS" in auto_pr_text
+    assert '["protocol-gate","project-tests"]' in auto_pr_text
+    assert "jobs.project-tests.result" in ci_text
 
     gi_lines = [ln.strip() for ln in (target / ".gitignore").read_text(encoding="utf-8").splitlines() if ln.strip()]
     assert gi_lines.count(".tmp/") == 1
@@ -245,3 +248,62 @@ def test_wrong_branch_guard_and_status_command(tmp_path: Path) -> None:
     assert s_dev["next"]["decision"] == "CLAIM"
     assert s_dev["tasks"].get("TODO") == 3
     assert s_dev["local_loop_running"] is False
+
+
+def test_auto_pr_verifies_required_jobs_on_exact_merged_sha(tmp_path: Path) -> None:
+    import shutil
+    import textwrap
+
+    if not shutil.which("jq"):
+        pytest.skip("Auto-PR uses jq on its Ubuntu runner")
+
+    workflow = (REPO_ROOT / "templates/.github/workflows/auto-pr.yml").read_text(encoding="utf-8")
+    before, after = workflow.split("      - name: Verify exact merged commit and required jobs\n", 1)
+    script = textwrap.dedent(after.split("        run: |\n", 1)[1])
+    # Exercise the checked-in workflow shell with canned GitHub responses.
+    gh = tmp_path / "gh"
+    gh.write_text(textwrap.dedent("""\
+        #!/usr/bin/env python3
+        import json, os, sys
+        args = sys.argv[1:]
+        if args[:2] == ["pr", "view"]:
+            print("merged")
+        elif args[0] == "api" and "/git/commits/" in args[1]:
+            print(json.dumps({"tree": {"sha": os.environ.get("ACTUAL_TREE", "tree")},
+                              "parents": [{"sha": "base"}, {"sha": "head"}]}))
+        elif args[0] == "api":
+            print("merged")
+        elif args[:2] == ["workflow", "run"]:
+            pass
+        elif args[:2] == ["run", "list"]:
+            assert args[args.index("--commit") + 1] == "merged"
+            print(json.dumps({"databaseId": 1, "headSha": os.environ["RUN_SHA"],
+                              "status": "completed", "conclusion": "success"}))
+        elif args[:2] == ["run", "view"]:
+            names = os.environ["JOB_NAMES"].split(",")
+            print(json.dumps({"jobs": [{"name": name, "conclusion": "success"} for name in names]}))
+        else:
+            sys.exit(2)
+        """), encoding="utf-8")
+    gh.chmod(0o755)
+    sleeper = tmp_path / "sleep"
+    sleeper.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    sleeper.chmod(0o755)
+    env = {
+        **os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "PR_NUM": "1",
+        "REPO": "example/project", "DEFAULT_BRANCH": "main", "CHECKED_TREE": "tree",
+        "CHECKED_BASE": "base", "SHA": "head", "REQUIRED_JOBS": '["protocol-gate","project-tests"]',
+    }
+    for sha, jobs, tree, succeeds in (
+        ("merged", "protocol-gate,project-tests", "tree", True),
+        ("merged", "protocol-gate,lint", "tree", False),
+        ("unrelated", "protocol-gate,project-tests", "tree", False),
+        ("merged", "protocol-gate,project-tests", "different-tree", False),
+    ):
+        result = subprocess.run(
+            ["bash", "-e", "-o", "pipefail", "-c", script],
+            env={**env, "RUN_SHA": sha, "JOB_NAMES": jobs, "ACTUAL_TREE": tree},
+            capture_output=True, text=True,
+        )
+        assert (result.returncode == 0) == succeeds, (result.stdout, result.stderr)
+    assert "test \"$CANDIDATE_CHECKS\" = true" in before

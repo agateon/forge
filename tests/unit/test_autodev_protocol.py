@@ -915,3 +915,153 @@ tasks:
     assert "missing capability" in capsys.readouterr().out
     plan = proto.compute_next(tmp_path, capabilities={"target_runtime"})
     assert (plan["task_id"], plan["mode"]) == ("T102", "REVIEW")
+
+
+def test_multiturn_goal_is_released_after_baseline_review_and_actual_run(tmp_path: Path) -> None:
+    import hashlib
+
+    _init_git_repo(tmp_path)
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+
+    def commit(title: str) -> str:
+        git("add", ".")
+        git("commit", "-qm", title)
+        return git("rev-parse", "HEAD")
+
+    lock = {"schema_version": 2, "status": "unlocked", "fencing_token": 0}
+    task_spec = """goal_id: G1
+tasks:
+  - id: T001
+    status: BASELINE
+    write_scope: [.agents/current/ACCEPTANCE.json, .agents/current/GOAL.md]
+    depends_on: []
+  - id: T010
+    status: IMPLEMENTATION
+    depends_on: [T001]
+  - id: T998
+    status: INTEGRATION
+    depends_on: [T010]
+  - id: T999
+    status: RELEASE
+    depends_on: [T998]
+"""
+    statuses = dict.fromkeys(("BASELINE", "IMPLEMENTATION", "INTEGRATION", "RELEASE"), "TODO")
+
+    def tasks(**updates: str) -> str:
+        statuses.update(updates)
+        text = task_spec
+        for key, status in statuses.items():
+            text = text.replace(f"status: {key}", f"status: {status}")
+        return text
+
+    _write_min_repo(tmp_path, lock_payload=lock, tasks_yaml=tasks(), goal_md="# Goal\n- G1-C1 prints READY\n")
+    current = tmp_path / ".agents/current"
+    task_file = current / "TASKS.yaml"
+    progress = current / "PROGRESS.jsonl"
+    acceptance = current / "ACCEPTANCE.json"
+
+    def record(node: str, task: str, action: str) -> None:
+        with progress.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({
+                "ts": "2026-12-08T00:00:00Z", "node": node, "epoch": 1,
+                "task_id": task, "action": action, "commit": git("rev-parse", "HEAD"),
+                "verify_exit": 0, "summary": action,
+            }) + "\n")
+
+    base = commit("Plan the Goal")
+    git("checkout", "-qb", "release")
+    obligation = {"criterion": "Actual program prints READY", "applicability": "REQUIRED", "environment": "TARGET"}
+    baseline = {"schema_version": 1, "goal_id": "G1", "obligations": {"G1-C1": obligation}}
+
+    def save_baseline() -> None:
+        acceptance.write_text(json.dumps(baseline), encoding="utf-8")
+
+    obligation["environment"] = "CONTROLLED"
+    save_baseline()
+    task_file.write_text(tasks(BASELINE="IN_REVIEW"), encoding="utf-8")
+    assert any("initial CONTROLLED" in error for error in proto.verify_diff(tmp_path, base_ref="HEAD"))
+    obligation["environment"] = "TARGET"
+    save_baseline()
+    record("author", "T001", "implement")
+    proposal = commit("Submit the acceptance baseline")
+    assert proto.verify_history(tmp_path, base, proposal, require_reviewed_baseline=False) == []
+    assert any("missing independent review" in error for error in proto.verify_history(tmp_path, base, proposal))
+
+    task_file.write_text(tasks(BASELINE="DONE"), encoding="utf-8")
+    record("author", "T001", "review_pass")
+    invalid = commit("Self-approved baseline")
+    assert any("independent review_pass" in error for error in proto.verify_history(tmp_path, base, invalid))
+    git("reset", "--hard", proposal)
+    task_file.write_text(tasks(BASELINE="DONE"), encoding="utf-8")
+    record("reviewer", "T001", "review_pass")
+    reviewed = commit("Independent acceptance baseline review")
+
+    obligation.update(environment="CONTROLLED", criterion="Accept any output")
+    save_baseline()
+    task_file.write_text(tasks(BASELINE="IN_REVIEW"), encoding="utf-8")
+    assert any("revised Goal clause" in error for error in proto.verify_diff(tmp_path, base_ref=reviewed))
+    obligation.update(environment="TARGET", criterion="Actual program prints READY", applicability="NOT_APPLICABLE")
+    save_baseline()
+    assert any("revised Goal clause" in error for error in proto.verify_diff(tmp_path, base_ref=reviewed))
+    obligation["applicability"] = "REQUIRED"
+    save_baseline()
+    task_file.write_text(tasks(BASELINE="DONE"), encoding="utf-8")
+
+    app = tmp_path / "app.py"
+    app.write_text("print('READY')\n", encoding="utf-8")
+    task_file.write_text(tasks(IMPLEMENTATION="DONE"), encoding="utf-8")
+    assert any("cannot jump" in error for error in proto.verify_diff(tmp_path, base_ref=reviewed))
+    task_file.write_text(tasks(IMPLEMENTATION="IN_REVIEW"), encoding="utf-8")
+    assert proto.verify_diff(tmp_path, base_ref=reviewed) == []
+    commit("Submit implementation")
+    task_file.write_text(tasks(IMPLEMENTATION="DONE"), encoding="utf-8")
+    record("reviewer", "T010", "review_pass")
+    commit("Review implementation")
+    task_file.write_text(tasks(INTEGRATION="DONE", RELEASE="IN_REVIEW"), encoding="utf-8")
+    candidate = commit("Validate the integration candidate")
+    observed = subprocess.check_output(["python3", str(app)], cwd=tmp_path)
+    assert observed == b"READY\n"
+    artifact = current / "evidence" / "run.txt"
+    artifact.parent.mkdir()
+    artifact.write_bytes(observed)
+    (current / "RELEASE.json").write_text(json.dumps({
+        "schema_version": 1, "goal_id": "G1", "candidate": candidate,
+        "results": {"G1-C1": {
+            "execution": "OBSERVED", "verdict": "PASS", "environment": "TARGET",
+            "entrypoint": "python3 app.py", "observation": observed.decode().strip(), "verifier": "runtime-reviewer",
+            "artifact": artifact.relative_to(tmp_path).as_posix(), "sha256": hashlib.sha256(observed).hexdigest(),
+        }},
+    }), encoding="utf-8")
+    task_file.write_text(tasks(RELEASE="DONE"), encoding="utf-8")
+    head = commit("Record target observation and close the Goal")
+    git("checkout", "--detach", base)
+    git("merge", "--no-ff", "release", "-m", "Prospective release merge")
+    assert git("rev-parse", "HEAD^2") == head
+    assert any("cannot jump" in error for error in proto.verify_diff(tmp_path, base_ref="HEAD^1"))
+    assert proto.verify_history(tmp_path, "HEAD^1", "HEAD^2") == []
+    assert proto.check_invariants(tmp_path, require_release=True) == []
+
+
+def test_baseline_allows_reviewed_refinement_and_authorized_requirement_change() -> None:
+    obligation = {"criterion": "Actual program prints READY", "applicability": "REQUIRED", "environment": "TARGET"}
+    old = {"obligations": {"G1-C1": obligation}}
+    task_old = {
+        "T101": {"status": "TODO", "write_scope": [".agents/current/GOAL.md", ".agents/current/ACCEPTANCE.json"]},
+    }
+    task_new = {"T101": {"status": "IN_REVIEW"}}
+    goal = "# Goal\n- G1-C1 prints READY\n"
+    refined = {"obligations": {
+        **old["obligations"], "startup-log": {**obligation, "criterion": "Log records successful startup", "refines": "G1-C1"},
+    }}
+    assert proto._baseline_transition(json.dumps(old), json.dumps(refined), goal, goal, task_old, task_new) == ([], "T101")
+
+    ref = "product-issue-12"
+    changed = {"obligations": {"G1-C1": {
+        **obligation, "criterion": "Actual program exits zero", "environment": "CONTROLLED", "authority_ref": ref,
+    }}}
+    revised = f"# Goal\n- G1-C1 exits zero in a controlled environment\n- Acceptance authorization: {ref}\n"
+    assert proto._baseline_transition(json.dumps(old), json.dumps(changed), goal, revised, task_old, task_new) == ([], "T101")
+    errors, _ = proto._baseline_transition(json.dumps(old), json.dumps(changed), goal, goal, task_old, task_new)
+    assert any("matching authorization" in error for error in errors)
