@@ -44,7 +44,7 @@ curl -fsSL https://raw.githubusercontent.com/agateon/forge/main/templates/instal
 
 ## 工程方法研究
 
-[Forge 下一代软件工程方法与架构提案](docs/research/next-generation-engineering-method.md)
+[研究与设计文档索引](docs/research/README.md) · [Forge 下一代软件工程方法与架构提案](docs/research/next-generation-engineering-method.md)
 
 ## 仓库结构
 

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "dev/**", "feat/**", "fix/**", "chore/**", "refactor/**", "docs/**", "forge/connector/claim/**", "forge/connector/work/**"]
+    branches: [main, "dev/**", "forge/connector/claim/**", "forge/connector/work/**"]
     paths-ignore:
       - ".agents/lock.json"
       - ".agents/archive/**"
@@ -30,6 +30,7 @@ permissions:
 
 jobs:
   forge-gate-and-tests:
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +42,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install pytest
-        run: pip install --disable-pip-version-check -q pytest
+        run: pip install --no-cache-dir --disable-pip-version-check -q pytest
       - name: Prepare Connector claim
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/claim/')
         run: python3 .agents/scripts/connector_turn.py prepare --candidate "$GITHUB_SHA"

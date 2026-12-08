@@ -69,6 +69,19 @@ python3 .agents/scripts/hygiene_check.py
 
 *(`hygiene_check.py --strict-contracts` is language-agnostic: it scans project test files across Python, TypeScript/JS, Go, Rust, etc. for `@pytest.mark.contract("G1-C1")`, `contract("G1-C1")`, or comment/tag markers like `// contract: G1-C1` / `# contract: G1-C1`. If `GOAL.md` has no `[P*]` tags, `--phase` safely falls back to all clauses instead of blocking.)*
 
+## File Placement & Retention Rules (For Host Projects)
+
+Every developer and coding agent working in a Forge-enabled repository follows one simple placement contract:
+
+| File Category | Examples | Where It Lives | Commit to Git? | After Goal Completion |
+| :--- | :--- | :--- | :--- | :--- |
+| **Temporary / scratch** | `commit_msg.txt`, `.pytest_tmp`, probe logs, `forge-loop.pid` | `$TMPDIR` (outside repo) or `.tmp/` | **No** (`.gitignore`) | Discard anytime; never commit |
+| **Authoritative specs & designs** | Architecture docs, ADRs, Spec Kit `specs/<feat>/{spec.md,plan.md}` | Project `docs/` or `specs/`; link in `GOAL.md` (`Authority Refs`) | **Yes** | **Keep permanently** alongside code (never duplicate into `.agents/current/`) |
+| **Cross-turn decisions & notes** | Irreversible interface agreements, environment gotchas | `.agents/current/DECISIONS.md` (distill long-term rules back to `docs/`) | **Yes** | Archived with Goal |
+| **Active Goal state** | `GOAL.md`, `TASKS.yaml`, `HANDOFF.md`, `PROGRESS.jsonl`, `ACCEPTANCE.json` | `.agents/current/` | **Yes** | Moved intact to `.agents/archive/<goal-id>/` via `proto.py archive` (read-only) |
+| **Target-environment evidence** | Sanitized run logs, screenshots, `RELEASE.json`, `L3-EVIDENCE.md` | `.agents/current/evidence/` & `.agents/current/` | **Yes** (sanitized, compact) | Archived intact with Goal for auditability |
+| **Protocol assets & config** | `PROTOCOL.md`, `scripts/`, `skills/`, `config.json`, `PLAYBOOK.md`, `lock.json` | `.agents/` top level | **Yes** | **Keep permanently**; upgrade via `install.sh` |
+
 ## 4. Execution Modes & Multi-Harness Matrix
 
 | Mode | Best For | How to Run |

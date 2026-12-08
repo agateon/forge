@@ -44,7 +44,7 @@ Full setup, multi-harness coordination rules, and custom `integration_branch` co
 
 ## Engineering Method Research
 
-[Next-generation Forge engineering method and architecture proposal (Chinese)](docs/research/next-generation-engineering-method.md)
+[Research & design index](docs/research/README.md) · [Next-generation Forge engineering method proposal (Chinese)](docs/research/next-generation-engineering-method.md)
 
 ## Repository Layout
 
