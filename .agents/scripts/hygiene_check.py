@@ -361,6 +361,37 @@ def check_goal_contracts(
     return goal_clauses, unmapped, unphased_fallback
 
 
+DEFAULT_MAX_EVIDENCE_FILE_KB = 512
+
+
+def check_tracked_tmp_files(all_files: list[str], local_tmp_dir: str = ".tmp") -> list[str]:
+    """Deterministic check: scratch files under local_tmp_dir must never be tracked in Git."""
+    prefix = re.sub(r"^(?:\./)+", "", local_tmp_dir.strip()).rstrip("/")
+    if not prefix:
+        return []
+    slash_prefix = prefix + "/"
+    return [f for f in all_files if f == prefix or f.startswith(slash_prefix)]
+
+
+def check_oversized_evidence(
+    repo_root: Path, all_files: list[str], max_kb: int = DEFAULT_MAX_EVIDENCE_FILE_KB
+) -> list[tuple[str, int]]:
+    """Advisory (non-blocking) check for large files under .agents/current/evidence/."""
+    if max_kb <= 0:
+        return []
+    limit_bytes = max_kb * 1024
+    oversized: list[tuple[str, int]] = []
+    for rel in all_files:
+        if not rel.startswith(".agents/current/evidence/"):
+            continue
+        fp = repo_root / rel
+        if fp.is_file():
+            size = fp.stat().st_size
+            if size > limit_bytes:
+                oversized.append((rel, (size + 1023) // 1024))
+    return oversized
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AutoDev repository hygiene gate (v7.0)")
     parser.add_argument(
@@ -387,6 +418,13 @@ def main(argv: list[str] | None = None) -> int:
     all_files = _git_tracked_files(repo_root)
     md_files = [f for f in all_files if f.endswith(".md")]
 
+    raw_cfg: dict = {}
+    if (repo_root / ".agents/config.json").is_file():
+        raw_cfg = json.loads((repo_root / ".agents/config.json").read_text(encoding="utf-8"))
+    local_tmp_dir = str(raw_cfg.get("local_tmp_dir") or ".tmp")
+    max_evidence_kb = int(raw_cfg.get("hygiene", {}).get("max_evidence_file_kb", DEFAULT_MAX_EVIDENCE_FILE_KB))
+
+    tracked_tmp = check_tracked_tmp_files(all_files, local_tmp_dir=local_tmp_dir)
     broken_links = check_broken_links(repo_root, md_files, ignore_globs=ignore_globs)
     stale_claims = check_stale_claims(
         repo_root, md_files, stale_patterns, ignore_globs=ignore_globs
@@ -394,6 +432,7 @@ def main(argv: list[str] | None = None) -> int:
     orphans = find_orphan_docs(
         repo_root, all_files, md_files, entrypoints, ignore_globs=ignore_globs
     )
+    oversized_evidence = check_oversized_evidence(repo_root, all_files, max_kb=max_evidence_kb)
     cfg_path = repo_root / ".agents/config.json"
     clause_re = CLAUSE_ID_RE
     if cfg_path.is_file():
@@ -410,6 +449,12 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     failed = False
+    if tracked_tmp:
+        failed = True
+        print(f"[hygiene] FAIL: Scratch files tracked in Git under {local_tmp_dir!r} (remove from index and keep untracked):")
+        for item in tracked_tmp:
+            print(f"  - {item}")
+
     if broken_links:
         failed = True
         print("[hygiene] FAIL: Broken Markdown links:")
@@ -449,6 +494,11 @@ def main(argv: list[str] | None = None) -> int:
         print("[hygiene] INFO: Unreferenced/orphan Markdown files (review in T998):")
         for item in orphans:
             print(f"  - {item}")
+
+    if oversized_evidence:
+        print(f"[hygiene] WARN: Evidence files exceeding {max_evidence_kb} KB soft cap (review/summarize in T998/T999):")
+        for item, kb in oversized_evidence:
+            print(f"  - {item} ({kb} KB)")
 
     if failed:
         return 1
