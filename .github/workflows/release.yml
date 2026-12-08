@@ -19,8 +19,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install pytest
-        run: pip install --no-cache-dir --disable-pip-version-check -q pytest
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-pytest-xdist-${{ runner.os }}-py311-v1
+      - name: Install pytest & xdist
+        run: pip install --disable-pip-version-check -q pytest pytest-xdist
       - name: Verify tag commit is on default branch
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -36,14 +40,13 @@ jobs:
               exit 1
               ;;
           esac
-      - name: Verify tag matches VERSION and CHANGELOG.md
-        run: python3 scripts/bump_version.py check --tag "${GITHUB_REF_NAME}"
-      - name: Protocol & hygiene gates
+      - name: Verify tag, protocol & hygiene gates
         run: |
+          python3 scripts/bump_version.py check --tag "${GITHUB_REF_NAME}"
           python3 .agents/scripts/proto.py check
           python3 .agents/scripts/hygiene_check.py --strict-contracts
-      - name: Run unit & adoption tests
-        run: pytest -q tests/unit
+      - name: Run unit & adoption tests (parallel)
+        run: pytest -q -n auto tests/unit
       - name: Extract release notes
         run: python3 scripts/bump_version.py notes "${GITHUB_REF_NAME}" > /tmp/release_notes.md
       - name: Create GitHub Release
