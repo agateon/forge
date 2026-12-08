@@ -58,6 +58,8 @@ curl -fsSL https://raw.githubusercontent.com/agateon/forge/main/templates/instal
 | `.agents/skills/autodev-protocol/` | AAIF 规范的 `SKILL.md` 渐进披露入口 |
 | `templates/` | 空白 `.agents/` 模板、`AGENTS.md`、`CLAUDE.md`、CI/Auto-PR 工作流与 `install.sh` |
 | `docs/` | 外部项目接入指南 |
+| `VERSION` 与 `CHANGELOG.md` | 语义化版本号与 [Keep a Changelog](CHANGELOG.md) 变更记录 |
+| `scripts/bump_version.py` | 零依赖版本 bump、校验与 Release Notes 提取脚本 |
 | `tests/unit/` | 协议状态机与多端接入回归测试 |
 
 ## 许可证

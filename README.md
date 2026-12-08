@@ -58,6 +58,8 @@ Full setup, multi-harness coordination rules, and custom `integration_branch` co
 | `.agents/skills/autodev-protocol/` | AAIF `SKILL.md` progressive-disclosure entrypoint |
 | `templates/` | Starter `.agents/` files, `AGENTS.md`, `CLAUDE.md`, CI/Auto-PR workflows, and `install.sh` |
 | `docs/` | Adoption guide for external repositories |
+| `VERSION` & `CHANGELOG.md` | SemVer release version & [Keep a Changelog](CHANGELOG.md) history |
+| `scripts/bump_version.py` | Zero-dependency SemVer bump, consistency check & release-notes CLI |
 | `tests/unit/` | Behavior-level regression & multi-harness adoption tests |
 
 ## License

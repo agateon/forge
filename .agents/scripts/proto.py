@@ -2437,7 +2437,7 @@ def main(argv: list[str] | None = None) -> int:
     p_check.add_argument(
         "--strict-lock",
         action="store_true",
-        help="Also reject legacy v6.2 task_id='acquiring' placeholder",
+        help="Also reject legacy task_id='acquiring' placeholder",
     )
     p_check.add_argument(
         "--strict-soft-caps",
