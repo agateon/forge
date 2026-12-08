@@ -1106,6 +1106,33 @@ def check_invariants(
                 )
                 break
 
+        # Kickoff review non-bypass: when T001 scopes ACCEPTANCE.json, every functional task
+        # must transitively depend on T001 (rolling-wave tasks can depend on T001 or any downstream task).
+        t001 = task_map.get("T001")
+        if t001 and any(
+            _matches_glob(".agents/current/ACCEPTANCE.json", str(entry))
+            for entry in (t001.get("write_scope") or [])
+        ):
+            def _depends_on_t001(start_id: str) -> bool:
+                seen: set[str] = set()
+                stack = list(task_map[start_id].get("depends_on") or [])
+                while stack:
+                    dep = stack.pop()
+                    if dep == "T001":
+                        return True
+                    if dep in task_map and dep not in seen:
+                        seen.add(dep)
+                        stack.extend(task_map[dep].get("depends_on") or [])
+                return False
+
+            for tid in task_map:
+                if tid in {"T000", "T001", "T998", "T999"}:
+                    continue
+                if not _depends_on_t001(tid):
+                    errors.append(
+                        f".agents/current/TASKS.yaml: functional task {tid} must transitively depend on T001 kickoff review"
+                    )
+
     elif require_release or lock.get("status") in {"releasing", "completed"}:
         errors.append("release: missing TASKS.yaml")
 
@@ -1363,11 +1390,31 @@ def verify_diff(
     doc_only_globs = list(cfg.get("doc_only_globs", DEFAULT_CONFIG["protocol"]["doc_only_globs"]))
     state_prefix = str(cfg["state_files_prefix"])
 
-    # Valid completed archival transition: old Goal 100% DONE/DEFERRED (with T999 DONE),
-    # new state is dormant halted + empty tasks: [], fencing_token monotonic,
-    # old ACCEPTANCE.json preserved byte-for-byte under .agents/archive/*/,
-    # and no non-.agents/ product code bundled in the archival commit.
-    if old_tasks and not new_tasks:
+    # Pre-existing archives under .agents/archive/ are strictly read-only.
+    def _ls_tree_paths(ref: str, prefix: str) -> list[str]:
+        res = _release_git(repo_root, "ls-tree", "-r", "--name-only", "-z", ref, "--", prefix)
+        if res.returncode != 0:
+            return []
+        return [os.fsdecode(item) for item in res.stdout.split(b"\0") if item]
+
+    def _read_bytes(path: str, ref: str | None) -> bytes | None:
+        if ref is None:
+            fp = repo_root / path
+            return fp.read_bytes() if fp.is_file() else None
+        res = _release_git(repo_root, "show", f"{ref}:{path}")
+        return res.stdout if res.returncode == 0 else None
+
+    existing_archive_paths = set(_ls_tree_paths(resolved_ref, ".agents/archive"))
+    for f in changed_files:
+        if f in existing_archive_paths:
+            errors.append(f"archive: existing archived file {f!r} is read-only and cannot be modified or deleted")
+
+    # Valid completed archival transition:
+    # 1. old Goal 100% DONE/DEFERRED (with T999 DONE + completed lock + RELEASE.json when release-gated)
+    # 2. new state is dormant halted + empty tasks: [], fencing_token monotonic
+    # 3. EVERY file in old .agents/current/ tree is preserved byte-for-byte under ONE brand-new .agents/archive/<name>/
+    # 4. zero pre-existing archive files touched, zero non-.agents/ product code bundled
+    if old_tasks and not new_tasks and not errors:
         old_lock_raw = read_file(".agents/lock.json", resolved_ref)
         new_lock_raw = read_file(".agents/lock.json", target_ref)
         try:
@@ -1379,28 +1426,41 @@ def verify_diff(
             t.get("status") in {"DONE", "DEFERRED"} and (tid != "T999" or t.get("status") == "DONE")
             for tid, t in old_tasks.items()
         )
+        old_baseline_text = read_file(current + "ACCEPTANCE.json", resolved_ref)
+        old_release_text = read_file(current + "RELEASE.json", resolved_ref)
+        has_release_gate = ("T999" in old_tasks) or bool(old_baseline_text)
+        formal_delivery_ok = (not has_release_gate) or (
+            old_lock_obj.get("status") == "completed" and bool(old_release_text)
+        )
         only_agent_files = all(
             f == ".agents/lock.json" or f.startswith((".agents/current/", ".agents/archive/"))
             for f in changed_files
         )
         monotonic_token = int(new_lock_obj.get("fencing_token", -1)) >= int(old_lock_obj.get("fencing_token", 0))
-        old_baseline_text = read_file(current + "ACCEPTANCE.json", resolved_ref)
-        new_baseline_text = read_file(current + "ACCEPTANCE.json", target_ref)
-        archived_baseline_ok = True
-        if old_baseline_text:
-            archived_candidates = [
-                f for f in changed_files
-                if f.startswith(".agents/archive/") and f.endswith("/ACCEPTANCE.json")
-            ]
-            archived_baseline_ok = (not new_baseline_text) and any(
-                read_file(cand, target_ref) == old_baseline_text for cand in archived_candidates
-            )
+        new_archive_dirs = {
+            f.split("/", 3)[2]
+            for f in changed_files
+            if f.startswith(".agents/archive/") and len(f.split("/", 3)) >= 4
+        }
+        full_tree_preserved = False
+        if len(new_archive_dirs) == 1:
+            arch_name = next(iter(new_archive_dirs))
+            arch_prefix = f".agents/archive/{arch_name}/"
+            if not _ls_tree_paths(resolved_ref, arch_prefix.rstrip("/")):
+                old_current_files = _ls_tree_paths(resolved_ref, ".agents/current")
+                full_tree_preserved = bool(old_current_files) and all(
+                    _read_bytes(old_f, resolved_ref) == _read_bytes(arch_prefix + old_f[len(current):], target_ref)
+                    for old_f in old_current_files
+                )
+        new_baseline_absent = not read_file(current + "ACCEPTANCE.json", target_ref)
         if (
             old_all_done
+            and formal_delivery_ok
             and new_lock_obj.get("status") == "halted"
             and monotonic_token
             and only_agent_files
-            and archived_baseline_ok
+            and full_tree_preserved
+            and new_baseline_absent
         ):
             return errors
 
@@ -1770,12 +1830,18 @@ def cmd_archive(
     has_release_gate = any(t.get("id") == "T999" for t in tasks) or (current_dir / "ACCEPTANCE.json").exists()
     release_errors = _release_task_errors(repo_root, parsed, require=has_release_gate) if has_release_gate else []
 
-    if unfinished or release_errors:
+    needs_completed_lock = has_release_gate and status != "completed"
+    if unfinished or release_errors or needs_completed_lock:
         if not force_incomplete:
             if unfinished:
                 print(
                     f"[proto] FAIL: Goal {goal_id!r} has unfinished tasks ({', '.join(unfinished)}). "
                     "Complete them or pass --force-incomplete --reason <why>."
+                )
+            if needs_completed_lock:
+                print(
+                    f"[proto] FAIL: Release-gated Goal {goal_id!r} must reach lock status 'completed' "
+                    f"(formal delivery verified) before archival; current status is {status!r}."
                 )
             for err in release_errors:
                 print(f"[proto] FAIL: {err}")
@@ -1812,37 +1878,42 @@ def cmd_archive(
             encoding="utf-8",
         )
 
+    orig_lock_bytes = lock_path.read_bytes()
     archive_dir.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(current_dir), str(archive_dir))
+    try:
+        current_dir.mkdir(parents=True, exist_ok=True)
+        (current_dir / "GOAL.md").write_text("# Goal (Halted — Awaiting Next Goal)\n", encoding="utf-8")
+        (current_dir / "TASKS.yaml").write_text('goal_id: ""\ntasks: []\n', encoding="utf-8")
+        (current_dir / "DECISIONS.md").write_text("# Decisions\n", encoding="utf-8")
+        (current_dir / "HANDOFF.md").write_text(
+            f"# Handoff\n\nArchived previous Goal `{goal_id}` to `.agents/archive/{target_name}/`. "
+            "Lock is `halted` awaiting next Goal planning.\n",
+            encoding="utf-8",
+        )
+        (current_dir / "PROGRESS.jsonl").write_text("", encoding="utf-8")
 
-    current_dir.mkdir(parents=True, exist_ok=True)
-    (current_dir / "GOAL.md").write_text("# Goal (Halted — Awaiting Next Goal)\n", encoding="utf-8")
-    (current_dir / "TASKS.yaml").write_text('goal_id: ""\ntasks: []\n', encoding="utf-8")
-    (current_dir / "DECISIONS.md").write_text("# Decisions\n", encoding="utf-8")
-    (current_dir / "HANDOFF.md").write_text(
-        f"# Handoff\n\nArchived previous Goal `{goal_id}` to `.agents/archive/{target_name}/`. "
-        "Lock is `halted` awaiting next Goal planning.\n",
-        encoding="utf-8",
-    )
-    (current_dir / "PROGRESS.jsonl").write_text("", encoding="utf-8")
+        halted_lock = {
+            "schema_version": 2,
+            "status": "halted",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": token,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        }
+        lock_path.write_text(json.dumps(halted_lock, indent=2) + "\n", encoding="utf-8")
 
-    halted_lock = {
-        "schema_version": 2,
-        "status": "halted",
-        "owner": "",
-        "task_id": "",
-        "fencing_token": token,
-        "acquired_at": "",
-        "heartbeat_at": "",
-        "expire_at": "",
-    }
-    lock_path.write_text(json.dumps(halted_lock, indent=2) + "\n", encoding="utf-8")
-
-    post_errs = check_invariants(repo_root)
-    if post_errs:
-        print("[proto] FAIL: Post-archive invariant check failed:")
-        for e in post_errs:
-            print(f"  - {e}")
+        post_errs = check_invariants(repo_root)
+        if post_errs:
+            raise RuntimeError("; ".join(post_errs))
+    except Exception as exc:
+        shutil.rmtree(current_dir, ignore_errors=True)
+        if archive_dir.exists():
+            shutil.move(str(archive_dir), str(current_dir))
+        lock_path.write_bytes(orig_lock_bytes)
+        print(f"[proto] FAIL: Archive rolled back cleanly after error: {exc}")
         return 1
 
     if write_commit_msg is not None:
@@ -2059,8 +2130,12 @@ def cmd_init_goal(
             provided_ids.add("T001")
 
     for t in built_tasks:
-        if t["id"] not in {"T000", "T001", "T998", "T999"} and not t["depends_on"]:
+        if t["id"] in {"T000", "T001", "T998", "T999"}:
+            continue
+        if not t["depends_on"]:
             t["depends_on"] = [kickoff_gate_id]
+        elif acceptance_mode == "task" and t["depends_on"] == ["T000"]:
+            t["depends_on"] = ["T001"]
 
     all_tasks = [*prefix_tasks, *built_tasks]
     depended_by_others = {d for t in all_tasks for d in (t.get("depends_on") or [])}
