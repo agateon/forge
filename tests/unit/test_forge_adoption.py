@@ -640,6 +640,8 @@ def test_existing_project_upgrade_preserves_conventions_and_enforces_file_hygien
     hyg_ok = subprocess.run(["python3", ".agents/scripts/hygiene_check.py"], cwd=target, capture_output=True, text=True)
     assert hyg_ok.returncode == 0, hyg_ok.stdout + hyg_ok.stderr
     assert "WARN: Evidence files exceeding 1 KB soft cap" in hyg_ok.stdout
+    assert "hygiene.max_evidence_file_kb" in hyg_ok.stdout
+    assert "hygiene.standard_entrypoints" in hyg_ok.stdout
     assert "unlinked_note.md" in hyg_ok.stdout
     assert "fixtures/seed.md" not in hyg_ok.stdout
 
@@ -660,3 +662,4 @@ def test_existing_project_upgrade_preserves_conventions_and_enforces_file_hygien
     hyg_ref = subprocess.run(["python3", ".agents/scripts/hygiene_check.py"], cwd=target, capture_output=True, text=True)
     assert hyg_ref.returncode == 1
     assert "missing.md" in hyg_ref.stdout
+    assert "hygiene.ignore_globs" in hyg_ref.stdout
