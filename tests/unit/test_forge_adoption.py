@@ -326,6 +326,9 @@ def test_reusable_protocol_gate_workflow_and_connector_mcp_boundary() -> None:
     assert "agateon/forge/.github/workflows/protocol-gate.yml@main" in ci_tpl
     assert "protocol-gate:" in ci_tpl
     assert "project-tests:" in ci_tpl
+    assert "&& 0 || 1" not in ci_tpl
+    assert "github.event.pull_request.user.login != 'github-actions[bot]'" not in ci_tpl
+    assert ci_tpl.count("fetch-depth: 0") >= 2
 
     connector_doc = (REPO_ROOT / ".agents/CONNECTOR-ADAPTER.md").read_text(encoding="utf-8")
     assert "https://api.githubcopilot.com/mcp/" in connector_doc
