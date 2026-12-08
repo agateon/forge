@@ -4,7 +4,7 @@
 - **Test Command**: `<fill in test command>`
 - **Hard Invariants**:
   - <fill in project-specific rules>
-- **File Placement Rules**:
-  - Temporary / scratch files: `$TMPDIR` (outside repo) or gitignored `.tmp/` — never commit.
-  - Authoritative specs, designs, ADRs (or Spec Kit `specs/`): keep in project `docs/` or `specs/` and link via `.agents/current/GOAL.md` (`Authority Refs`) — never duplicate into `.agents/current/`.
-  - Active Goal state & L3 evidence: `.agents/current/` and `.agents/current/evidence/` (archived intact via `proto.py archive` on completion).
+- **Workspace 3-Zone Boundary** *(will the product or a future teammate still need this in 6 months?)*:
+  - **Product truth** (your existing code/test/doc layout): update long-lived assets in place; never drop per-Goal/per-Task scratch files here.
+  - **Active Goal box** (`.agents/current/` & `.agents/current/evidence/`): keep all Goal-scoped state and sanitized evidence here (no per-task `.md`); archive intact via `proto.py archive`.
+  - **Scratch** (`$TMPDIR` or `.tmp/`): temporary logs, probes, commit messages; never commit to Git.

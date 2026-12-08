@@ -571,3 +571,92 @@ tasks:
     dormant_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
     assert run_step(repo, check_script, {"EXPECTED_REF": dormant_sha, "REQUIRE_RELEASE": "false"}).returncode == 0
     assert run_step(repo, hygiene_script, {"STRICT_CONTRACTS": "false", "PHASE": ""}).returncode == 0
+
+
+def test_existing_project_upgrade_preserves_conventions_and_enforces_file_hygiene(tmp_path: Path) -> None:
+    """Upgrading an existing repo via install.sh preserves host layout/config while activating deterministic & advisory file hygiene."""
+    target = tmp_path / "existing-host"
+    target.mkdir()
+    subprocess.run(["git", "init", "-b", "main", str(target)], check=True, capture_output=True)
+    _git(target, "config", "user.name", "dev")
+    _git(target, "config", "user.email", "dev@example.com")
+
+    # Pre-existing host repo with custom directory names, custom .gitignore, custom PLAYBOOK, and custom config.json
+    (target / "README.md").write_text("# Host\n[Architecture](handbook/arch.md)\n", encoding="utf-8")
+    (target / "handbook").mkdir()
+    (target / "handbook/arch.md").write_text("# Architecture\nExisting evergreen handbook.\n", encoding="utf-8")
+    (target / "specs/001-auth").mkdir(parents=True)
+    (target / "specs/001-auth/spec.md").write_text("# Auth Spec\n", encoding="utf-8")
+    (target / "fixtures").mkdir()
+    (target / "fixtures/seed.md").write_text("Synthetic [broken](nope.md)\n", encoding="utf-8")
+    (target / ".gitignore").write_text("dist/\n*.local\n", encoding="utf-8")
+
+    (target / ".agents/current").mkdir(parents=True)
+    custom_playbook = "# Host Custom Playbook\n- Preserve custom rule X\n"
+    (target / ".agents/PLAYBOOK.md").write_text(custom_playbook, encoding="utf-8")
+    custom_cfg = {
+        "schema_version": 1,
+        "project_name": "ExistingHost",
+        "default_branch": "main",
+        "integration_branch": "dev/auto-dev",
+        "local_tmp_dir": ".tmp",
+        "hygiene": {
+            "stale_patterns": [],
+            "ignore_globs": ["fixtures/**/*.md"],
+            "standard_entrypoints": ["README.md"],
+            "max_evidence_file_kb": 1,
+        },
+    }
+    (target / ".agents/config.json").write_text(json.dumps(custom_cfg, indent=2) + "\n", encoding="utf-8")
+
+    # Upgrade via install.sh
+    res = subprocess.run(["sh", str(REPO_ROOT / "templates/install.sh"), str(target)], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+
+    # Existing host constraints, layout, and custom config must be preserved intact
+    assert (target / ".agents/PLAYBOOK.md").read_text(encoding="utf-8") == custom_playbook
+    assert json.loads((target / ".agents/config.json").read_text(encoding="utf-8"))["hygiene"]["ignore_globs"] == ["fixtures/**/*.md"]
+    assert (target / "handbook/arch.md").is_file()
+    assert (target / "specs/001-auth/spec.md").is_file()
+    gi = (target / ".gitignore").read_text(encoding="utf-8")
+    assert "dist/" in gi and ".tmp/" in gi
+
+    # Upgraded SKILL.md delivers the 3-zone boundary automatically
+    skill_text = (target / ".agents/skills/autodev-protocol/SKILL.md").read_text(encoding="utf-8")
+    assert "3-zone workspace boundary" in skill_text
+
+    # Valid Authority Refs + oversized evidence + orphan note: advisory WARN/INFO only, exits 0 (no over-blocking)
+    (target / ".agents/current/GOAL.md").write_text(
+        "# Goal G1\n## Authority Refs\n- [Spec](../../specs/001-auth/spec.md)\n- **G1-C1**: Works\n",
+        encoding="utf-8",
+    )
+    ev = target / ".agents/current/evidence/big.txt"
+    ev.parent.mkdir(parents=True, exist_ok=True)
+    ev.write_text("x" * 2048, encoding="utf-8")
+    (target / "unlinked_note.md").write_text("# Stray Note\n", encoding="utf-8")
+    _git(target, "add", ".")
+    _git(target, "commit", "-m", "upgrade forge in existing host")
+
+    hyg_ok = subprocess.run(["python3", ".agents/scripts/hygiene_check.py"], cwd=target, capture_output=True, text=True)
+    assert hyg_ok.returncode == 0, hyg_ok.stdout + hyg_ok.stderr
+    assert "WARN: Evidence files exceeding 1 KB soft cap" in hyg_ok.stdout
+    assert "unlinked_note.md" in hyg_ok.stdout
+    assert "fixtures/seed.md" not in hyg_ok.stdout
+
+    # Deterministic error 1: tracked file under .tmp/ MUST block
+    (target / ".tmp").mkdir(exist_ok=True)
+    (target / ".tmp/leak.log").write_text("debug\n", encoding="utf-8")
+    _git(target, "add", "-f", ".tmp/leak.log")
+    hyg_tmp = subprocess.run(["python3", ".agents/scripts/hygiene_check.py"], cwd=target, capture_output=True, text=True)
+    assert hyg_tmp.returncode == 1
+    assert ".tmp/leak.log" in hyg_tmp.stdout
+    _git(target, "rm", "--cached", "-q", ".tmp/leak.log")
+
+    # Deterministic error 2: broken Authority Refs link in GOAL.md MUST block
+    (target / ".agents/current/GOAL.md").write_text(
+        "# Goal G1\n## Authority Refs\n- [Missing](../../specs/001-auth/missing.md)\n- **G1-C1**: Works\n",
+        encoding="utf-8",
+    )
+    hyg_ref = subprocess.run(["python3", ".agents/scripts/hygiene_check.py"], cwd=target, capture_output=True, text=True)
+    assert hyg_ref.returncode == 1
+    assert "missing.md" in hyg_ref.stdout
