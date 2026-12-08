@@ -41,6 +41,19 @@ permissions:
 
 jobs:
   # 1. Protocol & hygiene gate (state-machine invariants, diff guardrails, broken links)
+  # Option A (Reusable Workflow — zero-maintenance upgrades, no workflow-scope churn):
+  #   Replace the inline `protocol-gate` job below with:
+  #
+  #   protocol-gate:
+  #     uses: agateon/forge/.github/workflows/protocol-gate.yml@main
+  #     with:
+  #       ref: ${{ inputs.candidate_sha || github.sha }}
+  #       run_verify_history: ${{ github.event_name == 'pull_request' }}
+  #       allow_pending_review: ${{ github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch }}
+  #       require_release: ${{ github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch }}
+  #       run_hygiene: true
+  #
+  # Option B (Inline — default below; required if enabling Connector Adapter 3D staging steps):
   protocol-gate:
     runs-on: ubuntu-latest
     steps:

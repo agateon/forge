@@ -1065,3 +1065,124 @@ def test_baseline_allows_reviewed_refinement_and_authorized_requirement_change()
     assert proto._baseline_transition(json.dumps(old), json.dumps(changed), goal, revised, task_old, task_new) == ([], "T101")
     errors, _ = proto._baseline_transition(json.dumps(old), json.dumps(changed), goal, goal, task_old, task_new)
     assert any("matching authorization" in error for error in errors)
+
+
+def test_hygiene_strips_inline_backtick_links_and_respects_ignore_globs(tmp_path: Path) -> None:
+    """Inline backtick links do not false-positive, real broken links still fail, and ignore_globs skips matched files."""
+    _init_git_repo(tmp_path)
+    (tmp_path / ".agents").mkdir(parents=True, exist_ok=True)
+    (tmp_path / ".agents/config.json").write_text(
+        json.dumps(
+            {
+                "hygiene": {
+                    "stale_patterns": [["OLD_ARCH", "superseded architecture"]],
+                    "ignore_globs": ["scripts/seed-data/**/*.md"],
+                    "standard_entrypoints": ["README.md"],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "README.md").write_text(
+        "# Home\n"
+        "Inline single: `[example](missing-inline.md)`\n"
+        "Inline multi: ``see `tick` and [example2](missing-multi.md)``\n"
+        "Valid ref: [Guide](docs/guide.md)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "docs").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "docs/guide.md").write_text("# Guide\nAll links valid.\n", encoding="utf-8")
+    fixture = tmp_path / "scripts/seed-data/sample/fixture.md"
+    fixture.parent.mkdir(parents=True, exist_ok=True)
+    fixture.write_text(
+        "# Synthetic fixture\nBroken: [nope](missing-fixture.md)\nStale: OLD_ARCH\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+
+    assert hygiene.main(["--repo-root", str(tmp_path)]) == 0
+    all_files = hygiene._git_tracked_files(tmp_path)
+    md_files = [f for f in all_files if f.endswith(".md")]
+    assert hygiene.check_broken_links(tmp_path, md_files, ignore_globs=["scripts/seed-data/**/*.md"]) == []
+    assert (
+        hygiene.check_stale_claims(
+            tmp_path,
+            md_files,
+            [("OLD_ARCH", "superseded")],
+            ignore_globs=["scripts/seed-data/**/*.md"],
+        )
+        == []
+    )
+    assert (
+        hygiene.find_orphan_docs(
+            tmp_path,
+            all_files,
+            md_files,
+            {"README.md"},
+            ignore_globs=["scripts/seed-data/**/*.md"],
+        )
+        == []
+    )
+
+    # Real broken link outside inline code in a non-ignored file must still fail
+    (tmp_path / "docs/guide.md").write_text(
+        "# Guide\nUnmatched ` tick and real [broken](does-not-exist.md)\n",
+        encoding="utf-8",
+    )
+    assert hygiene.main(["--repo-root", str(tmp_path)]) == 1
+    broken = hygiene.check_broken_links(tmp_path, md_files, ignore_globs=["scripts/seed-data/**/*.md"])
+    assert any("docs/guide.md" in err and "does-not-exist.md" in err for err in broken)
+
+    # Stale claim in a non-ignored file must still fail
+    (tmp_path / "docs/guide.md").write_text("# Guide\nMentions OLD_ARCH here.\n", encoding="utf-8")
+    assert hygiene.main(["--repo-root", str(tmp_path)]) == 1
+
+
+def test_proto_halted_allows_empty_tasks_and_blocks_non_halted_empty_tasks(tmp_path: Path) -> None:
+    """halted + empty tasks: [] passes check (without --require-release) and yields SKIP; non-halted fails."""
+    future = (datetime.now(UTC) + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    empty_tasks = "goal_id: G0\ntasks: []\n"
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "halted",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 7,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml=empty_tasks,
+    )
+    assert proto.check_invariants(tmp_path) == []
+    plan = proto.compute_next(tmp_path, capabilities=set(), allow_any_branch=True)
+    assert plan["decision"] == "SKIP"
+    assert plan["lock_status"] == "halted"
+
+    # --require-release must still reject empty tasks even when halted
+    errs_release = proto.check_invariants(tmp_path, require_release=True)
+    assert any("contains no tasks" in err for err in errs_release)
+
+    # All non-halted lock statuses must still reject empty tasks: []
+    for status, extra_fields in (
+        ("unlocked", {}),
+        ("locked", {"owner": "slot_1", "task_id": "T001", "expire_at": future}),
+        ("releasing", {"expire_at": future}),
+        ("completed", {}),
+    ):
+        lock = {
+            "schema_version": 2,
+            "status": status,
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 7,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+            **extra_fields,
+        }
+        (tmp_path / ".agents/lock.json").write_text(json.dumps(lock), encoding="utf-8")
+        errs = proto.check_invariants(tmp_path)
+        assert any("contains no tasks" in err for err in errs), f"Expected empty-tasks failure for {status}"

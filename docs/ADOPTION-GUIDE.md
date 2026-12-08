@@ -31,9 +31,21 @@ This initializes `.agents/` (`PROTOCOL.md`, `skills/autodev-protocol/SKILL.md`, 
    - `default_branch`: Usually `main`.
    - `integration_branch`: Configurable per project (default `dev/auto-dev`, or any branch such as `dev/forge` / `dev/next`). Ensure `.github/workflows/ci.yml` includes the same branch pattern.
    - `hygiene.stale_patterns`: Optional deprecated terms to flag across docs.
+   - `hygiene.ignore_globs`: Optional glob patterns (default `[]`, e.g. `["scripts/seed-data/**/*.md"]`) skipped by broken-link, stale-claim, and orphan-doc checks.
    - `hygiene.contract_test_globs` / `hygiene.contract_marker_patterns`: Optional overrides for custom test paths or contract marker syntax.
 2. **`.agents/PLAYBOOK.md`**: Document your tech stack, build/test commands, and hard engineering invariants (recommended <= 200 lines).
 3. **`.github/workflows/ci.yml` (`project-tests` job)**: Protocol checks (`protocol-gate`) are intentionally separate from business verification. Configure your real build and test command (e.g., `npm ci && npm test`, `pytest -q`, `go test ./...`, `cargo test`) in the `project-tests` job—`auto-pr.yml` refuses to auto-merge unless a non-protocol project test job passes.
+
+   **Minimal Reusable Workflow option for `protocol-gate`** (avoids copying gate updates into every host repo; keep the inline `protocol-gate` job if you need custom Connector Adapter 3D steps):
+
+   ```yaml
+   jobs:
+     protocol-gate:
+       uses: agateon/forge/.github/workflows/protocol-gate.yml@main
+       with:
+         run_verify_history: ${{ github.event_name == 'pull_request' }}
+         run_hygiene: true
+   ```
 
 ## 3. Author Your First Goal & Validate
 

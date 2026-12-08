@@ -1,0 +1,114 @@
+name: Forge Protocol Gate (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Optional commit SHA or ref to check out (defaults to github.sha)
+        required: false
+        type: string
+        default: ""
+      python_version:
+        description: Python version used to run Forge stdlib-only gate scripts
+        required: false
+        type: string
+        default: "3.11"
+      require_release:
+        description: Enforce release acceptance checks (`proto.py check --require-release`)
+        required: false
+        type: boolean
+        default: false
+      run_verify_history:
+        description: Run `proto.py verify-history` across base_ref..head_ref
+        required: false
+        type: boolean
+        default: false
+      base_ref:
+        description: Base ref for `proto.py verify-history` (defaults to HEAD^1 when present)
+        required: false
+        type: string
+        default: ""
+      head_ref:
+        description: Head ref for `proto.py verify-history`
+        required: false
+        type: string
+        default: "HEAD"
+      allow_pending_review:
+        description: Pass `--allow-pending-review` to `proto.py verify-history`
+        required: false
+        type: boolean
+        default: false
+      run_hygiene:
+        description: Run `.agents/scripts/hygiene_check.py`
+        required: false
+        type: boolean
+        default: true
+      strict_contracts:
+        description: Pass `--strict-contracts` to `hygiene_check.py`
+        required: false
+        type: boolean
+        default: false
+      phase:
+        description: Optional Goal phase filter (e.g. P1, P2) for `hygiene_check.py --phase`
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  protocol-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python_version }}
+      - name: Forge protocol state-machine check
+        env:
+          REQUIRE_RELEASE: ${{ inputs.require_release }}
+        run: |
+          if [ "$REQUIRE_RELEASE" = "true" ]; then
+            python3 .agents/scripts/proto.py check --require-release
+          else
+            python3 .agents/scripts/proto.py check
+          fi
+      - name: Forge protocol history verification
+        if: inputs.run_verify_history
+        env:
+          BASE_REF: ${{ inputs.base_ref }}
+          HEAD_REF: ${{ inputs.head_ref }}
+          ALLOW_PENDING: ${{ inputs.allow_pending_review }}
+        run: |
+          BASE="$BASE_REF"
+          if [ -z "$BASE" ] && git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
+            BASE="HEAD^1"
+          fi
+          if [ -z "$BASE" ]; then
+            echo "[protocol-gate] No base_ref available; skipping verify-history on root commit."
+            exit 0
+          fi
+          if [ "$ALLOW_PENDING" = "true" ]; then
+            python3 .agents/scripts/proto.py verify-history --base-ref "$BASE" --head-ref "$HEAD_REF" --allow-pending-review
+          else
+            python3 .agents/scripts/proto.py verify-history --base-ref "$BASE" --head-ref "$HEAD_REF"
+          fi
+      - name: Repo hygiene & docs link check
+        if: inputs.run_hygiene
+        env:
+          STRICT_CONTRACTS: ${{ inputs.strict_contracts }}
+          PHASE: ${{ inputs.phase }}
+        run: |
+          set -- python3 .agents/scripts/hygiene_check.py
+          if [ "$STRICT_CONTRACTS" = "true" ]; then
+            set -- "$@" --strict-contracts
+          fi
+          if [ -n "$PHASE" ]; then
+            set -- "$@" --phase "$PHASE"
+          fi
+          "$@"

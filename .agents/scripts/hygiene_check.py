@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """AutoDev Protocol v7.0 — Project-agnostic repository hygiene & contract gate.
 
-Reads project-specific stale patterns, entrypoints, and language-agnostic contract
-test globs/markers from `.agents/config.json` so the gate script contains zero
+Reads project-specific stale patterns, entrypoints, ignore globs, and language-agnostic
+contract test globs/markers from `.agents/config.json` so the gate script contains zero
 project- or language-specific hardcoding.
 
 Checks:
-1. Full-repo Markdown broken local relative links (excluding archive/ and fenced code blocks).
-2. Stale/superseded claims configured in `.agents/config.json`.
+1. Full-repo Markdown broken local relative links (excluding archive/, ignore_globs,
+   fenced code blocks, and inline backtick code spans).
+2. Stale/superseded claims configured in `.agents/config.json` (excluding archive/ and ignore_globs).
 3. Language-agnostic Goal contract coverage (`G*-C*` clauses in `.agents/current/GOAL.md`
    mapped to contract markers in project tests), with optional non-over-blocking `--phase <P>`.
-4. Orphan / unreferenced Markdown file detection (excluding self-references, surfaced for `T998`).
+4. Orphan / unreferenced Markdown file detection (excluding self-references, archive/,
+   and ignore_globs, surfaced for `T998`).
 """
 
 from __future__ import annotations
@@ -93,7 +95,7 @@ def _matches_any_glob(path_posix: str, globs: list[str]) -> bool:
 
 def _load_hygiene_config(
     repo_root: Path,
-) -> tuple[list[tuple[str, str]], set[str], list[str], list[re.Pattern[str]]]:
+) -> tuple[list[tuple[str, str]], set[str], list[str], list[re.Pattern[str]], list[str]]:
     cfg_path = repo_root / ".agents/config.json"
     if not cfg_path.is_file():
         return (
@@ -101,6 +103,7 @@ def _load_hygiene_config(
             set(DEFAULT_ENTRYPOINTS),
             list(DEFAULT_CONTRACT_TEST_GLOBS),
             [re.compile(p) for p in DEFAULT_CONTRACT_MARKER_PATTERNS],
+            [],
         )
     cfg = json.loads(cfg_path.read_text(encoding="utf-8")).get("hygiene", {})
     stale = [(str(item[0]), str(item[1])) for item in cfg.get("stale_patterns", [])]
@@ -108,7 +111,8 @@ def _load_hygiene_config(
     test_globs = list(cfg.get("contract_test_globs", DEFAULT_CONTRACT_TEST_GLOBS))
     raw_markers = list(cfg.get("contract_marker_patterns", DEFAULT_CONTRACT_MARKER_PATTERNS))
     marker_patterns = [re.compile(str(p)) for p in raw_markers]
-    return stale, entrypoints, test_globs, marker_patterns
+    ignore_globs = [str(g) for g in cfg.get("ignore_globs", [])]
+    return stale, entrypoints, test_globs, marker_patterns, ignore_globs
 
 
 def _git_tracked_files(repo_root: Path) -> list[str]:
@@ -134,8 +138,46 @@ def _strip_fenced_code(text: str) -> str:
     return "\n".join(out)
 
 
+def _strip_inline_code(text: str) -> str:
+    """Strip CommonMark inline backtick code spans (single or multi-backtick)."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] != "`":
+            out.append(text[i])
+            i += 1
+            continue
+        j = i
+        while j < n and text[j] == "`":
+            j += 1
+        ticks = j - i
+        k = j
+        closed = False
+        while k < n:
+            if text[k] == "`":
+                m = k
+                while m < n and text[m] == "`":
+                    m += 1
+                if (m - k) == ticks:
+                    i = m
+                    closed = True
+                    break
+                k = m
+            else:
+                k += 1
+        if not closed:
+            out.append(text[i:j])
+            i = j
+    return "".join(out)
+
+
 def _is_archived(rel_posix: str) -> bool:
     return rel_posix.startswith(("docs/archive/", ".agents/archive/"))
+
+
+def _is_ignored(rel_posix: str, ignore_globs: list[str] | None) -> bool:
+    return bool(ignore_globs) and _matches_any_glob(rel_posix, ignore_globs)
 
 
 def _extract_link_target(raw_inside: str) -> str:
@@ -145,15 +187,19 @@ def _extract_link_target(raw_inside: str) -> str:
     return s.split()[0] if s else ""
 
 
-def check_broken_links(repo_root: Path, md_files: list[str]) -> list[str]:
+def check_broken_links(
+    repo_root: Path,
+    md_files: list[str],
+    ignore_globs: list[str] | None = None,
+) -> list[str]:
     errors: list[str] = []
     for rel in md_files:
-        if _is_archived(rel):
+        if _is_archived(rel) or _is_ignored(rel, ignore_globs):
             continue
         md_path = repo_root / rel
         if not md_path.is_file():
             continue
-        cleaned = _strip_fenced_code(md_path.read_text(encoding="utf-8"))
+        cleaned = _strip_inline_code(_strip_fenced_code(md_path.read_text(encoding="utf-8")))
         for match in LINK_RE.finditer(cleaned):
             raw_target = _extract_link_target(match.group(1))
             if not raw_target or raw_target.startswith(("#", "http://", "https://", "mailto:")):
@@ -168,11 +214,14 @@ def check_broken_links(repo_root: Path, md_files: list[str]) -> list[str]:
 
 
 def check_stale_claims(
-    repo_root: Path, md_files: list[str], stale_patterns: list[tuple[str, str]]
+    repo_root: Path,
+    md_files: list[str],
+    stale_patterns: list[tuple[str, str]],
+    ignore_globs: list[str] | None = None,
 ) -> list[str]:
     errors: list[str] = []
     for rel in md_files:
-        if _is_archived(rel) or rel.startswith(".agents/current/"):
+        if _is_archived(rel) or _is_ignored(rel, ignore_globs) or rel.startswith(".agents/current/"):
             continue
         md_path = repo_root / rel
         if not md_path.is_file():
@@ -185,12 +234,16 @@ def check_stale_claims(
 
 
 def find_orphan_docs(
-    repo_root: Path, all_files: list[str], md_files: list[str], entrypoints: set[str]
+    repo_root: Path,
+    all_files: list[str],
+    md_files: list[str],
+    entrypoints: set[str],
+    ignore_globs: list[str] | None = None,
 ) -> list[str]:
     """Detect Markdown files not referenced by any OTHER non-archived repository file."""
     file_texts: dict[str, str] = {}
     for rel in all_files:
-        if _is_archived(rel):
+        if _is_archived(rel) or _is_ignored(rel, ignore_globs):
             continue
         p = repo_root / rel
         if p.is_file() and p.suffix in {
@@ -212,7 +265,12 @@ def find_orphan_docs(
 
     orphans: list[str] = []
     for rel in md_files:
-        if _is_archived(rel) or rel in entrypoints or rel.startswith(".agents/current/"):
+        if (
+            _is_archived(rel)
+            or _is_ignored(rel, ignore_globs)
+            or rel in entrypoints
+            or rel.startswith(".agents/current/")
+        ):
             continue
         name = Path(rel).name
         referenced = False
@@ -319,13 +377,19 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
 
-    stale_patterns, entrypoints, test_globs, marker_patterns = _load_hygiene_config(repo_root)
+    stale_patterns, entrypoints, test_globs, marker_patterns, ignore_globs = _load_hygiene_config(
+        repo_root
+    )
     all_files = _git_tracked_files(repo_root)
     md_files = [f for f in all_files if f.endswith(".md")]
 
-    broken_links = check_broken_links(repo_root, md_files)
-    stale_claims = check_stale_claims(repo_root, md_files, stale_patterns)
-    orphans = find_orphan_docs(repo_root, all_files, md_files, entrypoints)
+    broken_links = check_broken_links(repo_root, md_files, ignore_globs=ignore_globs)
+    stale_claims = check_stale_claims(
+        repo_root, md_files, stale_patterns, ignore_globs=ignore_globs
+    )
+    orphans = find_orphan_docs(
+        repo_root, all_files, md_files, entrypoints, ignore_globs=ignore_globs
+    )
     goal_clauses, unmapped_clauses, unphased_fallback = check_goal_contracts(
         repo_root,
         all_files,
