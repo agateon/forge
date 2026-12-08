@@ -29,10 +29,10 @@ on:
         type: string
         default: ""
       head_ref:
-        description: Head ref for `proto.py verify-history`
+        description: Head ref for `proto.py verify-history` (defaults to HEAD^2 on PR merge commits, else HEAD)
         required: false
         type: string
-        default: "HEAD"
+        default: ""
       allow_pending_review:
         description: Pass `--allow-pending-review` to `proto.py verify-history`
         required: false
@@ -86,17 +86,28 @@ jobs:
           ALLOW_PENDING: ${{ inputs.allow_pending_review }}
         run: |
           BASE="$BASE_REF"
-          if [ -z "$BASE" ] && git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
-            BASE="HEAD^1"
+          HEAD_TARGET="$HEAD_REF"
+          if [ -z "$HEAD_TARGET" ] && git rev-parse --verify HEAD^2 >/dev/null 2>&1; then
+            HEAD_TARGET="HEAD^2"
+            if [ -z "$BASE" ]; then
+              BASE="HEAD^1"
+            fi
+            git diff --quiet HEAD^2 HEAD -- .agents/current/TASKS.yaml .agents/current/GOAL.md \
+              .agents/current/ACCEPTANCE.json .agents/current/PROGRESS.jsonl
+          else
+            HEAD_TARGET="${HEAD_TARGET:-HEAD}"
+            if [ -z "$BASE" ] && git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
+              BASE="HEAD^1"
+            fi
           fi
           if [ -z "$BASE" ]; then
             echo "[protocol-gate] No base_ref available; skipping verify-history on root commit."
             exit 0
           fi
           if [ "$ALLOW_PENDING" = "true" ]; then
-            python3 .agents/scripts/proto.py verify-history --base-ref "$BASE" --head-ref "$HEAD_REF" --allow-pending-review
+            python3 .agents/scripts/proto.py verify-history --base-ref "$BASE" --head-ref "$HEAD_TARGET" --allow-pending-review
           else
-            python3 .agents/scripts/proto.py verify-history --base-ref "$BASE" --head-ref "$HEAD_REF"
+            python3 .agents/scripts/proto.py verify-history --base-ref "$BASE" --head-ref "$HEAD_TARGET"
           fi
       - name: Repo hygiene & docs link check
         if: inputs.run_hygiene

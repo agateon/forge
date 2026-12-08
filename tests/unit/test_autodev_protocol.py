@@ -186,6 +186,7 @@ tasks:
     assert t101["status"] == "BLOCKED"
 
 
+# contract: F0-C1
 def test_proto_check_blocks_invariants_and_keeps_v62_compat(tmp_path: Path) -> None:
     """Hard invariants block; empirical soft caps (DECISIONS.md, review_rounds) warn unless --strict-soft-caps."""
     future = (datetime.now(UTC) + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -1067,6 +1068,7 @@ def test_baseline_allows_reviewed_refinement_and_authorized_requirement_change()
     assert any("matching authorization" in error for error in errors)
 
 
+# contract: F0-C2
 def test_hygiene_strips_inline_backtick_links_and_respects_ignore_globs(tmp_path: Path) -> None:
     """Inline backtick links do not false-positive, real broken links still fail, and ignore_globs skips matched files."""
     _init_git_repo(tmp_path)
@@ -1161,6 +1163,12 @@ def test_proto_halted_allows_empty_tasks_and_blocks_non_halted_empty_tasks(tmp_p
     assert plan["decision"] == "SKIP"
     assert plan["lock_status"] == "halted"
 
+    # Leftover ACCEPTANCE.json during halted empty-tasks reset yields an explicit archive message
+    (tmp_path / ".agents/current/ACCEPTANCE.json").write_text("{}", encoding="utf-8")
+    errs_leftover = proto.check_invariants(tmp_path)
+    assert any("archive previous Goal's ACCEPTANCE.json" in err for err in errs_leftover)
+    (tmp_path / ".agents/current/ACCEPTANCE.json").unlink()
+
     # --require-release must still reject empty tasks even when halted
     errs_release = proto.check_invariants(tmp_path, require_release=True)
     assert any("contains no tasks" in err for err in errs_release)
@@ -1186,3 +1194,22 @@ def test_proto_halted_allows_empty_tasks_and_blocks_non_halted_empty_tasks(tmp_p
         (tmp_path / ".agents/lock.json").write_text(json.dumps(lock), encoding="utf-8")
         errs = proto.check_invariants(tmp_path)
         assert any("contains no tasks" in err for err in errs), f"Expected empty-tasks failure for {status}"
+
+
+def test_non_g_goal_clause_prefixes_supported_in_hygiene_and_proto(tmp_path: Path) -> None:
+    """Clauses with non-G prefixes (e.g. F0-C1, M2-C1) are detected by both hygiene_check and proto."""
+    goal_md = "# Goal\n- **F0-C1**: core gate\n- **M2-C1**: migration gate\n"
+    assert sorted(proto._goal_clauses(goal_md).keys()) == ["F0-C1", "M2-C1"]
+    clauses, _ = hygiene._extract_goal_clauses(goal_md)
+    assert clauses == ["F0-C1", "M2-C1"]
+
+    _init_git_repo(tmp_path)
+    (tmp_path / ".agents/current").mkdir(parents=True, exist_ok=True)
+    (tmp_path / ".agents/current/GOAL.md").write_text(goal_md, encoding="utf-8")
+    (tmp_path / "tests").mkdir(exist_ok=True)
+    (tmp_path / "tests/test_sample.py").write_text("# contract: F0-C1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    # Missing M2-C1 must fail under --strict-contracts
+    assert hygiene.main(["--repo-root", str(tmp_path), "--strict-contracts"]) == 1
+    (tmp_path / "tests/test_sample.py").write_text("# contract: F0-C1\n# contract: M2-C1\n", encoding="utf-8")
+    assert hygiene.main(["--repo-root", str(tmp_path), "--strict-contracts"]) == 0

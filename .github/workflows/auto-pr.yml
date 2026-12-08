@@ -122,7 +122,7 @@ jobs:
               gh run view "$RUN_ID" --repo "$REPO" --json jobs | jq -e \
                 --argjson required "$REQUIRED_JOBS" \
                 '(.jobs | map(select(.conclusion == "success") | .name)) as $passed
-                 | ($required - $passed | length) == 0'
+                 | ($required | all(. as $req | $passed | any(. == $req or startswith($req + " / "))))'
               echo "Verified $DEFAULT_BRANCH at $MERGE_SHA."
               exit 0
             fi

@@ -296,6 +296,8 @@ def test_auto_pr_verifies_required_jobs_on_exact_merged_sha(tmp_path: Path) -> N
     }
     for sha, jobs, tree, succeeds in (
         ("merged", "protocol-gate,project-tests", "tree", True),
+        ("merged", "protocol-gate / protocol-gate,project-tests", "tree", True),
+        ("merged", "protocol-gate-fake,project-tests", "tree", False),
         ("merged", "protocol-gate,lint", "tree", False),
         ("unrelated", "protocol-gate,project-tests", "tree", False),
         ("merged", "protocol-gate,project-tests", "different-tree", False),
@@ -317,6 +319,7 @@ def test_reusable_protocol_gate_workflow_and_connector_mcp_boundary() -> None:
     assert "proto.py check" in reusable
     assert "verify-history" in reusable
     assert "hygiene_check.py" in reusable
+    assert "HEAD^2" in reusable
 
     ci_tpl = (REPO_ROOT / "templates/.github/workflows/ci.yml").read_text(encoding="utf-8")
     assert "agateon/forge/.github/workflows/protocol-gate.yml@main" in ci_tpl
