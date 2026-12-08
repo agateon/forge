@@ -87,23 +87,30 @@
 3. **Fencing 终推防僵尸**：终推解锁前必须先 `git fetch`，核对远端 `.agents/lock.json` 的 `owner` 与 `fencing_token` 仍为本轮持有值；若已被接管则放弃推送且严禁改写 `lock.json`。正常解锁运行 `python3 .agents/scripts/proto.py unlock`。
 
 #### 3. 运行期执行、风险适配验证与横向审计（`T*98` / `T998`）
-1. **持锁后自举与按需加载**：仅持锁成功后运行 `.agents/scripts/init.sh`（自动执行 `proto.py check`、`hygiene_check.py` 与项目基线测试）。只读 `.agents/PLAYBOOK.md`、`.agents/current/{GOAL.md,TASKS.yaml,DECISIONS.md,HANDOFF.md}`、`PROGRESS.jsonl` 末 5 行及当前任务 `context_files`。
+1. **持锁后自举与按需加载**：仅持锁成功后运行 `.agents/scripts/init.sh`（自动执行 `proto.py check`、`hygiene_check.py` 与项目基线测试）。先读 `.agents/PLAYBOOK.md`、`.agents/current/{GOAL.md,TASKS.yaml,DECISIONS.md,HANDOFF.md}`、`PROGRESS.jsonl` 近期记录及当前任务 `context_files`。按实际候选、集成差异和未决影响定位相关需求、设计、测试与证据。持锁者负责恢复 Goal 整体判断，发现偏差时调整计划或建立定向回补任务。
 2. **三层验证（L1 / L2 / L3，风险适配、避免重复验证）**：遵循 BDD/TDD，同类修法最多试 2 次，失败则 `fail_count+1`（达 `max_fail_count` 置 `BLOCKED`）；跨轮接口约定与避坑点追加 1–2 行到 `.agents/current/DECISIONS.md`。
    - **L1（每轮）**：受影响模块的目标契约测试（使用项目原生测试框架与多语言契约标记）+ `verify_cmd` + `proto.py check` + `proto.py verify-diff --base-ref auto --task-id <ID> --strict-scope`；
    - **L2-Phase（中段检查点 `T198`/`T298`，可选）**：大 Goal 按需基于 `git diff <last_gate_sha 或默认分支>...HEAD` 做增量红队，运行 `hygiene_check.py --strict-contracts [--phase <P>]`，通过后将 HEAD 写入 `TASKS.yaml` 顶层 `last_gate_sha`。**严禁在通过 `T999` 前将中段成果合入默认分支**；
    - **L2-Final（`T998` 终态横向红队）**：全部功能任务 `DONE` 后，基于 `git diff <last_gate_sha 或默认分支>...HEAD` 与 `hygiene_check.py --strict-contracts` 专抓 P0/P1 安全与契约逻辑洞，并集中处置全仓断链、陈旧口径与孤儿文档；
-   - **L3（`T999` 合入默认分支前门禁）**：在真实目标运行环境完成端到端实测，证据写入 `.agents/current/L3-EVIDENCE.md`。
+   - **L3（`T999` 合入默认分支前门禁）**：在真实目标运行环境完成端到端实测，目标义务写入 `.agents/current/ACCEPTANCE.json`，冻结候选后将实测证据和裁决写入 `.agents/current/RELEASE.json` 及其引用的 `evidence/`。可用 `L3-EVIDENCE.md` 补充阅读说明。见[交付验收记录](RELEASE-ACCEPTANCE.md)。
 3. **阻断式评审白名单与闭环退回**：
    - 仅当非状态区变更（排除 `.agents/lock.json` 与 `.agents/current/` 状态同步）100% 匹配 `.agents/config.json` 的 `doc_only_globs`（且不含 `protected_docs`）时允许同轮 `DONE`；凡触及业务代码、测试、脚本、CI 或 `protected_docs`，`proto.py verify-diff` 物理禁止直接置 `DONE`，一律置 `IN_REVIEW` 交下轮独立评审。
    - 独立 Reviewer 必查测试与校验 diff（及 `write_scope` 越界），严禁放过 `@skip`/`xfail`、弱化断言或 linter 绕过。
    - **闭环状态机与纠偏后的评审熔断**：评审通过置 `DONE`（`review_pass`）；评审打回（`review_reject`）须退回 `TODO` 并仅在打回时 `review_rounds + 1`，下轮优先修补并重新置 `IN_REVIEW`（`review_fix` 不再重复计数）。**达到 `max_review_rounds` 软阈值（默认 2）时，严禁自动放行仍存在真实验收阻塞（缺失功能、失败或虚假测试、破坏硬不变量）的任务**：优先自主修复、重切任务边界/拆分（继承计数）或环境恢复；不为纯风格细枝末节无限打回；**仅当确认存在无法自主化解的真实阻塞时，才置 `BLOCKED` 升级人工**。
 
 #### 4. 两阶段收口、合流与优雅停机
-全部任务（含 `T998` 与 `T999`）均为 `DONE`（或人工确认 `DEFERRED`）且通过 L3 实测与云端 CI（协议门禁 + 真实业务测试）全绿时：
+T999 须为 `DONE`，其余任务为 `DONE` 或经授权 `DEFERRED`，且 `proto.py check --require-release`、L3 和云端 CI 通过后执行两阶段收口。
 1. **合流态（`releasing`）**：将 `.agents/lock.json` 置为 `status: "releasing"`（+`lease_minutes` `expire_at`），推集成分支后切释放分支（如 `feat/release-<goal-id>`）触发自动 PR 合入默认分支。
 2. **验绿软停机（`completed`）**：确认释放 PR 合入且默认分支 CI（含真实业务测试）全绿后，将集成分支 `.agents/lock.json` 置为 `status: "completed"`（保留 `fencing_token`）并推送——所有未停用槽位下次唤醒即零克隆退出。
 
-### 2.3 全局绝对硬红线（`<universal_denylist>`）
+### 2.3 工程活动的前置成果与整体统筹
+
+- 在依赖某项产品行为的实施之前，明确权威需求、验收预期、适用场景与授权边界。涉及跨模块契约、持久化、权限或难回滚动作时，先形成设计决策，对假设做实际探针，对关键决定做独立复核。可将多个活动合并进同一迭代，依赖顺序和独立复核保持有效。
+- 在解释运行结果前确定关键断言、目标环境和失败预期。将实际实现、自动化验证及产品验收绑定到候选。需要独立判断的缺陷、设计、权威条款或发布证据由具相关能力的独立会话核验原件。
+- 工程追溯核对用户义务、设计、实现、测试、验收至交付的因果链。系统验证核对局部正确性、真实用户动线的纵向贯通、共享契约的横向一致性和全局产品与架构质量。T998 对同一个实际集成候选查四类影响，T999 对目标环境的用户动线与义务作发布资格检查。
+- 当前持锁者负责整体统筹。领取后用候选、已集成路径、受影响边界与证据重建现状；发现偏差先保护已验证成果，再更新依赖和计划，创建有范围及验证条件的回补工作。交接保存当前候选、集成事实、未决设计影响、证据缺口与下一步。盘点出现已完成的任务仍未实际集成时，以运行结果修正计划和状态。
+
+### 2.4 全局绝对硬红线（`<universal_denylist>`）
 
 - 严禁 `git push --force`、`git push --force-with-lease`、`git push origin <DEFAULT_BRANCH>`、`git branch -D`。
 - 严禁调用任何 GitHub 写 API；严禁擅自推送正式发版 Tag 或公开包。

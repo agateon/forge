@@ -71,8 +71,8 @@ def test_install_sh_with_ci_idempotent_and_non_python_repo(tmp_path: Path) -> No
     assert "CLAUDE.md" not in init_res.stdout
 
 
-def test_forge_loop_dry_run_and_custom_harness_drain(tmp_path: Path) -> None:
-    """forge-loop.sh drains remaining TODO tasks via FORGE_HARNESS_CMD, cleans PID file, and breaks on repeated failures."""
+def test_forge_loop_dry_run_and_custom_harness_blocks_unverified_release(tmp_path: Path) -> None:
+    """The loop claims work, stops on repeated failures and refuses an unverified release."""
     target = tmp_path / "loop-app"
     target.mkdir()
     subprocess.run(["git", "init", "-b", "main", str(target)], check=True, capture_output=True)
@@ -109,7 +109,7 @@ def test_forge_loop_dry_run_and_custom_harness_drain(tmp_path: Path) -> None:
     assert "2/2 consecutive failures" in fail_res.stderr
     assert not (target / ".tmp" / "forge-loop.pid").exists()
 
-    # Now simulate a real drain loop where custom harness marks T000 DONE and stops cleanly
+    # A harness can report tasks done, but the loop still requires release evidence.
     env = os.environ.copy()
     harness_script = tmp_path / "mock_harness.py"
     harness_script.write_text(
@@ -136,8 +136,8 @@ def test_forge_loop_dry_run_and_custom_harness_drain(tmp_path: Path) -> None:
     )
     assert drain.returncode == 0, drain.stderr
     assert "round=1 decision=CLAIM mode=IMPLEMENT task=T000" in drain.stdout
-    assert "round=2 decision=READY_TO_RELEASE" in drain.stdout
-    assert "round=3 decision=SKIP" in drain.stdout
+    assert "round=2 decision=BLOCKED_ALL" in drain.stdout
+    assert "READY_TO_RELEASE" not in drain.stdout
     assert not (target / ".tmp" / "forge-loop.pid").exists()
 
 
@@ -243,5 +243,5 @@ def test_wrong_branch_guard_and_status_command(tmp_path: Path) -> None:
     s_dev = json.loads(status_dev.stdout)
     assert s_dev["branch"]["ok"] is True
     assert s_dev["next"]["decision"] == "CLAIM"
-    assert s_dev["tasks"].get("TODO") == 1
+    assert s_dev["tasks"].get("TODO") == 3
     assert s_dev["local_loop_running"] is False

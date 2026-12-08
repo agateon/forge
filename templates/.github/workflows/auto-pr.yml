@@ -57,6 +57,22 @@ jobs:
           fi
           echo "PR_NUM=$PR_NUM" >> "$GITHUB_ENV"
 
+      - name: Check out prospective release merge
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ env.PR_NUM }}/merge
+          path: prospective-release
+          fetch-depth: 0
+
+      - name: Verify release eligibility
+        working-directory: prospective-release
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          test "$(git rev-parse HEAD^2)" = "$SHA"
+          python3 .agents/scripts/proto.py check --require-release
+          python3 .agents/scripts/proto.py verify-diff --base-ref HEAD^1
+
       - name: Wait for push CI (protocol + project tests) & merge
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -91,7 +107,13 @@ jobs:
                   echo "Run $RUN_ID only executed protocol-gate without any passing project build/test job. Refusing auto-merge."
                   exit 1
                 fi
-                gh pr merge "$PR_NUM" --repo "${{ github.repository }}" --merge --delete-branch
+                CHECKED_BASE=$(git -C prospective-release rev-parse HEAD^1)
+                CURRENT_BASE=$(gh api "repos/${{ github.repository }}/git/ref/heads/$DEFAULT_BRANCH" --jq '.object.sha')
+                if [ "$CHECKED_BASE" != "$CURRENT_BASE" ]; then
+                  echo "Default branch changed after release validation. Re-run against the new merge candidate."
+                  exit 1
+                fi
+                gh pr merge "$PR_NUM" --repo "${{ github.repository }}" --match-head-commit "$SHA" --merge --delete-branch
                 exit 0
               fi
             fi

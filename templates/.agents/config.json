@@ -14,7 +14,8 @@
       "docs/**/*.md"
     ],
     "protected_docs": [
-      ".agents/current/GOAL.md"
+      ".agents/current/GOAL.md",
+      ".agents/current/ACCEPTANCE.json"
     ],
     "state_files_prefix": ".agents/current/"
   },

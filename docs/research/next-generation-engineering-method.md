@@ -1,6 +1,6 @@
 # Forge 下一代软件工程方法与架构提案
 
-2026-12-08 · 供审阅 · [研究依据、案例与来源](engineering-method-evidence.md)
+2026-12-08 · [设计收口与实施](engineering-method-closure.md) · [研究依据、案例与来源](engineering-method-evidence.md)
 
 ## 1. 建议与适用边界
 

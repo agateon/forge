@@ -779,3 +779,139 @@ tasks:
     assert "cannot jump TODO -> DONE" in errs
     assert "write_scope violation" in errs
     assert "docs/frozen/spec.md" in errs
+
+
+def test_release_requires_target_observation_and_binds_candidate(tmp_path: Path) -> None:
+    import hashlib
+
+    _init_git_repo(tmp_path)
+    lock = {
+        "schema_version": 2, "status": "unlocked", "owner": "",
+        "task_id": "", "fencing_token": 0, "expire_at": "",
+    }
+    tasks = """goal_id: G1
+tasks:
+  - id: T999
+    status: TODO
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+"""
+    _write_min_repo(tmp_path, lock_payload=lock, tasks_yaml=tasks)
+    current = tmp_path / ".agents/current"
+    source = tmp_path / "application.txt"
+    source.write_text("candidate", encoding="utf-8")
+    baseline = {
+        "schema_version": 1,
+        "goal_id": "G1",
+        "obligations": {
+            "G1-C1": {
+                "criterion": "Installed runtime completes authenticated operation",
+                "applicability": "REQUIRED",
+                "environment": "TARGET",
+                "independent": True,
+            },
+            "G1-C2": {
+                "criterion": "Migration for pre-existing installations",
+                "applicability": "NOT_APPLICABLE",
+                "reason": "First installation only",
+                "authority_ref": "approved Goal scope",
+            },
+        },
+    }
+    (current / "ACCEPTANCE.json").write_text(json.dumps(baseline), encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "candidate"], cwd=tmp_path, check=True)
+    candidate = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp_path, text=True).strip()
+
+    task_file = current / "TASKS.yaml"
+    task_file.write_text(tasks.replace("TODO", "DONE"), encoding="utf-8")
+    assert any("missing regular file" in error for error in proto.check_invariants(tmp_path))
+    assert proto.compute_next(tmp_path, capabilities=set(), allow_any_branch=True)["decision"] == "BLOCKED_ALL"
+
+    artifact = current / "evidence" / "run.txt"
+    artifact.parent.mkdir()
+    artifact.write_text("authenticated operation completed", encoding="utf-8")
+    result = {
+        "execution": "BLOCKED",
+        "verdict": "UNKNOWN",
+        "environment": "TARGET",
+        "entrypoint": "installed application",
+        "observation": "missing runtime credential",
+        "verifier": "review-session",
+        "producer": "implementation-session",
+        "artifact": artifact.relative_to(tmp_path).as_posix(),
+        "sha256": hashlib.sha256(artifact.read_bytes()).hexdigest(),
+    }
+    receipt = {"schema_version": 1, "goal_id": "G1", "candidate": candidate, "results": {"G1-C1": result}}
+
+    def save_receipt() -> None:
+        (current / "RELEASE.json").write_text(json.dumps(receipt), encoding="utf-8")
+
+    save_receipt()
+    assert any("BLOCKED" in error for error in proto.verify_diff(tmp_path, base_ref="HEAD"))
+    result.update(execution="OBSERVED", verdict="FAIL")
+    save_receipt()
+    assert any("FAIL" in error for error in proto.check_invariants(tmp_path, require_release=True))
+    result.update(verdict="PASS", environment="CONTROLLED")
+    save_receipt()
+    assert any("environment" in error for error in proto.check_invariants(tmp_path, require_release=True))
+    result.update(environment="TARGET", verifier="implementation-session")
+    save_receipt()
+    assert any("independent" in error for error in proto.check_invariants(tmp_path, require_release=True))
+
+    result.update(verifier="review-session", observation="operation completed")
+    save_receipt()
+    assert proto.check_invariants(tmp_path, require_release=True) == []
+    assert proto.compute_next(tmp_path, capabilities=set(), allow_any_branch=True)["decision"] == "READY_TO_RELEASE"
+
+    receipt["results"]["G1-C2"] = result
+    save_receipt()
+    assert any("inapplicable" in error for error in proto.check_invariants(tmp_path))
+    del receipt["results"]["G1-C2"]
+    save_receipt()
+
+    artifact.write_text("changed evidence", encoding="utf-8")
+    assert any("changed evidence" in error for error in proto.check_invariants(tmp_path))
+    artifact.write_text("authenticated operation completed", encoding="utf-8")
+
+    source.write_text("unverified candidate", encoding="utf-8")
+    assert any("application.txt" in error for error in proto.check_invariants(tmp_path))
+    source.write_text("candidate", encoding="utf-8")
+
+    task_file.write_text(tasks.replace("TODO", "DEFERRED"), encoding="utf-8")
+    assert any("must be DONE" in error for error in proto.check_invariants(tmp_path))
+
+
+def test_review_respects_capability_and_dependencies(tmp_path: Path, capsys: Any) -> None:
+    _init_git_repo(tmp_path)
+    tasks = """goal_id: G1
+tasks:
+  - id: T101
+    status: TODO
+    depends_on: []
+  - id: T102
+    status: IN_REVIEW
+    depends_on: [T101]
+    node_requirement: target_runtime
+  - id: T103
+    status: TODO
+    depends_on: []
+"""
+    lock = {
+        "schema_version": 2, "status": "unlocked", "owner": "",
+        "task_id": "", "fencing_token": 0, "expire_at": "",
+    }
+    _write_min_repo(tmp_path, lock_payload=lock, tasks_yaml=tasks)
+    subprocess.run(["git", "branch", "-m", "dev/auto-dev"], cwd=tmp_path, check=True)
+    assert proto.compute_next(tmp_path, capabilities={"target_runtime"})["task_id"] == "T101"
+    assert proto.cmd_lock(tmp_path, owner="worker", task_id="T102", capabilities={"target_runtime"}) == 1
+    assert "unfinished dependencies" in capsys.readouterr().out
+
+    tasks_file = tmp_path / ".agents/current/TASKS.yaml"
+    tasks_file.write_text(tasks.replace("status: TODO", "status: DONE", 1), encoding="utf-8")
+    assert proto.compute_next(tmp_path, capabilities=set())["task_id"] == "T103"
+    assert proto.cmd_lock(tmp_path, owner="worker", task_id="T102", capabilities=set()) == 1
+    assert "missing capability" in capsys.readouterr().out
+    plan = proto.compute_next(tmp_path, capabilities={"target_runtime"})
+    assert (plan["task_id"], plan["mode"]) == ("T102", "REVIEW")
