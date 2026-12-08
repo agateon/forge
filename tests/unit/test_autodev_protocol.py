@@ -1648,3 +1648,88 @@ def test_full_t998_t999_remediation_loop_t001_non_bypass_and_immutable_archives(
     commit("archive completed G2")
     assert proto.check_invariants(tmp_path) == []
     assert proto.verify_history(tmp_path, base_sha, "HEAD") == []
+
+
+def test_init_goal_rolls_back_cleanly_on_error_and_lifecycle_cas_continues(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """init-goal restores dormant state byte-for-byte on failure; archive -> init-goal -> lock preserves CAS & monotonic fencing."""
+    # Part A: init-goal rollback on post-write invariant failure
+    repo = tmp_path / "rollback-repo"
+    repo.mkdir()
+    _init_git_repo(repo)
+    (repo / ".agents/current").mkdir(parents=True, exist_ok=True)
+    orig_goal = "# Goal (Halted — Awaiting Next Goal)\n"
+    orig_tasks = 'goal_id: ""\ntasks: []\n'
+    orig_lock = json.dumps({"schema_version": 2, "status": "halted", "owner": "", "task_id": "", "fencing_token": 7, "expire_at": ""}) + "\n"
+    (repo / ".agents/current/GOAL.md").write_text(orig_goal, encoding="utf-8")
+    (repo / ".agents/current/TASKS.yaml").write_text(orig_tasks, encoding="utf-8")
+    (repo / ".agents/lock.json").write_text(orig_lock, encoding="utf-8")
+    spec_file = tmp_path / "bad_spec.json"
+    spec_file.write_text(
+        json.dumps({
+            "goal_id": "G2",
+            "title": "Rollback test",
+            "clauses": [{"id": "G2-C1", "text": "Works"}],
+            "tasks": [{"id": "T010", "title": "Do work", "verify_cmd": "pytest -q"}],
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(proto, "check_invariants", lambda *_a, **_kw: ["simulated failure"])
+    assert proto.cmd_init_goal(repo, from_json=spec_file, acceptance_mode="bootstrap", unlock=True) == 1
+    assert (repo / ".agents/current/GOAL.md").read_text(encoding="utf-8") == orig_goal
+    assert (repo / ".agents/current/TASKS.yaml").read_text(encoding="utf-8") == orig_tasks
+    assert (repo / ".agents/lock.json").read_text(encoding="utf-8") == orig_lock
+    assert not (repo / ".agents/current/ACCEPTANCE.json").exists()
+    monkeypatch.undo()
+
+    # Part B: Real-Git bare-remote lifecycle CAS continuation (archive race -> init-goal -> lock)
+    remote = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
+    seed = tmp_path / "seed"
+    subprocess.run(["git", "clone", str(remote), str(seed)], check=True, capture_output=True)
+    subprocess.run(["git", "checkout", "-b", "dev/auto-dev"], cwd=seed, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "seed"], cwd=seed, check=True)
+    subprocess.run(["git", "config", "user.email", "seed@example.com"], cwd=seed, check=True)
+    _write_min_repo(
+        seed,
+        lock_payload={"schema_version": 2, "status": "completed", "owner": "", "task_id": "", "fencing_token": 7, "expire_at": ""},
+        tasks_yaml="goal_id: G1\ntasks:\n  - id: T000\n    status: DONE\n    depends_on: []\n",
+    )
+    subprocess.run(["git", "add", "."], cwd=seed, check=True)
+    subprocess.run(["git", "commit", "-qm", "completed G1"], cwd=seed, check=True)
+    subprocess.run(["git", "push", "-u", "origin", "dev/auto-dev"], cwd=seed, check=True, capture_output=True)
+
+    node_a = tmp_path / "node_a"
+    node_b = tmp_path / "node_b"
+    for node, name in ((node_a, "node-a"), (node_b, "node-b")):
+        subprocess.run(["git", "clone", "--branch", "dev/auto-dev", "--single-branch", str(remote), str(node)], check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", name], cwd=node, check=True)
+        subprocess.run(["git", "config", "user.email", f"{name}@example.com"], cwd=node, check=True)
+        assert proto.cmd_archive(node) == 0
+        subprocess.run(["git", "add", "-A"], cwd=node, check=True)
+        subprocess.run(["git", "commit", "-qm", f"{name} archive G1"], cwd=node, check=True)
+
+    pa = subprocess.run(["git", "push", "origin", "dev/auto-dev"], cwd=node_a, capture_output=True, text=True)
+    pb = subprocess.run(["git", "push", "origin", "dev/auto-dev"], cwd=node_b, capture_output=True, text=True)
+    assert pa.returncode == 0
+    assert pb.returncode != 0  # CAS rejects second archival push
+
+    # node_b syncs to archived halted state, initializes G2 --unlock, pushes via CAS
+    subprocess.run(["git", "fetch", "origin", "dev/auto-dev"], cwd=node_b, check=True, capture_output=True)
+    subprocess.run(["git", "reset", "--hard", "origin/dev/auto-dev"], cwd=node_b, check=True, capture_output=True)
+    assert proto.cmd_init_goal(node_b, from_json=spec_file, acceptance_mode="task", unlock=True) == 0
+    subprocess.run(["git", "add", "-A"], cwd=node_b, check=True)
+    subprocess.run(["git", "commit", "-qm", "node-b init G2"], cwd=node_b, check=True)
+    subprocess.run(["git", "push", "origin", "dev/auto-dev"], cwd=node_b, check=True, capture_output=True)
+
+    # node_a pulls G2 and acquires lock -> fencing_token advances monotonically 7 -> 8
+    subprocess.run(["git", "pull", "--ff-only", "origin", "dev/auto-dev"], cwd=node_a, check=True, capture_output=True)
+    assert proto.cmd_lock(node_a, owner="node-a", task_id=None, capabilities=set()) == 0
+    lock_final = json.loads((node_a / ".agents/lock.json").read_text(encoding="utf-8"))
+    assert lock_final["status"] == "locked"
+    assert lock_final["task_id"] == "T000"
+    assert lock_final["fencing_token"] == 8
+    subprocess.run(["git", "add", ".agents/lock.json"], cwd=node_a, check=True)
+    subprocess.run(["git", "commit", "-qm", "node-a lock T000"], cwd=node_a, check=True)
+    subprocess.run(["git", "push", "origin", "dev/auto-dev"], cwd=node_a, check=True, capture_output=True)

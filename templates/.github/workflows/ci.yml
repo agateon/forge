@@ -56,7 +56,6 @@ jobs:
   #
   # Option B (Inline — default below; required if enabling Connector Adapter 3D staging steps):
   protocol-gate:
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -113,13 +112,12 @@ jobs:
   # (e.g. `npm ci && npm test`, `pytest -q`, `go test ./...`, `cargo test`).
   # auto-pr.yml requires BOTH `protocol-gate` and `project-tests` to pass before merging.
   project-tests:
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.candidate_sha || github.sha }}
-          fetch-depth: ${{ startsWith(github.ref, 'refs/heads/forge/connector/') && 0 || 1 }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Test the exact claim base
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/claim/')

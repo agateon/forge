@@ -27,6 +27,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -2270,59 +2271,74 @@ def cmd_init_goal(
         )
         return 0
 
-    current_dir.mkdir(parents=True, exist_ok=True)
-    (current_dir / "GOAL.md").write_text(goal_md, encoding="utf-8")
-    (current_dir / "TASKS.yaml").write_text(tasks_yaml, encoding="utf-8")
-    (current_dir / "DECISIONS.md").write_text(f"# Decisions ({goal_id})\n", encoding="utf-8")
-    (current_dir / "HANDOFF.md").write_text(
-        f"# Handoff\n\n- Goal: `{goal_id}` — {title}\n"
-        f"- Verified clauses: none yet\n"
-        f"- Unverified clauses: {', '.join(c['id'] for c in clauses)}\n"
-        f"- Next step: run `T000` baseline check"
-        + (" then `T001` holistic kickoff quality review.\n" if acceptance_mode == "task" else ".\n"),
-        encoding="utf-8",
-    )
-    (current_dir / "PROGRESS.jsonl").write_text(
-        json.dumps(
-            {
-                "ts": _format_iso_utc(now_utc),
-                "node": "init-goal",
-                "epoch": token,
-                "task_id": "T000",
-                "action": "bootstrap",
-                "commit": _current_head_sha(repo_root) or "HEAD",
-                "verify_exit": 0,
-                "summary": f"initialize Goal {goal_id}",
-            },
-            ensure_ascii=False,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    if bootstrap_acceptance is not None:
-        (current_dir / "ACCEPTANCE.json").write_text(
-            json.dumps(bootstrap_acceptance, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
+    had_lock = lock_path.is_file()
+    orig_lock_bytes = lock_path.read_bytes() if had_lock else b""
+    had_current = current_dir.exists()
+    with tempfile.TemporaryDirectory(prefix="forge-init-goal-backup-") as backup_root:
+        backup_current = Path(backup_root) / "current"
+        if had_current:
+            shutil.copytree(current_dir, backup_current)
+        try:
+            current_dir.mkdir(parents=True, exist_ok=True)
+            (current_dir / "GOAL.md").write_text(goal_md, encoding="utf-8")
+            (current_dir / "TASKS.yaml").write_text(tasks_yaml, encoding="utf-8")
+            (current_dir / "DECISIONS.md").write_text(f"# Decisions ({goal_id})\n", encoding="utf-8")
+            (current_dir / "HANDOFF.md").write_text(
+                f"# Handoff\n\n- Goal: `{goal_id}` — {title}\n"
+                f"- Verified clauses: none yet\n"
+                f"- Unverified clauses: {', '.join(c['id'] for c in clauses)}\n"
+                f"- Next step: run `T000` baseline check"
+                + (" then `T001` holistic kickoff quality review.\n" if acceptance_mode == "task" else ".\n"),
+                encoding="utf-8",
+            )
+            (current_dir / "PROGRESS.jsonl").write_text(
+                json.dumps(
+                    {
+                        "ts": _format_iso_utc(now_utc),
+                        "node": "init-goal",
+                        "epoch": token,
+                        "task_id": "T000",
+                        "action": "bootstrap",
+                        "commit": _current_head_sha(repo_root) or "HEAD",
+                        "verify_exit": 0,
+                        "summary": f"initialize Goal {goal_id}",
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            if bootstrap_acceptance is not None:
+                (current_dir / "ACCEPTANCE.json").write_text(
+                    json.dumps(bootstrap_acceptance, ensure_ascii=False, indent=2) + "\n",
+                    encoding="utf-8",
+                )
 
-    new_lock = {
-        "schema_version": 2,
-        "status": "unlocked" if unlock else "halted",
-        "owner": "",
-        "task_id": "",
-        "fencing_token": token,
-        "acquired_at": "",
-        "heartbeat_at": "",
-        "expire_at": "",
-    }
-    lock_path.write_text(json.dumps(new_lock, indent=2) + "\n", encoding="utf-8")
+            new_lock = {
+                "schema_version": 2,
+                "status": "unlocked" if unlock else "halted",
+                "owner": "",
+                "task_id": "",
+                "fencing_token": token,
+                "acquired_at": "",
+                "heartbeat_at": "",
+                "expire_at": "",
+            }
+            lock_path.write_text(json.dumps(new_lock, indent=2) + "\n", encoding="utf-8")
 
-    post_errs = check_invariants(repo_root)
-    if post_errs:
-        print("[proto] FAIL: Post-init invariant check failed:")
-        for e in post_errs:
-            print(f"  - {e}")
-        return 1
+            post_errs = check_invariants(repo_root)
+            if post_errs:
+                raise RuntimeError("; ".join(post_errs))
+        except Exception as exc:
+            shutil.rmtree(current_dir, ignore_errors=True)
+            if had_current and backup_current.exists():
+                shutil.copytree(backup_current, current_dir)
+            if had_lock:
+                lock_path.write_bytes(orig_lock_bytes)
+            elif lock_path.exists():
+                lock_path.unlink()
+            print(f"[proto] FAIL: init-goal rolled back cleanly after error: {exc}")
+            return 1
 
     if write_commit_msg is not None:
         write_commit_msg.parent.mkdir(parents=True, exist_ok=True)
