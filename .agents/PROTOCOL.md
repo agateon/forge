@@ -65,7 +65,7 @@
 ### 2.2 完整生命周期：启动 → 运行 → 退出
 
 #### 1. 启动、粒度参考与滚动规划（Rolling Wave）
-- **首次启动与新期重启**：严禁对集成分支使用 `--force` 或 `branch -D`。开启新期前先将默认分支最新提交合入集成分支，整目录归档 `.agents/current/` 至 `.agents/archive/<old-goal-id>/`，新建干净 `.agents/current/`（含 `DECISIONS.md`），运行 `proto.py unlock` 确保 `.agents/lock.json` 为 `"unlocked"` 且**保留 `fencing_token` 不归零**。
+- **首次启动与新期重启**：严禁对集成分支使用 `--force` 或 `branch -D`。开启新期前先将默认分支最新提交合入集成分支，运行 `python3 .agents/scripts/proto.py archive` 将 `.agents/current/` 完整归档至 `.agents/archive/<old-goal-id>/` 并进入 `halted` 休眠态（严格保留 `fencing_token` 不归零），再通过 `python3 .agents/scripts/proto.py init-goal --from-json <spec.json>` 立项（默认插入 `T001` 独立立项整体质量审查，按需 `--unlock` 放行抢锁；可选在 Skill 层复用 Spec Kit 的澄清/规划/分析/收敛能力，但 `.agents/current/TASKS.yaml` 始终为唯一任务状态源）。
 - **CI 双层分离（协议门禁 + 业务构建测试）**：CI 须具备集成分支触发、`paths-ignore`（覆盖 `.agents/lock.json` 与 `.agents/archive/**`，**不要**忽略 `.agents/current/**` 以保证 `TASKS.yaml` 变更触发门禁）、`concurrency: cancel-in-progress` 与 `workflow_dispatch`，并显式拆分 **`protocol-gate`**（可内联运行 `proto.py check` / `verify-diff` / `hygiene_check.py`，或直接通过 `workflow_call` 复用协议仓的 `.github/workflows/protocol-gate.yml`）与 **`project-tests`**（真实项目构建、单测与集成测试）。**自动合流（`auto-pr.yml`）必须要求真实项目构建测试通过，严禁仅凭协议门禁绿灯合并业务代码。**
 - **Goal 与 Task 粒度建议（经验参考，非硬阻断）**：
   - **Goal 体量**：1 个可独立端到端验证并合入默认分支的能力里程碑；常规 Goal 参考 **5–12 个功能 Task**、**5–10 条编号条款**；更大 Goal 可切分为多个 **Phase（每 Phase 5–7 个功能 Task）** 并插中段增量检查点（`T198`/`T298`）。
@@ -91,8 +91,8 @@
 2. **三层验证（L1 / L2 / L3，风险适配、避免重复验证）**：遵循 BDD/TDD，同类修法最多试 2 次，失败则 `fail_count+1`（达 `max_fail_count` 置 `BLOCKED`）；跨轮接口约定与避坑点追加 1–2 行到 `.agents/current/DECISIONS.md`。
    - **L1（每轮）**：受影响模块的目标契约测试（使用项目原生测试框架与多语言契约标记）+ `verify_cmd` + `proto.py check` + `proto.py verify-diff --base-ref auto --task-id <ID> --strict-scope`；
    - **L2-Phase（中段检查点 `T198`/`T298`，可选）**：大 Goal 按需基于 `git diff <last_gate_sha 或默认分支>...HEAD` 做增量红队，运行 `hygiene_check.py --strict-contracts [--phase <P>]`，通过后将 HEAD 写入 `TASKS.yaml` 顶层 `last_gate_sha`。**严禁在通过 `T999` 前将中段成果合入默认分支**；
-   - **L2-Final（`T998` 终态横向红队）**：全部功能任务 `DONE` 后，基于 `git diff <last_gate_sha 或默认分支>...HEAD` 与 `hygiene_check.py --strict-contracts` 专抓 P0/P1 安全与契约逻辑洞，并集中处置全仓断链、陈旧口径与孤儿文档；
-   - **L3（`T999` 合入默认分支前门禁）**：在真实目标运行环境完成端到端实测，目标义务写入 `.agents/current/ACCEPTANCE.json`，冻结候选后将实测证据和裁决写入 `.agents/current/RELEASE.json` 及其引用的 `evidence/`。可用 `L3-EVIDENCE.md` 补充阅读说明。见[交付验收记录](RELEASE-ACCEPTANCE.md)。
+   - **L2-Final（`T998` 追加式目标收敛与横向红队）**：全部功能任务 `DONE` 后，基于 `git diff <last_gate_sha 或默认分支>...HEAD`、`hygiene_check.py --strict-contracts` 及 `GOAL.md` / `Authority Refs` 核验真实集成候选（可选复用 `/speckit.converge`）。若发现未覆盖的目标缺口或集成断层，严禁将 `T998` 置 `DONE`，须追加定向回补任务并更新 `T998.depends_on`，零缺口收敛后方可进入 `T999`；
+   - **L3（`T999` 真实目标环境验收与自主回补闭环）**：**全部任务 `DONE` 不等于 Goal 达成**，必须在真实目标运行环境逐条验证 `.agents/current/ACCEPTANCE.json` 义务并将候选 SHA 与产物摘要写入 `.agents/current/RELEASE.json`（见[交付验收记录](RELEASE-ACCEPTANCE.md)）。若观测到可自主修复的产品缺陷（`OBSERVED/FAIL`），严禁转为人工 `BLOCKED`，须记录反例、追加修复任务并将 `T999` 退回 `TODO`，修复后在新候选 SHA 上重新验证受影响义务。
 3. **阻断式评审白名单与闭环退回**：
    - 仅当非状态区变更（排除 `.agents/lock.json` 与 `.agents/current/` 状态同步）100% 匹配 `.agents/config.json` 的 `doc_only_globs`（且不含 `protected_docs`）时允许同轮 `DONE`；凡触及业务代码、测试、脚本、CI 或 `protected_docs`，`proto.py verify-diff` 物理禁止直接置 `DONE`，一律置 `IN_REVIEW` 交下轮独立评审。
    - 独立 Reviewer 必查测试与校验 diff（及 `write_scope` 越界），严禁放过 `@skip`/`xfail`、弱化断言或 linter 绕过。

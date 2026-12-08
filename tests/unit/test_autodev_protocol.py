@@ -1213,3 +1213,208 @@ def test_non_g_goal_clause_prefixes_supported_in_hygiene_and_proto(tmp_path: Pat
     assert hygiene.main(["--repo-root", str(tmp_path), "--strict-contracts"]) == 1
     (tmp_path / "tests/test_sample.py").write_text("# contract: F0-C1\n# contract: M2-C1\n", encoding="utf-8")
     assert hygiene.main(["--repo-root", str(tmp_path), "--strict-contracts"]) == 0
+
+
+def test_proto_archive_safety_invariants_and_verify_diff_transition(tmp_path: Path) -> None:
+    """archive enforces lease/completion/history protection, preserves fencing_token, and passes strict verify-diff."""
+    import hashlib
+
+    _init_git_repo(tmp_path)
+    future = (datetime.now(UTC) + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    tasks_todo = """goal_id: G1
+tasks:
+  - id: T010
+    status: TODO
+    depends_on: []
+  - id: T999
+    status: TODO
+    depends_on: [T010]
+"""
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "locked",
+            "owner": "slot_1",
+            "task_id": "T010",
+            "fencing_token": 9,
+            "acquired_at": future,
+            "heartbeat_at": future,
+            "expire_at": future,
+        },
+        tasks_yaml=tasks_todo,
+        goal_md="# Goal G1\n- **G1-C1**: App prints OK\n",
+    )
+    app = tmp_path / "app.py"
+    app.write_text("print('OK')\n", encoding="utf-8")
+    current = tmp_path / ".agents/current"
+    baseline = {
+        "schema_version": 1,
+        "goal_id": "G1",
+        "obligations": {
+            "G1-C1": {"criterion": "App prints OK", "applicability": "REQUIRED", "environment": "TARGET"}
+        },
+    }
+    (current / "ACCEPTANCE.json").write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "seed active goal"], cwd=tmp_path, check=True)
+    candidate = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp_path, text=True).strip()
+
+    # 1. Active unexpired lease blocks archive
+    assert proto.cmd_archive(tmp_path) == 1
+
+    # 2. Unlock, mark tasks DONE without RELEASE.json -> compute_next warns Goal NOT achieved & archive blocks
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "unlocked", "owner": "", "task_id": "", "fencing_token": 9, "expire_at": ""}),
+        encoding="utf-8",
+    )
+    (current / "TASKS.yaml").write_text(tasks_todo.replace("status: TODO", "status: DONE"), encoding="utf-8")
+    nxt = proto.compute_next(tmp_path, capabilities=set(), allow_any_branch=True)
+    assert nxt["decision"] == "BLOCKED_ALL"
+    assert "All tasks DONE, but Goal is NOT achieved" in nxt["reason"]
+    assert proto.cmd_archive(tmp_path) == 1
+
+    # 3. Record valid RELEASE.json & evidence -> archive succeeds
+    evidence = current / "evidence/out.txt"
+    evidence.parent.mkdir(parents=True, exist_ok=True)
+    evidence.write_text("OK\n", encoding="utf-8")
+    receipt = {
+        "schema_version": 1,
+        "goal_id": "G1",
+        "candidate": candidate,
+        "results": {
+            "G1-C1": {
+                "execution": "OBSERVED",
+                "verdict": "PASS",
+                "environment": "TARGET",
+                "entrypoint": "python3 app.py",
+                "observation": "OK",
+                "verifier": "reviewer",
+                "artifact": ".agents/current/evidence/out.txt",
+                "sha256": hashlib.sha256(evidence.read_bytes()).hexdigest(),
+            }
+        },
+    }
+    (current / "RELEASE.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "completed", "owner": "", "task_id": "", "fencing_token": 9, "expire_at": ""}),
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "complete goal G1"], cwd=tmp_path, check=True)
+    pre_archive_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp_path, text=True).strip()
+
+    msg_file = tmp_path / "archive_msg.txt"
+    assert proto.cmd_archive(tmp_path, write_commit_msg=msg_file) == 0
+    assert "archive G1 to G1 epoch 9" in msg_file.read_text(encoding="utf-8")
+    msg_file.unlink()
+    assert (tmp_path / ".agents/archive/G1/ACCEPTANCE.json").is_file()
+    assert (tmp_path / ".agents/archive/G1/RELEASE.json").is_file()
+    assert (tmp_path / ".agents/archive/G1/evidence/out.txt").is_file()
+    assert not (current / "ACCEPTANCE.json").exists()
+    lock_after = json.loads((tmp_path / ".agents/lock.json").read_text(encoding="utf-8"))
+    assert lock_after["status"] == "halted"
+    assert lock_after["fencing_token"] == 9
+    assert proto.check_invariants(tmp_path) == []
+    assert proto.compute_next(tmp_path, capabilities=set(), allow_any_branch=True)["decision"] == "SKIP"
+
+    # Valid archival commit passes verify_diff
+    assert proto.verify_diff(tmp_path, base_ref=pre_archive_sha) == []
+
+    # Bundling product code change into archival commit MUST fail verify_diff
+    app.write_text("print('TAMPERED')\n", encoding="utf-8")
+    assert proto.verify_diff(tmp_path, base_ref=pre_archive_sha) != []
+    app.write_text("print('OK')\n", encoding="utf-8")
+
+    # Tampering archived ACCEPTANCE.json MUST fail verify_diff
+    arch_acc = tmp_path / ".agents/archive/G1/ACCEPTANCE.json"
+    orig_acc = arch_acc.read_text(encoding="utf-8")
+    arch_acc.write_text("{}\n", encoding="utf-8")
+    assert proto.verify_diff(tmp_path, base_ref=pre_archive_sha) != []
+    arch_acc.write_text(orig_acc, encoding="utf-8")
+
+    # Commit the clean archive and test duplicate archive collision protection
+    subprocess.run(["git", "add", ".agents"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "archive G1"], cwd=tmp_path, check=True)
+    assert proto.cmd_archive(tmp_path) == 1  # already empty
+
+    # Force-incomplete requires non-empty reason and refuses overwriting existing G1 archive
+    (current / "TASKS.yaml").write_text(tasks_todo, encoding="utf-8")
+    assert proto.cmd_archive(tmp_path, force_incomplete=True, reason="") == 1
+    assert proto.cmd_archive(tmp_path, force_incomplete=True, reason="superseded") == 1  # G1 already exists
+    assert proto.cmd_archive(tmp_path, archive_name="G1-aborted", force_incomplete=True, reason="superseded") == 0
+    assert "superseded" in (tmp_path / ".agents/archive/G1-aborted/PROGRESS.jsonl").read_text(encoding="utf-8")
+
+
+def test_proto_init_goal_lifecycle_disjoint_scopes_and_no_overwrite(tmp_path: Path) -> None:
+    """init-goal forbids overwriting unarchived Goals, validates authority_refs & write_scope, and passes CI gates."""
+    _init_git_repo(tmp_path)
+    (tmp_path / "docs").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "docs/spec.md").write_text("# Spec\nAuthoritative product spec.\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text("# Repo\n[Spec](docs/spec.md)\n", encoding="utf-8")
+    _write_min_repo(
+        tmp_path,
+        lock_payload={"schema_version": 2, "status": "completed", "owner": "", "task_id": "", "fencing_token": 4, "expire_at": ""},
+        tasks_yaml="goal_id: G1\ntasks:\n  - id: T000\n    status: DONE\n    depends_on: []\n",
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "seed completed G1"], cwd=tmp_path, check=True)
+
+    spec_file = tmp_path / "goal-spec.json"
+    spec_data = {
+        "goal_id": "G2",
+        "title": "Deliver verified feature B",
+        "authority_refs": ["docs/spec.md"],
+        "clauses": [{"id": "G2-C1", "text": "Feature B responds 200 in target environment"}],
+        "tasks": [
+            {
+                "id": "T010",
+                "title": "Implement module A",
+                "clauses": ["G2-C1"],
+                "write_scope": ["src/shared/**"],
+                "verify_cmd": "pytest -q",
+            },
+            {
+                "id": "T020",
+                "title": "Implement module B",
+                "clauses": ["G2-C1"],
+                "write_scope": ["src/shared/sub.py"],
+                "verify_cmd": "pytest -q",
+            },
+        ],
+    }
+    spec_file.write_text(json.dumps(spec_data), encoding="utf-8")
+
+    # 1. Refuses overwriting unarchived Goal G1
+    assert proto.cmd_init_goal(tmp_path, from_json=spec_file) == 1
+
+    # Archive G1 first -> now dormant halted
+    assert proto.cmd_archive(tmp_path) == 0
+    subprocess.run(["git", "add", ".agents"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "archive G1"], cwd=tmp_path, check=True)
+    dormant_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp_path, text=True).strip()
+
+    # 2. --strict-disjoint blocks overlapping write_scope on concurrent tasks T010 & T020
+    assert proto.cmd_init_goal(tmp_path, from_json=spec_file, strict_disjoint=True) == 1
+
+    # 3. Ordering T020 after T010 resolves concurrency overlap -> default task mode inserts T001 & stays halted
+    spec_data["tasks"][1]["depends_on"] = ["T010"]
+    spec_file.write_text(json.dumps(spec_data), encoding="utf-8")
+    assert proto.cmd_init_goal(tmp_path, from_json=spec_file, strict_disjoint=True) == 0
+    parsed = proto.parse_tasks_yaml((tmp_path / ".agents/current/TASKS.yaml").read_text(encoding="utf-8"))
+    ids = [t["id"] for t in parsed["tasks"]]
+    assert ids == ["T000", "T001", "T010", "T020", "T998", "T999"]
+    assert json.loads((tmp_path / ".agents/lock.json").read_text(encoding="utf-8"))["status"] == "halted"
+    assert json.loads((tmp_path / ".agents/lock.json").read_text(encoding="utf-8"))["fencing_token"] == 4
+    assert proto.verify_diff(tmp_path, base_ref=dormant_sha) == []
+    subprocess.run(["git", "add", ".agents"], cwd=tmp_path, check=True)
+    assert hygiene.main(["--repo-root", str(tmp_path)]) == 0
+
+    # 4. Dormant -> bootstrap mode with --unlock generates ACCEPTANCE.json and passes verify_diff
+    subprocess.run(["git", "reset", "--hard", dormant_sha], cwd=tmp_path, check=True)
+    assert proto.cmd_init_goal(tmp_path, from_json=spec_file, acceptance_mode="bootstrap", strict_disjoint=True, unlock=True) == 0
+    assert (tmp_path / ".agents/current/ACCEPTANCE.json").is_file()
+    assert json.loads((tmp_path / ".agents/lock.json").read_text(encoding="utf-8"))["status"] == "unlocked"
+    assert proto.check_invariants(tmp_path) == []
+    assert proto.verify_diff(tmp_path, base_ref=dormant_sha) == []
+    assert proto.compute_next(tmp_path, capabilities=set(), allow_any_branch=True)["task_id"] == "T000"
