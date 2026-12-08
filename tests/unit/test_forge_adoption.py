@@ -335,3 +335,236 @@ def test_reusable_protocol_gate_workflow_and_connector_mcp_boundary() -> None:
     for rel in (".agents/config.json", "templates/.agents/config.json"):
         cfg = json.loads((REPO_ROOT / rel).read_text(encoding="utf-8"))
         assert cfg["hygiene"]["ignore_globs"] == []
+
+
+def _extract_workflow_step_script(workflow_rel: str, step_name: str) -> str:
+    import textwrap
+
+    workflow = (REPO_ROOT / workflow_rel).read_text(encoding="utf-8")
+    _, after = workflow.split(f"      - name: {step_name}\n", 1)
+    body = after.split("        run: |\n", 1)[1]
+    lines: list[str] = []
+    for line in body.splitlines():
+        if line and not line.startswith("          "):
+            break
+        lines.append(line)
+    return textwrap.dedent("\n".join(lines)) + "\n"
+
+
+def test_adoption_guide_ci_template_and_autopr_concurrency_stay_aligned() -> None:
+    """ADOPTION-GUIDE.md, templates/ci.yml, and auto-pr.yml stay unified on formal delivery & merge serialization."""
+    guide = (REPO_ROOT / "docs/ADOPTION-GUIDE.md").read_text(encoding="utf-8")
+    ci_tpl = (REPO_ROOT / "templates/.github/workflows/ci.yml").read_text(encoding="utf-8")
+
+    for expr in (
+        "ref: ${{ inputs.candidate_sha || github.sha }}",
+        "run_verify_history: ${{ inputs.candidate_sha != '' || github.event_name == 'pull_request' }}",
+        "allow_pending_review: ${{ inputs.candidate_sha == '' && github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch }}",
+        "require_release: ${{ inputs.candidate_sha != '' || (github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch) }}",
+    ):
+        assert expr in guide, f"Missing unified Reusable Workflow expr in ADOPTION-GUIDE.md: {expr}"
+        assert expr in ci_tpl, f"Missing unified Reusable Workflow expr in templates/.github/workflows/ci.yml: {expr}"
+
+    for rel in (".github/workflows/auto-pr.yml", "templates/.github/workflows/auto-pr.yml"):
+        auto_pr = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        assert "group: auto-pr-merge-${{ needs.prepare.outputs.base }}" in auto_pr
+        assert "cancel-in-progress: false" in auto_pr
+
+
+def test_reusable_protocol_gate_executes_real_git_scenarios(tmp_path: Path) -> None:
+    """Execute actual protocol-gate.yml shell steps on real Git intermediate PR, formal release, tampered merge, and halted host repos."""
+    import hashlib
+
+    check_script = _extract_workflow_step_script(".github/workflows/protocol-gate.yml", "Forge protocol state-machine check")
+    history_script = _extract_workflow_step_script(".github/workflows/protocol-gate.yml", "Forge protocol history verification")
+    hygiene_script = _extract_workflow_step_script(".github/workflows/protocol-gate.yml", "Repo hygiene & docs link check")
+
+    def run_step(cwd: Path, script: str, env_updates: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        clean_env = {k: v for k, v in os.environ.items() if k != "BASH_ENV"}
+        return subprocess.run(
+            ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
+            cwd=cwd,
+            env={**clean_env, **env_updates},
+            capture_output=True,
+            text=True,
+        )
+
+    # Scenario A: Host repo with non-G Goal prefix, inline code links, ignore_globs fixture,
+    # intermediate PR where base advances PROGRESS.jsonl, tampered merge rejection, and formal release pass.
+    repo = tmp_path / "host-repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main", str(repo)], check=True, capture_output=True)
+    _git(repo, "config", "user.name", "dev")
+    _git(repo, "config", "user.email", "dev@example.com")
+    (repo / "README.md").write_text("# Host\nInline example: `[demo](missing-inline.md)`\n", encoding="utf-8")
+    subprocess.run(["sh", str(REPO_ROOT / "templates/install.sh"), str(repo)], check=True, capture_output=True)
+
+    cfg_path = repo / ".agents/config.json"
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg["hygiene"]["ignore_globs"] = ["scripts/seed-data/**/*.md"]
+    cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+
+    seed_fixture = repo / "scripts/seed-data/sample/fixture.md"
+    seed_fixture.parent.mkdir(parents=True, exist_ok=True)
+    seed_fixture.write_text("# Fixture\nBroken fixture ref: [nope](missing.md)\n", encoding="utf-8")
+
+    (repo / ".agents/current/GOAL.md").write_text("# Goal M1\n- **M1-C1**: App prints READY\n", encoding="utf-8")
+    tasks_v0 = """goal_id: M1
+tasks:
+  - id: T001
+    status: TODO
+    write_scope: [.agents/current/ACCEPTANCE.json, .agents/current/GOAL.md]
+    depends_on: []
+  - id: T010
+    status: TODO
+    depends_on: [T001]
+  - id: T998
+    status: TODO
+    depends_on: [T010]
+  - id: T999
+    status: TODO
+    depends_on: [T998]
+"""
+    (repo / ".agents/current/TASKS.yaml").write_text(tasks_v0, encoding="utf-8")
+    (repo / "tests").mkdir(exist_ok=True)
+    (repo / "tests/test_app.py").write_text("# contract: M1-C1\ndef test_ready():\n    assert True\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "bootstrap host repo")
+    _git(repo, "checkout", "-b", "dev/auto-dev")
+
+    # Feature branch proposes ACCEPTANCE.json (pending review) while dev/auto-dev advances PROGRESS.jsonl
+    _git(repo, "checkout", "-b", "feat/baseline-proposal")
+    baseline = {
+        "schema_version": 1,
+        "goal_id": "M1",
+        "obligations": {
+            "M1-C1": {
+                "criterion": "App prints READY",
+                "applicability": "REQUIRED",
+                "environment": "TARGET",
+            }
+        },
+    }
+    (repo / ".agents/current/ACCEPTANCE.json").write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
+    (repo / ".agents/current/TASKS.yaml").write_text(tasks_v0.replace("status: TODO", "status: IN_REVIEW", 1), encoding="utf-8")
+    prog = repo / ".agents/current/PROGRESS.jsonl"
+    prog.write_text(
+        prog.read_text(encoding="utf-8")
+        + json.dumps({
+            "ts": "2026-12-08T01:00:00Z", "node": "author-a", "epoch": 1,
+            "task_id": "T001", "action": "implement", "commit": "abc",
+            "verify_exit": 0, "summary": "propose baseline",
+        }) + "\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "propose baseline")
+    feat_head = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    # Advance dev/auto-dev with an unrelated progress line so synthetic merge differs from HEAD^2 on PROGRESS.jsonl
+    _git(repo, "checkout", "dev/auto-dev")
+    (repo / "docs").mkdir(exist_ok=True)
+    (repo / "docs/note.md").write_text("# Note\nSee [README](../README.md)\n", encoding="utf-8")
+    _git(repo, "add", "docs/note.md")
+    _git(repo, "commit", "-m", "unrelated dev commit")
+    dev_base = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    # Synthetic intermediate PR merge commit (dev/auto-dev + feat/baseline-proposal)
+    _git(repo, "checkout", "--detach", dev_base)
+    _git(repo, "merge", "--no-ff", feat_head, "-m", "Synthetic intermediate PR merge")
+    inter_merge = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    # Intermediate PR: ALLOW_PENDING=true, REQUIRE_RELEASE=false -> MUST PASS
+    assert run_step(repo, check_script, {"EXPECTED_REF": inter_merge, "REQUIRE_RELEASE": "false"}).returncode == 0
+    assert run_step(repo, history_script, {"BASE_REF": "", "HEAD_REF": "", "ALLOW_PENDING": "true"}).returncode == 0
+    assert run_step(repo, hygiene_script, {"STRICT_CONTRACTS": "true", "PHASE": ""}).returncode == 0
+
+    # Candidate SHA mismatch must FAIL
+    bad_sha = "0" * 40
+    assert run_step(repo, check_script, {"EXPECTED_REF": bad_sha, "REQUIRE_RELEASE": "false"}).returncode != 0
+
+    # Formal delivery PR: complete independent review, implementation, evidence, and T999 DONE
+    _git(repo, "checkout", "feat/baseline-proposal")
+    prog = repo / ".agents/current/PROGRESS.jsonl"
+    tasks_reviewed = tasks_v0.replace("status: TODO", "status: DONE", 1)
+    (repo / ".agents/current/TASKS.yaml").write_text(tasks_reviewed, encoding="utf-8")
+    with prog.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({
+            "ts": "2026-12-08T01:10:00Z", "node": "reviewer-b", "epoch": 2,
+            "task_id": "T001", "action": "review_pass", "commit": feat_head,
+            "verify_exit": 0, "summary": "approve baseline",
+        }) + "\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "independent review of baseline")
+
+    app = repo / "app.py"
+    app.write_text("print('READY')\n", encoding="utf-8")
+    tasks_impl_review = tasks_reviewed.replace("status: TODO", "status: IN_REVIEW", 1)
+    (repo / ".agents/current/TASKS.yaml").write_text(tasks_impl_review, encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "implement app")
+
+    tasks_all_done_pre_release = tasks_impl_review.replace("status: IN_REVIEW", "status: DONE", 1).replace("status: TODO", "status: DONE", 1)
+    tasks_t999_review = tasks_all_done_pre_release.replace("status: TODO", "status: IN_REVIEW", 1)
+    (repo / ".agents/current/TASKS.yaml").write_text(tasks_t999_review, encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "ready for release verification")
+    candidate = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    evidence = repo / ".agents/current/evidence/run.txt"
+    evidence.parent.mkdir(parents=True, exist_ok=True)
+    evidence.write_text("READY\n", encoding="utf-8")
+    receipt = {
+        "schema_version": 1,
+        "goal_id": "M1",
+        "candidate": candidate,
+        "results": {
+            "M1-C1": {
+                "execution": "OBSERVED",
+                "verdict": "PASS",
+                "environment": "TARGET",
+                "entrypoint": "python3 app.py",
+                "observation": "READY",
+                "verifier": "reviewer-b",
+                "artifact": ".agents/current/evidence/run.txt",
+                "sha256": hashlib.sha256(evidence.read_bytes()).hexdigest(),
+            }
+        },
+    }
+    (repo / ".agents/current/RELEASE.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    (repo / ".agents/current/TASKS.yaml").write_text(tasks_t999_review.replace("status: IN_REVIEW", "status: DONE"), encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "record release evidence")
+    release_head = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    # Valid formal release merge commit into main -> MUST PASS
+    _git(repo, "checkout", "--detach", "main")
+    _git(repo, "merge", "--no-ff", release_head, "-m", "Prospective formal release merge")
+    formal_merge = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    assert run_step(repo, check_script, {"EXPECTED_REF": formal_merge, "REQUIRE_RELEASE": "true"}).returncode == 0
+    assert run_step(repo, history_script, {"BASE_REF": "", "HEAD_REF": "", "ALLOW_PENDING": "false"}).returncode == 0
+    assert run_step(repo, hygiene_script, {"STRICT_CONTRACTS": "true", "PHASE": ""}).returncode == 0
+
+    # Tampered formal merge commit (mutating TASKS.yaml inside the merge commit itself) -> MUST FAIL
+    _git(repo, "checkout", "--detach", "main")
+    _git(repo, "merge", "--no-ff", "--no-commit", release_head)
+    (repo / ".agents/current/TASKS.yaml").write_text(
+        (repo / ".agents/current/TASKS.yaml").read_text(encoding="utf-8") + "# tampered in merge\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".agents/current/TASKS.yaml")
+    _git(repo, "commit", "-m", "Tampered merge commit")
+    assert run_step(repo, history_script, {"BASE_REF": "", "HEAD_REF": "", "ALLOW_PENDING": "false"}).returncode != 0
+
+    # Scenario B: Dormant halted host cycle with empty tasks: [] and ignored synthetic fixture -> MUST PASS
+    _git(repo, "checkout", "main")
+    (repo / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "halted", "owner": "", "task_id": "", "fencing_token": 5, "expire_at": ""}) + "\n",
+        encoding="utf-8",
+    )
+    (repo / ".agents/current/TASKS.yaml").write_text("goal_id: M1\ntasks: []\n", encoding="utf-8")
+    _git(repo, "add", ".agents/lock.json", ".agents/current/TASKS.yaml")
+    _git(repo, "commit", "-m", "enter halted dormant state")
+    dormant_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    assert run_step(repo, check_script, {"EXPECTED_REF": dormant_sha, "REQUIRE_RELEASE": "false"}).returncode == 0
+    assert run_step(repo, hygiene_script, {"STRICT_CONTRACTS": "false", "PHASE": ""}).returncode == 0

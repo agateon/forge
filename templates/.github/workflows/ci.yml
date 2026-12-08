@@ -48,9 +48,9 @@ jobs:
   #     uses: agateon/forge/.github/workflows/protocol-gate.yml@main
   #     with:
   #       ref: ${{ inputs.candidate_sha || github.sha }}
-  #       run_verify_history: ${{ github.event_name == 'pull_request' }}
-  #       allow_pending_review: ${{ github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch }}
-  #       require_release: ${{ github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch }}
+  #       run_verify_history: ${{ inputs.candidate_sha != '' || github.event_name == 'pull_request' }}
+  #       allow_pending_review: ${{ inputs.candidate_sha == '' && github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch }}
+  #       require_release: ${{ inputs.candidate_sha != '' || (github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch) }}
   #       run_hygiene: true
   #
   # Option B (Inline — default below; required if enabling Connector Adapter 3D staging steps):

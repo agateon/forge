@@ -880,7 +880,7 @@ def check_release(repo_root: Path, goal_id: str) -> list[str]:
     except (OSError, UnicodeError, ValueError, RuntimeError) as exc:
         return [f"release: {exc}"]
 
-    clauses = set(re.findall(r"\b(G\d+-C\d+)\b", goal))
+    clauses = set(re.findall(r"\b([A-Z][A-Z0-9]*\d+-C\d+)\b", goal))
     obligations = baseline.get("obligations")
     results = receipt.get("results")
     if not clauses or not isinstance(obligations, dict) or not clauses <= obligations.keys():
