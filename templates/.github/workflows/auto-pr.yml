@@ -55,7 +55,7 @@ jobs:
                 exit 0
               fi
             fi
-            sleep 5
+            if [ "$attempt" -le 3 ]; then sleep 2; else sleep 5; fi
           done
           echo "No merge candidate for PR $PR_NUM and head $SHA."
           exit 1
@@ -129,7 +129,7 @@ jobs:
               echo "Verified $DEFAULT_BRANCH at $MERGE_SHA."
               exit 0
             fi
-            sleep 5
+            if [ "$attempt" -le 3 ]; then sleep 2; else sleep 5; fi
           done
           echo "Timed out waiting for CI on $MERGE_SHA."
           exit 1
