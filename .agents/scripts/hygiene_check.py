@@ -27,12 +27,13 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
-CLAUSE_ID_RE = re.compile(r"\b(G\d+-C\d+)\b")
+DEFAULT_CLAUSE_ID_PATTERN = r"\b([A-Z][A-Z0-9]*\d+-C\d+)\b"
+CLAUSE_ID_RE = re.compile(DEFAULT_CLAUSE_ID_PATTERN)
 PHASE_TAG_RE = re.compile(r"\[(?:phase:)?(P\d+)\]", re.IGNORECASE)
 
 DEFAULT_CONTRACT_MARKER_PATTERNS: list[str] = [
-    r"""(?:@?pytest\.mark\.)?contract\(\s*["'](G\d+-C\d+)["']\s*\)""",
-    r"""(?:(?<![A-Za-z0-9_])@?contract\s*[:=]\s*|(?<![A-Za-z0-9_])@contract\s+)(G\d+-C\d+)\b""",
+    r"""(?:@?pytest\.mark\.)?contract\(\s*["']([A-Z][A-Z0-9]*\d+-C\d+)["']\s*\)""",
+    r"""(?:(?<![A-Za-z0-9_])@?contract\s*[:=]\s*|(?<![A-Za-z0-9_])@contract\s+)([A-Z][A-Z0-9]*\d+-C\d+)\b""",
 ]
 
 DEFAULT_CONTRACT_TEST_GLOBS: list[str] = [
@@ -286,7 +287,9 @@ def find_orphan_docs(
 
 
 def _extract_goal_clauses(
-    goal_text: str, phase: str | None = None
+    goal_text: str,
+    phase: str | None = None,
+    clause_id_re: re.Pattern[str] = CLAUSE_ID_RE,
 ) -> tuple[list[str], bool]:
     """Extract Goal contract clauses.
 
@@ -294,7 +297,7 @@ def _extract_goal_clauses(
     a simple single-phase GOAL.md that contains no `[P*]` tags at all, falls back
     to all `G*-C*` clauses instead of causing unnecessary phase-tag blocking.
     """
-    all_clauses = sorted(set(CLAUSE_ID_RE.findall(goal_text)))
+    all_clauses = sorted(set(clause_id_re.findall(goal_text)))
     if not phase:
         return all_clauses, False
 
@@ -308,7 +311,7 @@ def _extract_goal_clauses(
 
     matched: set[str] = set()
     for line in goal_text.splitlines():
-        clauses_in_line = CLAUSE_ID_RE.findall(line)
+        clauses_in_line = clause_id_re.findall(line)
         if not clauses_in_line:
             continue
         tags = {t.upper() for t in PHASE_TAG_RE.findall(line)}
@@ -324,12 +327,13 @@ def check_goal_contracts(
     phase: str | None = None,
     test_globs: list[str] | None = None,
     marker_patterns: list[re.Pattern[str]] | None = None,
+    clause_id_re: re.Pattern[str] = CLAUSE_ID_RE,
 ) -> tuple[list[str], list[str], bool]:
     goal_path = repo_root / ".agents/current/GOAL.md"
     if not goal_path.is_file():
         return [], [], False
     goal_clauses, unphased_fallback = _extract_goal_clauses(
-        goal_path.read_text(encoding="utf-8"), phase=phase
+        goal_path.read_text(encoding="utf-8"), phase=phase, clause_id_re=clause_id_re
     )
     if not goal_clauses:
         return [], [], unphased_fallback
@@ -390,12 +394,19 @@ def main(argv: list[str] | None = None) -> int:
     orphans = find_orphan_docs(
         repo_root, all_files, md_files, entrypoints, ignore_globs=ignore_globs
     )
+    cfg_path = repo_root / ".agents/config.json"
+    clause_re = CLAUSE_ID_RE
+    if cfg_path.is_file():
+        raw_clause_pat = json.loads(cfg_path.read_text(encoding="utf-8")).get("hygiene", {}).get("clause_id_pattern")
+        if raw_clause_pat:
+            clause_re = re.compile(str(raw_clause_pat))
     goal_clauses, unmapped_clauses, unphased_fallback = check_goal_contracts(
         repo_root,
         all_files,
         phase=args.phase,
         test_globs=test_globs,
         marker_patterns=marker_patterns,
+        clause_id_re=clause_re,
     )
 
     failed = False

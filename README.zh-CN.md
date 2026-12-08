@@ -4,7 +4,7 @@
 
 **Agateon Forge**（简称 **Forge**）是一套**项目无关**的自主软件工程协议与确定性工具集。它将概率性的 AI 编码 Agent 约束在可验证的目标契约、确定性状态机、租约互斥与自动化门禁之内，实现跨会话、异构节点协作与低人类注意力消耗的自主研发。
 
-## 3 句极简口令（不用记长提示词）
+## 极简口令（不用记长提示词）
 
 所有切分支、查锁、配定时任务和跑门禁的细节都已写进 `.agents/skills/autodev-protocol/SKILL.md`，你平时只需说最简短的一句：
 
@@ -51,7 +51,10 @@ curl -fsSL https://raw.githubusercontent.com/agateon/forge/main/templates/instal
 | 路径 | 用途 |
 | :--- | :--- |
 | `.agents/PROTOCOL.md` | 完整自主研发协议规范（AutoDev Protocol v7.0） |
-| `.agents/scripts/` | `proto.py`、`hygiene_check.py`、`init.sh`、`forge-loop.sh` |
+| `.agents/CONNECTOR-ADAPTER.md` | Connector 执行适配规范（3D）与托管 MCP 能力边界 |
+| `.agents/RELEASE-ACCEPTANCE.md` | 发布验收基线与证据记录规范 |
+| `.agents/scripts/` | `proto.py`、`hygiene_check.py`、`connector_turn.py`、`init.sh`、`forge-loop.sh` |
+| `.github/workflows/protocol-gate.yml` | 可复用 GitHub Actions 协议门禁工作流（`workflow_call`） |
 | `.agents/skills/autodev-protocol/` | AAIF 规范的 `SKILL.md` 渐进披露入口 |
 | `templates/` | 空白 `.agents/` 模板、`AGENTS.md`、`CLAUDE.md`、CI/Auto-PR 工作流与 `install.sh` |
 | `docs/` | 外部项目接入指南 |

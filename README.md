@@ -51,7 +51,10 @@ Full setup, multi-harness coordination rules, and custom `integration_branch` co
 | Path | Purpose |
 | :--- | :--- |
 | `.agents/PROTOCOL.md` | Full AutoDev Protocol v7.0 specification |
-| `.agents/scripts/` | `proto.py`, `hygiene_check.py`, `init.sh`, `forge-loop.sh` |
+| `.agents/CONNECTOR-ADAPTER.md` | Connector execution adapter (3D) & hosted MCP boundary |
+| `.agents/RELEASE-ACCEPTANCE.md` | Release acceptance baseline & evidence record rules |
+| `.agents/scripts/` | `proto.py`, `hygiene_check.py`, `connector_turn.py`, `init.sh`, `forge-loop.sh` |
+| `.github/workflows/protocol-gate.yml` | Reusable GitHub Actions protocol gate (`workflow_call`) |
 | `.agents/skills/autodev-protocol/` | AAIF `SKILL.md` progressive-disclosure entrypoint |
 | `templates/` | Starter `.agents/` files, `AGENTS.md`, `CLAUDE.md`, CI/Auto-PR workflows, and `install.sh` |
 | `docs/` | Adoption guide for external repositories |

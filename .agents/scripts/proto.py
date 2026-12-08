@@ -1018,12 +1018,20 @@ def check_invariants(
         tasks: list[dict[str, Any]] = parsed.get("tasks", [])
         has_release_task = any(task.get("id") == "T999" for task in tasks)
         releasing = has_release_task and lock.get("status") in {"releasing", "completed"}
-        errors.extend(_release_task_errors(repo_root, parsed, require=require_release or releasing))
+        dormant_halted = lock.get("status") == "halted" and not tasks and not require_release
+        if dormant_halted:
+            if (repo_root / ".agents/current/ACCEPTANCE.json").exists():
+                errors.append(
+                    ".agents/current/ACCEPTANCE.json: archive previous Goal's ACCEPTANCE.json "
+                    "before resetting TASKS.yaml to empty in halted state"
+                )
+        else:
+            errors.extend(_release_task_errors(repo_root, parsed, require=require_release or releasing))
         if (require_release or releasing) and any(
             task.get("status") not in {"DONE", "DEFERRED"} for task in tasks
         ):
             errors.append("release: current Goal still has unfinished tasks")
-        if not tasks and not (lock.get("status") == "halted" and not require_release):
+        if not tasks and not dormant_halted:
             errors.append(".agents/current/TASKS.yaml: contains no tasks")
         seen_ids: set[str] = set()
         task_map: dict[str, dict[str, Any]] = {}
@@ -1170,7 +1178,7 @@ def _goal_clauses(goal: str) -> dict[str, str]:
         first = entry.split("\n", 1)[0]
         if not re.match(r"^[ \t]*[-*][ \t]+", first):
             continue
-        clause = re.search(r"\bG\d+-C\d+\b", first)
+        clause = re.search(r"\b[A-Z][A-Z0-9]*\d+-C\d+\b", first)
         if clause:
             clauses[clause[0]] = " ".join(entry.split())
     return clauses
