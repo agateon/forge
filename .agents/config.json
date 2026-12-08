@@ -20,6 +20,7 @@
   },
   "hygiene": {
     "stale_patterns": [],
+    "ignore_globs": [],
     "standard_entrypoints": [
       "README.md",
       "README.zh-CN.md",

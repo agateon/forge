@@ -307,3 +307,27 @@ def test_auto_pr_verifies_required_jobs_on_exact_merged_sha(tmp_path: Path) -> N
         )
         assert (result.returncode == 0) == succeeds, (result.stdout, result.stderr)
     assert "test \"$CANDIDATE_CHECKS\" = true" in before
+
+
+def test_reusable_protocol_gate_workflow_and_connector_mcp_boundary() -> None:
+    """Reusable protocol-gate workflow, template docs, config defaults, and Connector MCP boundary are wired."""
+    reusable = (REPO_ROOT / ".github/workflows/protocol-gate.yml").read_text(encoding="utf-8")
+    assert "workflow_call:" in reusable
+    assert "contents: read" in reusable
+    assert "proto.py check" in reusable
+    assert "verify-history" in reusable
+    assert "hygiene_check.py" in reusable
+
+    ci_tpl = (REPO_ROOT / "templates/.github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "agateon/forge/.github/workflows/protocol-gate.yml@main" in ci_tpl
+    assert "protocol-gate:" in ci_tpl
+    assert "project-tests:" in ci_tpl
+
+    connector_doc = (REPO_ROOT / ".agents/CONNECTOR-ADAPTER.md").read_text(encoding="utf-8")
+    assert "https://api.githubcopilot.com/mcp/" in connector_doc
+    assert "expected_old_sha" in connector_doc
+    assert "Capability self-check" in connector_doc
+
+    for rel in (".agents/config.json", "templates/.agents/config.json"):
+        cfg = json.loads((REPO_ROOT / rel).read_text(encoding="utf-8"))
+        assert cfg["hygiene"]["ignore_globs"] == []

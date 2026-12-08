@@ -1023,7 +1023,7 @@ def check_invariants(
             task.get("status") not in {"DONE", "DEFERRED"} for task in tasks
         ):
             errors.append("release: current Goal still has unfinished tasks")
-        if not tasks:
+        if not tasks and not (lock.get("status") == "halted" and not require_release):
             errors.append(".agents/current/TASKS.yaml: contains no tasks")
         seen_ids: set[str] = set()
         task_map: dict[str, dict[str, Any]] = {}

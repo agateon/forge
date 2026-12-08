@@ -21,6 +21,7 @@
   },
   "hygiene": {
     "stale_patterns": [],
+    "ignore_globs": [],
     "standard_entrypoints": [
       "README.md",
       "AGENTS.md",

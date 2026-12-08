@@ -8,6 +8,21 @@ Install the generic assets, then adapt the project CI from the current template:
 
 The connector must support reading immutable Git commits/trees/blobs, creating trees and commits, creating a new staging ref, and a non-force ref update with an explicit expected old SHA. A generic file-update API or a connector that only offers PR creation is insufficient. Verify the actual branch head and read back commit parent/tree and generated blob SHAs. Use the connector's managed credentials; do not extract tokens. A timeout or ambiguous error is not success: re-read the ref, accept only the exact proposed commit and matching lease, otherwise stop. Never reparent a stale candidate onto a new head.
 
+### Capability self-check & hosted MCP compatibility
+
+Before enabling Adapter 3D on any connector, verify that the connector exposes **all** required primitives below:
+
+| Required 3D capability | Standard hosted GitHub MCP Server (e.g. `https://api.githubcopilot.com/mcp/`) | Required for 3D? |
+| :--- | :--- | :--- |
+| Read immutable Git commits / trees / blobs by SHA | Partial (file/commit reads; no raw Git object tree/blob write graph) | Yes |
+| Create Git tree & commit objects with explicit `parents` | Not available (high-level file/push APIs only) | Yes |
+| Create isolated staging refs (`forge/connector/{claim,work}/*`) | Supported (`create_branch`) | Yes |
+| Non-force ref update with explicit `expected_old_sha` CAS | **Not available** | Yes |
+| Atomic batch file deletion while preserving modes & binary blobs | **Not available** (single-file delete only) | Yes |
+| `.github/workflows/*.yml` maintenance updates | **Unavailable by default** (OAuth token normally lacks `workflow` scope) | Maintenance PR only |
+
+Standard hosted GitHub MCP Servers only satisfy ordinary file, branch, issue, and PR operations; they do **not** satisfy Adapter 3D's atomic `expected_old_sha` CAS and raw Git-object contract. Do **not** enable Adapter 3D against a standard hosted MCP server—use Native Git transport (or a custom Git-object-capable connector that passes every row above) instead.
+
 CI must run the same project-owned checks as Native Git. Check the exact run head SHA, event, workflow, and every required job. A successful prepare or verify log alone is not a successful CI run. Claims and work must not change their own validation workflow or Forge scripts/configuration. This is a cooperative engineering control, not a security sandbox for hostile holders of repository write access. CI uses read-only repository permissions for staging checks and must not expose deployment secrets to unmerged code.
 
 ## 1. Read and prepare a claim

@@ -13,7 +13,7 @@
 3. **实跑证据说话（区分协议门禁与业务验收）**：严禁仅凭模型自述、自写 Mock 单测或“仅协议脚本绿灯”宣称完工。交付与自动合流必须同时具备协议门禁通过、真实项目构建/测试通过以及真实目标环境 L3 端到端验证证据。
 4. **分层治理：硬不变量 vs 可配置默认 vs 非阻断建议**：
    - **不可违反的硬不变量（阻断，返回非 0）**：锁 CAS / `fencing_token` 单调性、任务 DAG 无环、`fail_count` 崩溃熔断、防逃避拆分继承、受保护文档防篡改、禁止代码直跳 `DONE`、禁止直推默认分支与强推。
-   - **可配置工程默认规则（`.agents/config.json`）**：租约时长（`lease_minutes`）、熔断阈值（`max_fail_count` / `max_review_rounds`）、纯文档白名单（`doc_only_globs`）、集成分支（`integration_branch`）、多语言契约扫描规则（`contract_test_globs` / `contract_marker_patterns`）。
+   - **可配置工程默认规则（`.agents/config.json`）**：租约时长（`lease_minutes`）、熔断阈值（`max_fail_count` / `max_review_rounds`）、纯文档白名单（`doc_only_globs`）、集成分支（`integration_branch`）、多语言契约扫描规则（`contract_test_globs` / `contract_marker_patterns`）及文档扫描忽略路径（`hygiene.ignore_globs`）。
    - **非阻断经验建议（`WARN` / 指南）**：单任务体量（参考 ~600 行 / ~8 文件）、Goal 体量、`DECISIONS.md` 软行限（参考 80 行）。经验阈值用于辅助拆分与防臃肿，**绝不凌驾于有效交付之上**。
 5. **风险适配与最小必要复杂度**：锁、状态机与验证强度随变更风险自适应（低风险纯文档快速流转，核心代码严格评审与测试），减少对未变更模块的重复验证；拒绝堆砌重型协调或冗余审批子系统。
 6. **代码即事实，机械扫全仓、异常驱动治理**：活文档与真实代码/CLI/架构保持同步；冻结规格平时不动、有实质冲突才整版修订；通过 `hygiene_check.py` 扫描全仓 `.md` 暴露断链、陈旧口径与孤儿文档，由 `T998` 集中处置（纳入索引、归档至 `docs/archive/` 或删除），不为健康文件写逐行打勾废话。
@@ -58,7 +58,7 @@
 #### 核心数据 Schema（硬不变量由 `proto.py check` 阻断式校验，经验软上限仅告警）
 - **`.agents/lock.json`（v2，互斥与软停机单一真源）**：`status` 枚举为 `"unlocked"` / `"locked"` / `"releasing"` / `"completed"` / `"halted"`，`fencing_token` 单调递增永不归零；活跃 `locked` 态必须填写经过校验的具体 `task_id`（严禁空值或 `"acquiring"`），并自动记录 `base_sha` 供跨多笔提交的 `verify-diff --base-ref auto` 审计。
 - **`.agents/current/GOAL.md`**：列出编号验收条款（`G*-C1..Cn`，多阶段可选标 `[P1]`/`[P2]`；无阶段标签时 `--phase` 自动回退检查全量条款不误阻断），复用项目原生测试体系绑定契约标记（如 `@pytest.mark.contract("G*-Cn")`、`contract("G*-Cn")`、或任意语言测试注释 `// contract: G*-Cn` / `# contract: G*-Cn`）。
-- **`.agents/current/TASKS.yaml`**：状态枚举 `TODO / IN_PROGRESS / IN_REVIEW / DONE / BLOCKED / DEFERRED`（`review_reject` 显式退回 `TODO` 且下轮优先重做）。每项声明 `id`、`milestone`、`title`、`context_files`、`bdd_criteria`、`status`、`depends_on`、`fail_count`、`review_rounds`、`verify_cmd`，可选 `phase`、`write_scope`（允许修改路径白名单）、`node_requirement`（异构节点能力路由）；顶层可记录 `last_gate_sha` 锚定增量审计基准。
+- **`.agents/current/TASKS.yaml`**：状态枚举 `TODO / IN_PROGRESS / IN_REVIEW / DONE / BLOCKED / DEFERRED`（`review_reject` 显式退回 `TODO` 且下轮优先重做）。每项声明 `id`、`milestone`、`title`、`context_files`、`bdd_criteria`、`status`、`depends_on`、`fail_count`、`review_rounds`、`verify_cmd`，可选 `phase`、`write_scope`（允许修改路径白名单）、`node_requirement`（异构节点能力路由）；顶层可记录 `last_gate_sha` 锚定增量审计基准；当上一期 Goal 归档完毕且 `.agents/lock.json` 处于 `halted` 休眠态（且未要求 `--require-release`）时，允许 `tasks: []` 等待下一期规划（其他锁状态下仍强制非空）。
 - **`.agents/current/DECISIONS.md`（建议 <= 80 行软上限）**：仅追加跨轮不可逆接口约定与环境避坑点（每条 1–2 行，带任务 ID），弥补 `HANDOFF.md` 覆写失忆；超出建议行数时 `proto.py check` 仅输出 `WARN` 提示精简，不阻断有效交付。
 - **`.agents/current/PROGRESS.jsonl`**：单行 JSON，`{"ts","node","epoch","task_id","action","commit","verify_exit","summary"}`，`action` 枚举：`bootstrap / implement / review_pass / review_reject / review_fix / plan_update / blocked`。
 
@@ -66,7 +66,7 @@
 
 #### 1. 启动、粒度参考与滚动规划（Rolling Wave）
 - **首次启动与新期重启**：严禁对集成分支使用 `--force` 或 `branch -D`。开启新期前先将默认分支最新提交合入集成分支，整目录归档 `.agents/current/` 至 `.agents/archive/<old-goal-id>/`，新建干净 `.agents/current/`（含 `DECISIONS.md`），运行 `proto.py unlock` 确保 `.agents/lock.json` 为 `"unlocked"` 且**保留 `fencing_token` 不归零**。
-- **CI 双层分离（协议门禁 + 业务构建测试）**：CI 须具备集成分支触发、`paths-ignore`（覆盖 `.agents/lock.json` 与 `.agents/archive/**`，**不要**忽略 `.agents/current/**` 以保证 `TASKS.yaml` 变更触发门禁）、`concurrency: cancel-in-progress` 与 `workflow_dispatch`，并显式拆分 **`protocol-gate`**（`proto.py check` / `verify-diff` / `hygiene_check.py`）与 **`project-tests`**（真实项目构建、单测与集成测试）。**自动合流（`auto-pr.yml`）必须要求真实项目构建测试通过，严禁仅凭协议门禁绿灯合并业务代码。**
+- **CI 双层分离（协议门禁 + 业务构建测试）**：CI 须具备集成分支触发、`paths-ignore`（覆盖 `.agents/lock.json` 与 `.agents/archive/**`，**不要**忽略 `.agents/current/**` 以保证 `TASKS.yaml` 变更触发门禁）、`concurrency: cancel-in-progress` 与 `workflow_dispatch`，并显式拆分 **`protocol-gate`**（可内联运行 `proto.py check` / `verify-diff` / `hygiene_check.py`，或直接通过 `workflow_call` 复用协议仓的 `.github/workflows/protocol-gate.yml`）与 **`project-tests`**（真实项目构建、单测与集成测试）。**自动合流（`auto-pr.yml`）必须要求真实项目构建测试通过，严禁仅凭协议门禁绿灯合并业务代码。**
 - **Goal 与 Task 粒度建议（经验参考，非硬阻断）**：
   - **Goal 体量**：1 个可独立端到端验证并合入默认分支的能力里程碑；常规 Goal 参考 **5–12 个功能 Task**、**5–10 条编号条款**；更大 Goal 可切分为多个 **Phase（每 Phase 5–7 个功能 Task）** 并插中段增量检查点（`T198`/`T298`）。
   - **Task 粒度**：结合租约窗口与独立评审有效上下文，单功能 Task 建议对应 **1 个高内聚子模块或 1 条契约条款**（参考净改动 **<= 600 行或 <= 8 文件**，`verify_cmd` 跑受影响目标子集测试，按不重叠 `write_scope` 切分）；遇到必须原子落地的重构或大迁移时以有效交付为准，不机械拆碎。
