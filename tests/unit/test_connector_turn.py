@@ -147,3 +147,15 @@ def test_connector_rejects_scope_lock_and_gate_changes(repo):
     put(root, ".agents/config.json", (root / ".agents/config.json").read_text() + "\n")
     work(root, prepared["lock"], "IN_REVIEW", "implement")
     assert "own gate" in call(root, "verify", ok=False)
+
+
+def test_connector_rejects_expired_lease(repo):
+    root, base = repo
+    prepared = request(root, base, "node-a")
+    prepared["lock"]["expire_at"] = "2000-01-01T00:00:00Z"
+    put(root, LOCK, json.dumps(prepared["lock"]))
+    commit(root, "expired claim")
+    put(root, "app.txt", "implemented\\n")
+    work(root, prepared["lock"], "IN_REVIEW", "implement")
+    assert "lease expired" in call(root, "verify", ok=False)
+    assert "lease expired" in call(root, "seal", ok=False)

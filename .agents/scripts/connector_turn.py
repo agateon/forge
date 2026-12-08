@@ -15,6 +15,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+# Importing the FSM must not dirty an otherwise clean checkout.
+sys.dont_write_bytecode = True
 import proto
 
 REQUEST = ".agents/connector-request.json"
