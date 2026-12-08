@@ -21,6 +21,21 @@ jobs:
           python-version: "3.11"
       - name: Install pytest
         run: pip install --no-cache-dir --disable-pip-version-check -q pytest
+      - name: Verify tag commit is on default branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          DEFAULT_BRANCH=$(jq -r '.default_branch // "main"' .agents/config.json)
+          STATUS=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${DEFAULT_BRANCH}...${GITHUB_SHA}" --jq '.status')
+          case "$STATUS" in
+            identical|behind)
+              echo "Verified: ${GITHUB_SHA} is on ${DEFAULT_BRANCH} (status=${STATUS})."
+              ;;
+            *)
+              echo "ERROR: Tag commit ${GITHUB_SHA} is not an ancestor of ${DEFAULT_BRANCH} (status=${STATUS})." >&2
+              exit 1
+              ;;
+          esac
       - name: Verify tag matches VERSION and CHANGELOG.md
         run: python3 scripts/bump_version.py check --tag "${GITHUB_REF_NAME}"
       - name: Protocol & hygiene gates
