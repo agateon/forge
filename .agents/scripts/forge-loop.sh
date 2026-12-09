@@ -7,6 +7,7 @@ REPO_ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
 cd "$REPO_ROOT"
 
 HARNESS="${FORGE_HARNESS:-codex}"
+ADAPTER="${FORGE_ADAPTER:-}"
 OWNER="${FORGE_OWNER:-forge-loop}"
 CAPABILITIES="${FORGE_CAPABILITIES:-}"
 MAX_ROUNDS="${FORGE_MAX_ROUNDS:-50}"
@@ -19,6 +20,7 @@ DRY_RUN=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --harness) HARNESS="$2"; shift 2 ;;
+    --adapter) ADAPTER="$2"; shift 2 ;;
     --owner) OWNER="$2"; shift 2 ;;
     --capabilities) CAPABILITIES="$2"; shift 2 ;;
     --max-rounds) MAX_ROUNDS="$2"; shift 2 ;;
@@ -27,7 +29,7 @@ while [ $# -gt 0 ]; do
     --expected-task-id) EXPECTED_TASK_ID="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help)
-      echo "Usage: sh .agents/scripts/forge-loop.sh [--harness codex|claude|opencode|dsh|custom] [--owner ID] [--capabilities CAPS] [--max-rounds N] [--sleep SEC] [--expected-epoch N] [--expected-task-id ID] [--dry-run]"
+      echo "Usage: sh .agents/scripts/forge-loop.sh [--harness codex|claude|opencode|dsh|custom] [--adapter ID] [--owner ID] [--capabilities CAPS] [--max-rounds N] [--sleep SEC] [--expected-epoch N] [--expected-task-id ID] [--dry-run]"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -100,7 +102,18 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
       if [ -n "$CAPABILITIES" ]; then
         LOCK_ARGS="$LOCK_ARGS --capabilities '$CAPABILITIES'"
       fi
-      PROMPT="Follow .agents/skills/autodev-protocol/SKILL.md and .agents/PROTOCOL.md for ONE slice ($DECISION $MODE $TASK_ID) using owner '$OWNER'. Run proto.py lock $LOCK_ARGS, execute, pass verify_cmd + proto.py check + proto.py verify-diff, and run proto.py unlock + git push."
+      RESOLVED_ADAPTER="$ADAPTER"
+      if [ -z "$RESOLVED_ADAPTER" ]; then
+        case "$HARNESS" in
+          codex|claude|opencode) RESOLVED_ADAPTER="local-cli" ;;
+          dsh) RESOLVED_ADAPTER="dsh" ;;
+        esac
+      fi
+      ADAPTER_CLAUSE=""
+      if [ -n "$RESOLVED_ADAPTER" ] && [ -f "$REPO_ROOT/.agents/adapters/$RESOLVED_ADAPTER.md" ]; then
+        ADAPTER_CLAUSE=" and .agents/adapters/$RESOLVED_ADAPTER.md"
+      fi
+      PROMPT="Follow .agents/skills/autodev-protocol/SKILL.md${ADAPTER_CLAUSE} for ONE slice ($DECISION $MODE $TASK_ID) using owner '$OWNER'. Run proto.py lock $LOCK_ARGS, execute, pass verify_cmd + proto.py check + proto.py verify-diff, and run proto.py unlock + git push."
       if [ "$DRY_RUN" -eq 1 ]; then
         echo "[forge:loop] DRY_RUN prompt: $PROMPT"
         exit 0
@@ -113,6 +126,7 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
         FORGE_TASK_ID="$TASK_ID" \
         FORGE_MODE="$MODE" \
         FORGE_OWNER="$OWNER" \
+        FORGE_ADAPTER="$RESOLVED_ADAPTER" \
         FORGE_CAPABILITIES="$CAPABILITIES" \
         FORGE_EXPECTED_EPOCH="$EXPECTED_EPOCH" \
         FORGE_EXPECTED_TASK_ID="$EXPECTED_TASK_ID" \

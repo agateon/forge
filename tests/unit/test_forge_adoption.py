@@ -331,7 +331,7 @@ def test_reusable_protocol_gate_workflow_and_connector_mcp_boundary() -> None:
     assert "github.event.pull_request.user.login != 'github-actions[bot]'" not in ci_tpl
     assert ci_tpl.count("fetch-depth: 0") >= 2
 
-    connector_doc = (REPO_ROOT / ".agents/CONNECTOR-ADAPTER.md").read_text(encoding="utf-8")
+    connector_doc = (REPO_ROOT / ".agents/adapters/connector-3d.md").read_text(encoding="utf-8")
     assert "https://api.githubcopilot.com/mcp/" in connector_doc
     assert "expected_old_sha" in connector_doc
     assert "Capability self-check" in connector_doc
@@ -1002,3 +1002,89 @@ def test_dispatch_stale_rejection_failure_propagation_and_real_implement_review_
         text=True,
     )
     assert vh.returncode == 0, vh.stdout + vh.stderr
+
+
+def test_progressive_disclosure_adapters_dispatch_and_loop_routing(tmp_path: Path) -> None:
+    """install.sh syncs adapters & TEMPLATES.md; proto.py dispatch and forge-loop.sh route to per-runtime adapter without loading full PROTOCOL.md."""
+    host = tmp_path / "host-adapters"
+    host.mkdir()
+    _git(host, "init", "-b", "main")
+    _git(host, "config", "user.name", "Tester")
+    _git(host, "config", "user.email", "tester@example.com")
+    (host / "README.md").write_text("# Host\n", encoding="utf-8")
+    _git(host, "add", ".")
+    _git(host, "commit", "-m", "init")
+
+    res = subprocess.run(["sh", str(REPO_ROOT / "templates/install.sh"), str(host)], cwd=REPO_ROOT, capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+
+    # All progressive-disclosure assets installed
+    for rel in (
+        ".agents/PROTOCOL.md",
+        ".agents/RELEASE-ACCEPTANCE.md",
+        ".agents/TEMPLATES.md",
+        ".agents/adapters/README.md",
+        ".agents/adapters/gemini-task-sandbox.md",
+        ".agents/adapters/dsh.md",
+        ".agents/adapters/local-cli.md",
+        ".agents/adapters/connector-3d.md",
+    ):
+        assert (host / rel).is_file(), f"Missing installed asset {rel}"
+    assert not (host / ".agents/CONNECTOR-ADAPTER.md").exists()
+
+    # Set up active dev/auto-dev branch with a claimable task
+    _git(host, "checkout", "-b", "dev/auto-dev")
+    (host / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "unlocked", "owner": "", "task_id": "", "fencing_token": 4, "expire_at": ""}) + "\n",
+        encoding="utf-8",
+    )
+    (host / ".agents/current/TASKS.yaml").write_text(
+        "goal_id: G1\ntasks:\n  - id: T010\n    title: Build feature\n    status: TODO\n    depends_on: []\n    write_scope: [app.py]\n",
+        encoding="utf-8",
+    )
+    _git(host, "add", "-A")
+    _git(host, "commit", "-m", "seed goal")
+
+    # 1. proto.py dispatch --adapter gemini-task-sandbox injects adapter pointer & passes --adapter to child_process_cmd
+    d_ok = subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "dispatch", "--owner", "coord-1", "--adapter", "gemini-task-sandbox", "--json"],
+        cwd=host,
+        capture_output=True,
+        text=True,
+    )
+    assert d_ok.returncode == 0, d_ok.stderr
+    plan = json.loads(d_ok.stdout)
+    assert plan["action"] == "DISPATCH"
+    assert plan["adapter"] == "gemini-task-sandbox"
+    assert plan["adapter_path"] == ".agents/adapters/gemini-task-sandbox.md"
+    assert ".agents/adapters/gemini-task-sandbox.md" in plan["worker_prompt"]
+    assert ".agents/PROTOCOL.md" not in plan["worker_prompt"]
+    assert "--adapter gemini-task-sandbox" in plan["child_process_cmd"]
+
+    # 2. Unknown adapter fails cleanly with exit 1
+    d_bad = subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "dispatch", "--owner", "coord-1", "--adapter", "nonexistent", "--json"],
+        cwd=host,
+        capture_output=True,
+        text=True,
+    )
+    assert d_bad.returncode == 1
+    bad_plan = json.loads(d_bad.stdout)
+    assert bad_plan["decision"] == "ERROR"
+    assert "gemini-task-sandbox" in bad_plan["reason"]
+
+    # 3. forge-loop.sh auto-maps opencode -> local-cli and omits full PROTOCOL.md
+    fl_auto = subprocess.run(["sh", ".agents/scripts/forge-loop.sh", "--harness", "opencode", "--dry-run"], cwd=host, capture_output=True, text=True)
+    assert fl_auto.returncode == 0, fl_auto.stderr
+    assert ".agents/skills/autodev-protocol/SKILL.md and .agents/adapters/local-cli.md" in fl_auto.stdout
+    assert ".agents/PROTOCOL.md" not in fl_auto.stdout
+
+    # 4. forge-loop.sh --adapter explicitly overrides default mapping
+    fl_ovr = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--harness", "codex", "--adapter", "gemini-task-sandbox", "--dry-run"],
+        cwd=host,
+        capture_output=True,
+        text=True,
+    )
+    assert fl_ovr.returncode == 0, fl_ovr.stderr
+    assert ".agents/adapters/gemini-task-sandbox.md" in fl_ovr.stdout

@@ -48,11 +48,11 @@ Full setup, reusable workflow wiring, and multi-harness rules: [docs/ADOPTION-GU
 2. **Coordinator SubAgent / Child-Process Dispatch Mode** (preferred in interactive harnesses):
    The coordinator session stays lightweight (no bulky code reads) and loops serially via `python3 .agents/scripts/proto.py dispatch --owner <SLOT_ID> --json`, spawning **one fresh SubAgent per slice** with a unique `worker_owner` (or falling back to `child_process_cmd` via shell when native SubAgents are unavailable). Keeps context clean and enforces author/reviewer isolation automatically.
 3. **Scheduled Unattended Mode** (timer-driven):
-   Ideal for cloud sandboxes with native cron triggers (e.g., Gemini Task) or local `crontab` / GitHub Actions `schedule:` runners using Template B in [`.agents/PROTOCOL.md`](.agents/PROTOCOL.md).
+   Ideal for cloud sandboxes with native cron triggers (e.g., Gemini Task) or local `crontab` / GitHub Actions `schedule:` runners using Template B in [`.agents/TEMPLATES.md`](.agents/TEMPLATES.md).
 4. **Single-Session Interactive Fallback**:
    Use only when neither external loop nor SubAgent/child-process delegation is available; hand off `IN_REVIEW` slices to a fresh session or another node rather than self-reviewing.
 
-Native Git and the [Connector adapter](.agents/CONNECTOR-ADAPTER.md) are transport choices, independent of the driver. Connector-only agents use exact GitHub CI staging commits and non-force CAS; project adoption and real capability checks are required.
+Native Git and the [Connector adapter](.agents/adapters/connector-3d.md) are transport choices, independent of the driver. Connector-only agents use exact GitHub CI staging commits and non-force CAS; project adoption and real capability checks are required.
 
 ## Core Capabilities
 
@@ -71,7 +71,7 @@ Native Git and the [Connector adapter](.agents/CONNECTOR-ADAPTER.md) are transpo
 | Path | Purpose |
 | :--- | :--- |
 | `.agents/PROTOCOL.md` | Full AutoDev Protocol specification |
-| `.agents/CONNECTOR-ADAPTER.md` | Connector execution adapter (3D) & hosted MCP boundary |
+| `.agents/adapters/connector-3d.md` | Connector execution adapter (3D) & hosted MCP boundary |
 | `.agents/RELEASE-ACCEPTANCE.md` | Release acceptance baseline & evidence record rules |
 | `.agents/scripts/` | `proto.py`, `hygiene_check.py`, `connector_turn.py`, `init.sh`, `forge-loop.sh` |
 | `.github/workflows/protocol-gate.yml` | Reusable GitHub Actions protocol gate (`workflow_call`) |

@@ -48,11 +48,11 @@ curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.2.1/templates/inst
 2. **主控派发模式（SubAgent / 子进程串行编排，交互式 Harness 首选）**：
    主会话保持极轻上下文，不读大段业务代码，只循环调用 `python3 .agents/scripts/proto.py dispatch --owner <SLOT_ID> --json` 获取确定性切片指令与独立 `worker_owner`，**每次串行派发 1 个全新 SubAgent**（无原生 SubAgent 时执行返回的 `child_process_cmd` 委派子进程），完成后再派下一个。既防主会话上下文膨胀，又天然隔离实施者与独立评审者。
 3. **定时无人值守模式（定时器驱动）**：
-   适合原生支持定时唤醒的云端沙箱（如 Gemini Task），或通过本机 `crontab` / GitHub Actions `schedule:` 定期唤醒 CLI 执行一轮切片（见 [`.agents/PROTOCOL.md`](.agents/PROTOCOL.md) 模板 B）。
+   适合原生支持定时唤醒的云端沙箱（如 Gemini Task），或通过本机 `crontab` / GitHub Actions `schedule:` 定期唤醒 CLI 执行一轮切片（见 [`.agents/TEMPLATES.md`](.agents/TEMPLATES.md) 模板 B）。
 4. **单会话交互接续模式（兜底）**：
    仅在既无外部循环、又不支持 SubAgent/子进程委派的受限对话环境使用；遇代码 `IN_REVIEW` 必须交接给新会话/其他节点，严禁自审。
 
-Native Git 与 [Connector 适配](.agents/CONNECTOR-ADAPTER.md) 是独立于运行驱动的传输方式，共用同一工程协议。仅 Connector 的节点通过真实 CI 候选及非强制 CAS 参与协作，须先完成项目接入与能力验证。
+Native Git 与 [Connector 适配](.agents/adapters/connector-3d.md) 是独立于运行驱动的传输方式，共用同一工程协议。仅 Connector 的节点通过真实 CI 候选及非强制 CAS 参与协作，须先完成项目接入与能力验证。
 
 ## 核心能力
 
@@ -71,7 +71,7 @@ Native Git 与 [Connector 适配](.agents/CONNECTOR-ADAPTER.md) 是独立于运�
 | 路径 | 用途 |
 | :--- | :--- |
 | `.agents/PROTOCOL.md` | 完整自主研发协议规范（AutoDev Protocol） |
-| `.agents/CONNECTOR-ADAPTER.md` | Connector 执行适配规范（3D）与托管 MCP 能力边界 |
+| `.agents/adapters/connector-3d.md` | Connector 执行适配规范（3D）与托管 MCP 能力边界 |
 | `.agents/RELEASE-ACCEPTANCE.md` | 发布验收基线与证据记录规范 |
 | `.agents/scripts/` | `proto.py`、`hygiene_check.py`、`connector_turn.py`、`init.sh`、`forge-loop.sh` |
 | `.github/workflows/protocol-gate.yml` | 可复用 GitHub Actions 协议门禁工作流（`workflow_call`） |
