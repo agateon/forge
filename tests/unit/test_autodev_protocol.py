@@ -1889,3 +1889,106 @@ tasks:
     (current / "ACCEPTANCE.json").unlink()
     errs = proto.verify_diff(tmp_path, base_ref=base_sha)
     assert any("Goal transition violation" in err for err in errs), errs
+
+
+def test_unified_archive_guard_enforces_formal_delivery_halted_and_monotonic_fencing(tmp_path: Path) -> None:
+    """Unified archival transition must enforce formal delivery (completed + RELEASE.json), halted status, and monotonic fencing_token."""
+    import hashlib
+
+    _init_git_repo(tmp_path)
+    (tmp_path / "app.py").write_text("print('OK')\n", encoding="utf-8")
+    tasks_done = """goal_id: G1
+tasks:
+  - id: T010
+    status: DONE
+    depends_on: []
+  - id: T999
+    status: DONE
+    depends_on: [T010]
+"""
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "unlocked",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 5,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml=tasks_done,
+        goal_md="# Goal G1\n- **G1-C1**: App prints OK\n",
+    )
+    current = tmp_path / ".agents/current"
+    baseline = {
+        "schema_version": 1,
+        "goal_id": "G1",
+        "obligations": {
+            "G1-C1": {"criterion": "App prints OK", "applicability": "REQUIRED", "environment": "TARGET"}
+        },
+    }
+    (current / "ACCEPTANCE.json").write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "seed release-gated G1 without formal delivery"], cwd=tmp_path, check=True)
+    unreleased_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp_path, text=True).strip()
+
+    # 1. Archiving release-gated Goal before lock=completed / RELEASE.json MUST fail verify_diff
+    assert proto.cmd_archive(tmp_path, force_incomplete=True, reason="bypass attempt") == 0
+    errs_unreleased = proto.verify_diff(tmp_path, base_ref=unreleased_sha)
+    assert any("completed" in e and "RELEASE.json" in e for e in errs_unreleased), errs_unreleased
+
+    # Restore to unreleased_sha, record valid RELEASE.json + lock=completed
+    subprocess.run(["git", "reset", "--hard", unreleased_sha], cwd=tmp_path, check=True)
+    subprocess.run(["git", "clean", "-fd", ".agents/archive"], cwd=tmp_path, check=True)
+    evidence = current / "evidence/out.txt"
+    evidence.parent.mkdir(parents=True, exist_ok=True)
+    evidence.write_text("OK\n", encoding="utf-8")
+    receipt = {
+        "schema_version": 1,
+        "goal_id": "G1",
+        "candidate": unreleased_sha,
+        "results": {
+            "G1-C1": {
+                "execution": "OBSERVED",
+                "verdict": "PASS",
+                "environment": "TARGET",
+                "entrypoint": "python3 app.py",
+                "observation": "OK",
+                "verifier": "reviewer",
+                "artifact": ".agents/current/evidence/out.txt",
+                "sha256": hashlib.sha256(evidence.read_bytes()).hexdigest(),
+            }
+        },
+    }
+    (current / "RELEASE.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "completed", "owner": "", "task_id": "", "fencing_token": 5, "expire_at": ""}) + "\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "complete G1 formally"], cwd=tmp_path, check=True)
+    completed_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp_path, text=True).strip()
+
+    assert proto.cmd_archive(tmp_path) == 0
+    assert proto.verify_diff(tmp_path, base_ref=completed_sha) == []
+
+    # 2. Tampering post-archive lock status away from 'halted' MUST fail verify_diff
+    lock_file = tmp_path / ".agents/lock.json"
+    orig_lock = lock_file.read_text(encoding="utf-8")
+    lock_file.write_text(
+        json.dumps({"schema_version": 2, "status": "unlocked", "owner": "", "task_id": "", "fencing_token": 5, "expire_at": ""}) + "\n",
+        encoding="utf-8",
+    )
+    errs_not_halted = proto.verify_diff(tmp_path, base_ref=completed_sha)
+    assert any("halted" in e for e in errs_not_halted), errs_not_halted
+
+    # 3. Decrementing fencing_token during archival MUST fail verify_diff
+    lock_file.write_text(
+        json.dumps({"schema_version": 2, "status": "halted", "owner": "", "task_id": "", "fencing_token": 4, "expire_at": ""}) + "\n",
+        encoding="utf-8",
+    )
+    errs_token = proto.verify_diff(tmp_path, base_ref=completed_sha)
+    assert any("fencing_token" in e for e in errs_token), errs_token
+    lock_file.write_text(orig_lock, encoding="utf-8")

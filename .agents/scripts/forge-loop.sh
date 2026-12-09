@@ -37,6 +37,11 @@ while [ $# -gt 0 ]; do
 done
 
 PYTHON_BIN="${PYTHON_BIN:-python3}"
+if [ "$ADAPTER" = "connector-3d" ]; then
+  echo "[forge:loop] ERROR: Adapter 'connector-3d' uses Connector transport (.agents/adapters/connector-3d.md), not Native Git forge-loop.sh." >&2
+  exit 2
+fi
+
 if [ -x "$REPO_ROOT/.venv/bin/python" ]; then
   PYTHON_BIN="$REPO_ROOT/.venv/bin/python"
 fi

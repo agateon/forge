@@ -1431,12 +1431,27 @@ def verify_diff(
         if f in existing_archive_paths:
             errors.append(f"archive: existing archived file {f!r} is read-only and cannot be modified or deleted")
 
-    # Valid completed archival transition:
-    # 1. old Goal 100% DONE/DEFERRED (with T999 DONE + completed lock + RELEASE.json when release-gated)
-    # 2. new state is dormant halted + empty tasks: [], fencing_token monotonic
-    # 3. EVERY file in old .agents/current/ tree is preserved byte-for-byte under ONE brand-new .agents/archive/<name>/
-    # 4. zero pre-existing archive files touched, zero non-.agents/ product code bundled
-    if old_tasks and not new_tasks and not errors and not baseline_proposals:
+    # Unified Goal archival transition guard (active Goal -> dormant empty tasks):
+    # Enforces ALL archival invariants in one authoritative place:
+    # 1. old Goal 100% DONE/DEFERRED (with T999 DONE) and no pending baseline_proposals
+    # 2. formal delivery verified (lock.status == 'completed' + RELEASE.json when release-gated)
+    # 3. new state is dormant halted + monotonic fencing_token + ACCEPTANCE.json absent from .agents/current/
+    # 4. EVERY file in old .agents/current/ tree preserved byte-for-byte under ONE brand-new .agents/archive/<name>/
+    # 5. zero pre-existing archive files touched, zero non-doc product code or protected docs bundled
+    is_goal_archive = bool(old_tasks and not new_tasks and not new_goal_id)
+    if is_goal_archive:
+        unfinished_old = sorted(
+            tid for tid, t in old_tasks.items()
+            if t.get("status") not in {"DONE", "DEFERRED"} or (tid == "T999" and t.get("status") != "DONE")
+        )
+        if unfinished_old:
+            errors.append(
+                f"Goal transition violation: cannot change goal_id {old_goal_id!r} -> {new_goal_id!r} "
+                f"while previous Goal still has unfinished tasks: {unfinished_old}"
+            )
+        if baseline_proposals:
+            errors.append("baseline: cannot roll over a Goal with pending baseline review")
+
         old_lock_raw = read_file(".agents/lock.json", resolved_ref)
         new_lock_raw = read_file(".agents/lock.json", target_ref)
         try:
@@ -1444,21 +1459,40 @@ def verify_diff(
             new_lock_obj = json.loads(new_lock_raw) if new_lock_raw else {}
         except json.JSONDecodeError:
             old_lock_obj, new_lock_obj = {}, {}
-        old_all_done = all(
-            t.get("status") in {"DONE", "DEFERRED"} and (tid != "T999" or t.get("status") == "DONE")
-            for tid, t in old_tasks.items()
-        )
+
         old_baseline_text = read_file(current + "ACCEPTANCE.json", resolved_ref)
         old_release_text = read_file(current + "RELEASE.json", resolved_ref)
         has_release_gate = ("T999" in old_tasks) or bool(old_baseline_text)
-        formal_delivery_ok = (not has_release_gate) or (
+        if has_release_gate and not (
             old_lock_obj.get("status") == "completed" and bool(old_release_text)
-        )
-        only_agent_files = all(
-            f == ".agents/lock.json" or f.startswith((".agents/current/", ".agents/archive/"))
-            for f in changed_files
-        )
-        monotonic_token = int(new_lock_obj.get("fencing_token", -1)) >= int(old_lock_obj.get("fencing_token", 0))
+        ):
+            errors.append(
+                "archive: release-gated Goal must reach lock status 'completed' with RELEASE.json before archival"
+            )
+        if new_lock_obj.get("status") != "halted":
+            errors.append(
+                f"archive: lock.json status must be 'halted' after archival (got {new_lock_obj.get('status')!r})"
+            )
+        old_token = int(old_lock_obj.get("fencing_token", 0))
+        new_token = int(new_lock_obj.get("fencing_token", -1))
+        if new_token < old_token:
+            errors.append(
+                f"archive: fencing_token must remain monotonic ({old_token} -> {new_token})"
+            )
+        if read_file(current + "ACCEPTANCE.json", target_ref):
+            errors.append("archive: dormant .agents/current/ must not retain ACCEPTANCE.json")
+
+        bundled_non_doc = [
+            f for f in changed_files
+            if f != ".agents/lock.json"
+            and not f.startswith((".agents/current/", ".agents/archive/"))
+            and (_is_protected_doc(f, protected_docs) or not _is_doc_only_path(f, protected_docs, doc_only_globs))
+        ]
+        if bundled_non_doc:
+            errors.append(
+                f"archive: cannot bundle non-doc product or protected changes into a Goal archival commit: {bundled_non_doc}"
+            )
+
         new_archive_dirs = {
             f.split("/", 3)[2]
             for f in changed_files
@@ -1474,27 +1508,19 @@ def verify_diff(
                     _read_bytes(old_f, resolved_ref) == _read_bytes(arch_prefix + old_f[len(current):], target_ref)
                     for old_f in old_current_files
                 )
-        new_baseline_absent = not read_file(current + "ACCEPTANCE.json", target_ref)
-        if (
-            old_all_done
-            and formal_delivery_ok
-            and new_lock_obj.get("status") == "halted"
-            and monotonic_token
-            and only_agent_files
-            and full_tree_preserved
-            and new_baseline_absent
-        ):
-            return errors
+        if not full_tree_preserved:
+            errors.append(
+                "archive: full .agents/current/ tree must be preserved intact under a single new .agents/archive/<name>/ directory"
+            )
+        return errors
 
     if "T999" in old_tasks and "T999" not in new_tasks and old_goal_id == new_goal_id:
         errors.append("release: cannot remove T999 from the current Goal")
     if target_ref is None:
         errors.extend(_release_task_errors(repo_root, new_parsed))
 
-    # Cross-Goal rollover & archival guard: allow Goal replacement or archival to dormant
-    # ONLY when previous Goal is 100% DONE/DEFERRED (with T999 DONE).
-    is_goal_archive = bool(old_goal_id and not new_goal_id and not new_tasks)
-    is_cross_goal = bool(old_goal_id and new_goal_id and old_goal_id != new_goal_id) or is_goal_archive
+    # Cross-Goal rollover guard: allow Goal replacement ONLY when previous Goal is 100% DONE/DEFERRED.
+    is_cross_goal = bool(old_goal_id and new_goal_id and old_goal_id != new_goal_id)
     skip_same_goal_rules = False
     if is_cross_goal:
         unfinished_old = sorted(
@@ -1507,35 +1533,6 @@ def verify_diff(
             errors.append(
                 f"Goal transition violation: cannot change goal_id {old_goal_id!r} -> {new_goal_id!r} "
                 f"while previous Goal still has unfinished tasks: {unfinished_old}"
-            )
-    if is_goal_archive and skip_same_goal_rules:
-        has_product_code_change = any(
-            f != ".agents/lock.json"
-            and not f.startswith((".agents/current/", ".agents/archive/"))
-            and not _is_doc_only_path(f, protected_docs, doc_only_globs)
-            for f in changed_files
-        )
-        if has_product_code_change:
-            errors.append("archive: cannot bundle non-doc product code changes into a Goal archival commit")
-        arch_dirs = {
-            f.split("/", 3)[2]
-            for f in changed_files
-            if f.startswith(".agents/archive/") and len(f.split("/", 3)) >= 4
-        }
-        tree_archived = False
-        if len(arch_dirs) == 1:
-            arch_name = next(iter(arch_dirs))
-            arch_prefix = f".agents/archive/{arch_name}/"
-            if not _ls_tree_paths(resolved_ref, arch_prefix.rstrip("/")):
-                old_current_files = _ls_tree_paths(resolved_ref, ".agents/current")
-                tree_archived = bool(old_current_files) and all(
-                    _read_bytes(old_f, resolved_ref)
-                    == _read_bytes(arch_prefix + old_f[len(current):], target_ref)
-                    for old_f in old_current_files
-                )
-        if not tree_archived:
-            errors.append(
-                "archive: full .agents/current/ tree must be preserved intact under a new .agents/archive/<name>/ directory"
             )
 
     if not is_cross_goal:
@@ -2549,25 +2546,37 @@ def build_dispatch_plan(
             f"{task_flag} --expected-epoch {cur_epoch}{caps_flag}"
         )
 
-        worker_prompt = (
-            f"Execute ONE Forge slice on integration branch `{exp_branch}` using fresh worker owner `{worker_owner}`.{nl}"
-            f"- Decision: {decision} | Mode: {mode or decision} | Target: {task_id or 'release'} | Expected epoch: {cur_epoch}"
-            f"{extra_context}{nl}"
-            f"Steps: first sync `{exp_branch}` via `git fetch` and `git pull --ff-only`, then follow `.agents/skills/autodev-protocol/SKILL.md`: "
-            f"run `{lock_cmd}` and push the lock commit via non-force `git push`. "
-            f"If `proto.py lock` exits 3 (`STALE_DISPATCH`) or `git push` fails CAS, stop immediately without editing files so the coordinator discards this stale dispatch and recomputes `proto.py dispatch`. "
-            f"Otherwise bootstrap with `./.agents/scripts/init.sh`, complete this single slice only, pass `verify_cmd` + `proto.py check` + "
-            f"`proto.py verify-diff --base-ref auto --task-id {task_id or '<ID>'} --strict-scope`, then `proto.py unlock` and `git push`. "
-            f"Do NOT claim a second task. Return <= 6 lines: worker_owner, task_id, mode, commit, verify_exit, next_handoff."
-        )
-
-        exp_task_flag = f" --expected-task-id {task_id}" if task_id else ""
-        adapter_flag = f" --adapter {resolved_adapter}" if resolved_adapter else ""
-        child_process_cmd = (
-            f"sh .agents/scripts/forge-loop.sh --harness {_slug_token(harness)}{adapter_flag} "
-            f"--owner {worker_owner}{caps_flag} --expected-epoch {cur_epoch}{exp_task_flag} "
-            f"--max-rounds 1 --sleep 0"
-        )
+        if resolved_adapter == "connector-3d":
+            worker_prompt = (
+                f"Execute ONE Forge slice on integration branch `{exp_branch}` using fresh worker owner `{worker_owner}` via Connector Adapter 3D.{nl}"
+                f"- Decision: {decision} | Mode: {mode or decision} | Target: {task_id or 'release'} | Expected epoch: {cur_epoch} | Base SHA: {head_sha}"
+                f"{extra_context}{nl}"
+                f"Steps: follow `.agents/adapters/connector-3d.md` and `.agents/skills/autodev-protocol/SKILL.md` strictly (never run Native Git shell commands or `./.agents/scripts/init.sh`): "
+                f"read `{exp_branch}` and `.agents/lock.json` at the same immutable SHA; if HEAD differs from `{head_sha}` or `fencing_token` != {cur_epoch}, stop immediately without writing so the coordinator recomputes `proto.py dispatch`. "
+                f"Otherwise stage `.agents/connector-request.json` on `forge/connector/claim/<unique-id>` for `connector_turn.py prepare` CI, CAS the claim commit onto `{exp_branch}`, "
+                f"stage the single-slice candidate on `forge/connector/work/<unique-id>` for `connector_turn.py verify` and `seal` CI, and CAS the unlock commit onto `{exp_branch}`. "
+                f"Do NOT claim a second task. Return <= 6 lines: worker_owner, task_id, mode, commit, verify_exit, next_handoff."
+            )
+            child_process_cmd = ""
+        else:
+            worker_prompt = (
+                f"Execute ONE Forge slice on integration branch `{exp_branch}` using fresh worker owner `{worker_owner}`.{nl}"
+                f"- Decision: {decision} | Mode: {mode or decision} | Target: {task_id or 'release'} | Expected epoch: {cur_epoch}"
+                f"{extra_context}{nl}"
+                f"Steps: first sync `{exp_branch}` via `git fetch` and `git pull --ff-only`, then follow `.agents/skills/autodev-protocol/SKILL.md`: "
+                f"run `{lock_cmd}` and push the lock commit via non-force `git push`. "
+                f"If `proto.py lock` exits 3 (`STALE_DISPATCH`) or `git push` fails CAS, stop immediately without editing files so the coordinator discards this stale dispatch and recomputes `proto.py dispatch`. "
+                f"Otherwise bootstrap with `./.agents/scripts/init.sh`, complete this single slice only, pass `verify_cmd` + `proto.py check` + "
+                f"`proto.py verify-diff --base-ref auto --task-id {task_id or '<ID>'} --strict-scope`, then `proto.py unlock` and `git push`. "
+                f"Do NOT claim a second task. Return <= 6 lines: worker_owner, task_id, mode, commit, verify_exit, next_handoff."
+            )
+            exp_task_flag = f" --expected-task-id {task_id}" if task_id else ""
+            adapter_flag = f" --adapter {resolved_adapter}" if resolved_adapter else ""
+            child_process_cmd = (
+                f"sh .agents/scripts/forge-loop.sh --harness {_slug_token(harness)}{adapter_flag} "
+                f"--owner {worker_owner}{caps_flag} --expected-epoch {cur_epoch}{exp_task_flag} "
+                f"--max-rounds 1 --sleep 0"
+            )
 
     return {
         "action": action,
