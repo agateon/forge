@@ -115,7 +115,7 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
       ;;
   esac
 
-  if [ "$SLEEP_SECS" -gt 0 ]; then
+  if [ "$SLEEP_SECS" -gt 0 ] && [ "$ROUND" -lt "$MAX_ROUNDS" ]; then
     sleep "$SLEEP_SECS"
   fi
 done

@@ -2398,6 +2398,125 @@ def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int
     return 0 if ok_branch else 1
 
 
+
+def _slug_token(val: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", str(val or "").strip()).strip("-")
+    return cleaned or "slice"
+
+
+def build_dispatch_plan(
+    repo_root: Path,
+    *,
+    owner: str,
+    capabilities: set[str],
+    harness: str = "codex",
+    allow_any_branch: bool = False,
+) -> dict[str, Any]:
+    """Compute a deterministic single-slice SubAgent / child-process dispatch packet."""
+    base_owner = _slug_token(owner)
+    cfg = load_config(repo_root)
+    exp_branch = str(cfg.get("integration_branch", "dev/auto-dev"))
+    nxt = compute_next(repo_root, capabilities=capabilities, allow_any_branch=allow_any_branch)
+    decision = str(nxt.get("decision", "ERROR"))
+    mode = str(nxt.get("mode") or "")
+    task_id = str(nxt.get("task_id") or "")
+    reason = str(nxt.get("reason") or "")
+
+    lock_path = repo_root / ".agents/lock.json"
+    lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.is_file() else {}
+    cur_epoch = int(lock.get("fencing_token", 0) or 0)
+    next_epoch = cur_epoch + 1
+
+    tasks_path = repo_root / ".agents/current/TASKS.yaml"
+    tasks_doc = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")) if tasks_path.is_file() else {"tasks": []}
+    task_obj = next((t for t in tasks_doc.get("tasks", []) if str(t.get("id", "")) == task_id), None)
+    task_title = str(task_obj.get("title", "")) if task_obj else ""
+    context_files = [str(x) for x in (task_obj.get("context_files") or [])] if task_obj else []
+    write_scope = [str(x) for x in (task_obj.get("write_scope") or [])] if task_obj else []
+
+    action = "DISPATCH" if decision in {"CLAIM", "RECOVER_RELEASE", "READY_TO_RELEASE"} else "STOP"
+    worker_owner = ""
+    worker_prompt = ""
+    child_process_cmd = ""
+
+    if action == "DISPATCH":
+        mode_slug = _slug_token((mode or decision).lower())
+        task_slug = _slug_token(task_id or "release")
+        worker_owner = f"{base_owner}-e{next_epoch}-{mode_slug}-{task_slug}"
+
+        scope_lines: list[str] = []
+        if task_title:
+            scope_lines.append(f"- Task: {task_id} — {task_title}")
+        if context_files:
+            scope_lines.append(f"- Context files: {', '.join(context_files)}")
+        if write_scope:
+            scope_lines.append(f"- Write scope: {', '.join(write_scope)}")
+        nl = chr(10)
+        extra_context = (nl + nl.join(scope_lines)) if scope_lines else ""
+
+        worker_prompt = (
+            f"Execute ONE Forge slice on integration branch `{exp_branch}` using fresh worker owner `{worker_owner}`.{nl}"
+            f"- Decision: {decision} | Mode: {mode or decision} | Target: {task_id or 'release'}"
+            f"{extra_context}{nl}"
+            f"Steps: follow `.agents/skills/autodev-protocol/SKILL.md` (run `python3 .agents/scripts/proto.py lock --owner {worker_owner}`, "
+            f"bootstrap with `./.agents/scripts/init.sh`, complete this single slice only, pass `verify_cmd` + `proto.py check` + "
+            f"`proto.py verify-diff --base-ref auto --task-id {task_id or '<ID>'} --strict-scope`, then `proto.py unlock` and `git push`). "
+            f"Do NOT claim a second task. Return <= 6 lines: worker_owner, task_id, mode, commit, verify_exit, next_handoff."
+        )
+
+        caps_flag = f" --capabilities {','.join(sorted(capabilities))}" if capabilities else ""
+        child_process_cmd = (
+            f"sh .agents/scripts/forge-loop.sh --harness {_slug_token(harness)} "
+            f"--owner {worker_owner}{caps_flag} --max-rounds 1 --sleep 0"
+        )
+
+    return {
+        "action": action,
+        "decision": decision,
+        "mode": mode,
+        "task_id": task_id,
+        "task_title": task_title,
+        "integration_branch": exp_branch,
+        "next_epoch": next_epoch,
+        "worker_owner": worker_owner,
+        "context_files": context_files,
+        "write_scope": write_scope,
+        "worker_prompt": worker_prompt,
+        "child_process_cmd": child_process_cmd,
+        "reason": reason,
+    }
+
+
+def cmd_dispatch(
+    repo_root: Path,
+    *,
+    owner: str,
+    capabilities: set[str],
+    harness: str,
+    as_json: bool,
+    allow_any_branch: bool,
+) -> int:
+    plan = build_dispatch_plan(
+        repo_root,
+        owner=owner,
+        capabilities=capabilities,
+        harness=harness,
+        allow_any_branch=allow_any_branch,
+    )
+    if as_json:
+        print(json.dumps(plan, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[forge:dispatch] action={plan['action']} decision={plan['decision']} "
+            f"mode={plan['mode'] or '-'} task={plan['task_id'] or '-'} owner={plan['worker_owner'] or '-'}"
+        )
+        if plan["action"] == "DISPATCH":
+            print(f"[forge:dispatch] child_process_cmd: {plan['child_process_cmd']}")
+            print(f"[forge:dispatch] worker_prompt:{chr(10)}{plan['worker_prompt']}")
+        elif plan["reason"]:
+            print(f"[forge:dispatch] reason: {plan['reason']}")
+    return 1 if plan["decision"] in {"WRONG_BRANCH", "ERROR"} else 0
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
     parser.add_argument(
@@ -2415,6 +2534,13 @@ def main(argv: list[str] | None = None) -> int:
     p_next.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
     p_next.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
     p_next.add_argument("--allow-any-branch", action="store_true", help="Skip integration_branch guard")
+
+    p_dispatch = sub.add_parser("dispatch", help="Build a fresh SubAgent / child-process single-slice dispatch packet")
+    p_dispatch.add_argument("--owner", required=True, help="Base coordinator slot owner ID")
+    p_dispatch.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
+    p_dispatch.add_argument("--harness", default="codex", help="Fallback child-process harness name")
+    p_dispatch.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+    p_dispatch.add_argument("--allow-any-branch", action="store_true", help="Skip integration_branch guard")
 
     p_lock = sub.add_parser("lock", help="Acquire named lease in .agents/lock.json")
     p_lock.add_argument("--owner", required=True, help="Slot owner ID")
@@ -2497,6 +2623,16 @@ def main(argv: list[str] | None = None) -> int:
                 f"{res.get('reason', '')}"
             )
         return 0 if res["decision"] != "ERROR" else 1
+
+    if args.cmd == "dispatch":
+        return cmd_dispatch(
+            repo_root,
+            owner=args.owner,
+            capabilities=_parse_capabilities(args.capabilities),
+            harness=args.harness,
+            as_json=args.as_json,
+            allow_any_branch=args.allow_any_branch,
+        )
 
     if args.cmd == "lock":
         return cmd_lock(

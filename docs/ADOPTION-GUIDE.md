@@ -88,11 +88,12 @@ Deterministic violations (tracked `.tmp/` files, broken `Authority Refs` / relat
 
 ## 4. Execution Modes & Multi-Harness Matrix
 
-| Mode | Best For | How to Run |
+| Priority & Mode | Best For | How to Run |
 | :--- | :--- | :--- |
-| **Continuous Self-Driving (`forge-loop.sh`)** | Local CLI runners (`codex`, `claude`, `opencode`, `dsh`) without timers | `sh .agents/scripts/forge-loop.sh --harness codex --owner local-codex` |
-| **Scheduled Unattended (Template B)** | Cloud sandboxes with native timers (Gemini Task) or `crontab` / CI `schedule:` | Use Template B in `.agents/PROTOCOL.md` with platform adapter 3A/3B/3C |
-| **Interactive Session (e.g. ChatGPT Work)** | Human-in-the-loop planning, review, or feature PRs | Work on `feat/*` branches via PRs; do not push uncoordinated commits to `integration_branch` |
+| **1. Continuous Self-Driving (`forge-loop.sh`)** | Unattended local CLI runners (`codex`, `claude`, `opencode`, `dsh`) without timers | `sh .agents/scripts/forge-loop.sh --harness codex --owner local-codex` |
+| **2. Coordinator SubAgent / Child-Process Dispatch** | Interactive harnesses with SubAgent or shell delegation (Claude Code, Codex, OpenCode, DSH) | Coordinator loops `python3 .agents/scripts/proto.py dispatch --owner <SLOT_ID> --json`, serially spawning one fresh SubAgent (`worker_prompt`) or running `child_process_cmd` per slice |
+| **3. Scheduled Unattended (Template B)** | Cloud sandboxes with native timers (Gemini Task) or `crontab` / CI `schedule:` | Use Template B in `.agents/PROTOCOL.md` with platform adapter 3A/3B/3C |
+| **4. Single-Session Interactive Fallback** | Restricted chat environments without loop or SubAgent delegation | Advance slices via `proto.py` (never self-review `IN_REVIEW`), or work on `feat/*` PRs |
 
 **Multi-Harness Rules**:
 - Only Native Git nodes following the FSM or Connector nodes following the [Connector adapter](../.agents/CONNECTOR-ADAPTER.md) may update `integration_branch`. Both require non-force coordination, exact candidate checks and the same independent review obligations.
