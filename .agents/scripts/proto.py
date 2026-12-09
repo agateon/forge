@@ -663,12 +663,34 @@ def cmd_lock(
     owner: str,
     task_id: str | None,
     capabilities: set[str],
+    expected_epoch: int | None = None,
     now: datetime | None = None,
     write_commit_msg: Path | None = None,
 ) -> int:
     cfg = load_config(repo_root)["protocol"]
     now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    if expected_epoch is not None:
+        lock_file = repo_root / ".agents/lock.json"
+        actual_epoch = (
+            int(json.loads(lock_file.read_text(encoding="utf-8")).get("fencing_token", 0) or 0)
+            if lock_file.is_file()
+            else 0
+        )
+        if actual_epoch != expected_epoch:
+            print(
+                f"[proto] STALE_DISPATCH: expected epoch {expected_epoch}, actual {actual_epoch}; "
+                "discard stale dispatch and re-run proto.py dispatch."
+            )
+            return 3
     plan = compute_next(repo_root, capabilities=capabilities, now=now_utc)
+    if expected_epoch is not None and task_id is not None:
+        if plan["decision"] != "CLAIM" or str(plan.get("task_id") or "") != task_id.strip():
+            print(
+                f"[proto] STALE_DISPATCH: expected claimable task {task_id!r}, "
+                f"actual decision={plan['decision']} task={plan.get('task_id') or '-'}; "
+                "discard stale dispatch and re-run proto.py dispatch."
+            )
+            return 3
     if plan["decision"] != "CLAIM":
         print(f"[proto] Cannot lock: {plan['decision']} — {plan.get('reason', '')}")
         return 1
@@ -2426,6 +2448,8 @@ def build_dispatch_plan(
     lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.is_file() else {}
     cur_epoch = int(lock.get("fencing_token", 0) or 0)
     next_epoch = cur_epoch + 1
+    head_sha = _current_head_sha(repo_root)
+    sorted_caps = sorted(capabilities)
 
     tasks_path = repo_root / ".agents/current/TASKS.yaml"
     tasks_doc = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")) if tasks_path.is_file() else {"tasks": []}
@@ -2447,6 +2471,8 @@ def build_dispatch_plan(
         scope_lines: list[str] = []
         if task_title:
             scope_lines.append(f"- Task: {task_id} — {task_title}")
+        if sorted_caps:
+            scope_lines.append(f"- Capabilities: {','.join(sorted_caps)}")
         if context_files:
             scope_lines.append(f"- Context files: {', '.join(context_files)}")
         if write_scope:
@@ -2454,20 +2480,30 @@ def build_dispatch_plan(
         nl = chr(10)
         extra_context = (nl + nl.join(scope_lines)) if scope_lines else ""
 
+        caps_flag = f" --capabilities {','.join(sorted_caps)}" if sorted_caps else ""
+        task_flag = f" --task-id {task_id}" if task_id else ""
+        lock_cmd = (
+            f"python3 .agents/scripts/proto.py lock --owner {worker_owner}"
+            f"{task_flag} --expected-epoch {cur_epoch}{caps_flag}"
+        )
+
         worker_prompt = (
             f"Execute ONE Forge slice on integration branch `{exp_branch}` using fresh worker owner `{worker_owner}`.{nl}"
-            f"- Decision: {decision} | Mode: {mode or decision} | Target: {task_id or 'release'}"
+            f"- Decision: {decision} | Mode: {mode or decision} | Target: {task_id or 'release'} | Expected epoch: {cur_epoch}"
             f"{extra_context}{nl}"
-            f"Steps: follow `.agents/skills/autodev-protocol/SKILL.md` (run `python3 .agents/scripts/proto.py lock --owner {worker_owner}`, "
-            f"bootstrap with `./.agents/scripts/init.sh`, complete this single slice only, pass `verify_cmd` + `proto.py check` + "
-            f"`proto.py verify-diff --base-ref auto --task-id {task_id or '<ID>'} --strict-scope`, then `proto.py unlock` and `git push`). "
+            f"Steps: first sync `{exp_branch}` (`git fetch` + `git pull --ff-only`), then follow `.agents/skills/autodev-protocol/SKILL.md`: "
+            f"run `{lock_cmd}` and push the lock commit via non-force `git push`. "
+            f"If `proto.py lock` exits 3 (`STALE_DISPATCH`) or `git push` fails CAS, stop immediately without editing files so the coordinator discards this stale dispatch and recomputes `proto.py dispatch`. "
+            f"Otherwise bootstrap with `./.agents/scripts/init.sh`, complete this single slice only, pass `verify_cmd` + `proto.py check` + "
+            f"`proto.py verify-diff --base-ref auto --task-id {task_id or '<ID>'} --strict-scope`, then `proto.py unlock` and `git push`. "
             f"Do NOT claim a second task. Return <= 6 lines: worker_owner, task_id, mode, commit, verify_exit, next_handoff."
         )
 
-        caps_flag = f" --capabilities {','.join(sorted(capabilities))}" if capabilities else ""
+        exp_task_flag = f" --expected-task-id {task_id}" if task_id else ""
         child_process_cmd = (
             f"sh .agents/scripts/forge-loop.sh --harness {_slug_token(harness)} "
-            f"--owner {worker_owner}{caps_flag} --max-rounds 1 --sleep 0"
+            f"--owner {worker_owner}{caps_flag} --expected-epoch {cur_epoch}{exp_task_flag} "
+            f"--max-rounds 1 --sleep 0"
         )
 
     return {
@@ -2477,7 +2513,10 @@ def build_dispatch_plan(
         "task_id": task_id,
         "task_title": task_title,
         "integration_branch": exp_branch,
+        "base_sha": head_sha,
+        "expected_epoch": cur_epoch,
         "next_epoch": next_epoch,
+        "capabilities": sorted_caps,
         "worker_owner": worker_owner,
         "context_files": context_files,
         "write_scope": write_scope,
@@ -2485,7 +2524,6 @@ def build_dispatch_plan(
         "child_process_cmd": child_process_cmd,
         "reason": reason,
     }
-
 
 def cmd_dispatch(
     repo_root: Path,
@@ -2546,6 +2584,7 @@ def main(argv: list[str] | None = None) -> int:
     p_lock.add_argument("--owner", required=True, help="Slot owner ID")
     p_lock.add_argument("--task-id", default=None, help="Explicit task ID (defaults to next)")
     p_lock.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
+    p_lock.add_argument("--expected-epoch", type=int, default=None, help="Fail with STALE_DISPATCH (exit 3) if current fencing_token differs")
     p_lock.add_argument(
         "--write-commit-msg",
         default=None,
@@ -2640,6 +2679,7 @@ def main(argv: list[str] | None = None) -> int:
             owner=args.owner,
             task_id=args.task_id,
             capabilities=_parse_capabilities(args.capabilities),
+            expected_epoch=args.expected_epoch,
             write_commit_msg=Path(args.write_commit_msg) if args.write_commit_msg else None,
         )
 

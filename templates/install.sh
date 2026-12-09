@@ -7,26 +7,35 @@ WITH_CI=0
 WITH_AUTO_PR=0
 FORGE_REF="${FORGE_REF:-main}"
 
-for arg in "$@"; do
-  case "$arg" in
-    --with-ci) WITH_CI=1 ;;
-    --with-auto-pr) WITH_CI=1; WITH_AUTO_PR=1 ;;
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --with-ci) WITH_CI=1; shift ;;
+    --with-auto-pr) WITH_CI=1; WITH_AUTO_PR=1; shift ;;
+    --ref)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        echo "ERROR: --ref requires a branch, tag, or commit SHA" >&2
+        exit 2
+      fi
+      FORGE_REF="$2"
+      shift 2
+      ;;
     -h|--help)
-      echo "Usage: sh install.sh [TARGET_DIR] [--with-ci] [--with-auto-pr]"
-      echo "Env:   FORGE_REF=<branch|tag|sha> (default: main)"
+      echo "Usage: sh install.sh [TARGET_DIR] [--ref <branch|tag|sha>] [--with-ci] [--with-auto-pr]"
+      echo "Env:   FORGE_REF=<branch|tag|sha> (default: main; when piping, pass after '|': curl ... | FORGE_REF=v0.1.1 bash -s -- .)"
       exit 0
       ;;
     -*)
-      echo "Unknown option: $arg" >&2
+      echo "Unknown option: $1" >&2
       exit 2
       ;;
     *)
       if [ -z "$TARGET_DIR" ]; then
-        TARGET_DIR="$arg"
+        TARGET_DIR="$1"
       else
-        echo "Unexpected argument: $arg" >&2
+        echo "Unexpected argument: $1" >&2
         exit 2
       fi
+      shift
       ;;
   esac
 done

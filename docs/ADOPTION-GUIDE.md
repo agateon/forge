@@ -17,7 +17,7 @@ Ask any terminal-capable coding agent in your repository:
 ### Option B: CLI Install (Pinned Release or `main`)
 
 ```bash
-FORGE_REF=v0.1.1 curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.1.1/templates/install.sh | bash -s -- . --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.1.1/templates/install.sh | FORGE_REF=v0.1.1 bash -s -- . --with-ci
 ```
 
 *(Pass `--with-auto-pr` to also install `auto-pr.yml`, omit `FORGE_REF` to install from `main`, or run `sh /path/to/forge/templates/install.sh /path/to/your-repo --with-ci` offline.)*
