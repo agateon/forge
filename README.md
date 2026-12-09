@@ -26,10 +26,10 @@ Branch switching, lock checks, scheduled/loop startup, and gate enforcement are 
 
 ## Manual Install & Safe Upgrade
 
-Pin a stable release tag (e.g. `v0.2.1`) for reproducible installs. Re-running the same command in an already-adopted repository safely updates generic protocol docs and scripts **without overwriting** project-private `config.json`, `PLAYBOOK.md`, `AGENTS.md`, or existing directories:
+Pin a stable release tag (e.g. `v0.2.2`) for reproducible installs. Re-running the same command in an already-adopted repository safely updates generic protocol docs and scripts **without overwriting** project-private `config.json`, `PLAYBOOK.md`, `AGENTS.md`, or existing directories:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.2.1/templates/install.sh | FORGE_REF=v0.2.1 bash -s -- . --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.2.2/templates/install.sh | FORGE_REF=v0.2.2 bash -s -- . --with-ci
 ```
 
 *(Pass `--with-auto-pr` to also install `auto-pr.yml`, or omit `FORGE_REF` to install from `main`.)*

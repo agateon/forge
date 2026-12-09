@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-09
+### Changed
+- **Progressive Disclosure for Runtime Adapters & Templates**: Trimmed `.agents/PROTOCOL.md` (235 → 139 lines) to Layer 1 + Layer 2 core specification; extracted per-runtime adapters into `.agents/adapters/{README,gemini-task-sandbox,dsh,local-cli,connector-3d}.md` (relocating `.agents/CONNECTOR-ADAPTER.md` cleanly) and extracted Templates A / B into `.agents/TEMPLATES.md` with an explicit Pre-Clone vs. In-Repo adapter boundary.
+- **Unified Runtime Adapter Routing Across All 4 Driver Modes**: Added `--adapter` / `FORGE_ADAPTER` to `proto.py dispatch` and `.agents/scripts/forge-loop.sh` (with automatic harness-to-adapter inference in `forge-loop.sh`), updated `SKILL.md` to route cleanly through `.agents/adapters/README.md`, and tightened zero-popup execution rules in `adapters/gemini-task-sandbox.md`.
+
+### Fixed
+- **Unified Goal Archival Transition Guard**: Consolidated archival validation in `proto.py verify_diff` into a single authoritative guard that preserves non-ASCII path handling and valid archival transitions while strictly enforcing formal delivery (`lock=completed` + `RELEASE.json`), full `.agents/current/` tree preservation, `halted` status, monotonic `fencing_token`, and no bundled product-code changes.
+- **Connector 3D Dispatch Isolation**: Eliminated Native Git command conflicts when dispatching `--adapter connector-3d` (`proto.py dispatch` now emits pure Connector 3D staging/CAS instructions with empty `child_process_cmd`, and `forge-loop.sh` rejects `--adapter connector-3d` with exit code `2`).
+- **Legacy Connector Doc Upgrade Migration**: Updated `templates/install.sh` to automatically remove legacy `.agents/CONNECTOR-ADAPTER.md` after syncing `.agents/adapters/connector-3d.md`, preventing duplicate authority files on upgrade.
+
 ## [0.2.1] - 2026-12-09
 ### Fixed
 - **Goal Archive Transition in `verify-diff` / `verify-history`**: Included completed-Goal archival to dormant state (`is_goal_archive`: `old_goal_id` present, `new_goal_id` empty, `new_tasks` empty) in `is_cross_goal` within `.agents/scripts/proto.py` so legitimate `proto.py archive` commits are never misclassified as same-Goal baseline removals (`baseline: cannot remove the active acceptance baseline`), while still enforcing 100% task completion (`T999 == DONE`), full `.agents/current/` tree preservation under `.agents/archive/<name>/`, and no bundled product-code changes.
@@ -44,7 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/agateon/forge/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/agateon/forge/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/agateon/forge/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/agateon/forge/compare/v0.1.0...v0.1.1
