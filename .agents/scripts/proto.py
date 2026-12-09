@@ -1373,18 +1373,17 @@ def verify_diff(
         return [f"Invalid base_ref {resolved_ref!r}: {ref_check.stderr.strip()}"]
 
     diff_proc = subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", resolved_ref, *([target_ref] if target_ref else []), "--"],
+        ["git", "diff", "--name-only", "--no-renames", "-z", resolved_ref, *([target_ref] if target_ref else []), "--"],
         cwd=repo_root,
         capture_output=True,
-        text=True,
         check=True,
     )
-    changed_files = set(diff_proc.stdout.splitlines())
+    changed_files = {os.fsdecode(item) for item in diff_proc.stdout.split(b"\0") if item}
     if target_ref is None:
-        untracked = _release_git(repo_root, "ls-files", "--others", "--exclude-standard")
+        untracked = _release_git(repo_root, "ls-files", "--others", "--exclude-standard", "-z")
         if untracked.returncode:
             return ["Unable to list untracked files for transition audit"]
-        changed_files.update(os.fsdecode(untracked.stdout).splitlines())
+        changed_files.update(os.fsdecode(item) for item in untracked.stdout.split(b"\0") if item)
     changed_files = sorted(changed_files)
 
     def read_file(path: str, ref: str | None) -> str:
@@ -1437,7 +1436,7 @@ def verify_diff(
     # 2. new state is dormant halted + empty tasks: [], fencing_token monotonic
     # 3. EVERY file in old .agents/current/ tree is preserved byte-for-byte under ONE brand-new .agents/archive/<name>/
     # 4. zero pre-existing archive files touched, zero non-.agents/ product code bundled
-    if old_tasks and not new_tasks and not errors:
+    if old_tasks and not new_tasks and not errors and not baseline_proposals:
         old_lock_raw = read_file(".agents/lock.json", resolved_ref)
         new_lock_raw = read_file(".agents/lock.json", target_ref)
         try:
@@ -1492,8 +1491,10 @@ def verify_diff(
     if target_ref is None:
         errors.extend(_release_task_errors(repo_root, new_parsed))
 
-    # Cross-Goal rollover guard: allow Goal replacement ONLY when previous Goal is 100% DONE/DEFERRED.
-    is_cross_goal = bool(old_goal_id and new_goal_id and old_goal_id != new_goal_id)
+    # Cross-Goal rollover & archival guard: allow Goal replacement or archival to dormant
+    # ONLY when previous Goal is 100% DONE/DEFERRED (with T999 DONE).
+    is_goal_archive = bool(old_goal_id and not new_goal_id and not new_tasks)
+    is_cross_goal = bool(old_goal_id and new_goal_id and old_goal_id != new_goal_id) or is_goal_archive
     skip_same_goal_rules = False
     if is_cross_goal:
         unfinished_old = sorted(
@@ -1506,6 +1507,35 @@ def verify_diff(
             errors.append(
                 f"Goal transition violation: cannot change goal_id {old_goal_id!r} -> {new_goal_id!r} "
                 f"while previous Goal still has unfinished tasks: {unfinished_old}"
+            )
+    if is_goal_archive and skip_same_goal_rules:
+        has_product_code_change = any(
+            f != ".agents/lock.json"
+            and not f.startswith((".agents/current/", ".agents/archive/"))
+            and not _is_doc_only_path(f, protected_docs, doc_only_globs)
+            for f in changed_files
+        )
+        if has_product_code_change:
+            errors.append("archive: cannot bundle non-doc product code changes into a Goal archival commit")
+        arch_dirs = {
+            f.split("/", 3)[2]
+            for f in changed_files
+            if f.startswith(".agents/archive/") and len(f.split("/", 3)) >= 4
+        }
+        tree_archived = False
+        if len(arch_dirs) == 1:
+            arch_name = next(iter(arch_dirs))
+            arch_prefix = f".agents/archive/{arch_name}/"
+            if not _ls_tree_paths(resolved_ref, arch_prefix.rstrip("/")):
+                old_current_files = _ls_tree_paths(resolved_ref, ".agents/current")
+                tree_archived = bool(old_current_files) and all(
+                    _read_bytes(old_f, resolved_ref)
+                    == _read_bytes(arch_prefix + old_f[len(current):], target_ref)
+                    for old_f in old_current_files
+                )
+        if not tree_archived:
+            errors.append(
+                "archive: full .agents/current/ tree must be preserved intact under a new .agents/archive/<name>/ directory"
             )
 
     if not is_cross_goal:

@@ -21,7 +21,7 @@ while [ $# -gt 0 ]; do
       ;;
     -h|--help)
       echo "Usage: sh install.sh [TARGET_DIR] [--ref <branch|tag|sha>] [--with-ci] [--with-auto-pr]"
-      echo "Env:   FORGE_REF=<branch|tag|sha> (default: main; when piping, pass after '|': curl ... | FORGE_REF=v0.2.0 bash -s -- .)"
+      echo "Env:   FORGE_REF=<branch|tag|sha> (default: main; when piping, pass after '|': curl ... | FORGE_REF=v0.2.1 bash -s -- .)"
       exit 0
       ;;
     -*)

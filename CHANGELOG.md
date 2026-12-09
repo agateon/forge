@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-09
+### Fixed
+- **Goal Archive Transition in `verify-diff` / `verify-history`**: Included completed-Goal archival to dormant state (`is_goal_archive`: `old_goal_id` present, `new_goal_id` empty, `new_tasks` empty) in `is_cross_goal` within `.agents/scripts/proto.py` so legitimate `proto.py archive` commits are never misclassified as same-Goal baseline removals (`baseline: cannot remove the active acceptance baseline`), while still enforcing 100% task completion (`T999 == DONE`), full `.agents/current/` tree preservation under `.agents/archive/<name>/`, and no bundled product-code changes.
+- **Non-ASCII Path Handling in `verify-diff`**: Switched `git diff --name-only` and `git ls-files --others` to NUL-delimited (`-z`) output so non-ASCII filenames in `.agents/current/` and `.agents/archive/` are matched accurately.
+- **Archive & History Regression Tests**: Added unit tests covering `proto.py archive` + `verify-diff`, consecutive `archive` → `init-goal` + `verify-history`, and blocking manual task/baseline clearing on unfinished Goals.
+
 ## [0.2.0] - 2026-12-09
 ### Added
 - **Coordinator SubAgent / Child-Process Dispatch Mode**: Added Priority #2 dispatch mode (ahead of scheduled and single-session interactive fallback) across `.agents/skills/autodev-protocol/SKILL.md`, `.agents/PROTOCOL.md`, `README.md`, `README.zh-CN.md`, and `docs/ADOPTION-GUIDE.md` so orchestrator sessions delegate each single slice to a fresh subagent or child process without exhausting main-session context.
@@ -38,7 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/agateon/forge/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/agateon/forge/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/agateon/forge/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/agateon/forge/releases/tag/v0.1.0
