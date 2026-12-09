@@ -26,10 +26,10 @@
 
 ## 手动安装与存量升级
 
-推荐使用最新稳定版本标签（如 `v0.1.1`）锁定安装；对已接入的存量项目重复执行同一命令即可安全升级协议与脚本，**不会覆盖**项目私有的 `config.json`、`PLAYBOOK.md`、`AGENTS.md` 或既有目录结构：
+推荐使用最新稳定版本标签（如 `v0.2.0`）锁定安装；对已接入的存量项目重复执行同一命令即可安全升级协议与脚本，**不会覆盖**项目私有的 `config.json`、`PLAYBOOK.md`、`AGENTS.md` 或既有目录结构：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.1.1/templates/install.sh | FORGE_REF=v0.1.1 bash -s -- . --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.2.0/templates/install.sh | FORGE_REF=v0.2.0 bash -s -- . --with-ci
 ```
 
 *(如需同时安装自动 PR 合流模板，追加 `--with-auto-pr`；默认使用 `main` 可省略 `FORGE_REF`。)*
