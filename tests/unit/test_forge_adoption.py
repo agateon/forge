@@ -1088,3 +1088,80 @@ def test_progressive_disclosure_adapters_dispatch_and_loop_routing(tmp_path: Pat
     )
     assert fl_ovr.returncode == 0, fl_ovr.stderr
     assert ".agents/adapters/gemini-task-sandbox.md" in fl_ovr.stdout
+
+
+def test_connector_3d_dispatch_isolation_and_legacy_upgrade_migration(tmp_path: Path) -> None:
+    """Connector 3D dispatch omits Native Git commands & forge-loop.sh rejects connector-3d; install.sh migrates legacy CONNECTOR-ADAPTER.md."""
+    host = tmp_path / "host-legacy-upgrade"
+    host.mkdir()
+    _git(host, "init", "-b", "main")
+    _git(host, "config", "user.name", "Tester")
+    _git(host, "config", "user.email", "tester@example.com")
+    (host / "README.md").write_text("# Legacy Host\n", encoding="utf-8")
+
+    # Seed legacy host state with old .agents/CONNECTOR-ADAPTER.md and custom private files
+    (host / ".agents").mkdir(parents=True)
+    (host / ".agents/CONNECTOR-ADAPTER.md").write_text("# Legacy Connector Adapter\n", encoding="utf-8")
+    (host / ".agents/PLAYBOOK.md").write_text("# Private Playbook\nKeep me.\n", encoding="utf-8")
+    (host / ".agents/config.json").write_text(
+        json.dumps({"integration_branch": "dev/auto-dev", "default_branch": "main", "protocol": {}, "hygiene": {}}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    _git(host, "add", ".")
+    _git(host, "commit", "-m", "seed legacy host")
+
+    # 1. Upgrading via install.sh removes legacy CONNECTOR-ADAPTER.md without touching private files
+    up = subprocess.run(
+        ["sh", str(REPO_ROOT / "templates/install.sh"), str(host)],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert up.returncode == 0, up.stderr
+    assert not (host / ".agents/CONNECTOR-ADAPTER.md").exists()
+    assert (host / ".agents/adapters/connector-3d.md").is_file()
+    assert "Migrated legacy .agents/CONNECTOR-ADAPTER.md" in up.stdout
+    assert "Keep me." in (host / ".agents/PLAYBOOK.md").read_text(encoding="utf-8")
+
+    # Set up claimable task on dev/auto-dev
+    _git(host, "checkout", "-b", "dev/auto-dev")
+    (host / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "unlocked", "owner": "", "task_id": "", "fencing_token": 2, "expire_at": ""}) + "\n",
+        encoding="utf-8",
+    )
+    (host / ".agents/current/TASKS.yaml").write_text(
+        "goal_id: G1\ntasks:\n  - id: T010\n    title: Connector slice\n    status: TODO\n    depends_on: []\n    write_scope: [app.py]\n",
+        encoding="utf-8",
+    )
+    _git(host, "add", "-A")
+    _git(host, "commit", "-m", "seed goal")
+
+    # 2. proto.py dispatch --adapter connector-3d emits Connector 3D steps with zero Native Git commands and empty child_process_cmd
+    d3 = subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "dispatch", "--owner", "conn-coord", "--adapter", "connector-3d", "--json"],
+        cwd=host,
+        capture_output=True,
+        text=True,
+    )
+    assert d3.returncode == 0, d3.stderr
+    plan = json.loads(d3.stdout)
+    assert plan["action"] == "DISPATCH"
+    assert plan["adapter"] == "connector-3d"
+    assert plan["adapter_path"] == ".agents/adapters/connector-3d.md"
+    assert plan["child_process_cmd"] == ""
+    prompt = plan["worker_prompt"]
+    assert ".agents/adapters/connector-3d.md" in prompt
+    assert "connector_turn.py prepare" in prompt
+    assert "forge/connector/claim/" in prompt
+    for forbidden in ("git fetch", "git pull", "git push", "proto.py lock", "proto.py unlock"):
+        assert forbidden not in prompt, f"Connector 3D dispatch prompt must not contain Native Git command {forbidden!r}"
+
+    # 3. forge-loop.sh explicitly rejects --adapter connector-3d
+    fl_bad = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--adapter", "connector-3d", "--dry-run"],
+        cwd=host,
+        capture_output=True,
+        text=True,
+    )
+    assert fl_bad.returncode == 2
+    assert "connector-3d" in fl_bad.stderr

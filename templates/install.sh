@@ -86,6 +86,10 @@ fetch_or_copy ".agents/TEMPLATES.md" ".agents/TEMPLATES.md" 1
 for adapter_doc in README.md gemini-task-sandbox.md dsh.md local-cli.md connector-3d.md; do
   fetch_or_copy ".agents/adapters/$adapter_doc" ".agents/adapters/$adapter_doc" 1
 done
+if [ -f "$TARGET_DIR/.agents/CONNECTOR-ADAPTER.md" ]; then
+  rm -f "$TARGET_DIR/.agents/CONNECTOR-ADAPTER.md"
+  echo "[forge:install] Migrated legacy .agents/CONNECTOR-ADAPTER.md -> .agents/adapters/connector-3d.md (removed legacy file)."
+fi
 fetch_or_copy ".agents/skills/autodev-protocol/SKILL.md" ".agents/skills/autodev-protocol/SKILL.md" 1
 fetch_or_copy ".agents/scripts/proto.py" ".agents/scripts/proto.py" 1
 fetch_or_copy ".agents/scripts/connector_turn.py" ".agents/scripts/connector_turn.py" 1
