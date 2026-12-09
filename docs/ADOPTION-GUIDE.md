@@ -17,7 +17,7 @@ Ask any terminal-capable coding agent in your repository:
 ### Option B: CLI Install (Pinned Release or `main`)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.1.1/templates/install.sh | FORGE_REF=v0.1.1 bash -s -- . --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.2.0/templates/install.sh | FORGE_REF=v0.2.0 bash -s -- . --with-ci
 ```
 
 *(Pass `--with-auto-pr` to also install `auto-pr.yml`, omit `FORGE_REF` to install from `main`, or run `sh /path/to/forge/templates/install.sh /path/to/your-repo --with-ci` offline.)*
@@ -40,12 +40,12 @@ This initializes `.agents/` (`PROTOCOL.md`, `RELEASE-ACCEPTANCE.md`, `CONNECTOR-
 2. **`.agents/PLAYBOOK.md`**: Document your tech stack, build/test commands, and hard engineering invariants (recommended <= 200 lines).
 3. **`.github/workflows/ci.yml` (`project-tests` job)**: Protocol checks (`protocol-gate`) are intentionally separate from business verification. Configure your real build and test command (e.g., `npm ci && npm test`, `pytest -q`, `go test ./...`, `cargo test`) in the `project-tests` job—`auto-pr.yml` refuses to auto-merge unless a non-protocol project test job passes.
 
-   **Unified Reusable Workflow option for `protocol-gate`** (avoids copying gate updates into every host repo while enforcing identical intermediate-PR vs formal-delivery policies; pin `@v0.1.1` or `@main`, and keep the inline `protocol-gate` job if you need per-push `verify-diff` or Connector Adapter 3D staging steps):
+   **Unified Reusable Workflow option for `protocol-gate`** (avoids copying gate updates into every host repo while enforcing identical intermediate-PR vs formal-delivery policies; pin `@v0.2.0` or `@main`, and keep the inline `protocol-gate` job if you need per-push `verify-diff` or Connector Adapter 3D staging steps):
 
    ```yaml
    jobs:
      protocol-gate:
-       uses: agateon/forge/.github/workflows/protocol-gate.yml@v0.1.1
+       uses: agateon/forge/.github/workflows/protocol-gate.yml@v0.2.0
        with:
          ref: ${{ inputs.candidate_sha || github.sha }}
          run_verify_history: ${{ inputs.candidate_sha != '' || github.event_name == 'pull_request' }}

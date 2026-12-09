@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+### Added
+- **Coordinator SubAgent / Child-Process Dispatch Mode**: Added Priority #2 dispatch mode (ahead of scheduled and single-session interactive fallback) across `.agents/skills/autodev-protocol/SKILL.md`, `.agents/PROTOCOL.md`, `README.md`, `README.zh-CN.md`, and `docs/ADOPTION-GUIDE.md` so orchestrator sessions delegate each single slice to a fresh subagent or child process without exhausting main-session context.
+- **Deterministic Dispatch & Stale-Lock CLI**: Added `proto.py dispatch --owner <SLOT_ID> [--capabilities ...] [--harness ...] [--json]` emitting epoch-unique `worker_owner`, bounded `worker_prompt`, `child_process_cmd`, `expected_epoch`, `capabilities`, and `base_sha`, plus `proto.py lock --expected-epoch` (`STALE_DISPATCH`, exit code `3`) to reject stale dispatches and force recomputation.
+- **Explicit Version Flag & Loop Guards**: Added `--ref <branch|tag|sha>` to `templates/install.sh` and `--expected-epoch` / `--expected-task-id` stale-dispatch guards to `.agents/scripts/forge-loop.sh`.
+- **End-to-End Dispatch & Install Regression Tests**: Added unit tests verifying version-pinned pipe/flag installs, stale-dispatch rejection, single-slice error propagation, and a full `IMPLEMENT` → independent `REVIEW` + `verify-history` loop.
+
+### Fixed
+- **Pinned Install Pipe Env Scoping**: Fixed `FORGE_REF` environment-variable scoping in pinned install commands (`curl ... | FORGE_REF=<tag> bash -s -- . --with-ci`) across `README.md`, `README.zh-CN.md`, and `docs/ADOPTION-GUIDE.md`.
+- **Single-Slice Failure Propagation**: Fixed child-process failure masking in `.agents/scripts/forge-loop.sh` so non-zero harness exit codes propagate immediately on `--max-rounds 1` and final-round failures, and skipped trailing sleep on the final round.
+
 ## [0.1.1] - 2026-12-08
 ### Changed
 - **CI & Auto-PR Speed**: Enabled `~/.cache/pip` caching, parallel `pytest -n auto` (`pytest-xdist`), consolidated lightweight gate checks in `.github/workflows/ci.yml` and `release.yml`, removed redundant full checkout in `auto-pr.yml` `prepare`, and tightened stepped polling intervals.
@@ -27,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/agateon/forge/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/agateon/forge/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/agateon/forge/releases/tag/v0.1.0
