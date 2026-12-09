@@ -72,10 +72,18 @@ def test_generic_protocol_files_contain_zero_project_leaks() -> None:
     """PROTOCOL.md, SKILL.md, proto.py, hygiene_check.py, and init.sh must be project-agnostic."""
     generic_files = [
         ".agents/PROTOCOL.md",
+        ".agents/RELEASE-ACCEPTANCE.md",
+        ".agents/TEMPLATES.md",
+        ".agents/adapters/README.md",
+        ".agents/adapters/gemini-task-sandbox.md",
+        ".agents/adapters/dsh.md",
+        ".agents/adapters/local-cli.md",
+        ".agents/adapters/connector-3d.md",
         ".agents/skills/autodev-protocol/SKILL.md",
         ".agents/scripts/proto.py",
         ".agents/scripts/hygiene_check.py",
         ".agents/scripts/init.sh",
+        ".agents/scripts/forge-loop.sh",
     ]
     forbidden_tokens = [
         "agateon",

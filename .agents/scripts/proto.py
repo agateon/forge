@@ -2462,10 +2462,40 @@ def build_dispatch_plan(
     owner: str,
     capabilities: set[str],
     harness: str = "codex",
+    adapter: str = "",
     allow_any_branch: bool = False,
 ) -> dict[str, Any]:
     """Compute a deterministic single-slice SubAgent / child-process dispatch packet."""
     base_owner = _slug_token(owner)
+    resolved_adapter = (adapter or os.environ.get("FORGE_ADAPTER", "")).strip()
+    adapter_path = ""
+    if resolved_adapter:
+        candidate_adapter = repo_root / ".agents/adapters" / f"{resolved_adapter}.md"
+        if not candidate_adapter.is_file():
+            avail = sorted(
+                p.stem for p in (repo_root / ".agents/adapters").glob("*.md") if p.stem != "README"
+            ) if (repo_root / ".agents/adapters").is_dir() else []
+            return {
+                "action": "STOP",
+                "decision": "ERROR",
+                "mode": "",
+                "task_id": "",
+                "task_title": "",
+                "integration_branch": "",
+                "base_sha": "",
+                "expected_epoch": 0,
+                "next_epoch": 0,
+                "capabilities": sorted(capabilities),
+                "adapter": resolved_adapter,
+                "adapter_path": "",
+                "worker_owner": "",
+                "context_files": [],
+                "write_scope": [],
+                "worker_prompt": "",
+                "child_process_cmd": "",
+                "reason": f"Unknown runtime adapter {resolved_adapter!r}; available: {avail}",
+            }
+        adapter_path = f".agents/adapters/{resolved_adapter}.md"
     cfg = load_config(repo_root)
     exp_branch = str(cfg.get("integration_branch", "dev/auto-dev"))
     nxt = compute_next(repo_root, capabilities=capabilities, allow_any_branch=allow_any_branch)
@@ -2507,6 +2537,8 @@ def build_dispatch_plan(
             scope_lines.append(f"- Context files: {', '.join(context_files)}")
         if write_scope:
             scope_lines.append(f"- Write scope: {', '.join(write_scope)}")
+        if adapter_path:
+            scope_lines.append(f"- Runtime adapter: follow `{adapter_path}`")
         nl = chr(10)
         extra_context = (nl + nl.join(scope_lines)) if scope_lines else ""
 
@@ -2521,7 +2553,7 @@ def build_dispatch_plan(
             f"Execute ONE Forge slice on integration branch `{exp_branch}` using fresh worker owner `{worker_owner}`.{nl}"
             f"- Decision: {decision} | Mode: {mode or decision} | Target: {task_id or 'release'} | Expected epoch: {cur_epoch}"
             f"{extra_context}{nl}"
-            f"Steps: first sync `{exp_branch}` (`git fetch` + `git pull --ff-only`), then follow `.agents/skills/autodev-protocol/SKILL.md`: "
+            f"Steps: first sync `{exp_branch}` via `git fetch` and `git pull --ff-only`, then follow `.agents/skills/autodev-protocol/SKILL.md`: "
             f"run `{lock_cmd}` and push the lock commit via non-force `git push`. "
             f"If `proto.py lock` exits 3 (`STALE_DISPATCH`) or `git push` fails CAS, stop immediately without editing files so the coordinator discards this stale dispatch and recomputes `proto.py dispatch`. "
             f"Otherwise bootstrap with `./.agents/scripts/init.sh`, complete this single slice only, pass `verify_cmd` + `proto.py check` + "
@@ -2530,8 +2562,9 @@ def build_dispatch_plan(
         )
 
         exp_task_flag = f" --expected-task-id {task_id}" if task_id else ""
+        adapter_flag = f" --adapter {resolved_adapter}" if resolved_adapter else ""
         child_process_cmd = (
-            f"sh .agents/scripts/forge-loop.sh --harness {_slug_token(harness)} "
+            f"sh .agents/scripts/forge-loop.sh --harness {_slug_token(harness)}{adapter_flag} "
             f"--owner {worker_owner}{caps_flag} --expected-epoch {cur_epoch}{exp_task_flag} "
             f"--max-rounds 1 --sleep 0"
         )
@@ -2547,6 +2580,8 @@ def build_dispatch_plan(
         "expected_epoch": cur_epoch,
         "next_epoch": next_epoch,
         "capabilities": sorted_caps,
+        "adapter": resolved_adapter,
+        "adapter_path": adapter_path,
         "worker_owner": worker_owner,
         "context_files": context_files,
         "write_scope": write_scope,
@@ -2561,14 +2596,16 @@ def cmd_dispatch(
     owner: str,
     capabilities: set[str],
     harness: str,
-    as_json: bool,
-    allow_any_branch: bool,
+    adapter: str = "",
+    as_json: bool = False,
+    allow_any_branch: bool = False,
 ) -> int:
     plan = build_dispatch_plan(
         repo_root,
         owner=owner,
         capabilities=capabilities,
         harness=harness,
+        adapter=adapter,
         allow_any_branch=allow_any_branch,
     )
     if as_json:
@@ -2607,6 +2644,7 @@ def main(argv: list[str] | None = None) -> int:
     p_dispatch.add_argument("--owner", required=True, help="Base coordinator slot owner ID")
     p_dispatch.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
     p_dispatch.add_argument("--harness", default="codex", help="Fallback child-process harness name")
+    p_dispatch.add_argument("--adapter", default="", help="Optional runtime adapter ID under .agents/adapters/<id>.md (defaults to FORGE_ADAPTER)")
     p_dispatch.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
     p_dispatch.add_argument("--allow-any-branch", action="store_true", help="Skip integration_branch guard")
 
@@ -2699,6 +2737,7 @@ def main(argv: list[str] | None = None) -> int:
             owner=args.owner,
             capabilities=_parse_capabilities(args.capabilities),
             harness=args.harness,
+            adapter=args.adapter,
             as_json=args.as_json,
             allow_any_branch=args.allow_any_branch,
         )

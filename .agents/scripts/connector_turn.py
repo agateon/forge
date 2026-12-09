@@ -24,9 +24,9 @@ LOCK = ".agents/lock.json"
 TASKS = ".agents/current/TASKS.yaml"
 PROGRESS = ".agents/current/PROGRESS.jsonl"
 MARKER = "FORGE_CONNECTOR_RESULT="
-PROTECTED = (".agents/scripts/", ".agents/skills/", ".github/workflows/")
+PROTECTED = (".agents/scripts/", ".agents/skills/", ".agents/adapters/", ".github/workflows/")
 PROTECTED_FILES = {REQUEST, ".agents/config.json", ".agents/PROTOCOL.md",
-                   ".agents/CONNECTOR-ADAPTER.md", ".agents/RELEASE-ACCEPTANCE.md"}
+                   ".agents/RELEASE-ACCEPTANCE.md", ".agents/TEMPLATES.md"}
 
 
 def git(root: Path, *args: str) -> str:
