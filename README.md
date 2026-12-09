@@ -41,20 +41,23 @@ FORGE_REF=v0.1.1 curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.1
 
 Full setup, reusable workflow wiring, and multi-harness rules: [docs/ADOPTION-GUIDE.md](docs/ADOPTION-GUIDE.md).
 
-## Execution Drivers and Git Transports
+## Execution Drivers (Priority Order) and Git Transports
 
-1. **Continuous Self-Driving Mode** (no cron/timer needed):
-   Run `.agents/scripts/forge-loop.sh --harness codex` (supports `codex`, `claude`, `opencode`, `dsh`, or custom `FORGE_HARNESS_CMD`). Each task slice runs in a **fresh isolated session** so implementation and `IN_REVIEW` never share the same context, looping immediately until the Goal completes or blocks.
-2. **Scheduled Unattended Mode** (timer-driven):
+1. **Continuous Self-Driving Mode** (external loop, preferred for unattended local runs):
+   Run `.agents/scripts/forge-loop.sh --harness codex` (supports `codex`, `claude`, `opencode`, `dsh`, or custom `FORGE_HARNESS_CMD`). Each task slice runs in a **fresh isolated process** until the Goal completes or blocks.
+2. **Coordinator SubAgent / Child-Process Dispatch Mode** (preferred in interactive harnesses):
+   The coordinator session stays lightweight (no bulky code reads) and loops serially via `python3 .agents/scripts/proto.py dispatch --owner <SLOT_ID> --json`, spawning **one fresh SubAgent per slice** with a unique `worker_owner` (or falling back to `child_process_cmd` via shell when native SubAgents are unavailable). Keeps context clean and enforces author/reviewer isolation automatically.
+3. **Scheduled Unattended Mode** (timer-driven):
    Ideal for cloud sandboxes with native cron triggers (e.g., Gemini Task) or local `crontab` / GitHub Actions `schedule:` runners using Template B in [`.agents/PROTOCOL.md`](.agents/PROTOCOL.md).
-3. **Interactive Mode**: Start a bounded autonomous session or advance one round, preserving the same shared state.
+4. **Single-Session Interactive Fallback**:
+   Use only when neither external loop nor SubAgent/child-process delegation is available; hand off `IN_REVIEW` slices to a fresh session or another node rather than self-reviewing.
 
 Native Git and the [Connector adapter](.agents/CONNECTOR-ADAPTER.md) are transport choices, independent of the driver. Connector-only agents use exact GitHub CI staging commits and non-force CAS; project adoption and real capability checks are required.
 
 ## Core Capabilities
 
 - **Goal-First Contracts**: Numbered acceptance clauses (`.agents/current/GOAL.md`) bound to language-agnostic project tests and real-environment evidence.
-- **Deterministic State Machine (`proto.py`)**: Zero-dependency Python 3.11+ CLI enforcing hard invariants (`status`, `next`, `lock`, `unlock`, `check`, `verify-diff`, `verify-history`, `archive`, `init-goal`) while keeping empirical thresholds configurable or advisory.
+- **Deterministic State Machine (`proto.py`)**: Zero-dependency Python 3.11+ CLI enforcing hard invariants (`status`, `next`, `dispatch`, `lock`, `unlock`, `check`, `verify-diff`, `verify-history`, `archive`, `init-goal`) while keeping empirical thresholds configurable or advisory.
 - **Hygiene & Contract Gates (`hygiene_check.py`)**: Repository-wide broken link detection, configurable stale-term scanning, orphan doc checks, tracked `.tmp/` blocking, oversized evidence warnings, and language-agnostic contract coverage checks.
 - **AAIF Skill Entrypoint**: `.agents/skills/autodev-protocol/SKILL.md` provides a concise 5-step progressive-disclosure wrapper loaded on demand by compatible harnesses.
 - **Cross-Session Memory & Recovery**: Append-only `DECISIONS.md` (recommended ~80-line soft cap), single-snapshot `HANDOFF.md`, `PROGRESS.jsonl`, and `archive/` history.

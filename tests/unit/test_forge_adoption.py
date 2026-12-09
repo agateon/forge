@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -663,3 +664,104 @@ def test_existing_project_upgrade_preserves_conventions_and_enforces_file_hygien
     assert hyg_ref.returncode == 1
     assert "missing.md" in hyg_ref.stdout
     assert "hygiene.ignore_globs" in hyg_ref.stdout
+
+
+def test_subagent_dispatch_distinct_worker_owners_and_child_process_delegation(tmp_path: Path) -> None:
+    """proto.py dispatch enforces branch guard, emits distinct implement/review worker owners, and delegates 1 slice."""
+    target = tmp_path / "dispatch-app"
+    target.mkdir()
+    subprocess.run(["git", "init", "-b", "main", str(target)], check=True, capture_output=True)
+    _git(target, "config", "user.name", "dev")
+    _git(target, "config", "user.email", "dev@example.com")
+    (target / "README.md").write_text("# Dispatch App\n", encoding="utf-8")
+    subprocess.run(["sh", str(REPO_ROOT / "templates" / "install.sh"), str(target)], check=True, capture_output=True)
+    _git(target, "add", ".")
+    _git(target, "commit", "-m", "init")
+
+    # Create integration_branch then switch back to main to verify WRONG_BRANCH guard
+    _git(target, "branch", "dev/auto-dev")
+
+    # On main (wrong branch), dispatch must stop with exit 1
+    wrong = subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "dispatch", "--owner", "coord", "--json"],
+        cwd=target,
+        capture_output=True,
+        text=True,
+    )
+    assert wrong.returncode == 1
+    wrong_data = json.loads(wrong.stdout)
+    assert wrong_data["action"] == "STOP"
+    assert wrong_data["decision"] == "WRONG_BRANCH"
+
+    # Switch to integration_branch (dev/auto-dev)
+    _git(target, "checkout", "dev/auto-dev")
+    disp1 = subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "dispatch", "--owner", "coord", "--harness", "claude", "--json"],
+        cwd=target,
+        capture_output=True,
+        text=True,
+    )
+    assert disp1.returncode == 0, disp1.stderr
+    p1 = json.loads(disp1.stdout)
+    assert p1["action"] == "DISPATCH"
+    assert p1["decision"] == "CLAIM"
+    assert p1["mode"] == "IMPLEMENT"
+    assert p1["task_id"] == "T000"
+    assert p1["worker_owner"] == "coord-e1-implement-T000"
+    assert "proto.py lock --owner coord-e1-implement-T000" in p1["worker_prompt"]
+    assert "Do NOT claim a second task" in p1["worker_prompt"]
+    assert "--harness claude --owner coord-e1-implement-T000 --max-rounds 1 --sleep 0" in p1["child_process_cmd"]
+
+    # Execute the emitted child_process_cmd for 1 slice via custom harness
+    harness_script = tmp_path / "slice_worker.py"
+    harness_script.write_text(
+        "import os, subprocess, sys\n"
+        "from pathlib import Path\n"
+        "owner = os.environ['FORGE_OWNER']\n"
+        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'lock', '--owner', owner], check=True)\n"
+        "tp = Path('.agents/current/TASKS.yaml')\n"
+        "tp.write_text(tp.read_text(encoding='utf-8').replace('status: TODO', 'status: IN_REVIEW', 1), encoding='utf-8')\n"
+        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'unlock'], check=True)\n",
+        encoding="utf-8",
+    )
+    env = {k: v for k, v in os.environ.items() if k != "BASH_ENV"}
+    env["FORGE_HARNESS_CMD"] = f"{sys.executable} {harness_script}"
+    run_child = subprocess.run(
+        ["sh", "-c", p1["child_process_cmd"]],
+        cwd=target,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert run_child.returncode == 0, run_child.stderr + run_child.stdout
+
+    # Next dispatch must assign a strictly distinct worker_owner for REVIEW
+    disp2 = subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "dispatch", "--owner", "coord", "--json"],
+        cwd=target,
+        capture_output=True,
+        text=True,
+    )
+    assert disp2.returncode == 0, disp2.stderr
+    p2 = json.loads(disp2.stdout)
+    assert p2["action"] == "DISPATCH"
+    assert p2["mode"] == "REVIEW"
+    assert p2["task_id"] == "T000"
+    assert p2["worker_owner"] == "coord-e2-review-T000"
+    assert p2["worker_owner"] != p1["worker_owner"]
+
+    # Completed lock cleanly produces STOP with exit 0
+    lock_path = target / ".agents/lock.json"
+    lock_data = json.loads(lock_path.read_text(encoding="utf-8"))
+    lock_data["status"] = "completed"
+    lock_path.write_text(json.dumps(lock_data, indent=2) + "\n", encoding="utf-8")
+    disp3 = subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "dispatch", "--owner", "coord", "--json"],
+        cwd=target,
+        capture_output=True,
+        text=True,
+    )
+    assert disp3.returncode == 0
+    p3 = json.loads(disp3.stdout)
+    assert p3["action"] == "STOP"
+    assert p3["decision"] == "SKIP"

@@ -38,7 +38,7 @@
     ├── config.json                  # 【项目私有配置】唯一项目信息单源（分支名、陈旧词表、门禁阈值与契约规则）
     ├── PLAYBOOK.md                  # 【项目私有手册】建议 <= 200 行（技术栈、构建/测试命令、项目红线与避坑）
     ├── scripts/                     # 【可执行状态机与门禁 — 零第三方依赖 Python 3.11+ & POSIX sh】
-    │   ├── proto.py                 # 确定性 FSM CLI（status / next / lock / unlock / check / verify-diff / verify-history / archive / init-goal）
+    │   ├── proto.py                 # 确定性 FSM CLI（status / next / dispatch / lock / unlock / check / verify-diff / verify-history / archive / init-goal）
     │   ├── hygiene_check.py         # 全仓断链、陈旧口径、孤儿文档、.tmp/ 误提交阻断、证据体积提醒与 --strict-contracts [--phase]
     │   ├── connector_turn.py        # Adapter 3D 暂存分支 prepare / verify / seal 辅助脚本
     │   ├── init.sh                  # POSIX sh 环境自举 + proto.py check + hygiene_check + 基线测试
@@ -153,7 +153,7 @@ T999 须为 `DONE`，其余任务为 `DONE` 或经授权 `DEFERRED`，且 `proto
 
 ### Adapter 3D：GitHub Connector（无网络 Git Shell）
 
-连续、定时和交互是驱动方式；Native Git 与 Connector 是 Git 传输方式。两者不改变 Layer 1/2 的工程活动、状态与交付规则。Adapter 3D 复用实际 GitHub Actions 检出与原有 FSM，先在隔离暂存分支准备租约或验证工作候选，再以非强制、明确 expected SHA 的 ref 更新发布。完整执行步骤与能力边界见 [Connector adapter](CONNECTOR-ADAPTER.md)。仅项目已接入并验证对应 CI 时启用。
+外部连续循环（`forge-loop.sh`）、主控 SubAgent/子进程串行派发（`proto.py dispatch`）、平台定时唤醒与单会话交互接续是 4 种驱动方式；Native Git 与 Connector 是 Git 传输方式。两者不改变 Layer 1/2 的工程活动、状态与交付规则。Adapter 3D 复用实际 GitHub Actions 检出与原有 FSM，先在隔离暂存分支准备租约或验证工作候选，再以非强制、明确 expected SHA 的 ref 更新发布。完整执行步骤与能力边界见 [Connector adapter](CONNECTOR-ADAPTER.md)。仅项目已接入并验证对应 CI 时启用。
 
 ---
 

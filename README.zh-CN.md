@@ -41,20 +41,23 @@ FORGE_REF=v0.1.1 curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.1
 
 完整接入规范、可复用协议门禁工作流与多端混用细则见：[docs/ADOPTION-GUIDE.md](docs/ADOPTION-GUIDE.md)。
 
-## 自主运行驱动与 Git 传输方式
+## 自主运行驱动（按优先级）与 Git 传输方式
 
-1. **连续自驱模式（无需定时器，本地/长会话首选）**：
-   运行 `.agents/scripts/forge-loop.sh --harness codex`（支持 `codex`、`claude`、`opencode`、`dsh` 或自定义 `FORGE_HARNESS_CMD`）。每完成一个任务切片立刻解锁推送，自动拉起**全新独立上下文**接力下一环（天然隔离“实施者”与“独立评审者”），直到整个 Goal 完工或遇阻停机。
-2. **定时无人值守模式（定时器驱动）**：
+1. **连续自驱模式（外部循环，本地无人值守首选）**：
+   运行 `.agents/scripts/forge-loop.sh --harness codex`（支持 `codex`、`claude`、`opencode`、`dsh` 或自定义 `FORGE_HARNESS_CMD`）。每完成一个任务切片立刻解锁推送，自动拉起**全新独立进程**接力下一环，直到整个 Goal 完工或遇阻停机。
+2. **主控派发模式（SubAgent / 子进程串行编排，交互式 Harness 首选）**：
+   主会话保持极轻上下文，不读大段业务代码，只循环调用 `python3 .agents/scripts/proto.py dispatch --owner <SLOT_ID> --json` 获取确定性切片指令与独立 `worker_owner`，**每次串行派发 1 个全新 SubAgent**（无原生 SubAgent 时执行返回的 `child_process_cmd` 委派子进程），完成后再派下一个。既防主会话上下文膨胀，又天然隔离实施者与独立评审者。
+3. **定时无人值守模式（定时器驱动）**：
    适合原生支持定时唤醒的云端沙箱（如 Gemini Task），或通过本机 `crontab` / GitHub Actions `schedule:` 定期唤醒 CLI 执行一轮切片（见 [`.agents/PROTOCOL.md`](.agents/PROTOCOL.md) 模板 B）。
-3. **交互接续模式**：在用户启动的有限会话内自主推进可执行任务，结束前保留交接。
+4. **单会话交互接续模式（兜底）**：
+   仅在既无外部循环、又不支持 SubAgent/子进程委派的受限对话环境使用；遇代码 `IN_REVIEW` 必须交接给新会话/其他节点，严禁自审。
 
 Native Git 与 [Connector 适配](.agents/CONNECTOR-ADAPTER.md) 是独立于运行驱动的传输方式，共用同一工程协议。仅 Connector 的节点通过真实 CI 候选及非强制 CAS 参与协作，须先完成项目接入与能力验证。
 
 ## 核心能力
 
 - **Goal 驱动契约**：通过 `.agents/current/GOAL.md` 声明编号验收条款，复用项目原生测试体系与语言无关契约标记绑定真实证据。
-- **确定性状态机（`proto.py`）**：零第三方依赖的 Python 3.11+ CLI，强制校验硬不变量（`status` / `next` / `lock` / `unlock` / `check` / `verify-diff` / `verify-history` / `archive` / `init-goal`），同时将经验阈值保持为可配置默认项或非阻断提醒。
+- **确定性状态机（`proto.py`）**：零第三方依赖的 Python 3.11+ CLI，强制校验硬不变量（`status` / `next` / `dispatch` / `lock` / `unlock` / `check` / `verify-diff` / `verify-history` / `archive` / `init-goal`），同时将经验阈值保持为可配置默认项或非阻断提醒。
 - **仓库卫生与契约门禁（`hygiene_check.py`）**：全仓 Markdown 断链扫描、配置化陈旧词检测、孤儿文档、`.tmp/` 误提交阻断、大体积证据提醒与语言无关契约覆盖率校验。
 - **AAIF 技能入口**：`.agents/skills/autodev-protocol/SKILL.md` 作为精简的 5 步渐进披露入口，让兼容 AAIF 的 Harness 按需加载执行剧本。
 - **跨会话记忆与恢复**：追加式 `DECISIONS.md`（建议约 80 行软上限）、覆写式交接快照 `HANDOFF.md`、审计账本 `PROGRESS.jsonl` 与历史归档 `archive/`。
