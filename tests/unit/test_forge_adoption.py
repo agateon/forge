@@ -708,9 +708,9 @@ def test_subagent_dispatch_distinct_worker_owners_and_child_process_delegation(t
     assert p1["mode"] == "IMPLEMENT"
     assert p1["task_id"] == "T000"
     assert p1["worker_owner"] == "coord-e1-implement-T000"
-    assert "proto.py lock --owner coord-e1-implement-T000" in p1["worker_prompt"]
+    assert "proto.py lock --owner coord-e1-implement-T000 --task-id T000 --expected-epoch 0" in p1["worker_prompt"]
     assert "Do NOT claim a second task" in p1["worker_prompt"]
-    assert "--harness claude --owner coord-e1-implement-T000 --max-rounds 1 --sleep 0" in p1["child_process_cmd"]
+    assert "--harness claude --owner coord-e1-implement-T000 --expected-epoch 0 --expected-task-id T000 --max-rounds 1 --sleep 0" in p1["child_process_cmd"]
 
     # Execute the emitted child_process_cmd for 1 slice via custom harness
     harness_script = tmp_path / "slice_worker.py"
@@ -765,3 +765,240 @@ def test_subagent_dispatch_distinct_worker_owners_and_child_process_delegation(t
     p3 = json.loads(disp3.stdout)
     assert p3["action"] == "STOP"
     assert p3["decision"] == "SKIP"
+
+
+def test_pinned_install_pipe_env_and_ref_flag_fetch_exact_version(tmp_path: Path) -> None:
+    """Pinned install via `| FORGE_REF=<tag> bash` and `--ref <tag>` both fetch every asset from <tag>, never main."""
+    # Ensure no tracked Markdown doc contains the broken `FORGE_REF=... curl ... |` pipe scoping anti-pattern
+    for md in REPO_ROOT.rglob("*.md"):
+        if ".git" in md.parts or ".tmp" in md.parts:
+            continue
+        content = md.read_text(encoding="utf-8")
+        assert "FORGE_REF=" not in content or "FORGE_REF=v" not in content.split("curl")[0] if "curl" in content else True
+        for line in content.splitlines():
+            if "curl" in line and "|" in line and "FORGE_REF=" in line:
+                assert line.index("FORGE_REF=") > line.index("|"), f"Broken pipe FORGE_REF scoping in {md}: {line}"
+
+    # Create a mock curl executable that records requested URLs and serves files from REPO_ROOT
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log_file = tmp_path / "curl_urls.log"
+    mock_curl = bin_dir / "curl"
+    mock_curl.write_text(
+        f"#!/usr/bin/env python3\n"
+        f"import shutil, sys\n"
+        f"from pathlib import Path\n"
+        f"args = sys.argv[1:]\n"
+        f"url = next(a for a in args if a.startswith('https://'))\n"
+        f"out = args[args.index('-o') + 1]\n"
+        f"Path({str(log_file)!r}).open('a', encoding='utf-8').write(url + '\\n')\n"
+        f"prefix = 'https://raw.githubusercontent.com/agateon/forge/'\n"
+        f"rest = url.removeprefix(prefix)\n"
+        f"ref, rel = rest.split('/', 1)\n"
+        f"src = Path({str(REPO_ROOT)!r}) / rel\n"
+        f"shutil.copyfile(src, out)\n",
+        encoding="utf-8",
+    )
+    mock_curl.chmod(0o755)
+
+    install_src = REPO_ROOT / "templates" / "install.sh"
+    env = {k: v for k, v in os.environ.items() if k != "BASH_ENV"}
+    env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+
+    # 1. Pipe-right FORGE_REF=v0.1.1 bash -s -- ...
+    t1 = tmp_path / "repo-pipe-env"
+    t1.mkdir()
+    r1 = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c", f"cat '{install_src}' | FORGE_REF=v0.1.1 bash --noprofile --norc -s -- '{t1}' --with-ci"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert r1.returncode == 0, r1.stderr + r1.stdout
+    urls1 = log_file.read_text(encoding="utf-8").splitlines()
+    assert urls1, "Expected mock curl to be invoked"
+    assert all("/agateon/forge/v0.1.1/" in u for u in urls1), f"Leaked non-v0.1.1 URLs: {urls1}"
+    assert (t1 / ".agents/scripts/proto.py").read_bytes() == (REPO_ROOT / ".agents/scripts/proto.py").read_bytes()
+
+    # 2. Explicit --ref v0.1.1 flag
+    log_file.write_text("", encoding="utf-8")
+    t2 = tmp_path / "repo-ref-flag"
+    t2.mkdir()
+    r2 = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c", f"cat '{install_src}' | bash --noprofile --norc -s -- '{t2}' --ref v0.1.1 --with-ci"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert r2.returncode == 0, r2.stderr + r2.stdout
+    urls2 = log_file.read_text(encoding="utf-8").splitlines()
+    assert urls2, "Expected mock curl to be invoked"
+    assert all("/agateon/forge/v0.1.1/" in u for u in urls2), f"Leaked non-v0.1.1 URLs: {urls2}"
+
+
+def test_dispatch_stale_rejection_failure_propagation_and_real_implement_review_loop(tmp_path: Path) -> None:
+    """End-to-end test: capability propagation, stale-dispatch discard, single-slice error exit, and real IMPLEMENT->REVIEW."""
+    remote = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
+
+    coord = tmp_path / "coord"
+    coord.mkdir()
+    subprocess.run(["git", "init", "-b", "main", str(coord)], check=True, capture_output=True)
+    _git(coord, "config", "user.name", "coord")
+    _git(coord, "config", "user.email", "coord@example.com")
+    (coord / "README.md").write_text("# App\n", encoding="utf-8")
+    (coord / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+    subprocess.run(["sh", str(REPO_ROOT / "templates" / "install.sh"), str(coord)], check=True, capture_output=True)
+    (coord / ".agents/current/GOAL.md").write_text("# Goal G1\n\n- **G1-C1**: Update app value.\n", encoding="utf-8")
+    (coord / ".agents/current/TASKS.yaml").write_text(
+        "goal_id: G1\n"
+        "tasks:\n"
+        "  - id: T001\n"
+        "    milestone: M1\n"
+        "    title: Update app value\n"
+        "    status: TODO\n"
+        "    depends_on: []\n"
+        "    fail_count: 0\n"
+        "    review_rounds: 0\n"
+        "    node_requirement: local_browser\n"
+        "    context_files: [app.py]\n"
+        "    write_scope: [app.py]\n"
+        "    bdd_criteria: [VALUE becomes 2]\n"
+        "    verify_cmd: \"python3 -c 'import app; assert app.VALUE == 2'\"\n",
+        encoding="utf-8",
+    )
+    _git(coord, "add", ".")
+    _git(coord, "commit", "-m", "init")
+    _git(coord, "remote", "add", "origin", str(remote))
+    _git(coord, "push", "-u", "origin", "main")
+    _git(coord, "checkout", "-b", "dev/auto-dev")
+    _git(coord, "push", "-u", "origin", "dev/auto-dev")
+
+    # 1. Dispatch with required capability embeds --capabilities, --task-id, --expected-epoch
+    d0 = subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "dispatch", "--owner", "coord", "--capabilities", "local_browser", "--json"],
+        cwd=coord,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    p0 = json.loads(d0.stdout)
+    assert p0["action"] == "DISPATCH"
+    assert p0["task_id"] == "T001"
+    assert p0["expected_epoch"] == 0
+    assert p0["capabilities"] == ["local_browser"]
+    assert "--capabilities local_browser" in p0["worker_prompt"]
+    assert "--expected-epoch 0" in p0["worker_prompt"]
+    assert "--capabilities local_browser" in p0["child_process_cmd"]
+    assert "--expected-epoch 0 --expected-task-id T001" in p0["child_process_cmd"]
+
+    # 2. Single-slice child-process failure MUST propagate non-zero exit code (never masked as 0)
+    env_fail = {k: v for k, v in os.environ.items() if k != "BASH_ENV"}
+    env_fail["FORGE_HARNESS_CMD"] = "exit 7"
+    fail_run = subprocess.run(
+        ["sh", "-c", p0["child_process_cmd"]],
+        cwd=coord,
+        env=env_fail,
+        capture_output=True,
+        text=True,
+    )
+    assert fail_run.returncode == 7, f"Expected exit 7, got {fail_run.returncode}: {fail_run.stderr}"
+
+    # 3. Real Worker 1 (IMPLEMENT) executes via child_process_cmd, locks, edits app.py, passes gates, unlocks & pushes
+    impl_worker = tmp_path / "impl_worker.py"
+    impl_worker.write_text(
+        "import json, os, subprocess, sys\n"
+        "from pathlib import Path\n"
+        "owner = os.environ['FORGE_OWNER']\n"
+        "tid = os.environ['FORGE_TASK_ID']\n"
+        "caps = os.environ['FORGE_CAPABILITIES']\n"
+        "exp_epoch = os.environ['FORGE_EXPECTED_EPOCH']\n"
+        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'lock', '--owner', owner, '--task-id', tid, '--expected-epoch', exp_epoch, '--capabilities', caps], check=True)\n"
+        "subprocess.run(['git', 'add', '.agents/lock.json'], check=True)\n"
+        "subprocess.run(['git', 'commit', '-m', f'chore: lock {owner} {tid}'], check=True)\n"
+        "subprocess.run(['git', 'push'], check=True)\n"
+        "Path('app.py').write_text('VALUE = 2\\n', encoding='utf-8')\n"
+        "tp = Path('.agents/current/TASKS.yaml')\n"
+        "tp.write_text(tp.read_text(encoding='utf-8').replace('status: TODO', 'status: IN_REVIEW', 1), encoding='utf-8')\n"
+        "with Path('.agents/current/PROGRESS.jsonl').open('a', encoding='utf-8') as f:\n"
+        "    f.write(json.dumps({'ts': '2026-12-09T00:00:00Z', 'node': owner, 'epoch': 1, 'task_id': tid, 'action': 'implement', 'commit': 'pending', 'verify_exit': 0, 'summary': 'updated VALUE to 2'}) + '\\n')\n"
+        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'check'], check=True)\n"
+        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'verify-diff', '--base-ref', 'auto', '--task-id', tid, '--strict-scope'], check=True)\n"
+        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'unlock'], check=True)\n"
+        "subprocess.run(['git', 'add', '-A'], check=True)\n"
+        "subprocess.run(['git', 'commit', '-m', f'feat: {tid} update value'], check=True)\n"
+        "subprocess.run(['git', 'push'], check=True)\n",
+        encoding="utf-8",
+    )
+    env_impl = {k: v for k, v in os.environ.items() if k != "BASH_ENV"}
+    env_impl["FORGE_HARNESS_CMD"] = f"{sys.executable} {impl_worker}"
+    r_impl = subprocess.run(["sh", "-c", p0["child_process_cmd"]], cwd=coord, env=env_impl, capture_output=True, text=True)
+    assert r_impl.returncode == 0, r_impl.stderr + r_impl.stdout
+
+    # 4. Stale dispatch p0 (expected_epoch=0) MUST now be rejected with exit 3 by both proto.py lock and forge-loop.sh
+    stale_lock = subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "lock", "--owner", "stale-w", "--task-id", "T001", "--expected-epoch", "0", "--capabilities", "local_browser"],
+        cwd=coord,
+        capture_output=True,
+        text=True,
+    )
+    assert stale_lock.returncode == 3
+    assert "STALE_DISPATCH" in stale_lock.stdout
+
+    stale_child = subprocess.run(["sh", "-c", p0["child_process_cmd"]], cwd=coord, env=env_fail, capture_output=True, text=True)
+    assert stale_child.returncode == 3
+    assert "STALE_DISPATCH" in stale_child.stderr
+
+    # 5. Recomputing dispatch produces fresh REVIEW packet with distinct worker_owner at expected_epoch=1
+    d1 = subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "dispatch", "--owner", "coord", "--capabilities", "local_browser", "--json"],
+        cwd=coord,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    p1 = json.loads(d1.stdout)
+    assert p1["action"] == "DISPATCH"
+    assert p1["mode"] == "REVIEW"
+    assert p1["expected_epoch"] == 1
+    assert p1["worker_owner"] == "coord-e2-review-T001"
+    assert p1["worker_owner"] != p0["worker_owner"]
+
+    # 6. Real Worker 2 (independent REVIEW) locks, verifies, marks DONE, unlocks & pushes
+    rev_worker = tmp_path / "rev_worker.py"
+    rev_worker.write_text(
+        "import json, os, subprocess, sys\n"
+        "from pathlib import Path\n"
+        "owner = os.environ['FORGE_OWNER']\n"
+        "tid = os.environ['FORGE_TASK_ID']\n"
+        "caps = os.environ['FORGE_CAPABILITIES']\n"
+        "exp_epoch = os.environ['FORGE_EXPECTED_EPOCH']\n"
+        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'lock', '--owner', owner, '--task-id', tid, '--expected-epoch', exp_epoch, '--capabilities', caps], check=True)\n"
+        "subprocess.run(['git', 'add', '.agents/lock.json'], check=True)\n"
+        "subprocess.run(['git', 'commit', '-m', f'chore: lock {owner} {tid} review'], check=True)\n"
+        "subprocess.run(['git', 'push'], check=True)\n"
+        "tp = Path('.agents/current/TASKS.yaml')\n"
+        "tp.write_text(tp.read_text(encoding='utf-8').replace('status: IN_REVIEW', 'status: DONE', 1), encoding='utf-8')\n"
+        "with Path('.agents/current/PROGRESS.jsonl').open('a', encoding='utf-8') as f:\n"
+        "    f.write(json.dumps({'ts': '2026-12-09T00:01:00Z', 'node': owner, 'epoch': 2, 'task_id': tid, 'action': 'review_pass', 'commit': 'pending', 'verify_exit': 0, 'summary': 'verified VALUE == 2'}) + '\\n')\n"
+        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'check'], check=True)\n"
+        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'verify-diff', '--base-ref', 'auto', '--task-id', tid], check=True)\n"
+        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'unlock'], check=True)\n"
+        "subprocess.run(['git', 'add', '-A'], check=True)\n"
+        "subprocess.run(['git', 'commit', '-m', f'chore: review_pass {tid}'], check=True)\n"
+        "subprocess.run(['git', 'push'], check=True)\n",
+        encoding="utf-8",
+    )
+    env_rev = {k: v for k, v in os.environ.items() if k != "BASH_ENV"}
+    env_rev["FORGE_HARNESS_CMD"] = f"{sys.executable} {rev_worker}"
+    r_rev = subprocess.run(["sh", "-c", p1["child_process_cmd"]], cwd=coord, env=env_rev, capture_output=True, text=True)
+    assert r_rev.returncode == 0, r_rev.stderr + r_rev.stdout
+
+    # 7. Full multi-turn dispatched history passes proto.py verify-history
+    vh = subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "verify-history", "--base-ref", "main", "--head-ref", "dev/auto-dev", "--allow-pending-review"],
+        cwd=coord,
+        capture_output=True,
+        text=True,
+    )
+    assert vh.returncode == 0, vh.stdout + vh.stderr
