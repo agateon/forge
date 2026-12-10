@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "worker-alpha-e54-implement-T000",
-  "task_id": "T000",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 54,
-  "acquired_at": "2026-12-10T12:09:07Z",
-  "heartbeat_at": "2026-12-10T12:09:07Z",
-  "expire_at": "2026-12-10T12:54:07Z",
-  "base_sha": "abd5d2147356bcd74db70b3642405a0879c59d04"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
