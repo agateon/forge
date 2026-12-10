@@ -57,7 +57,7 @@ tasks:
   - id: T302
     milestone: F3
     title: Complete real GitHub PR Review discovery and cross-interruption idempotent writeback
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F3-C2
     context_files:
@@ -72,7 +72,7 @@ tasks:
       - "Contract tests tagged # contract: F3-C2 pass"
     depends_on: [T301]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: pytest -q tests/unit/test_autodev_protocol.py
   - id: T303
     milestone: F3
