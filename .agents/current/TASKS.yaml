@@ -294,7 +294,7 @@ tasks:
   - id: T998
     milestone: F4
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: TODO
+    status: IN_REVIEW
     context_files:
       - .agents/current/GOAL.md
       - docs/research/v0.4-product-architecture.md

@@ -3,11 +3,14 @@
 - Goal: `F4` — Forge v0.4.0 Intent-Native, Deterministic-First Autonomous Engineering
 - Baseline (`T000`): `DONE` (epoch 54).
 - Kickoff Review (`T001`): `DONE` (epoch 56, `verifier-gamma-e56-review-T001`, independent `review_pass`).
-- `T401`..`T408` (`M1` + `M2`): `DONE` (all independently reviewed `review_pass`).
-- `T409` (`F4-C1`, `F4-C2`): `DONE` (epoch 79, `reviewer-t409`, independent `review_pass` on `0712618`, `review_rounds=1`).
-  - Verified `runtime/scripts/proto.py` (`cmd_dispatch` `worker_prompt`) and `runtime/scripts/forge-loop.sh` explicitly specify `proto.py lock/unlock --write-commit-msg <commit_msg_file>` (local-only mutation) -> `git add` -> `git commit -F <commit_msg_file>` -> non-force `git push` (remote CAS/Fencing confirmation).
-  - Verified `adapter=gemini-task-sandbox` embeds single-command and separate-turn `git commit -F` discipline aligned with `runtime/adapters/gemini-task-sandbox.md` without introducing `local_only` or `per_milestone` switches.
-  - Verification: full `pytest -q tests/unit` (with external `--basetemp`) `112 passed`, `sh -n runtime/scripts/forge-loop.sh` OK, `hygiene_check.py --strict-contracts` OK (`6/6` clauses), `proto.py check` OK, `proto.py verify-diff --base-ref auto --task-id T409 --strict-scope` OK.
-- Remaining tasks: `T998` (`depends_on: [T409]`) -> `T999`.
-- Environment note: `./.agents/scripts/init.sh` currently runs pytest with repo-internal `.tmp`, causing 2 tests (`test_t201_discover_inputs_design_docs_external_feed_revisions_and_allowed_filter`, `test_install_sh_host_asset_boundary_identity_and_local_ref_guard`) to see the parent `.git` repo; always pass an external `--basetemp` outside the repo when running pytest in this sandbox.
-- Next step: `IMPLEMENT` `T998` (Goal convergence audit, integration review, and repository hygiene).
+- `T401`..`T409` (`M1` + `M2`): `DONE` (all independently reviewed `review_pass`).
+- `T998` (`F4` — Goal convergence audit, integration review, and repository hygiene): `IN_REVIEW` (epoch 80, `worker-t998`).
+  - Zero uncovered Goal gaps across `F4-C1`..`F4-C6` (`T401`–`T409` and `docs/research/v0.4-product-architecture.md`).
+  - Full unit test suite (`pytest -q tests/unit` with external `--basetemp`): `112 passed`.
+  - Strict contracts & docs hygiene (`python3 .agents/scripts/hygiene_check.py --strict-contracts`): `6/6` clauses mapped, `54` Markdown files checked, `0` broken links, `0` stale claims.
+  - Shell syntax (`sh -n runtime/scripts/forge-loop.sh`, `sh -n templates/install.sh`): OK.
+  - Manifest & controller integrity: `17/17` `runtime/manifest.json` assets present; `14/14` v0.3.2 `.agents/` controller SHA256 hashes (`2991f96520fb95f6af012b7cdce622ccc0c746b2`) verified untouched.
+  - Candidate runtime health (`python3 runtime/scripts/proto.py check` & `probe-capabilities --json`): OK (`highest_supported_tier=tier_3`, `section_5_6_probe=BLOCKED` due to missing `gh_cli` and `cli_harness`).
+- Remaining tasks: `REVIEW` `T998`, then `T999` (Validate the release candidate in the target environment).
+- Environment note: `./.agents/scripts/init.sh` currently runs pytest with repo-internal `.tmp`, causing 2 tests to see the parent `.git` repo; always pass an external `--basetemp` outside the repo when running pytest in this sandbox.
+- Next step: Independent `REVIEW` of `T998`.
