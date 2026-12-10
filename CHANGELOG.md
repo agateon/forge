@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+### Added
+- **Project-Level Bounded Continuous Autonomy (`F3-C5`)**: Added protected `project_policy` governance, minimal `.agents/project-state.json`, deterministic `proto.py project-decide` (§5A multi-Goal rollover, idle wait without busy-polling, and strict `paused`/`revoked` precedence over completed/halted wake across `lock`, `init-goal`, and `dispatch`), and continuous wake orchestration in `runtime/scripts/forge-loop.sh`.
+- **Multi-Source Feedback Ingestion, Triage & Idempotent Writeback (`F3-C3`, `F3-C4`)**: Added `proto.py triage-input` (verifying, deduplicating identical revisions, and re-evaluating new revisions under explicit authorization without 1-to-1 ticket-to-Goal spam) and idempotent `proto.py record-writeback` retry semantics.
+- **Holistic Cognition Recovery & Risk-Adapted Impact Checks (`F3-C1`, `F3-C2`)**: Codified Project/Goal/Task three-level cognition recovery, non-authoritative `HANDOFF.md` orientation rules, risk-adapted local/vertical/horizontal/global impact verification, and external feedback/continuous wake contracts across `runtime/PROTOCOL.md`, `runtime/skills/autodev-protocol/SKILL.md`, `runtime/RELEASE-ACCEPTANCE.md`, `runtime/TEMPLATES.md`, and `runtime/adapters/`.
+- **Staged Atomic Host Install, Upgrade & Rollback (`F3-C6`)**: Separated candidate release assets into `runtime/` + `runtime/manifest.json` and upgraded `templates/install.sh` with staged atomic installation/upgrade, automatic rollback on partial failure, immutable SHA resolution, host history/state preservation (`v0.2.2` → `v0.3.0`), and `.agents/forge-install.json` provenance identity.
+- **Isolated-Host End-to-End Product Acceptance Suite**: Added `tests/unit/test_v03_product_acceptance.py` and `tests/unit/test_bootstrap_trust_boundary.py` validating all six `v0.3.0` product obligations in isolated host repositories installed via `templates/install.sh` (70/70 unit & acceptance tests passing).
+
+### Changed
+- **Controller vs. Candidate Boundary & Trusted CI Gate**: Established clean separation between Forge's pinned stable controller in root `.agents/` and candidate release source in `runtime/`, backed by `.agents/controller-version.json` SHA-256 verification and trusted controller execution in `.github/workflows/ci.yml`.
+- **Unified Protocol State & Archival Closure**: Closed direct-skip cross-Goal bypasses in `proto.py`, unified `archive --force-incomplete` audit metadata (`ARCHIVE_META.json` with `aborted_incomplete` and `unfulfilled_release`), fixed `READY_TO_RELEASE` / `RECOVER_RELEASE` dispatch handling, and fixed `_path_in_scope` baseline `write_scope` matching for `.agents/current/ACCEPTANCE.json`.
+
 ## [0.2.2] - 2026-12-09
 ### Changed
 - **Progressive Disclosure for Runtime Adapters & Templates**: Trimmed `.agents/PROTOCOL.md` (235 → 139 lines) to Layer 1 + Layer 2 core specification; extracted per-runtime adapters into `.agents/adapters/{README,gemini-task-sandbox,dsh,local-cli,connector-3d}.md` (relocating `.agents/CONNECTOR-ADAPTER.md` cleanly) and extracted Templates A / B into `.agents/TEMPLATES.md` with an explicit Pre-Clone vs. In-Repo adapter boundary.
@@ -54,7 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/agateon/forge/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/agateon/forge/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/agateon/forge/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/agateon/forge/compare/v0.1.1...v0.2.0
