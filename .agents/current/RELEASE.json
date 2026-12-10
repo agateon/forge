@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "goal_id": "F2",
+  "candidate": "326e165151299a903fd8af991a306a927c5e7a18",
+  "results": {
+    "F2-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q tests/unit && real-host LedgerLite discover-inputs / execute-writeback",
+      "observation": "76/76 unit tests pass including F2-C1 mechanism tests; isolated LedgerLite host woke from dormant halted state on unseen external Issue #42 + PR Review #17 and executed idempotent writeback (wb-gh-42 duplicate skipped, wb-pr-17 written, 2 lines in writeback_sink.jsonl).",
+      "producer": "forge-coord-e29-implement-T201",
+      "verifier": "forge-coord-e37-implement-T999",
+      "artifact": ".agents/current/evidence/f2_unit_regression.txt",
+      "sha256": "ffcc9f9e665b3eca71a0966bff9fefc319426d097ad7b27e08f1250b260f8279"
+    },
+    "F2-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "proto.py dispatch / forge-loop.sh + real-host LedgerLite explicit_stop revocation and recovery",
+      "observation": "Unified compute_project_decision verified across 76/76 unit tests, sh -n forge-loop.sh, and isolated LedgerLite host: cross-Goal rollover G1->G2, explicit_stop immediately returned STOP_REVOKED (epoch 24), and clearing explicit_stop cleanly restored WAIT_FOR_WORK.",
+      "producer": "forge-coord-e31-implement-T202",
+      "verifier": "forge-coord-e37-implement-T999",
+      "artifact": ".agents/current/evidence/real_host_stop_recovery.json",
+      "sha256": "d1471c4ae0703db4859d3d388421a58bb14da06fe89f5a7d47f609a69b4b631b"
+    },
+    "F2-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q tests/unit && sh -n templates/install.sh && hygiene_check.py (root & runtime)",
+      "observation": "Deterministic mechanism tests are explicitly distinguished from real-Harness acceptance; 76/76 unit tests, sh -n templates/install.sh, and both root and runtime hygiene_check.py pass (45 Markdown files, 0 broken links, 0 stale claims, 3/4 clauses mapped, F2-C4 reserved for real-Harness E2E) with 14/14 runtime/manifest.json alignment under pinned v0.3.0 controller.",
+      "producer": "forge-coord-e33-implement-T203",
+      "verifier": "forge-coord-e37-implement-T999",
+      "artifact": ".agents/current/evidence/f2_unit_regression.txt",
+      "sha256": "ffcc9f9e665b3eca71a0966bff9fefc319426d097ad7b27e08f1250b260f8279"
+    },
+    "F2-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Independent fresh SubAgent sessions on isolated host LedgerLite installed from candidate 326e16515129 via templates/install.sh --require-sha",
+      "observation": "Completed two related Goals (G1 13c7846->main 4947460->archived d06c50a, dormant WAIT_FOR_WORK epoch 11; dormant wake on external Issue #42 + rejected unsafe PR Review #17 -> G2 52d4997->main ebb7087->archived f073989, epoch 24) with genuine independent review rejection & rework on G2 T998 (864a5f0->46f8b82->1f77807), idempotent writeback, explicit_stop revocation/recovery, and honest retrospective of operational boundaries.",
+      "producer": "forge-coord-e35-implement-T998",
+      "verifier": "forge-coord-e37-implement-T999",
+      "artifact": ".agents/current/evidence/real_harness_e2e_report.md",
+      "sha256": "04f2064e60d1519f4463f8c3a7289a41844ccbb811351119c98dbe490f67ffb1"
+    }
+  },
+  "evidence_digests": {
+    ".agents/current/evidence/f2_unit_regression.txt": "ffcc9f9e665b3eca71a0966bff9fefc319426d097ad7b27e08f1250b260f8279",
+    ".agents/current/evidence/real_harness_e2e_report.md": "04f2064e60d1519f4463f8c3a7289a41844ccbb811351119c98dbe490f67ffb1",
+    ".agents/current/evidence/real_host_git_log.txt": "11709775566554711d787f623984df9f96bcd0dae7812f1f43f310fbf89c7d95",
+    ".agents/current/evidence/real_host_project_state.json": "b3daf8972816a27d4a967ee1c56c3752a4b2914654feb78174333f13b8d4a4d9",
+    ".agents/current/evidence/real_host_stop_recovery.json": "d1471c4ae0703db4859d3d388421a58bb14da06fe89f5a7d47f609a69b4b631b",
+    ".agents/current/evidence/real_host_writeback_sink.jsonl": "b0517a03cbdaf48b72ab201c54a82b8b09ee389b0677641ae6cfcea0dcfaa229"
+  }
+}

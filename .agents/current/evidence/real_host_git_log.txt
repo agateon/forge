@@ -1,0 +1,62 @@
+* f073989 (HEAD -> dev/auto-dev, origin/dev/auto-dev) chore(agents): finalize G2 release, writebacks, and archive G2 (epoch 24)
+| *   ebb7087 (main) release(G2): merge dev/auto-dev into main (idempotency_key + deposit/withdraw + audit_invariant)
+| |\  
+| |/  
+|/|   
+* | a2b5185 chore(agents): acquire release lock for G2 (epoch 24)
+* | 1f77807 chore(forge): review pass T998 (DONE) and release lock (epoch 23)
+* | 7d5c4f1 chore(forge): acquire review lease for T998 (epoch 23)
+* | 46f8b82 fix(T998): restore external_inputs.json to candidate state and return T998 to IN_REVIEW
+* | f45b180 chore(lock): claim T998 rework (epoch 22)
+* | 864a5f0 chore(forge): review_reject T998 (release candidate drift on .forge-e2e/external_inputs.json, epoch 21)
+* | 45cf33b chore(forge): acquire REVIEW lease for T998 (epoch 21, host-coord-e21-review-T998-r2)
+* | b12db2f forge(implement): complete T998 convergence audit and hygiene check
+* | b34f65c forge(lock): acquire lease for T998 (host-coord-e20-implement-T998)
+* | fbf14e0 chore(forge): review_pass T999 (G2 acceptance & RELEASE.json verified)
+* | 514754f chore(forge): acquire review lease for T999 (epoch 19)
+* | 8b3edcf forge: implement T999 G2 acceptance & RELEASE.json (epoch 18)
+* | 33b178f forge: lock T999 (implement, epoch 18) by host-coord-e18-implement-T999
+* | feeb9dd review(T102): mark DONE after independent 4D review pass
+* | 96ff1b0 chore(forge): claim REVIEW lease for T102 (epoch 17)
+* | 3a9119b [forge] implement T102: idempotency_key and deposit/withdraw (G2-C1, G2-C2)
+* | 7e94ee3 [forge] lock T102 for implement (epoch 15)
+* | 9973e9c forge(review): pass T001 kickoff review and release lock (epoch 15)
+* | 97f34f8 forge(lease): acquire review lock for T001 (epoch 15)
+* | 8ad69cd forge(G2/T001): complete holistic kickoff review and ACCEPTANCE.json baseline
+* | 302a85b forge(G2/T001): acquire lease for holistic kickoff review
+* | 2136b5b chore(forge): complete REVIEW for T000 and release lease (DONE)
+* | 627efa5 chore(forge): acquire REVIEW lease for T000 (host-coord-e13-review-T000)
+* | eb5d8e4 feat(forge): complete T000 baseline verification and move to IN_REVIEW (epoch 12)
+* | 9f35685 chore(forge): lock T000 for host-coord-e12-implement-T000 (epoch 12)
+* | 52d4997 chore(proto): triage inputs and init Goal G2
+* | d06c50a chore(agents): archive G1 and enter dormant halted state
+* | 1c02e8c chore(release): finalize G1 release status completed (epoch 11)
+| *   4947460 release(G1): merge dev/auto-dev into main (LedgerLite v1)
+| |\  
+| |/  
+|/|   
+* | 834d5e8 chore(release): transition G1 lock to releasing (epoch 11)
+* | 8eba061 review(T998): mark T998 DONE after independent verification (epoch 10)
+* | c446490 chore(forge): acquire review lease for T998 (epoch 9)
+* | db239c0 feat(G1/T998): complete convergence audit, hygiene check, and move T998 to IN_REVIEW
+* | c6980bf chore(forge): acquire lease for T998 (host-coord-e9-implement-T998)
+* | 9a3456b review(G1/T999): approve final acceptance and RELEASE.json evidence (PASS)
+* | 8bcc5d8 chore(forge): acquire REVIEW lease for T999 (epoch 8)
+* | 74d4fd7 feat(forge): record G1 acceptance evidence and RELEASE.json for T999 (IN_REVIEW)
+* | 2b87552 chore(forge): acquire lease for T999 (epoch 7, host-coord-e7-implement-T999)
+* | 5de9c5d chore(forge): review PASS for T101 and release epoch 6 lease
+* | 8acf83e chore(forge): acquire review lease for T101 (epoch 6)
+* | ce3d722 feat(T101): implement LedgerLite v1 and unit tests (G1-C1, G1-C2)
+* | 9612f60 chore(forge): acquire lease for T101 IMPLEMENT (epoch 5)
+* | 1372e49 chore(forge): review PASS for T001 (mark DONE, release epoch 4 lease)
+* | 742bc01 chore(forge): acquire REVIEW lease for T001 (epoch 4)
+* | c18cf68 feat(G1/T001): establish ACCEPTANCE.json baseline and 4D kickoff review (IN_REVIEW)
+* | e90065f chore: acquire lease for T001 (host-coord-e3-implement-T001, epoch 3)
+* | b6cd7ba review(T000): approve baseline verification, mark T000 DONE, and release lease
+* | 21b217e chore(forge): acquire REVIEW lease for T000 (host-coord-e2-review-T000-r2)
+* | 39bfdd4 feat(T000): verify baseline environment, move T000 to IN_REVIEW, and release lease
+* | 0b00456 chore(forge): acquire lease lock for T000 (host-coord-e1-implement-T000)
+* | 13c7846 chore: initialize Goal G1 epoch 0
+|/  
+* 56f0fd5 (origin/main) chore: install candidate Forge runtime/ (v0.3.1-rc) in dormant bounded_continuous mode
+* 8033e15 chore: seed LedgerLite host repository and design spec
