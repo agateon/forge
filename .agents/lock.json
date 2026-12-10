@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 65,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "verifier-gamma-e66-review-T405",
+  "task_id": "T405",
+  "fencing_token": 66,
+  "acquired_at": "2026-12-10T13:22:08Z",
+  "heartbeat_at": "2026-12-10T13:22:08Z",
+  "expire_at": "2026-12-10T14:07:08Z",
+  "base_sha": "dcb514325fbba8d62d1b89e9975d802fd36281e9"
 }
