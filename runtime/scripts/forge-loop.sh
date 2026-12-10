@@ -11,6 +11,8 @@ HARNESS="${FORGE_HARNESS:-codex}"
 ADAPTER="${FORGE_ADAPTER:-}"
 OWNER="${FORGE_OWNER:-forge-loop}"
 CAPABILITIES="${FORGE_CAPABILITIES:-}"
+INPUTS_FILE="${FORGE_INPUTS_FILE:-}"
+FETCH_GITHUB="${FORGE_FETCH_GITHUB:-0}"
 MAX_ROUNDS="${FORGE_MAX_ROUNDS:-50}"
 SLEEP_SECS="${FORGE_SLEEP_SECS:-2}"
 MAX_FAILURES="${FORGE_MAX_CONSECUTIVE_FAILURES:-3}"
@@ -24,13 +26,15 @@ while [ $# -gt 0 ]; do
     --adapter) ADAPTER="$2"; shift 2 ;;
     --owner) OWNER="$2"; shift 2 ;;
     --capabilities) CAPABILITIES="$2"; shift 2 ;;
+    --inputs-file) INPUTS_FILE="$2"; shift 2 ;;
+    --fetch-github) FETCH_GITHUB=1; shift ;;
     --max-rounds) MAX_ROUNDS="$2"; shift 2 ;;
     --sleep) SLEEP_SECS="$2"; shift 2 ;;
     --expected-epoch) EXPECTED_EPOCH="$2"; shift 2 ;;
     --expected-task-id) EXPECTED_TASK_ID="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help)
-      echo "Usage: sh .agents/scripts/forge-loop.sh [--harness codex|claude|opencode|dsh|custom] [--adapter ID] [--owner ID] [--capabilities CAPS] [--max-rounds N] [--sleep SEC] [--expected-epoch N] [--expected-task-id ID] [--dry-run]"
+      echo "Usage: sh .agents/scripts/forge-loop.sh [--harness codex|claude|opencode|dsh|custom] [--adapter ID] [--owner ID] [--capabilities CAPS] [--inputs-file PATH] [--fetch-github] [--max-rounds N] [--sleep SEC] [--expected-epoch N] [--expected-task-id ID] [--dry-run]"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -46,6 +50,20 @@ fi
 if [ -x "$REPO_ROOT/.venv/bin/python" ]; then
   PYTHON_BIN="$REPO_ROOT/.venv/bin/python"
 fi
+
+run_project_decide() {
+  set -- "$PYTHON_BIN" .agents/scripts/proto.py project-decide --json
+  if [ -n "$CAPABILITIES" ]; then
+    set -- "$@" --capabilities "$CAPABILITIES"
+  fi
+  if [ -n "$INPUTS_FILE" ]; then
+    set -- "$@" --inputs-file "$INPUTS_FILE"
+  fi
+  if [ "$FETCH_GITHUB" = "1" ] || [ "$FETCH_GITHUB" = "true" ]; then
+    set -- "$@" --fetch-github
+  fi
+  "$@"
+}
 
 PID_FILE="$REPO_ROOT/.tmp/forge-loop.pid"
 mkdir -p "$REPO_ROOT/.tmp"
@@ -65,17 +83,47 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
     fi
   fi
 
-  if [ -n "$CAPABILITIES" ]; then
-    PROJECT_JSON="$($PYTHON_BIN .agents/scripts/proto.py project-decide --json --capabilities "$CAPABILITIES" || true)"
-    NEXT_JSON="$($PYTHON_BIN .agents/scripts/proto.py next --json --capabilities "$CAPABILITIES")"
-  else
-    PROJECT_JSON="$($PYTHON_BIN .agents/scripts/proto.py project-decide --json || true)"
-    NEXT_JSON="$($PYTHON_BIN .agents/scripts/proto.py next --json)"
+  PROJECT_RC=0
+  PROJECT_JSON="$(run_project_decide)" || PROJECT_RC=$?
+  if [ "$PROJECT_RC" -ne 0 ]; then
+    if [ "$PROJECT_RC" -eq 1 ] && [ -n "$PROJECT_JSON" ]; then
+      ERR_ACTION="$($PYTHON_BIN -c 'import json,sys
+try:
+    print(json.loads(sys.argv[1]).get("project_action", ""))
+except Exception:
+    sys.exit(1)
+' "$PROJECT_JSON" 2>/dev/null || true)"
+      if [ "$ERR_ACTION" = "WRONG_BRANCH" ]; then
+        echo "[forge:loop] ERROR: Wrong branch. Switch to config.json integration_branch and pull first." >&2
+        exit 1
+      fi
+    fi
+    echo "[forge:loop] ERROR: proto.py project-decide failed (exit=$PROJECT_RC)." >&2
+    exit 1
   fi
-  PROJECT_ACTION="$($PYTHON_BIN -c 'import json,sys; print(json.loads(sys.argv[1]).get("project_action",""))' "$PROJECT_JSON")"
-  DECISION="$($PYTHON_BIN -c 'import json,sys; print(json.loads(sys.argv[1]).get("decision",""))' "$NEXT_JSON")"
-  TASK_ID="$($PYTHON_BIN -c 'import json,sys; print(json.loads(sys.argv[1]).get("task_id") or "")' "$NEXT_JSON")"
-  MODE="$($PYTHON_BIN -c 'import json,sys; print(json.loads(sys.argv[1]).get("mode") or "")' "$NEXT_JSON")"
+
+  if ! PARSED_LINES="$($PYTHON_BIN -c 'import json,sys
+d = json.loads(sys.argv[1])
+if not isinstance(d, dict) or not d.get("project_action"):
+    sys.exit(1)
+nxt = d.get("next") if isinstance(d.get("next"), dict) else {}
+pa = str(d.get("project_action") or "")
+dec = str(nxt.get("decision") or pa)
+tid = str(nxt.get("task_id") or "")
+mode = str(nxt.get("mode") or "")
+print(pa)
+print(dec)
+print(tid)
+print(mode)
+' "$PROJECT_JSON" 2>/dev/null)"; then
+    echo "[forge:loop] ERROR: proto.py project-decide returned invalid JSON." >&2
+    exit 1
+  fi
+
+  PROJECT_ACTION="$(printf '%s\n' "$PARSED_LINES" | sed -n '1p')"
+  DECISION="$(printf '%s\n' "$PARSED_LINES" | sed -n '2p')"
+  TASK_ID="$(printf '%s\n' "$PARSED_LINES" | sed -n '3p')"
+  MODE="$(printf '%s\n' "$PARSED_LINES" | sed -n '4p')"
 
   if [ -n "$EXPECTED_EPOCH" ]; then
     CUR_EPOCH="$($PYTHON_BIN -c 'import json; from pathlib import Path; p=Path(".agents/lock.json"); print(int(json.loads(p.read_text()).get("fencing_token", 0) or 0) if p.is_file() else 0)')"
@@ -123,7 +171,7 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
         ADAPTER_CLAUSE=" and .agents/adapters/$RESOLVED_ADAPTER.md"
       fi
       if [ "$PROJECT_ACTION" = "ROLLOVER_ARCHIVE_AND_TRIAGE" ] || [ "$PROJECT_ACTION" = "TRIAGE_AND_INIT_GOAL" ] || [ "$PROJECT_ACTION" = "RETRY_WRITEBACK" ]; then
-        PROMPT="Follow .agents/PROTOCOL.md${ADAPTER_CLAUSE} for ONE project-level turn ($PROJECT_ACTION) using owner '$OWNER'. Respect config.json project_policy and .agents/project-state.json; archive delivered Goal, triage allowed sources, or retry pending writeback idempotently via expected-head non-force git push."
+        PROMPT="Follow .agents/PROTOCOL.md${ADAPTER_CLAUSE} for ONE project-level turn ($PROJECT_ACTION) using owner '$OWNER'. Respect config.json project_policy and .agents/project-state.json; archive delivered Goal via proto.py archive, run proto.py discover-inputs + triage-input + init-goal without 1-to-1 spam, or retry pending writeback idempotently via proto.py execute-writeback and expected-head non-force git push."
       elif [ "$DECISION" = "READY_TO_RELEASE" ] || [ "$DECISION" = "RECOVER_RELEASE" ]; then
         PROMPT="Follow .agents/PROTOCOL.md, .agents/RELEASE-ACCEPTANCE.md${ADAPTER_CLAUSE} for ONE release/recovery turn ($DECISION) using owner '$OWNER'. Do NOT run CLAIM-only proto.py lock; run proto.py check --require-release, verify/complete the release PR to default_branch, and transition .agents/lock.json via releasing -> completed."
       else
@@ -144,6 +192,8 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
         FORGE_OWNER="$OWNER" \
         FORGE_ADAPTER="$RESOLVED_ADAPTER" \
         FORGE_CAPABILITIES="$CAPABILITIES" \
+        FORGE_INPUTS_FILE="$INPUTS_FILE" \
+        FORGE_FETCH_GITHUB="$FETCH_GITHUB" \
         FORGE_EXPECTED_EPOCH="$EXPECTED_EPOCH" \
         FORGE_EXPECTED_TASK_ID="$EXPECTED_TASK_ID" \
         sh -c "$FORGE_HARNESS_CMD" || HARNESS_RC=$?
