@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "reviewer-clean-e75-review-T407",
-  "task_id": "T407",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 75,
-  "acquired_at": "2026-12-10T15:18:34Z",
-  "heartbeat_at": "2026-12-10T15:18:34Z",
-  "expire_at": "2026-12-10T16:03:34Z",
-  "base_sha": "e141ef0f3a110e5f53af7784ac2c009d0ee05203"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
