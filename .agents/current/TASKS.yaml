@@ -77,7 +77,7 @@ tasks:
   - id: T303
     milestone: F3
     title: "Add pre-claim anomaly awareness, bounded recovery, and staged persistence guidance"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - F3-C3
       - F3-C4
