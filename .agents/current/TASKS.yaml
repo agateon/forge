@@ -186,7 +186,7 @@ tasks:
   - id: T106
     milestone: F1-Acceptance
     title: "Add F3-C1..F3-C6 refinement obligations (refines F1-C1..F1-C6) to .agents/current/ACCEPTANCE.json so check_release covers all 12 GOAL.md clause tokens"
-    status: TODO
+    status: IN_REVIEW
     context_files:
       - .agents/current/GOAL.md
       - .agents/current/ACCEPTANCE.json

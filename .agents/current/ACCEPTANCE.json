@@ -37,6 +37,48 @@
       "applicability": "REQUIRED",
       "environment": "TARGET",
       "independent": true
+    },
+    "F3-C1": {
+      "refines": "F1-C1",
+      "criterion": "Project-level holistic cognition and intent retention across sessions, Tasks, and Goals are verified in an isolated host installed from candidate runtime/: new untrusted inputs cannot silently hijack original obligations.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F3-C2": {
+      "refines": "F1-C2",
+      "criterion": "Risk-adapted professional engineering activities and local/vertical/horizontal/global impact verification across design, implementation, review, and release are codified in runtime/ docs/skills and observed on real candidate changes.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F3-C3": {
+      "refines": "F1-C3",
+      "criterion": "Traceable quality convergence and trustworthy delivery—candidate/environment/obligation traceability, automatic defect remediation, direct external review feedback ingestion, and no unknown/proxy PASS—are verified with real evidence.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F3-C4": {
+      "refines": "F1-C4",
+      "criterion": "Multi-source input triage and authorized Goal formation—understanding, verifying, deduplicating, aggregating, and prioritizing design/roadmap and Issue/feedback inputs without 1-to-1 ticket spam—are verified in an isolated host.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F3-C5": {
+      "refines": "F1-C5",
+      "criterion": "Cross-Goal continuation and operational control under one bounded authorization—distinguishing waiting-for-work, capability-blocked, goal-achieved, and explicit stop/revocation with safe wake, revocation precedence, idempotent rollover, and intact history—are verified in an isolated host.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F3-C6": {
+      "refines": "F1-C6",
+      "criterion": "Reusable, versioned, self-hostable foundation—minimal host installation, stable controller managing candidate development, staged upgrade/rollback, and controlled promotion—is verified in isolated host install and v0.2.2 upgrade tests.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
     }
   }
 }
