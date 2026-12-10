@@ -2252,3 +2252,455 @@ def test_t103_runtime_docs_codify_cognition_impact_and_continuous_contract() -> 
             assert action in doc_text, f"Missing exact project_action {action!r} in {rel}"
         for pat in bogus_action_patterns:
             assert re.search(pat, doc_text) is None, f"Stale/non-existent project_action {pat!r} found in {rel}"
+
+
+# contract: F2-C1
+def test_t201_discover_inputs_design_docs_external_feed_revisions_and_allowed_filter(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """F2-C1 mechanism test: discover-inputs finds design docs + external feed items, tracks new/unchanged/updated revisions, and filters disallowed source types."""
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "halted",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 5,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml='goal_id: ""\ntasks: []\n',
+    )
+    (tmp_path / "docs/design").mkdir(parents=True, exist_ok=True)
+    roadmap = tmp_path / "ROADMAP.md"
+    roadmap.write_text("# Product Roadmap\n- Milestone A\n", encoding="utf-8")
+    spec = tmp_path / "docs/design/api.md"
+    spec.write_text("# API Spec v1\nEndpoint /v1/items\n", encoding="utf-8")
+
+    feed_path = tmp_path / "inputs_feed.json"
+    feed_path.write_text(
+        json.dumps(
+            {
+                "items": [
+                    {
+                        "source_id": "issue:org/repo#42",
+                        "source_type": "github_issue",
+                        "revision": "rev-1",
+                        "source_ref": "https://github.com/org/repo/issues/42",
+                        "title": "Fix timeout bug",
+                        "body": "Timeouts occur under load.",
+                        "updated_at": "2026-12-10T01:00:00Z",
+                    },
+                    {
+                        "source_id": "pr:org/repo#99",
+                        "source_type": "pr_review",
+                        "revision": "pr-rev-1",
+                        "source_ref": "https://github.com/org/repo/pull/99",
+                        "title": "Review feedback on caching",
+                        "body": "Please invalidate on write.",
+                        "updated_at": "2026-12-10T02:00:00Z",
+                    },
+                    {
+                        "source_id": "blog:post-7",
+                        "source_type": "untrusted_blog",
+                        "revision": "b1",
+                        "source_ref": "https://example.invalid/post-7",
+                        "title": "External blog post",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / ".agents/config.json").write_text(
+        json.dumps(
+            {
+                "project_policy": {
+                    "mode": "bounded_continuous",
+                    "authorization_ref": "auth-f2-c1",
+                    "allowed_sources": ["design_doc", "github_issue", "pr_review"],
+                    "input_sources": {
+                        "design_globs": ["docs/design/**/*.md", "ROADMAP.md"],
+                        "external_feed": "inputs_feed.json",
+                    },
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # 1. Initial discovery: all 5 items are 'new'; only 4 are allowed/actionable
+    rc = proto.main(["--repo-root", str(tmp_path), "discover-inputs", "--json"])
+    assert rc == 0
+    disc1 = json.loads(capsys.readouterr().out)
+    assert disc1["counts"]["total"] == 5
+    assert disc1["counts"]["new"] == 5
+    assert disc1["counts"]["actionable"] == 4
+    assert disc1["counts"]["disallowed"] == 1
+    by_id = {item["source_id"]: item for item in disc1["items"]}
+    assert by_id["doc:ROADMAP.md"]["source_type"] == "design_doc"
+    assert by_id["doc:ROADMAP.md"]["status"] == "new"
+    assert by_id["doc:docs/design/api.md"]["allowed"] is True
+    assert by_id["issue:org/repo#42"]["status"] == "new"
+    assert by_id["pr:org/repo#99"]["status"] == "new"
+    assert by_id["blog:post-7"]["allowed"] is False
+
+    # 2. Triage all 4 allowed items -> subsequent discovery marks them 'unchanged' with 0 actionable
+    for sid in ("doc:ROADMAP.md", "doc:docs/design/api.md", "issue:org/repo#42", "pr:org/repo#99"):
+        item = by_id[sid]
+        assert (
+            proto.cmd_triage_input(
+                tmp_path,
+                source_id=sid,
+                source_type=item["source_type"],
+                revision=item["revision"],
+                disposition="resolved",
+                source_ref=item["source_ref"],
+            )
+            == 0
+        )
+    capsys.readouterr()
+
+    disc2 = proto.discover_inputs(tmp_path)
+    assert disc2["counts"]["unchanged"] == 4
+    assert disc2["counts"]["actionable"] == 0
+    assert disc2["actionable"] == []
+
+    # 3. Modify design doc + external issue revision -> both detected as 'updated' and actionable
+    spec.write_text("# API Spec v2\nEndpoint /v2/items\n", encoding="utf-8")
+    feed_path.write_text(
+        json.dumps(
+            [
+                {
+                    "source_id": "issue:org/repo#42",
+                    "source_type": "github_issue",
+                    "revision": "rev-2",
+                    "source_ref": "https://github.com/org/repo/issues/42",
+                    "title": "Fix timeout bug (reopened)",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    disc3 = proto.discover_inputs(tmp_path)
+    by_id3 = {item["source_id"]: item for item in disc3["items"]}
+    assert by_id3["doc:ROADMAP.md"]["status"] == "unchanged"
+    assert by_id3["doc:docs/design/api.md"]["status"] == "updated"
+    assert by_id3["issue:org/repo#42"]["status"] == "updated"
+    assert sorted(i["source_id"] for i in disc3["actionable"]) == [
+        "doc:docs/design/api.md",
+        "issue:org/repo#42",
+    ]
+
+    # 4. --fetch-github on a repo with no git remote degrades gracefully without crashing
+    disc_gh = proto.discover_inputs(tmp_path, fetch_github=True)
+    assert disc_gh["errors"]
+    assert len(disc_gh["actionable"]) == 2
+
+
+# contract: F2-C1
+def test_t201_dormant_halted_project_decide_wakes_on_new_and_updated_inputs_without_busy_polling(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """F2-C1 mechanism test: dormant halted project-decide wakes on new/updated inputs, idles once triaged, and respects STOP_REVOKED."""
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "halted",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 10,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml='goal_id: ""\ntasks: []\n',
+    )
+    feed_file = tmp_path / "external_feedback.json"
+    feed_file.write_text(
+        json.dumps(
+            [
+                {
+                    "source_id": "issue:host/app#7",
+                    "source_type": "github_issue",
+                    "revision": "r1",
+                    "source_ref": "https://github.com/host/app/issues/7",
+                    "title": "Memory leak in worker",
+                },
+                {
+                    "source_id": "spam:1",
+                    "source_type": "unlisted_source",
+                    "revision": "s1",
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    cfg_path = tmp_path / ".agents/config.json"
+    cfg_data = {
+        "project_policy": {
+            "mode": "bounded_continuous",
+            "authorization_ref": "auth-dormant-wake",
+            "allowed_sources": ["design_doc", "github_issue", "pr_review"],
+            "input_sources": {
+                "design_globs": ["ROADMAP.md"],
+            },
+        }
+    }
+    cfg_path.write_text(json.dumps(cfg_data), encoding="utf-8")
+
+    # 1. Dormant halted state wakes automatically to TRIAGE_AND_INIT_GOAL via --inputs-file
+    rc = proto.main(
+        [
+            "--repo-root",
+            str(tmp_path),
+            "project-decide",
+            "--allow-any-branch",
+            "--inputs-file",
+            str(feed_file),
+            "--json",
+        ]
+    )
+    assert rc == 0
+    dec1 = json.loads(capsys.readouterr().out)
+    assert dec1["project_action"] == "TRIAGE_AND_INIT_GOAL"
+    assert [i["source_id"] for i in dec1["discovered_inputs"]] == ["issue:host/app#7"]
+
+    # 2. Once triaged as rejected_duplicate (not queued_next), project-decide returns WAIT_FOR_WORK (zero busy-polling; disallowed source ignored)
+    assert (
+        proto.cmd_triage_input(
+            tmp_path,
+            source_id="issue:host/app#7",
+            source_type="github_issue",
+            revision="r1",
+            disposition="rejected_duplicate",
+        )
+        == 0
+    )
+    dec2 = proto.compute_project_decision(
+        tmp_path, inputs_file=feed_file, allow_any_branch=True
+    )
+    assert dec2["project_action"] == "WAIT_FOR_WORK"
+    assert dec2["discovered_inputs"] == []
+
+    # 3. Updating the issue revision wakes dormant state again
+    feed_file.write_text(
+        json.dumps(
+            [
+                {
+                    "source_id": "issue:host/app#7",
+                    "source_type": "github_issue",
+                    "revision": "r2",
+                    "source_ref": "https://github.com/host/app/issues/7",
+                    "title": "Memory leak repro attached",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    dec3 = proto.compute_project_decision(
+        tmp_path, inputs_file=feed_file, allow_any_branch=True
+    )
+    assert dec3["project_action"] == "TRIAGE_AND_INIT_GOAL"
+    assert dec3["discovered_inputs"][0]["status"] == "updated"
+    assert dec3["discovered_inputs"][0]["revision"] == "r2"
+
+    # 4. explicit_stop / authorization_revoked ALWAYS wins (STOP_REVOKED, never wakes)
+    cfg_data["project_policy"]["explicit_stop"] = True
+    cfg_path.write_text(json.dumps(cfg_data), encoding="utf-8")
+    dec_stop = proto.compute_project_decision(
+        tmp_path, inputs_file=feed_file, allow_any_branch=True
+    )
+    assert dec_stop["project_action"] == "STOP_REVOKED"
+
+
+# contract: F2-C1
+def test_t201_execute_writeback_real_sink_retry_idempotency_and_stop_revoked(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """F2-C1 mechanism test: execute-writeback writes real sink records, retries on failure via RETRY_WRITEBACK, skips idempotently on repeat, and blocks under STOP_REVOKED."""
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "completed",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 12,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml="goal_id: G1\ntasks:\n  - id: T000\n    status: DONE\n",
+    )
+    cfg_path = tmp_path / ".agents/config.json"
+    bad_sink_dir = tmp_path / "unreachable_sink_dir"
+    bad_sink_dir.mkdir()
+    good_sink = tmp_path / "out/writebacks.jsonl"
+    cfg_data = {
+        "project_policy": {
+            "mode": "bounded_continuous",
+            "authorization_ref": "auth-wb",
+            "input_sources": {
+                "writeback_sink": str(good_sink),
+            },
+        }
+    }
+    cfg_path.write_text(json.dumps(cfg_data), encoding="utf-8")
+
+    # 1. Register pending writeback
+    assert (
+        proto.cmd_record_writeback(
+            tmp_path,
+            wb_id="wb-42",
+            source_id="issue:host/app#42",
+            source_ref="https://github.com/host/app/issues/42",
+            goal_id="G1",
+            candidate="deadbeef1234",
+            delivery_state="released",
+            status="pending",
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    # 2. Failure against unreachable sink (directory path) -> exit 1, status=failed, attempts=1, project-decide -> RETRY_WRITEBACK
+    rc_fail = proto.main(
+        [
+            "--repo-root",
+            str(tmp_path),
+            "execute-writeback",
+            "--id",
+            "wb-42",
+            "--body",
+            "Fixed in G1 (deadbeef1234)",
+            "--sink",
+            str(bad_sink_dir),
+            "--json",
+        ]
+    )
+    assert rc_fail == 1
+    fail_out = json.loads(capsys.readouterr().out)
+    assert fail_out["status"] == "failed"
+    assert fail_out["attempts"] == 1
+    assert fail_out["last_error"]
+
+    dec_retry = proto.compute_project_decision(tmp_path, allow_any_branch=True)
+    assert dec_retry["project_action"] == "RETRY_WRITEBACK"
+    assert "wb-42" in dec_retry["pending_writebacks"]
+
+    # 3. Retry against configured real JSONL sink -> exit 0, status=completed, attempts=2, real record persisted
+    rc_ok = proto.main(
+        [
+            "--repo-root",
+            str(tmp_path),
+            "execute-writeback",
+            "--id",
+            "wb-42",
+            "--body",
+            "Fixed in G1 (deadbeef1234)",
+            "--json",
+        ]
+    )
+    assert rc_ok == 0
+    ok_out = json.loads(capsys.readouterr().out)
+    assert ok_out["status"] == "completed"
+    assert ok_out["skipped_already_completed"] is False
+    assert ok_out["attempts"] == 2
+    assert ok_out["last_error"] == ""
+
+    sink_lines = [
+        json.loads(line)
+        for line in good_sink.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert len(sink_lines) == 1
+    assert sink_lines[0]["wb_id"] == "wb-42"
+    assert sink_lines[0]["source_id"] == "issue:host/app#42"
+    assert sink_lines[0]["delivery_state"] == "released"
+    assert sink_lines[0]["body"] == "Fixed in G1 (deadbeef1234)"
+    assert sink_lines[0]["written_at"]
+
+    # 4. Idempotent repeat call -> exit 0, skipped_already_completed=True, NO duplicate sink entry
+    rc_dup = proto.main(
+        [
+            "--repo-root",
+            str(tmp_path),
+            "execute-writeback",
+            "--id",
+            "wb-42",
+            "--body",
+            "Duplicate attempt",
+            "--json",
+        ]
+    )
+    assert rc_dup == 0
+    dup_out = json.loads(capsys.readouterr().out)
+    assert dup_out["skipped_already_completed"] is True
+    assert dup_out["attempts"] == 2
+    assert len(good_sink.read_text(encoding="utf-8").splitlines()) == 1
+
+    # 5. Atomic register+execute against JSON list sink works cleanly
+    json_sink = tmp_path / "out/writebacks.json"
+    rc_atomic = proto.main(
+        [
+            "--repo-root",
+            str(tmp_path),
+            "execute-writeback",
+            "--id",
+            "wb-99",
+            "--source-id",
+            "pr:host/app#99",
+            "--source-ref",
+            "https://github.com/host/app/pull/99",
+            "--goal-id",
+            "G1",
+            "--candidate",
+            "deadbeef1234",
+            "--delivery-state",
+            "merged",
+            "--body",
+            "Merged fix for PR #99",
+            "--sink",
+            str(json_sink),
+            "--json",
+        ]
+    )
+    assert rc_atomic == 0
+    capsys.readouterr()
+    json_entries = json.loads(json_sink.read_text(encoding="utf-8"))
+    assert len(json_entries) == 1
+    assert json_entries[0]["wb_id"] == "wb-99"
+
+    # 6. STOP_REVOKED (authorization_revoked=True) blocks execute-writeback immediately without writing to sink
+    cfg_data["project_policy"]["authorization_revoked"] = True
+    cfg_path.write_text(json.dumps(cfg_data), encoding="utf-8")
+    rc_revoked = proto.main(
+        [
+            "--repo-root",
+            str(tmp_path),
+            "execute-writeback",
+            "--id",
+            "wb-100",
+            "--source-id",
+            "issue:host/app#100",
+            "--goal-id",
+            "G1",
+            "--candidate",
+            "deadbeef1234",
+            "--delivery-state",
+            "released",
+            "--body",
+            "Should be blocked",
+            "--sink",
+            str(json_sink),
+            "--json",
+        ]
+    )
+    assert rc_revoked == 1
+    rev_out = json.loads(capsys.readouterr().out)
+    assert "STOP_REVOKED" in rev_out["error"]
+    assert len(json.loads(json_sink.read_text(encoding="utf-8"))) == 1
