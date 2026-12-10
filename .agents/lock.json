@@ -1,9 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": null,
-  "task_id": null,
-  "fencing_token": 0,
-  "acquired_at": null,
-  "expire_at": null
+  "status": "releasing",
+  "owner": "forge-coord-e25-ready_to_release-release",
+  "task_id": "",
+  "fencing_token": 25,
+  "acquired_at": "2026-12-10T05:02:57Z",
+  "heartbeat_at": "",
+  "expire_at": "2026-12-10T05:47:57Z",
+  "base_sha": "3a4296414f29d4357dce74bc03402556625847e8"
 }

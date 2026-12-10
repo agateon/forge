@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -681,7 +682,7 @@ tasks:
     subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "g1 done"], cwd=tmp_path, check=True)
 
-    # 1. Legitimate cross-Goal release (G1 all DONE -> G2 new tasks with 0 counters) MUST pass.
+    # 1. Direct cross-Goal replacement (G1 all DONE -> G2 without archival) MUST be BLOCKED (v0.3.0 F1-C5/F3-C5).
     g2_yaml = """goal_id: G2
 tasks:
   - id: T101
@@ -693,7 +694,8 @@ tasks:
     (tmp_path / ".agents/current/TASKS.yaml").write_text(g2_yaml, encoding="utf-8")
     (tmp_path / "src").mkdir(exist_ok=True)
     (tmp_path / "src/feature.py").write_text("ok = True\n", encoding="utf-8")
-    assert proto.verify_diff(tmp_path, base_ref="HEAD") == []
+    errs_direct = proto.verify_diff(tmp_path, base_ref="HEAD")
+    assert any("direct Goal replacement" in e and "archive" in e for e in errs_direct), errs_direct
 
     # 2. Same-Goal: completed DONE task with high counters does NOT trigger Rule 2 on newly added task.
     g1_plus = g1_done_yaml + """  - id: T004
@@ -1351,7 +1353,10 @@ tasks:
     assert proto.cmd_archive(tmp_path, force_incomplete=True, reason="") == 1
     assert proto.cmd_archive(tmp_path, force_incomplete=True, reason="superseded") == 1  # G1 already exists
     assert proto.cmd_archive(tmp_path, archive_name="G1-aborted", force_incomplete=True, reason="superseded") == 0
-    assert "superseded" in (tmp_path / ".agents/archive/G1-aborted/PROGRESS.jsonl").read_text(encoding="utf-8")
+    meta = json.loads((tmp_path / ".agents/archive/G1-aborted/ARCHIVE_META.json").read_text(encoding="utf-8"))
+    assert meta["disposition"] == "aborted_incomplete"
+    assert meta["reason"] == "superseded"
+    assert meta["unfulfilled_tasks"] == ["T010", "T999"]
 
 
 def test_proto_init_goal_lifecycle_disjoint_scopes_and_no_overwrite(tmp_path: Path) -> None:
@@ -1934,8 +1939,16 @@ tasks:
     subprocess.run(["git", "commit", "-qm", "seed release-gated G1 without formal delivery"], cwd=tmp_path, check=True)
     unreleased_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp_path, text=True).strip()
 
-    # 1. Archiving release-gated Goal before lock=completed / RELEASE.json MUST fail verify_diff
-    assert proto.cmd_archive(tmp_path, force_incomplete=True, reason="bypass attempt") == 0
+    # 1. Archiving release-gated Goal via force-incomplete records explicit abort metadata (passes as audited abort),
+    #    while removing/forging ARCHIVE_META.json to pretend normal delivery MUST fail verify_diff.
+    assert proto.cmd_archive(tmp_path, force_incomplete=True, reason="authorized abort") == 0
+    assert proto.verify_diff(tmp_path, base_ref=unreleased_sha) == []
+    meta_p = tmp_path / ".agents/archive/G1/ARCHIVE_META.json"
+    meta_obj = json.loads(meta_p.read_text(encoding="utf-8"))
+    assert meta_obj["disposition"] == "aborted_incomplete"
+    assert meta_obj["unfulfilled_release"] is True
+    # Removing ARCHIVE_META.json (attempting to masquerade as normal completed delivery) MUST fail verify_diff
+    meta_p.unlink()
     errs_unreleased = proto.verify_diff(tmp_path, base_ref=unreleased_sha)
     assert any("completed" in e and "RELEASE.json" in e for e in errs_unreleased), errs_unreleased
 
@@ -1992,3 +2005,250 @@ tasks:
     errs_token = proto.verify_diff(tmp_path, base_ref=completed_sha)
     assert any("fencing_token" in e for e in errs_token), errs_token
     lock_file.write_text(orig_lock, encoding="utf-8")
+
+
+def test_t101_ready_to_release_and_recover_release_dispatch_and_baseline_scope(tmp_path: Path) -> None:
+    """Contract test [F1-C3][F3-C3][F1-C5][F3-C5]: release/recovery dispatch avoids CLAIM-only lock and baseline write_scope honors explicit ACCEPTANCE.json."""
+    import hashlib
+
+    _init_git_repo(tmp_path)
+    (tmp_path / "app.py").write_text("print('ok')\n", encoding="utf-8")
+    tasks_done = """goal_id: G1
+tasks:
+  - id: T001
+    status: DONE
+    depends_on: []
+    write_scope: [.agents/current/GOAL.md, .agents/current/TASKS.yaml, .agents/current/ACCEPTANCE.json]
+  - id: T999
+    status: DONE
+    depends_on: [T001]
+"""
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "unlocked",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 4,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml=tasks_done,
+        goal_md="# Goal G1\n- G1-C1 app works\n",
+    )
+    current = tmp_path / ".agents/current"
+    baseline = {
+        "schema_version": 1,
+        "goal_id": "G1",
+        "obligations": {
+            "G1-C1": {"criterion": "app works", "applicability": "REQUIRED", "environment": "TARGET"}
+        },
+    }
+    (current / "ACCEPTANCE.json").write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "candidate"], cwd=tmp_path, check=True)
+    cand_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp_path, text=True).strip()
+
+    ev = current / "evidence/check.txt"
+    ev.parent.mkdir(parents=True, exist_ok=True)
+    ev.write_text("ok\n", encoding="utf-8")
+    receipt = {
+        "schema_version": 1,
+        "goal_id": "G1",
+        "candidate": cand_sha,
+        "results": {
+            "G1-C1": {
+                "execution": "OBSERVED",
+                "verdict": "PASS",
+                "environment": "TARGET",
+                "entrypoint": "python3 app.py",
+                "observation": "ok",
+                "verifier": "reviewer",
+                "artifact": ".agents/current/evidence/check.txt",
+                "sha256": hashlib.sha256(ev.read_bytes()).hexdigest(),
+            }
+        },
+    }
+    (current / "RELEASE.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "ready to release"], cwd=tmp_path, check=True)
+
+    # 1. READY_TO_RELEASE dispatch plan must NOT instruct CLAIM-only `proto.py lock --owner`
+    plan_rel = proto.build_dispatch_plan(tmp_path, owner="coord", capabilities=set(), harness="codex", allow_any_branch=True)
+    assert plan_rel["action"] == "DISPATCH"
+    assert plan_rel["decision"] == "READY_TO_RELEASE"
+    assert "check --require-release" in plan_rel["worker_prompt"]
+    assert "do NOT run CLAIM-only `proto.py lock`" in plan_rel["worker_prompt"]
+    assert plan_rel["child_process_cmd"]
+
+    # 2. RECOVER_RELEASE dispatch plan (expired releasing lock) also avoids CLAIM-only lock
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({
+            "schema_version": 2,
+            "status": "releasing",
+            "owner": "old-node",
+            "task_id": "",
+            "fencing_token": 5,
+            "acquired_at": "2020-01-01T00:00:00Z",
+            "heartbeat_at": "2020-01-01T00:00:00Z",
+            "expire_at": "2020-01-01T00:45:00Z",
+        }),
+        encoding="utf-8",
+    )
+    plan_rec = proto.build_dispatch_plan(tmp_path, owner="coord", capabilities=set(), harness="codex", allow_any_branch=True)
+    assert plan_rec["action"] == "DISPATCH"
+    assert plan_rec["decision"] == "RECOVER_RELEASE"
+    assert "do NOT run CLAIM-only `proto.py lock`" in plan_rec["worker_prompt"]
+
+    # 3. _path_in_scope allows exact baseline files listed in write_scope while still blocking protected controller scripts
+    protected = [".agents/current/GOAL.md", ".agents/current/ACCEPTANCE.json", ".agents/scripts/**"]
+    assert proto._path_in_scope(
+        ".agents/current/ACCEPTANCE.json",
+        [".agents/current/GOAL.md", ".agents/current/ACCEPTANCE.json"],
+        ".agents/current/",
+        protected,
+    )
+    assert not proto._path_in_scope(
+        ".agents/scripts/proto.py",
+        [".agents/scripts/proto.py", ".agents/**"],
+        ".agents/current/",
+        protected,
+    )
+
+
+# contract: F1-C1
+# contract: F1-C2
+# contract: F1-C3
+# contract: F1-C4
+# contract: F3-C1
+# contract: F3-C2
+# contract: F3-C3
+# contract: F3-C4
+def test_t103_runtime_docs_codify_cognition_impact_and_continuous_contract() -> None:
+    """Contract test: runtime docs & skills codify cognitive recovery, 4-axis impact checks, exact project-decide actions, and feedback/writeback contracts while staying 100% project-agnostic."""
+    protocol_text = (REPO_ROOT / "runtime/PROTOCOL.md").read_text(encoding="utf-8")
+    skill_text = (REPO_ROOT / "runtime/skills/autodev-protocol/SKILL.md").read_text(encoding="utf-8")
+    release_text = (REPO_ROOT / "runtime/RELEASE-ACCEPTANCE.md").read_text(encoding="utf-8")
+    templates_text = (REPO_ROOT / "runtime/TEMPLATES.md").read_text(encoding="utf-8")
+    adapter_texts = {
+        rel: (REPO_ROOT / rel).read_text(encoding="utf-8")
+        for rel in (
+            "runtime/adapters/gemini-task-sandbox.md",
+            "runtime/adapters/dsh.md",
+            "runtime/adapters/local-cli.md",
+        )
+    }
+
+    # 1. runtime/PROTOCOL.md: project-level contract + §5B holistic cognition & 4-axis impact
+    for token in (
+        "project_policy",
+        ".agents/project-state.json",
+        "project-decide",
+        "triage-input",
+        "record-writeback",
+        "explicit_stop",
+        "authorization_revoked",
+        "ARCHIVE_META.json",
+        "--force-incomplete",
+        "HANDOFF.md",
+        "不具权威性",
+        "局部",
+        "纵向",
+        "横向",
+        "全局",
+    ):
+        assert token in protocol_text, f"Missing {token!r} in runtime/PROTOCOL.md"
+
+    # 2. runtime/skills/autodev-protocol/SKILL.md: step-0 cognitive recovery, project-decide, 4-axis check
+    for token in (
+        "project-decide",
+        "STOP_REVOKED",
+        "HANDOFF.md",
+        "non-authoritative",
+        "READY_TO_RELEASE",
+        "RECOVER_RELEASE",
+        "local",
+        "vertical",
+        "horizontal",
+        "global",
+    ):
+        assert token in skill_text, f"Missing {token!r} in runtime/skills/autodev-protocol/SKILL.md"
+
+    # 3. runtime/RELEASE-ACCEPTANCE.md: external feedback, idempotent writeback, dedicated release/recovery flow
+    for token in (
+        "READY_TO_RELEASE",
+        "RECOVER_RELEASE",
+        "triage-input",
+        "record-writeback",
+        "merged",
+        "released",
+        "deployed",
+    ):
+        assert token in release_text, f"Missing {token!r} in runtime/RELEASE-ACCEPTANCE.md"
+
+    # 4. runtime/TEMPLATES.md & adapters: bounded_continuous wake + revocation precedence
+    for token in (
+        "bounded_continuous",
+        "project_policy",
+        "explicit_stop",
+        "authorization_revoked",
+        "project-decide",
+    ):
+        assert token in templates_text, f"Missing {token!r} in runtime/TEMPLATES.md"
+
+    for rel, text in adapter_texts.items():
+        for token in ("project-decide", "explicit_stop", "authorization_revoked"):
+            assert token in text, f"Missing {token!r} in {rel}"
+
+    # 5. Zero project-specific leaks across all updated runtime docs
+    forbidden_tokens = [
+        "agateon",
+        "Agateon",
+        "PRODUCT-BASELINE",
+        "9 个一等概念",
+        "DeterministicScriptHarness",
+    ]
+    all_docs = {
+        "runtime/PROTOCOL.md": protocol_text,
+        "runtime/skills/autodev-protocol/SKILL.md": skill_text,
+        "runtime/RELEASE-ACCEPTANCE.md": release_text,
+        "runtime/TEMPLATES.md": templates_text,
+        **adapter_texts,
+    }
+    for rel, text in all_docs.items():
+        for token in forbidden_tokens:
+            assert token not in text, f"Forbidden project token {token!r} leaked into {rel}"
+
+    # 6. Exact project-decide project_action alignment with runtime/scripts/proto.py
+    real_actions = (
+        "WRONG_BRANCH",
+        "STOP_REVOKED",
+        "WAIT_ACTIVE_LEASE",
+        "RELEASE_OR_RECOVER",
+        "EXECUTE_SLICE",
+        "BLOCKED_GOAL",
+        "RETRY_WRITEBACK",
+        "ROLLOVER_ARCHIVE_AND_TRIAGE",
+        "TRIAGE_AND_INIT_GOAL",
+        "WAIT_FOR_WORK",
+        "STOP_GOAL_COMPLETED",
+    )
+    bogus_action_patterns = (
+        r"\bSTOP_SINGLE_GOAL\b",
+        r"\bACTIVE_LEASE\b",
+        r"\bROLLOVER_OR_TRIAGE\b",
+        r"\bTRIAGE_OR_WAIT\b",
+        r"\bACTIVE_GOAL_WORK\b",
+    )
+    for rel in (
+        "runtime/PROTOCOL.md",
+        "runtime/TEMPLATES.md",
+        "runtime/skills/autodev-protocol/SKILL.md",
+    ):
+        doc_text = all_docs[rel]
+        for action in real_actions:
+            assert action in doc_text, f"Missing exact project_action {action!r} in {rel}"
+        for pat in bogus_action_patterns:
+            assert re.search(pat, doc_text) is None, f"Stale/non-existent project_action {pat!r} found in {rel}"

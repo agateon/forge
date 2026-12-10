@@ -1,0 +1,31 @@
+# Target-Environment Isolated-Host Product Acceptance Log
+timestamp_utc: 2026-12-10T04:52:50Z
+verifier: forge-coord-e23-implement-T999
+candidate: 078113d6e4223f1aace224423bd265b52252d9ff
+command: pytest -vv tests/unit/test_v03_product_acceptance.py --basetemp=/working_dir/c_93bc16fa9b44adf0/.pytest_tmp_t999_e23
+exit_code: 0
+
+============================= test session starts ==============================
+platform linux -- Python 3.11.2, pytest-9.2.0, pluggy-1.7.0 -- /usr/bin/python3
+cachedir: .pytest_cache
+rootdir: /working_dir/c_93bc16fa9b44adf0/forge
+plugins: xdist-3.8.0, anyio-4.14.2
+collecting ... collected 6 items
+
+tests/unit/test_v03_product_acceptance.py::test_e2e_two_goal_continuous_rollover_and_idle_wait PASSED [ 16%]
+tests/unit/test_v03_product_acceptance.py::test_e2e_bounded_autonomy_revocation_precedence_and_policy_tamper_protection PASSED [ 33%]
+tests/unit/test_v03_product_acceptance.py::test_e2e_multi_source_feedback_triage_dedup_reopen_and_writeback_retry PASSED [ 50%]
+tests/unit/test_v03_product_acceptance.py::test_e2e_independent_review_defect_blocking_rework_and_verified_release PASSED [ 66%]
+tests/unit/test_v03_product_acceptance.py::test_e2e_holistic_cognition_recovery_and_context_switch_intent_retention PASSED [ 83%]
+tests/unit/test_v03_product_acceptance.py::test_e2e_clean_host_install_v022_upgrade_and_staged_failure_rollback PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14
+  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+========================= 6 passed, 1 warning in 7.63s =========================

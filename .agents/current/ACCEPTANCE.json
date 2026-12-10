@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "goal_id": "F1",
+  "obligations": {
+    "F1-C1": {
+      "criterion": "In an isolated host installed from candidate runtime/, context switching and distracting external inputs cannot silently hijack original Goal obligations; minimal cognitive recovery and non-authoritative HANDOFF rules are codified and verified.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F1-C2": {
+      "criterion": "Risk-adapted professional engineering activities and local/vertical/horizontal/global impact verification are codified in runtime/ docs/skills and observed on real multi-file candidate changes without relying on checkbox completion.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F1-C3": {
+      "criterion": "Candidate/environment/obligation traceability, direct-skip cross-Goal closure, unified force-incomplete archival audit, external review feedback ingestion/remediation blocking release, and idempotent writeback retry are verified with real evidence.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F1-C4": {
+      "criterion": "Multi-source input triage (design/roadmap + Issue/PR feedback) verifies, deduplicates, prioritizes, and re-evaluates new revisions under explicit authorization without 1-to-1 ticket-to-Goal spam.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F1-C5": {
+      "criterion": "Under one bounded continuous authorization in an isolated host, candidate completes two-Goal continuous rollover (G1 -> delivery -> archive -> G2), handles READY_TO_RELEASE/RECOVER_RELEASE cleanly, waits without busy-polling when idle, and enforces explicit stop/revocation precedence over completed/halted wake.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F1-C6": {
+      "criterion": "Minimal host install from runtime/ via templates/install.sh stages and atomically upgrades/rolls back, writes .agents/forge-install.json without leaking Forge private state, preserves v0.2.2 host history on upgrade, and stable v0.2.2 controller blocks root .agents/ & CI tampering during candidate turns.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F3-C1": {
+      "refines": "F1-C1",
+      "criterion": "Project-level holistic cognition and intent retention across sessions, Tasks, and Goals are verified in an isolated host installed from candidate runtime/: new untrusted inputs cannot silently hijack original obligations.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F3-C2": {
+      "refines": "F1-C2",
+      "criterion": "Risk-adapted professional engineering activities and local/vertical/horizontal/global impact verification across design, implementation, review, and release are codified in runtime/ docs/skills and observed on real candidate changes.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F3-C3": {
+      "refines": "F1-C3",
+      "criterion": "Traceable quality convergence and trustworthy delivery—candidate/environment/obligation traceability, automatic defect remediation, direct external review feedback ingestion, and no unknown/proxy PASS—are verified with real evidence.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F3-C4": {
+      "refines": "F1-C4",
+      "criterion": "Multi-source input triage and authorized Goal formation—understanding, verifying, deduplicating, aggregating, and prioritizing design/roadmap and Issue/feedback inputs without 1-to-1 ticket spam—are verified in an isolated host.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F3-C5": {
+      "refines": "F1-C5",
+      "criterion": "Cross-Goal continuation and operational control under one bounded authorization—distinguishing waiting-for-work, capability-blocked, goal-achieved, and explicit stop/revocation with safe wake, revocation precedence, idempotent rollover, and intact history—are verified in an isolated host.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F3-C6": {
+      "refines": "F1-C6",
+      "criterion": "Reusable, versioned, self-hostable foundation—minimal host installation, stable controller managing candidate development, staged upgrade/rollback, and controlled promotion—is verified in isolated host install and v0.2.2 upgrade tests.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    }
+  }
+}

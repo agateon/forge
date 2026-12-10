@@ -159,5 +159,13 @@
       "remove": ".agents/CONNECTOR-ADAPTER.md",
       "replaced_by": ".agents/adapters/connector-3d.md"
     }
+  ],
+  "preserved_host_paths": [
+    ".agents/config.json",
+    ".agents/PLAYBOOK.md",
+    ".agents/lock.json",
+    ".agents/project-state.json",
+    ".agents/current/",
+    ".agents/archive/"
   ]
 }

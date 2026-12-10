@@ -801,11 +801,24 @@ def test_pinned_install_pipe_env_and_ref_flag_fetch_exact_version(tmp_path: Path
     )
     mock_curl.chmod(0o755)
 
+    # Create a hermetic local bare git repo with tag v0.1.1 so remote SHA resolution is deterministic offline
+    remote_src = tmp_path / "remote-src"
+    remote_src.mkdir()
+    subprocess.run(["git", "init", "-b", "main", str(remote_src)], check=True, capture_output=True)
+    _git(remote_src, "config", "user.name", "release")
+    _git(remote_src, "config", "user.email", "release@example.com")
+    (remote_src / "VERSION").write_text("0.1.1\n", encoding="utf-8")
+    _git(remote_src, "add", "VERSION")
+    _git(remote_src, "commit", "-m", "v0.1.1")
+    _git(remote_src, "tag", "-a", "v0.1.1", "-m", "release v0.1.1")
+    expected_sha = _git(remote_src, "rev-parse", "HEAD").stdout.strip()
+
     install_src = REPO_ROOT / "templates" / "install.sh"
     env = {k: v for k, v in os.environ.items() if k != "BASH_ENV"}
     env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+    env["FORGE_GIT_URL"] = str(remote_src)
 
-    # 1. Pipe-right FORGE_REF=v0.1.1 bash -s -- ...
+    # 1. Pipe-right FORGE_REF=v0.1.1 bash -s -- ... resolves tag to immutable 40-char SHA
     t1 = tmp_path / "repo-pipe-env"
     t1.mkdir()
     r1 = subprocess.run(
@@ -817,10 +830,13 @@ def test_pinned_install_pipe_env_and_ref_flag_fetch_exact_version(tmp_path: Path
     assert r1.returncode == 0, r1.stderr + r1.stdout
     urls1 = log_file.read_text(encoding="utf-8").splitlines()
     assert urls1, "Expected mock curl to be invoked"
-    assert all("/agateon/forge/v0.1.1/" in u for u in urls1), f"Leaked non-v0.1.1 URLs: {urls1}"
+    assert all(f"/agateon/forge/{expected_sha}/" in u for u in urls1), f"Expected immutable SHA {expected_sha} in all URLs: {urls1}"
     assert (t1 / ".agents/scripts/proto.py").read_bytes() == (REPO_ROOT / "runtime/scripts/proto.py").read_bytes()
+    ident1 = json.loads((t1 / ".agents/forge-install.json").read_text(encoding="utf-8"))
+    assert ident1["commit_sha"] == expected_sha
+    assert ident1["source_ref"] == "v0.1.1"
 
-    # 2. Explicit --ref v0.1.1 flag
+    # 2. Explicit --ref v0.1.1 flag resolves tag to immutable 40-char SHA
     log_file.write_text("", encoding="utf-8")
     t2 = tmp_path / "repo-ref-flag"
     t2.mkdir()
@@ -833,7 +849,34 @@ def test_pinned_install_pipe_env_and_ref_flag_fetch_exact_version(tmp_path: Path
     assert r2.returncode == 0, r2.stderr + r2.stdout
     urls2 = log_file.read_text(encoding="utf-8").splitlines()
     assert urls2, "Expected mock curl to be invoked"
-    assert all("/agateon/forge/v0.1.1/" in u for u in urls2), f"Leaked non-v0.1.1 URLs: {urls2}"
+    assert all(f"/agateon/forge/{expected_sha}/" in u for u in urls2), f"Expected immutable SHA {expected_sha} in all URLs: {urls2}"
+
+    # 3. Unreachable git remote falls back to literal ref unless --require-sha is set
+    log_file.write_text("", encoding="utf-8")
+    env_no_git = {**env, "FORGE_GIT_URL": str(tmp_path / "nonexistent-remote.git")}
+    t3 = tmp_path / "repo-ref-fallback"
+    t3.mkdir()
+    r3_req = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c", f"cat '{install_src}' | bash --noprofile --norc -s -- '{t3}' --ref v0.1.1 --require-sha"],
+        env=env_no_git,
+        capture_output=True,
+        text=True,
+    )
+    assert r3_req.returncode != 0
+    assert "--require-sha" in r3_req.stderr
+
+    r3_ok = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c", f"cat '{install_src}' | bash --noprofile --norc -s -- '{t3}' --ref v0.1.1"],
+        env=env_no_git,
+        capture_output=True,
+        text=True,
+    )
+    assert r3_ok.returncode == 0, r3_ok.stderr
+    urls3 = log_file.read_text(encoding="utf-8").splitlines()
+    assert all("/agateon/forge/v0.1.1/" in u for u in urls3), f"Expected fallback ref URLs: {urls3}"
+    ident3 = json.loads((t3 / ".agents/forge-install.json").read_text(encoding="utf-8"))
+    assert ident3["commit_sha"] is None
+    assert ident3["source_ref"] == "v0.1.1"
 
 
 def test_dispatch_stale_rejection_failure_propagation_and_real_implement_review_loop(tmp_path: Path) -> None:
@@ -1165,3 +1208,232 @@ def test_connector_3d_dispatch_isolation_and_legacy_upgrade_migration(tmp_path: 
     )
     assert fl_bad.returncode == 2
     assert "connector-3d" in fl_bad.stderr
+# contract: F1-C6
+# contract: F3-C6
+def test_install_sh_host_asset_boundary_identity_and_local_ref_guard(tmp_path: Path) -> None:
+    """Fresh install enforces host asset boundary, writes accurate .agents/forge-install.json, and blocks local ref spoofing."""
+    import hashlib
+    import shutil
+
+    target = tmp_path / "clean-host"
+    target.mkdir()
+    subprocess.run(["git", "init", "-b", "main", str(target)], check=True, capture_output=True)
+
+    res = subprocess.run(
+        ["sh", str(REPO_ROOT / "templates/install.sh"), str(target), "--source-dir", str(REPO_ROOT), "--require-sha"],
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stderr + res.stdout
+
+    # 1. Verify .agents/forge-install.json identity & exact SHA-256 digests
+    ident_path = target / ".agents/forge-install.json"
+    assert ident_path.is_file()
+    ident = json.loads(ident_path.read_text(encoding="utf-8"))
+    head_sha = _git(REPO_ROOT, "rev-parse", "HEAD").stdout.strip().lower()
+    expected_version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    manifest = json.loads((REPO_ROOT / "runtime/manifest.json").read_text(encoding="utf-8"))
+
+    assert ident["schema_version"] == 1
+    assert ident["version"] == expected_version
+    assert ident["commit_sha"] == head_sha
+    assert ident["source_origin"] == f"local:{REPO_ROOT.resolve()}"
+    assert ident["installed_at"].endswith("Z")
+    assert ident["manifest_sha256"] == hashlib.sha256((REPO_ROOT / "runtime/manifest.json").read_bytes()).hexdigest()
+
+    expected_dsts = {item["dst"] for item in manifest["runtime_assets"]}
+    assert set(ident["assets"].keys()) == expected_dsts
+    for rel, digest in ident["assets"].items():
+        installed_file = target / rel
+        assert installed_file.is_file(), f"Missing installed runtime asset: {rel}"
+        assert hashlib.sha256(installed_file.read_bytes()).hexdigest() == digest
+
+    # 2. Strict host asset boundary: zero Forge internal docs/research/tests/controller/state leaked
+    for forbidden in (
+        "docs/research",
+        "tests",
+        "scripts/bump_version.py",
+        "CHANGELOG.md",
+        "VERSION",
+        ".agents/controller-version.json",
+        ".agents/current/ACCEPTANCE.json",
+    ):
+        assert not (target / forbidden).exists(), f"Forge internal asset leaked into host: {forbidden}"
+    assert "Forge v0.3.0" not in (target / ".agents/current/GOAL.md").read_text(encoding="utf-8")
+    assert not list(target.glob(".forge-install-stage-*"))
+
+    # 3. Anti-spoofing: local checkout with mismatched --ref MUST fail without touching target
+    target_mismatch = tmp_path / "mismatch-host"
+    target_mismatch.mkdir()
+    parent_sha = _git(REPO_ROOT, "rev-parse", "HEAD~1").stdout.strip()
+    bad_ref = subprocess.run(
+        ["sh", str(REPO_ROOT / "templates/install.sh"), str(target_mismatch), "--source-dir", str(REPO_ROOT), "--ref", parent_sha],
+        capture_output=True,
+        text=True,
+    )
+    assert bad_ref.returncode != 0
+    assert "does not match requested --ref" in bad_ref.stderr
+    assert not (target_mismatch / ".agents").exists()
+
+    # 4. Offline non-git local copy records local-unversioned cleanly and enforces --require-sha
+    offline_src = tmp_path / "offline-forge"
+    shutil.copytree(REPO_ROOT / "runtime", offline_src / "runtime")
+    shutil.copytree(REPO_ROOT / "templates", offline_src / "templates")
+    shutil.copy2(REPO_ROOT / "VERSION", offline_src / "VERSION")
+
+    t_offline = tmp_path / "offline-host"
+    t_offline.mkdir()
+    req_fail = subprocess.run(
+        ["sh", str(offline_src / "templates/install.sh"), str(t_offline), "--require-sha"],
+        capture_output=True,
+        text=True,
+    )
+    assert req_fail.returncode != 0
+    assert "--require-sha" in req_fail.stderr
+
+    ok_offline = subprocess.run(
+        ["sh", str(offline_src / "templates/install.sh"), str(t_offline)],
+        capture_output=True,
+        text=True,
+    )
+    assert ok_offline.returncode == 0, ok_offline.stderr
+    off_ident = json.loads((t_offline / ".agents/forge-install.json").read_text(encoding="utf-8"))
+    assert off_ident["commit_sha"] is None
+    assert off_ident["source_ref"] == "local-unversioned"
+    assert off_ident["version"] == expected_version
+
+
+# contract: F1-C6
+# contract: F3-C6
+def test_install_sh_v022_to_v030_upgrade_preserves_all_host_state(tmp_path: Path) -> None:
+    """Upgrading a v0.2.2 host to v0.3.0 refreshes runtime assets while preserving Goal, archive, config, project-state, and lock."""
+    host = tmp_path / "v022-host"
+    host.mkdir()
+    subprocess.run(["git", "init", "-b", "main", str(host)], check=True, capture_output=True)
+    _git(host, "config", "user.name", "hostdev")
+    _git(host, "config", "user.email", "hostdev@example.com")
+
+    # Seed realistic v0.2.2 host layout & private state
+    (host / ".agents/scripts").mkdir(parents=True)
+    (host / ".agents/current").mkdir(parents=True)
+    (host / ".agents/archive/G0").mkdir(parents=True)
+
+    (host / ".agents/PROTOCOL.md").write_text("# Old v0.2.2 Protocol\n", encoding="utf-8")
+    (host / ".agents/scripts/proto.py").write_text("#!/usr/bin/env python3\nprint('old v0.2.2')\n", encoding="utf-8")
+    (host / ".agents/CONNECTOR-ADAPTER.md").write_text("# Legacy Connector\n", encoding="utf-8")
+
+    host_files = {
+        ".agents/config.json": json.dumps(
+            {
+                "schema_version": 1,
+                "project_name": "HostV022",
+                "default_branch": "main",
+                "integration_branch": "dev/forge",
+                "project_policy": {
+                    "authorization_mode": "bounded_continuous",
+                    "authorization_ref": "AUTH-2026-01",
+                    "allowed_sources": ["roadmap", "issues"],
+                },
+            },
+            indent=2,
+        ) + "\n",
+        ".agents/PLAYBOOK.md": "# HostV022 Playbook\n- Never break API v1\n",
+        ".agents/lock.json": json.dumps(
+            {"schema_version": 2, "status": "unlocked", "owner": "", "task_id": "", "fencing_token": 42, "expire_at": ""},
+            indent=2,
+        ) + "\n",
+        ".agents/project-state.json": json.dumps(
+            {"schema_version": 1, "authorization_ref": "AUTH-2026-01", "last_completed_goal": "G0", "triaged_sources": {}, "pending_writebacks": []},
+            indent=2,
+        ) + "\n",
+        ".agents/current/GOAL.md": "# Goal G1\n- **G1-C1**: Preserve host goal\n",
+        ".agents/current/TASKS.yaml": "goal_id: G1\ntasks:\n  - id: T010\n    status: TODO\n    depends_on: []\n",
+        ".agents/current/DECISIONS.md": "# Decisions\n- D1: Keep SQLite\n",
+        ".agents/current/HANDOFF.md": "# Handoff\n- In progress\n",
+        ".agents/current/PROGRESS.jsonl": '{"ts":"2026-12-01T00:00:00Z","task_id":"T000","action":"bootstrap"}\n',
+        ".agents/archive/G0/GOAL.md": "# Archived Goal G0\nCompleted in v0.2.2.\n",
+    }
+    for rel, content in host_files.items():
+        (host / rel).write_text(content, encoding="utf-8")
+
+    up = subprocess.run(
+        ["sh", str(REPO_ROOT / "templates/install.sh"), str(host)],
+        capture_output=True,
+        text=True,
+    )
+    assert up.returncode == 0, up.stderr + up.stdout
+
+    # Runtime assets upgraded to candidate v0.3.0
+    assert (host / ".agents/scripts/proto.py").read_bytes() == (REPO_ROOT / "runtime/scripts/proto.py").read_bytes()
+    assert "project-decide" in (host / ".agents/PROTOCOL.md").read_text(encoding="utf-8")
+    assert not (host / ".agents/CONNECTOR-ADAPTER.md").exists()
+    assert (host / ".agents/adapters/connector-3d.md").is_file()
+    assert (host / ".agents/forge-install.json").is_file()
+
+    # Every host-owned file preserved byte-for-byte
+    for rel, expected in host_files.items():
+        assert (host / rel).read_text(encoding="utf-8") == expected, f"Host state mutated on upgrade: {rel}"
+    assert not list(host.glob(".forge-install-stage-*"))
+
+
+# contract: F1-C6
+# contract: F3-C6
+def test_install_sh_staged_validation_failure_and_mid_swap_rollback(tmp_path: Path) -> None:
+    """Staging validation errors and mid-swap failures roll back cleanly without mixing old/new versions."""
+    import shutil
+
+    host = tmp_path / "rollback-host"
+    host.mkdir()
+    (host / ".agents/scripts").mkdir(parents=True)
+    (host / ".agents/current").mkdir(parents=True)
+
+    old_state = {
+        ".agents/PROTOCOL.md": "# Old Protocol v0.2.2\n",
+        ".agents/RELEASE-ACCEPTANCE.md": "# Old Release Acceptance\n",
+        ".agents/TEMPLATES.md": "# Old Templates\n",
+        ".agents/scripts/proto.py": "#!/usr/bin/env python3\nprint('v0.2.2')\n",
+        ".agents/CONNECTOR-ADAPTER.md": "# Old Legacy Connector\n",
+        ".agents/forge-install.json": json.dumps({"schema_version": 1, "version": "0.2.2", "commit_sha": "a" * 40}) + "\n",
+        ".agents/PLAYBOOK.md": "# Host Playbook\n",
+        ".agents/config.json": '{"project_name": "RollbackHost"}\n',
+        ".agents/current/GOAL.md": "# Goal G9\n",
+    }
+    for rel, content in old_state.items():
+        (host / rel).write_text(content, encoding="utf-8")
+
+    # 1. Pre-swap validation failure (corrupt Python syntax in source runtime/scripts/proto.py)
+    bad_src = tmp_path / "corrupt-forge"
+    shutil.copytree(REPO_ROOT / "runtime", bad_src / "runtime")
+    shutil.copytree(REPO_ROOT / "templates", bad_src / "templates")
+    (bad_src / "runtime/scripts/proto.py").write_text("def broken(:\n", encoding="utf-8")
+
+    r_bad = subprocess.run(
+        ["sh", str(bad_src / "templates/install.sh"), str(host)],
+        capture_output=True,
+        text=True,
+    )
+    assert r_bad.returncode != 0
+    for rel, expected in old_state.items():
+        assert (host / rel).read_text(encoding="utf-8") == expected
+    assert not (host / ".agents/adapters/connector-3d.md").exists()
+    assert not list(host.glob(".forge-install-stage-*"))
+
+    # 2. Mid-swap failure after 3 swaps MUST roll back all swapped & newly created files atomically
+    env_fail = {k: v for k, v in os.environ.items() if k != "BASH_ENV"}
+    env_fail["FORGE_INSTALL_FAIL_AFTER_N_SWAPS"] = "3"
+    r_mid = subprocess.run(
+        ["sh", str(REPO_ROOT / "templates/install.sh"), str(host)],
+        env=env_fail,
+        capture_output=True,
+        text=True,
+    )
+    assert r_mid.returncode != 0
+    assert "rolled back" in r_mid.stderr.lower()
+
+    # Every pre-existing file (including the first 3 swapped files & legacy file) restored byte-for-byte
+    for rel, expected in old_state.items():
+        assert (host / rel).read_text(encoding="utf-8") == expected, f"File not rolled back: {rel}"
+    # Newly created runtime assets (like adapters/README.md) must not remain
+    assert not (host / ".agents/adapters/README.md").exists()
+    assert not (host / ".agents/scripts/hygiene_check.py").exists()
+    assert not list(host.glob(".forge-install-stage-*"))

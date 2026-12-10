@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "goal_id": "F1",
+  "candidate": "078113d6e4223f1aace224423bd265b52252d9ff",
+  "results": {
+    "F1-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -vv tests/unit/test_v03_product_acceptance.py (isolated host installed via templates/install.sh from candidate runtime/)",
+      "observation": "test_e2e_holistic_cognition_recovery_and_context_switch_intent_retention PASSED (6/6 isolated-host acceptance tests passed); confirmed minimal cognitive recovery, non-authoritative HANDOFF rules, and GOAL.md protection against untrusted inputs.",
+      "producer": "forge-coord-e16-implement-T105",
+      "verifier": "forge-coord-e23-implement-T999",
+      "artifact": ".agents/current/evidence/f1-isolated-host-acceptance.log",
+      "sha256": "e3be477a58783ec07cd65b32f1544ffe016f7c1f01994f84b8c931669221f34c"
+    },
+    "F1-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -q tests/unit",
+      "observation": "Both root and runtime hygiene_check.py --strict-contracts PASSED (12/12 Goal clauses mapped, 42 Markdown files, 0 broken links, 0 stale claims), verify-history PASSED, and full regression passed 70/70 tests verifying risk-adapted engineering activities and 4-axis impact checks.",
+      "producer": "forge-coord-e18-implement-T998",
+      "verifier": "forge-coord-e23-implement-T999",
+      "artifact": ".agents/current/evidence/f1-hygiene-and-controller-audit.log",
+      "sha256": "9e9ee866ef480aa4bfcf48b356e0a220264d8e34cdce316d427d307e735e9ddc"
+    },
+    "F1-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -vv tests/unit/test_v03_product_acceptance.py (isolated host installed via templates/install.sh from candidate runtime/)",
+      "observation": "test_e2e_independent_review_defect_blocking_rework_and_verified_release PASSED (6/6 isolated-host acceptance tests passed); confirmed candidate/environment/obligation traceability, direct-skip cross-Goal guard, force-incomplete archival audit, external review defect blocking, and idempotent writeback retry.",
+      "producer": "forge-coord-e16-implement-T105",
+      "verifier": "forge-coord-e23-implement-T999",
+      "artifact": ".agents/current/evidence/f1-isolated-host-acceptance.log",
+      "sha256": "e3be477a58783ec07cd65b32f1544ffe016f7c1f01994f84b8c931669221f34c"
+    },
+    "F1-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -vv tests/unit/test_v03_product_acceptance.py (isolated host installed via templates/install.sh from candidate runtime/)",
+      "observation": "test_e2e_multi_source_feedback_triage_dedup_reopen_and_writeback_retry PASSED (6/6 isolated-host acceptance tests passed); confirmed multi-source triage deduplication, new-revision re-evaluation, authorization gating, and idempotent writeback retry.",
+      "producer": "forge-coord-e16-implement-T105",
+      "verifier": "forge-coord-e23-implement-T999",
+      "artifact": ".agents/current/evidence/f1-isolated-host-acceptance.log",
+      "sha256": "e3be477a58783ec07cd65b32f1544ffe016f7c1f01994f84b8c931669221f34c"
+    },
+    "F1-C5": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -vv tests/unit/test_v03_product_acceptance.py (isolated host installed via templates/install.sh from candidate runtime/)",
+      "observation": "test_e2e_two_goal_continuous_rollover_and_idle_wait and test_e2e_bounded_autonomy_revocation_precedence_and_policy_tamper_protection PASSED (6/6 isolated-host acceptance tests passed); confirmed two-Goal continuous rollover, READY_TO_RELEASE/RECOVER_RELEASE handling, idle wait without busy-polling, and revocation precedence.",
+      "producer": "forge-coord-e16-implement-T105",
+      "verifier": "forge-coord-e23-implement-T999",
+      "artifact": ".agents/current/evidence/f1-isolated-host-acceptance.log",
+      "sha256": "e3be477a58783ec07cd65b32f1544ffe016f7c1f01994f84b8c931669221f34c"
+    },
+    "F1-C6": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -vv tests/unit/test_v03_product_acceptance.py && .agents/controller-version.json SHA-256 audit",
+      "observation": "test_e2e_clean_host_install_v022_upgrade_and_staged_failure_rollback PASSED (6/6 isolated-host acceptance tests passed) and 14/14 root .agents/ controller assets match controller-version.json SHA-256 digests verbatim.",
+      "producer": "forge-coord-e16-implement-T105",
+      "verifier": "forge-coord-e23-implement-T999",
+      "artifact": ".agents/current/evidence/f1-isolated-host-acceptance.log",
+      "sha256": "e3be477a58783ec07cd65b32f1544ffe016f7c1f01994f84b8c931669221f34c"
+    },
+    "F3-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -vv tests/unit/test_v03_product_acceptance.py (isolated host installed via templates/install.sh from candidate runtime/)",
+      "observation": "test_e2e_holistic_cognition_recovery_and_context_switch_intent_retention PASSED (6/6); confirmed holistic cognition and intent retention across sessions, Tasks, and Goals without untrusted input hijacking.",
+      "producer": "forge-coord-e16-implement-T105",
+      "verifier": "forge-coord-e23-implement-T999",
+      "artifact": ".agents/current/evidence/f1-isolated-host-acceptance.log",
+      "sha256": "e3be477a58783ec07cd65b32f1544ffe016f7c1f01994f84b8c931669221f34c"
+    },
+    "F3-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q tests/unit (full unit and contract regression suite)",
+      "observation": "Full unit regression suite PASSED 70/70 tests in 32.30s; alongside hygiene_check --strict-contracts (12/12 clauses mapped) confirms risk-adapted engineering activities and 4-axis impact verification across design, implementation, review, and release.",
+      "producer": "forge-coord-e18-implement-T998",
+      "verifier": "forge-coord-e23-implement-T999",
+      "artifact": ".agents/current/evidence/f1-full-regression.log",
+      "sha256": "2e8253a84815898f132b3369eae9030c10b1724a3bfc17776bc03137d3ae9c4a"
+    },
+    "F3-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -vv tests/unit/test_v03_product_acceptance.py (isolated host installed via templates/install.sh from candidate runtime/)",
+      "observation": "test_e2e_independent_review_defect_blocking_rework_and_verified_release PASSED (6/6); confirmed traceable quality convergence, automatic defect remediation blocking release, direct external review feedback ingestion, and no unknown/proxy PASS.",
+      "producer": "forge-coord-e16-implement-T105",
+      "verifier": "forge-coord-e23-implement-T999",
+      "artifact": ".agents/current/evidence/f1-isolated-host-acceptance.log",
+      "sha256": "e3be477a58783ec07cd65b32f1544ffe016f7c1f01994f84b8c931669221f34c"
+    },
+    "F3-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -vv tests/unit/test_v03_product_acceptance.py (isolated host installed via templates/install.sh from candidate runtime/)",
+      "observation": "test_e2e_multi_source_feedback_triage_dedup_reopen_and_writeback_retry PASSED (6/6); confirmed multi-source input triage, verification, deduplication, aggregation, and authorized Goal formation without 1-to-1 ticket spam.",
+      "producer": "forge-coord-e16-implement-T105",
+      "verifier": "forge-coord-e23-implement-T999",
+      "artifact": ".agents/current/evidence/f1-isolated-host-acceptance.log",
+      "sha256": "e3be477a58783ec07cd65b32f1544ffe016f7c1f01994f84b8c931669221f34c"
+    },
+    "F3-C5": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -vv tests/unit/test_v03_product_acceptance.py (isolated host installed via templates/install.sh from candidate runtime/)",
+      "observation": "test_e2e_two_goal_continuous_rollover_and_idle_wait and test_e2e_bounded_autonomy_revocation_precedence_and_policy_tamper_protection PASSED (6/6); confirmed cross-Goal continuation, operational state differentiation, safe wake, revocation precedence, idempotent rollover, and intact history.",
+      "producer": "forge-coord-e16-implement-T105",
+      "verifier": "forge-coord-e23-implement-T999",
+      "artifact": ".agents/current/evidence/f1-isolated-host-acceptance.log",
+      "sha256": "e3be477a58783ec07cd65b32f1544ffe016f7c1f01994f84b8c931669221f34c"
+    },
+    "F3-C6": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 .agents/scripts/proto.py verify-history && .agents/controller-version.json SHA-256 audit && pytest -vv tests/unit/test_v03_product_acceptance.py",
+      "observation": "verify-history PASSED (exit 0), 14/14 root .agents/ controller assets match controller-version.json SHA-256 digests verbatim, and isolated-host clean install, v0.2.2 upgrade preserving history, and staged rollback all PASSED.",
+      "producer": "forge-coord-e18-implement-T998",
+      "verifier": "forge-coord-e23-implement-T999",
+      "artifact": ".agents/current/evidence/f1-hygiene-and-controller-audit.log",
+      "sha256": "9e9ee866ef480aa4bfcf48b356e0a220264d8e34cdce316d427d307e735e9ddc"
+    }
+  }
+}

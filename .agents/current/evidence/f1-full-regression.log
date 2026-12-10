@@ -1,0 +1,18 @@
+# Target-Environment Full Unit Regression Log
+timestamp_utc: 2026-12-10T04:52:50Z
+verifier: forge-coord-e23-implement-T999
+candidate: 078113d6e4223f1aace224423bd265b52252d9ff
+command: pytest -q tests/unit --basetemp=/working_dir/c_93bc16fa9b44adf0/.pytest_tmp_t999_e23
+exit_code: 0
+
+......................................................................   [100%]
+=============================== warnings summary ===============================
+../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14
+  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+70 passed, 1 warning in 32.30s
