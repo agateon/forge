@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 87,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "f4-release-verifier",
+  "task_id": "T411",
+  "fencing_token": 88,
+  "acquired_at": "2026-12-10T20:32:18Z",
+  "heartbeat_at": "2026-12-10T20:32:18Z",
+  "expire_at": "2026-12-10T21:17:18Z",
+  "base_sha": "d3e0013f60b7e089d6bfc555d393e9d532dea60b"
 }
