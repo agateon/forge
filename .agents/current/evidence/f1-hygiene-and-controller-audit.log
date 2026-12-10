@@ -1,31 +1,31 @@
-### [1/4] .agents/scripts/hygiene_check.py --strict-contracts
+# Target-Environment Hygiene, History, and Controller Integrity Audit Log
+timestamp_utc: 2026-12-10T04:52:50Z
+verifier: forge-coord-e23-implement-T999
+candidate: 078113d6e4223f1aace224423bd265b52252d9ff
+
+## 1. python3 .agents/scripts/hygiene_check.py --strict-contracts (exit=0)
 [hygiene] Goal contract clauses: 12/12 mapped to contract tests
 [hygiene] OK (42 Markdown files checked, 0 broken links, 0 stale claims).
-EXIT=0
 
-### [2/4] runtime/scripts/hygiene_check.py --strict-contracts
+## 2. python3 runtime/scripts/hygiene_check.py --strict-contracts (exit=0)
 [hygiene] Goal contract clauses: 12/12 mapped to contract tests
 [hygiene] OK (42 Markdown files checked, 0 broken links, 0 stale claims).
-EXIT=0
 
-### [3/4] .agents/scripts/proto.py verify-history --base-ref 4dd534cfb6ca4ee241fda159fa0faec955613274 --head-ref ebf17f636bfc0d20a0bce2b98a1345e7bc393799
+## 3. python3 .agents/scripts/proto.py verify-history --base-ref 4dd534cfb6ca4ee241fda159fa0faec955613274 --head-ref 078113d6e4223f1aace224423bd265b52252d9ff (exit=0)
 [proto] OK: Proposed history passed its turn-level guardrails.
-EXIT=0
 
-### [4/4] .agents/controller-version.json SHA-256 verification
-OK 3509ad36d76e0678622bc15aca5c365201dbd80bd2931d141ee486097b741f10  .agents/PROTOCOL.md
-OK cf9162e4c9d2b2887d7118bbea5d2b69035422f8fc96ba619f26855b585ec276  .agents/RELEASE-ACCEPTANCE.md
-OK e1f5f6c50fbd56d9fc3383986f9795bd4d4a5b96d62485a3fa83f2b11776fe93  .agents/TEMPLATES.md
-OK 5c78cec1b2cf0f64714a7562f0f6305e47ddef62644436dc5a7e01202a99fdcb  .agents/adapters/README.md
-OK d3caa65f41bd270ebb58cfdf134c8de7d5b7dbdc09f5c8c67396db9cb175b9c8  .agents/adapters/connector-3d.md
-OK a822a43cd35919b6d4d05f67b804790b05fee1ceccbeacaf4e9c6559b7c77483  .agents/adapters/dsh.md
-OK 4f397bb36167426ebe0e52c7ce16e068d89995f8ff77f76110dd67ce18fa1d27  .agents/adapters/gemini-task-sandbox.md
-OK b191e14ba4c6348a325635db1c7fc9e72b3aa8e204d1210e0752022e5a576524  .agents/adapters/local-cli.md
-OK aaa7cefcf0849bc3c64a40605d9850ec7cf96bdb52a1c3a4cedb99ae5796c32c  .agents/scripts/connector_turn.py
-OK 2624a952b05628ac628dece13477b487929513ef06fa211dd84ac54080178ae6  .agents/scripts/forge-loop.sh
-OK fea9d82d7cff31741c45be436076068be68c45f19db606e20c99aa98e9ea043e  .agents/scripts/hygiene_check.py
-OK cfb1881490a6936de6a034ce2f0dc523900dcdb917a10359fa6667a92fefa6ba  .agents/scripts/init.sh
-OK 26e0ff398a677d5c5ddf216ee5f016f2c414f4e4e9a41926d9f404ab1f0424c2  .agents/scripts/proto.py
-OK 6c024c98c85cd358f2d5281dc1e35831f537e5167fdd47f666e3140de293dc44  .agents/skills/autodev-protocol/SKILL.md
-Controller assets verified: 14, mismatches: 0
-EXIT=0
+## 4. .agents/controller-version.json SHA-256 audit (all_match=True, count=14)
+OK .agents/PROTOCOL.md 3509ad36d76e0678622bc15aca5c365201dbd80bd2931d141ee486097b741f10
+OK .agents/RELEASE-ACCEPTANCE.md cf9162e4c9d2b2887d7118bbea5d2b69035422f8fc96ba619f26855b585ec276
+OK .agents/TEMPLATES.md e1f5f6c50fbd56d9fc3383986f9795bd4d4a5b96d62485a3fa83f2b11776fe93
+OK .agents/adapters/README.md 5c78cec1b2cf0f64714a7562f0f6305e47ddef62644436dc5a7e01202a99fdcb
+OK .agents/adapters/gemini-task-sandbox.md 4f397bb36167426ebe0e52c7ce16e068d89995f8ff77f76110dd67ce18fa1d27
+OK .agents/adapters/dsh.md a822a43cd35919b6d4d05f67b804790b05fee1ceccbeacaf4e9c6559b7c77483
+OK .agents/adapters/local-cli.md b191e14ba4c6348a325635db1c7fc9e72b3aa8e204d1210e0752022e5a576524
+OK .agents/adapters/connector-3d.md d3caa65f41bd270ebb58cfdf134c8de7d5b7dbdc09f5c8c67396db9cb175b9c8
+OK .agents/skills/autodev-protocol/SKILL.md 6c024c98c85cd358f2d5281dc1e35831f537e5167fdd47f666e3140de293dc44
+OK .agents/scripts/proto.py 26e0ff398a677d5c5ddf216ee5f016f2c414f4e4e9a41926d9f404ab1f0424c2
+OK .agents/scripts/connector_turn.py aaa7cefcf0849bc3c64a40605d9850ec7cf96bdb52a1c3a4cedb99ae5796c32c
+OK .agents/scripts/hygiene_check.py fea9d82d7cff31741c45be436076068be68c45f19db606e20c99aa98e9ea043e
+OK .agents/scripts/init.sh cfb1881490a6936de6a034ce2f0dc523900dcdb917a10359fa6667a92fefa6ba
+OK .agents/scripts/forge-loop.sh 2624a952b05628ac628dece13477b487929513ef06fa211dd84ac54080178ae6

@@ -1,3 +1,10 @@
+# Target-Environment Isolated-Host Product Acceptance Log
+timestamp_utc: 2026-12-10T04:52:50Z
+verifier: forge-coord-e23-implement-T999
+candidate: 078113d6e4223f1aace224423bd265b52252d9ff
+command: pytest -vv tests/unit/test_v03_product_acceptance.py --basetemp=/working_dir/c_93bc16fa9b44adf0/.pytest_tmp_t999_e23
+exit_code: 0
+
 ============================= test session starts ==============================
 platform linux -- Python 3.11.2, pytest-9.2.0, pluggy-1.7.0 -- /usr/bin/python3
 cachedir: .pytest_cache

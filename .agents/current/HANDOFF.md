@@ -1,8 +1,9 @@
 # Handoff
 
-- **Last Action**: `T106` `REVIEW` (epoch 22, `forge-coord-e22-review-T106`): independent review **PASSED** for `c65006b` and transitioned `T106` from `IN_REVIEW` to `DONE` (`review_rounds: 1`).
+- **Last Action**: `T999` `IMPLEMENT` (epoch 23, `forge-coord-e23-implement-T999`): executed target-environment release candidate verification against `078113d6e4223f1aace224423bd265b52252d9ff`, recorded fresh raw evidence logs under `.agents/current/evidence/`, authored `.agents/current/RELEASE.json` covering all 12 obligations (`F1-C1`..`F1-C6` and `F3-C1`..`F3-C6`) with distinct `producer` vs `verifier` and exact SHA-256 digests, and transitioned `T999` from `TODO` to `IN_REVIEW`.
 - **Verification**:
-  - Verified `git show c65006b2e50d34986e4200c1a2cf918714abf8b9`: `F1-C1`..`F1-C6` in `.agents/current/ACCEPTANCE.json` are completely unchanged, and `F3-C1`..`F3-C6` were added with `"refines": "F1-C1"`..`"F1-C6"`, `applicability: REQUIRED`, `environment: TARGET`, `independent: true`, matching all 12 `GOAL.md` clause tokens with zero weakening of criteria.
-  - `python3 .agents/scripts/proto.py check`: **PASS (exit 0)**.
-  - `python3 .agents/scripts/proto.py verify-diff --base-ref auto --task-id T106 --strict-scope`: **PASS (exit 0)**.
-- **Next Entry Point**: `T999` (`IMPLEMENT` — validate the release candidate against the post-`T106` commit with all 12 obligations in `.agents/current/ACCEPTANCE.json` covered by candidate-bound `OBSERVED`/`PASS` evidence in `.agents/current/RELEASE.json`, and verify `python3 .agents/scripts/proto.py check --require-release`).
+  - `pytest -vv tests/unit/test_v03_product_acceptance.py`: **6/6 PASSED** (`.agents/current/evidence/f1-isolated-host-acceptance.log`, SHA-256 `e3be477a58783ec07cd65b32f1544ffe016f7c1f01994f84b8c931669221f34c`).
+  - `pytest -q tests/unit`: **70/70 PASSED** (`.agents/current/evidence/f1-full-regression.log`, SHA-256 `2e8253a84815898f132b3369eae9030c10b1724a3bfc17776bc03137d3ae9c4a`).
+  - `.agents/scripts/hygiene_check.py --strict-contracts` & `runtime/scripts/hygiene_check.py --strict-contracts`: **12/12 clauses mapped, 42 md, 0 broken links, 0 stale claims**; `proto.py verify-history`: **PASS (exit 0)**; `.agents/controller-version.json` audit: **14/14 SHA-256 match** (`.agents/current/evidence/f1-hygiene-and-controller-audit.log`, SHA-256 `9e9ee866ef480aa4bfcf48b356e0a220264d8e34cdce316d427d307e735e9ddc`).
+  - `proto.check_release(Path('.'), 'F1')`: **PASS (0 errors)**; `proto.py check`: **PASS (exit 0)**; `proto.py verify-diff --base-ref auto --task-id T999`: **PASS (exit 0)**.
+- **Next Entry Point**: `T999` (`REVIEW` — independent reviewer validates `.agents/current/RELEASE.json` and evidence digests against `078113d6e4223f1aace224423bd265b52252d9ff`, transitions `T999` to `DONE`, and confirms `python3 .agents/scripts/proto.py check --require-release` exits 0).
