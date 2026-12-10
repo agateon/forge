@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 30,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-coord-e31-implement-T202",
+  "task_id": "T202",
+  "fencing_token": 31,
+  "acquired_at": "2026-12-10T06:03:44Z",
+  "heartbeat_at": "2026-12-10T06:03:44Z",
+  "expire_at": "2026-12-10T06:48:44Z",
+  "base_sha": "3d50bdcfb16dae0c63a8b5f3c989cecf9b6e0d9b"
 }
