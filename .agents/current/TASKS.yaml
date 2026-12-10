@@ -204,7 +204,7 @@ tasks:
   - id: T999
     milestone: F1
     title: Validate the release candidate in the target environment
-    status: IN_REVIEW
+    status: DONE
     context_files:
       - .agents/current/GOAL.md
       - .agents/RELEASE-ACCEPTANCE.md
@@ -212,5 +212,5 @@ tasks:
       - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
     depends_on: [T998, T106]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 .agents/scripts/proto.py check --require-release
