@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 23,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-coord-e24-review-T999",
+  "task_id": "T999",
+  "fencing_token": 24,
+  "acquired_at": "2026-12-10T04:56:29Z",
+  "heartbeat_at": "2026-12-10T04:56:29Z",
+  "expire_at": "2026-12-10T05:41:29Z",
+  "base_sha": "759a5e34951f0bcc9f8da77615c9b155265ad5f1"
 }
