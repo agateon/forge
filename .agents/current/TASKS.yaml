@@ -130,7 +130,7 @@ tasks:
   - id: T404
     milestone: M2
     title: "Harden GitHub discovery with semantic revision, PR Review/comment separation, full pagination, and identity exclusion"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - F4-C3
     context_files:

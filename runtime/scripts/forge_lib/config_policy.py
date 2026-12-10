@@ -539,3 +539,224 @@ def probe_capabilities(
         "degradation_reason": degradation,
         "section_5_6_probe": section_5_6_probe,
     }
+
+
+DEFAULT_TRUSTED_PUBLISHERS: set[str] = {
+    "github-actions[bot]",
+    "forge-bot",
+    "forge[bot]",
+}
+WRITEBACK_MARKER_RE = re.compile(r"<!--\s*forge-writeback-id:\s*([^\s>]+)\s*-->")
+LINK_NEXT_RE = re.compile(r'<([^>]+)>\s*;\s*rel="next"')
+
+
+def parse_link_next(link_header: str) -> str | None:
+    """Extract relative API endpoint for rel="next" from an HTTP Link header."""
+    if not link_header:
+        return None
+    m = LINK_NEXT_RE.search(link_header)
+    if not m:
+        return None
+    url = m.group(1).strip()
+    prefix = "https://api.github.com/"
+    if url.startswith(prefix):
+        return url[len(prefix):]
+    return url.lstrip("/")
+
+
+def _extract_label_names(raw_labels: Any) -> list[str]:
+    if not isinstance(raw_labels, list):
+        return []
+    names: list[str] = []
+    for lbl in raw_labels:
+        if isinstance(lbl, dict):
+            name = str(lbl.get("name") or "").strip()
+        else:
+            name = str(lbl or "").strip()
+        if name:
+            names.append(name)
+    return sorted(set(names))
+
+
+def compute_semantic_revision(source_type: str, payload: dict[str, Any]) -> str:
+    """Compute a deterministic semantic revision hash ignoring raw updated_at noise."""
+    user_login = ""
+    if isinstance(payload.get("user"), dict):
+        user_login = str(payload["user"].get("login") or "").strip()
+
+    if source_type == "github_issue":
+        canonical: dict[str, Any] = {
+            "type": "github_issue",
+            "number": payload.get("number"),
+            "title": str(payload.get("title") or "").strip(),
+            "body": str(payload.get("body") or "").strip(),
+            "state": str(payload.get("state") or "open").strip().lower(),
+            "labels": _extract_label_names(payload.get("labels")),
+        }
+    elif source_type == "github_pr":
+        head = payload.get("head") if isinstance(payload.get("head"), dict) else {}
+        base = payload.get("base") if isinstance(payload.get("base"), dict) else {}
+        canonical = {
+            "type": "github_pr",
+            "number": payload.get("number"),
+            "title": str(payload.get("title") or "").strip(),
+            "body": str(payload.get("body") or "").strip(),
+            "state": str(payload.get("state") or "open").strip().lower(),
+            "draft": bool(payload.get("draft", False)),
+            "head_sha": str(head.get("sha") or "").strip(),
+            "base_ref": str(base.get("ref") or "").strip(),
+            "labels": _extract_label_names(payload.get("labels")),
+        }
+    elif source_type in {"github_pr_review", "pr_review"}:
+        canonical = {
+            "type": "github_pr_review",
+            "id": payload.get("id"),
+            "commit_id": str(payload.get("commit_id") or "").strip(),
+            "state": str(payload.get("state") or "").strip().upper(),
+            "body": str(payload.get("body") or "").strip(),
+            "user": user_login,
+        }
+    elif source_type == "github_issue_comment":
+        canonical = {
+            "type": "github_issue_comment",
+            "id": payload.get("id"),
+            "body": str(payload.get("body") or "").strip(),
+            "user": user_login,
+        }
+    elif source_type == "github_pr_review_comment":
+        canonical = {
+            "type": "github_pr_review_comment",
+            "id": payload.get("id"),
+            "commit_id": str(payload.get("commit_id") or "").strip(),
+            "path": str(payload.get("path") or "").strip(),
+            "line": payload.get("line") if payload.get("line") is not None else payload.get("original_line"),
+            "diff_hunk": str(payload.get("diff_hunk") or "").strip(),
+            "in_reply_to_id": payload.get("in_reply_to_id"),
+            "body": str(payload.get("body") or "").strip(),
+            "user": user_login,
+        }
+    else:
+        canonical = {
+            "type": source_type,
+            "id": payload.get("id") or payload.get("number"),
+            "title": str(payload.get("title") or "").strip(),
+            "body": str(payload.get("body") or "").strip(),
+        }
+
+    import hashlib
+
+    raw = json.dumps(canonical, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:16]
+
+
+def is_trusted_own_writeback(
+    comment: dict[str, Any],
+    *,
+    pstate: dict[str, Any],
+    trusted_publishers: set[str] | None = None,
+) -> tuple[bool, str]:
+    """Verify BOTH recorded writeback_id AND trusted publisher before excluding a comment.
+
+    Prevents external users from spoofing `<!-- forge-writeback-id: ... -->` to silence discovery.
+    """
+    body = str(comment.get("body") or "")
+    m = WRITEBACK_MARKER_RE.search(body)
+    if not m:
+        return False, "no_marker"
+    wb_id = m.group(1).strip()
+
+    recorded_by_id: dict[str, dict[str, Any]] = {}
+    for wb in pstate.get("pending_writebacks", []):
+        if isinstance(wb, dict) and wb.get("id"):
+            recorded_by_id[str(wb["id"]).strip()] = wb
+
+    record = recorded_by_id.get(wb_id)
+    if record is None:
+        return False, "unrecorded_writeback_id"
+
+    user = comment.get("user") if isinstance(comment.get("user"), dict) else {}
+    author = str(user.get("login") or "").strip().lower()
+    allowed_authors = {p.strip().lower() for p in DEFAULT_TRUSTED_PUBLISHERS if p.strip()}
+    if trusted_publishers:
+        allowed_authors |= {p.strip().lower() for p in trusted_publishers if p.strip()}
+    if record.get("publisher"):
+        allowed_authors.add(str(record["publisher"]).strip().lower())
+
+    if not author or author not in allowed_authors:
+        return False, f"untrusted_publisher:{author or 'unknown'}"
+
+    return True, f"trusted_own_writeback:{wb_id}"
+
+
+def fetch_github_paginated(
+    fetch_page_fn: Callable[[str], tuple[Any | None, str | None, list[str]]],
+    endpoint: str,
+    *,
+    max_pages: int = 20,
+) -> tuple[list[Any] | None, dict[str, Any], list[str]]:
+    """Follow rel="next" pagination across pages with overlap deduplication and safe cursor tracking."""
+    cur_endpoint: str | None = endpoint.lstrip("/")
+    pages_fetched = 0
+    collected: list[Any] = []
+    seen_keys: set[str] = set()
+    all_errors: list[str] = []
+    seen_endpoints: set[str] = set()
+    truncated = False
+    last_cursor = ""
+    any_ok = False
+
+    while cur_endpoint and pages_fetched < max_pages:
+        if cur_endpoint in seen_endpoints:
+            break
+        seen_endpoints.add(cur_endpoint)
+        data, next_ep, page_errors = fetch_page_fn(cur_endpoint)
+        pages_fetched += 1
+        if page_errors:
+            all_errors.extend(page_errors)
+        if data is None:
+            meta = {
+                "pages_fetched": pages_fetched,
+                "truncated": False,
+                "last_cursor": cur_endpoint,
+                "source_error": True,
+            }
+            return (collected if any_ok else None), meta, all_errors
+        any_ok = True
+        if isinstance(data, list):
+            for item in data:
+                if isinstance(item, dict):
+                    dedup_id = item.get("id") if item.get("id") is not None else item.get("number")
+                    if dedup_id is not None:
+                        key = f"{type(dedup_id).__name__}:{dedup_id}"
+                        if key in seen_keys:
+                            continue
+                        seen_keys.add(key)
+                collected.append(item)
+        else:
+            collected.append(data)
+        last_cursor = cur_endpoint
+        cur_endpoint = next_ep.lstrip("/") if next_ep else None
+
+    if cur_endpoint and pages_fetched >= max_pages:
+        truncated = True
+
+    meta = {
+        "pages_fetched": pages_fetched,
+        "truncated": truncated,
+        "last_cursor": last_cursor,
+        "next_endpoint": cur_endpoint or "",
+        "source_error": bool(all_errors),
+    }
+    return collected, meta, all_errors
+
+
+def advance_github_cursors(repo_root: Path, cursors: dict[str, str]) -> dict[str, Any]:
+    """Persist safe resumable GitHub cursors to .agents/project-state.json after durable handling."""
+    state = load_project_state(repo_root)
+    existing = state.get("github_cursors")
+    if not isinstance(existing, dict):
+        existing = {}
+    existing.update({str(k): str(v) for k, v in cursors.items() if str(k) and str(v)})
+    state["github_cursors"] = existing
+    save_project_state(repo_root, state)
+    return existing

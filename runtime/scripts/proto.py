@@ -3200,13 +3200,16 @@ def _parse_github_origin_slug(repo_root: Path) -> str:
     return m.group(1) if m else ""
 
 
-def _github_api_get_json(repo_root: Path, endpoint: str) -> tuple[Any | None, list[str]]:
+def _github_api_get_page(
+    repo_root: Path, endpoint: str
+) -> tuple[Any | None, str | None, list[str]]:
+    """Fetch a single GitHub API page and extract Link rel="next" if present."""
     errors: list[str] = []
     clean_endpoint = endpoint.lstrip("/")
     if shutil.which("gh"):
         try:
             proc = subprocess.run(
-                ["gh", "api", clean_endpoint],
+                ["gh", "api", "-i", clean_endpoint],
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
@@ -3214,7 +3217,17 @@ def _github_api_get_json(repo_root: Path, endpoint: str) -> tuple[Any | None, li
                 check=False,
             )
             if proc.returncode == 0 and proc.stdout.strip():
-                return json.loads(proc.stdout), errors
+                raw_out = proc.stdout
+                sep = "\r\n\r\n" if "\r\n\r\n" in raw_out else "\n\n"
+                if sep in raw_out and raw_out.lstrip().startswith("HTTP/"):
+                    hdr_block, body_block = raw_out.split(sep, 1)
+                    next_ep = None
+                    for ln in hdr_block.splitlines():
+                        if ln.lower().startswith("link:"):
+                            next_ep = config_policy.parse_link_next(ln.split(":", 1)[1])
+                            break
+                    return json.loads(body_block), next_ep, errors
+                return json.loads(raw_out), None, errors
             err_txt = (proc.stderr or proc.stdout).strip()
             if err_txt:
                 errors.append(f"github(gh): {err_txt[:200]}")
@@ -3231,23 +3244,63 @@ def _github_api_get_json(repo_root: Path, endpoint: str) -> tuple[Any | None, li
     )
     try:
         with urllib.request.urlopen(req, timeout=5) as resp:
-            return json.loads(resp.read().decode("utf-8", errors="replace")), errors
+            link_hdr = resp.headers.get("Link", "") if hasattr(resp, "headers") and resp.headers else ""
+            next_ep = config_policy.parse_link_next(link_hdr)
+            return json.loads(resp.read().decode("utf-8", errors="replace")), next_ep, errors
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
         errors.append(f"github(http): {exc}")
-        return None, errors
+        return None, None, errors
 
 
-def _fetch_github_inputs(repo_root: Path) -> tuple[list[dict[str, Any]], list[str]]:
+def _github_api_get_json(repo_root: Path, endpoint: str) -> tuple[Any | None, list[str]]:
+    data, _next_ep, errors = _github_api_get_page(repo_root, endpoint)
+    return data, errors
+
+
+_DEFAULT_GITHUB_API_GET_JSON = _github_api_get_json
+_DEFAULT_GITHUB_API_GET_PAGE = _github_api_get_page
+
+
+def _github_api_get_paginated(
+    repo_root: Path, endpoint: str, *, max_pages: int = 20
+) -> tuple[list[Any] | None, dict[str, Any], list[str]]:
+    if _github_api_get_json is not _DEFAULT_GITHUB_API_GET_JSON and _github_api_get_page is _DEFAULT_GITHUB_API_GET_PAGE:
+        def _compat_fetch(ep: str) -> tuple[Any | None, str | None, list[str]]:
+            data, errs = _github_api_get_json(repo_root, ep)
+            return data, None, errs
+
+        return config_policy.fetch_github_paginated(_compat_fetch, endpoint, max_pages=max_pages)
+
+    return config_policy.fetch_github_paginated(
+        lambda ep: _github_api_get_page(repo_root, ep),
+        endpoint,
+        max_pages=max_pages,
+    )
+
+
+def _fetch_github_inputs(
+    repo_root: Path,
+    *,
+    include_prs: bool = False,
+    include_comments: bool = False,
+    max_pages: int = 20,
+    trusted_publishers: set[str] | None = None,
+) -> tuple[list[dict[str, Any]], list[str]]:
     errors: list[str] = []
     slug = _parse_github_origin_slug(repo_root)
     if not slug:
         return [], ["github: unable to determine GitHub owner/repo from git origin remote"]
 
+    pstate = load_project_state(repo_root)
+    policy = _load_project_policy(repo_root)
+    cfg_trusted = set(str(x).strip() for x in (policy.get("trusted_publishers") or []) if str(x).strip())
+    all_trusted = (trusted_publishers or set()) | cfg_trusted
+    cursors = pstate.get("github_cursors") if isinstance(pstate.get("github_cursors"), dict) else {}
+
     discovered: list[dict[str, Any]] = []
 
-    raw_issues, issue_errors = _github_api_get_json(
-        repo_root, f"repos/{slug}/issues?state=open&per_page=30"
-    )
+    issues_ep = f"repos/{slug}/issues?state=open&per_page=30"
+    raw_issues, _issues_meta, issue_errors = _github_api_get_paginated(repo_root, issues_ep, max_pages=max_pages)
     errors.extend(issue_errors)
     if isinstance(raw_issues, list):
         for item in raw_issues:
@@ -3259,12 +3312,11 @@ def _fetch_github_inputs(repo_root: Path) -> tuple[list[dict[str, Any]], list[st
             title = str(item.get("title") or "").strip()
             body = str(item.get("body") or "").strip()
             updated_at = str(item.get("updated_at") or "").strip()
-            rev_seed = f"{updated_at}\n{title}\n{body}".encode("utf-8")
             discovered.append(
                 {
                     "source_id": f"issue:{slug}#{num}",
                     "source_type": "github_issue",
-                    "revision": hashlib.sha256(rev_seed).hexdigest()[:16],
+                    "revision": config_policy.compute_semantic_revision("github_issue", item),
                     "source_ref": str(item.get("html_url") or ""),
                     "title": title,
                     "body": body,
@@ -3272,10 +3324,10 @@ def _fetch_github_inputs(repo_root: Path) -> tuple[list[dict[str, Any]], list[st
                 }
             )
 
-    raw_pulls, pull_errors = _github_api_get_json(
-        repo_root, f"repos/{slug}/pulls?state=open&per_page=30"
-    )
+    pulls_ep = f"repos/{slug}/pulls?state=open&per_page=30"
+    raw_pulls, _pulls_meta, pull_errors = _github_api_get_paginated(repo_root, pulls_ep, max_pages=max_pages)
     errors.extend(pull_errors)
+    review_source_type = "github_pr_review" if (include_prs or include_comments) else "pr_review"
     if isinstance(raw_pulls, list):
         for pr in raw_pulls:
             if not isinstance(pr, dict) or "number" not in pr:
@@ -3284,39 +3336,117 @@ def _fetch_github_inputs(repo_root: Path) -> tuple[list[dict[str, Any]], list[st
             pr_title = str(pr.get("title") or "").strip()
             pr_html_url = str(pr.get("html_url") or "")
             pr_updated_at = str(pr.get("updated_at") or "").strip()
-            raw_reviews, rev_errors = _github_api_get_json(
-                repo_root, f"repos/{slug}/pulls/{pr_num}/reviews?per_page=30"
-            )
-            errors.extend(rev_errors)
-            if not isinstance(raw_reviews, list):
-                continue
-            for review in raw_reviews:
-                if not isinstance(review, dict) or "id" not in review:
-                    continue
-                state = str(review.get("state") or "").strip().upper()
-                body = str(review.get("body") or "").strip()
-                if state == "PENDING":
-                    continue
-                if state not in {"CHANGES_REQUESTED", "COMMENTED"} and not body:
-                    continue
-                review_id = review["id"]
-                title = (
-                    f"PR #{pr_num} review ({state}): {pr_title}"
-                    if pr_title
-                    else f"PR #{pr_num} review ({state})"
-                )
-                updated_at = str(review.get("submitted_at") or pr_updated_at).strip()
-                source_ref = str(review.get("html_url") or pr_html_url)
-                rev_seed = f"{updated_at}\n{state}\n{title}\n{body}".encode("utf-8")
+            if include_prs:
                 discovered.append(
                     {
-                        "source_id": f"pr_review:{slug}#{pr_num}:{review_id}",
-                        "source_type": "pr_review",
-                        "revision": hashlib.sha256(rev_seed).hexdigest()[:16],
-                        "source_ref": source_ref,
-                        "title": title,
-                        "body": body,
-                        "updated_at": updated_at,
+                        "source_id": f"pr:{slug}#{pr_num}",
+                        "source_type": "github_pr",
+                        "revision": config_policy.compute_semantic_revision("github_pr", pr),
+                        "source_ref": pr_html_url,
+                        "title": pr_title,
+                        "body": str(pr.get("body") or "").strip(),
+                        "head_sha": str((pr.get("head") or {}).get("sha") or "") if isinstance(pr.get("head"), dict) else "",
+                        "updated_at": pr_updated_at,
+                    }
+                )
+
+            raw_reviews, _rev_meta, rev_errors = _github_api_get_paginated(
+                repo_root, f"repos/{slug}/pulls/{pr_num}/reviews?per_page=30", max_pages=max_pages
+            )
+            errors.extend(rev_errors)
+            if isinstance(raw_reviews, list):
+                for review in raw_reviews:
+                    if not isinstance(review, dict) or "id" not in review:
+                        continue
+                    state = str(review.get("state") or "").strip().upper()
+                    body = str(review.get("body") or "").strip()
+                    if state == "PENDING":
+                        continue
+                    if state not in {"CHANGES_REQUESTED", "COMMENTED"} and not body:
+                        continue
+                    review_id = review["id"]
+                    commit_id = str(review.get("commit_id") or "").strip()
+                    title = (
+                        f"PR #{pr_num} review ({state}): {pr_title}"
+                        if pr_title
+                        else f"PR #{pr_num} review ({state})"
+                    )
+                    updated_at = str(review.get("submitted_at") or pr_updated_at).strip()
+                    source_ref = str(review.get("html_url") or pr_html_url)
+                    discovered.append(
+                        {
+                            "source_id": f"pr_review:{slug}#{pr_num}:{review_id}",
+                            "source_type": review_source_type,
+                            "revision": config_policy.compute_semantic_revision(review_source_type, review),
+                            "commit_id": commit_id,
+                            "state": state,
+                            "source_ref": source_ref,
+                            "title": title,
+                            "body": body,
+                            "updated_at": updated_at,
+                        }
+                    )
+
+            if include_comments:
+                raw_rc, _rc_meta, rc_errors = _github_api_get_paginated(
+                    repo_root, f"repos/{slug}/pulls/{pr_num}/comments?per_page=100", max_pages=max_pages
+                )
+                errors.extend(rc_errors)
+                if isinstance(raw_rc, list):
+                    for rcomment in raw_rc:
+                        if not isinstance(rcomment, dict) or "id" not in rcomment:
+                            continue
+                        is_own, _why = config_policy.is_trusted_own_writeback(
+                            rcomment, pstate=pstate, trusted_publishers=all_trusted
+                        )
+                        if is_own:
+                            continue
+                        cid = rcomment["id"]
+                        cbody = str(rcomment.get("body") or "").strip()
+                        cpath = str(rcomment.get("path") or "").strip()
+                        ccommit = str(rcomment.get("commit_id") or "").strip()
+                        discovered.append(
+                            {
+                                "source_id": f"pr_review_comment:{slug}#{pr_num}:{cid}",
+                                "source_type": "github_pr_review_comment",
+                                "revision": config_policy.compute_semantic_revision("github_pr_review_comment", rcomment),
+                                "commit_id": ccommit,
+                                "path": cpath,
+                                "source_ref": str(rcomment.get("html_url") or pr_html_url),
+                                "title": f"PR #{pr_num} inline comment on {cpath}" if cpath else f"PR #{pr_num} inline comment",
+                                "body": cbody,
+                                "updated_at": str(rcomment.get("updated_at") or "").strip(),
+                            }
+                        )
+
+    if include_comments:
+        since_q = f"&since={cursors['issues_comments_since']}" if cursors.get("issues_comments_since") else ""
+        raw_ic, _ic_meta, ic_errors = _github_api_get_paginated(
+            repo_root, f"repos/{slug}/issues/comments?per_page=100{since_q}", max_pages=max_pages
+        )
+        errors.extend(ic_errors)
+        if isinstance(raw_ic, list):
+            for ic in raw_ic:
+                if not isinstance(ic, dict) or "id" not in ic:
+                    continue
+                is_own, _why = config_policy.is_trusted_own_writeback(
+                    ic, pstate=pstate, trusted_publishers=all_trusted
+                )
+                if is_own:
+                    continue
+                cid = ic["id"]
+                issue_url = str(ic.get("issue_url") or "")
+                m_num = re.search(r"/issues/(\d+)$", issue_url)
+                inum = m_num.group(1) if m_num else "0"
+                discovered.append(
+                    {
+                        "source_id": f"issue_comment:{slug}#{inum}:{cid}",
+                        "source_type": "github_issue_comment",
+                        "revision": config_policy.compute_semantic_revision("github_issue_comment", ic),
+                        "source_ref": str(ic.get("html_url") or issue_url),
+                        "title": f"Issue #{inum} comment #{cid}",
+                        "body": str(ic.get("body") or "").strip(),
+                        "updated_at": str(ic.get("updated_at") or "").strip(),
                     }
                 )
 
@@ -3425,9 +3555,9 @@ def discover_inputs(
             except (OSError, json.JSONDecodeError) as exc:
                 errors.append(f"external_feed({feed_path}): {exc}")
 
-    # 3. Optional live GitHub Issues / PR Reviews discovery
+    # 3. Optional live GitHub Issues / PRs / PR Reviews / Comments discovery
     if fetch_github:
-        gh_items, gh_errors = _fetch_github_inputs(repo_root)
+        gh_items, gh_errors = _fetch_github_inputs(repo_root, include_prs=True, include_comments=True)
         errors.extend(gh_errors)
         for item in gh_items:
             by_id[item["source_id"]] = item
@@ -3453,7 +3583,11 @@ def discover_inputs(
             prev_rev = ""
             prev_disp = ""
             status = "new"
-        allowed = (not allowed_sources) or (entry["source_type"] in allowed_sources)
+        allowed = (
+            (not allowed_sources)
+            or (entry["source_type"] in allowed_sources)
+            or (entry["source_type"] == "github_pr_review" and "pr_review" in allowed_sources)
+        )
         entry["status"] = status
         entry["allowed"] = allowed
         entry["previous_revision"] = prev_rev
@@ -3469,11 +3603,15 @@ def discover_inputs(
     actionable = [
         item for item in items if item["status"] in {"new", "updated"} and item["allowed"]
     ]
+    source_error = bool(errors)
+    discovery_status = "ERROR" if source_error else ("EMPTY" if not items else "OK")
     return {
         "items": items,
         "actionable": actionable,
         "counts": counts,
         "errors": errors,
+        "source_error": source_error,
+        "discovery_status": discovery_status,
     }
 
 
