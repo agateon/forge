@@ -215,7 +215,7 @@ tasks:
   - id: T407
     milestone: M1
     title: "Wire configure project_policy into project-decide/discover-inputs/forge-loop and 3-layer capability probe"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F4-C1
       - F4-C3
@@ -263,6 +263,34 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: pytest -q tests/unit/test_v04_reliability_and_writeback.py
+  - id: T409
+    milestone: M2
+    title: "Unify dispatch, forge-loop, Skill, and Gemini Task Sandbox adapter lock/unlock stage-commit-push-CAS contract"
+    status: TODO
+    clauses:
+      - F4-C1
+      - F4-C2
+    context_files:
+      - docs/research/v0.4-product-architecture.md
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/adapters/gemini-task-sandbox.md
+      - tests/unit/test_forge_adoption.py
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/adapters/gemini-task-sandbox.md
+      - tests/unit/test_forge_adoption.py
+    bdd_criteria:
+      - "proto.py dispatch worker_prompt and forge-loop.sh explicitly specify lock/unlock local mutation -> stage -> file-based commit -> non-force git push -> remote CAS/fencing confirmation (eliminating push-without-commit ambiguity)"
+      - "When adapter=gemini-task-sandbox, worker_prompt aligns single-command and file-based commit discipline with runtime/adapters/gemini-task-sandbox.md while preserving remote CAS, Fencing, and acceptance gates (no local_only or arbitrary per_milestone switches)"
+      - "SKILL.md, gemini-task-sandbox.md, and tests/unit/test_forge_adoption.py verify unified dispatch/lock/unlock execution semantics"
+    depends_on: [T408]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_forge_adoption.py
   - id: T998
     milestone: F4
     title: "Goal convergence audit, integration review, and repository hygiene"
@@ -275,7 +303,7 @@ tasks:
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
-    depends_on: [T408]
+    depends_on: [T409]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
