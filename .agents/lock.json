@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "gemini-f4-t998-reviewer",
-  "task_id": "T998",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 90,
-  "acquired_at": "2026-12-10T21:10:04Z",
-  "heartbeat_at": "2026-12-10T21:10:04Z",
-  "expire_at": "2026-12-10T21:55:04Z",
-  "base_sha": "1a30246f15547706e241002496bc415c253ac1b0"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
