@@ -23,6 +23,8 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True)
 
 
+# contract: F1-C6
+# contract: F3-C6
 def test_controller_identity_matches_root_agents_assets() -> None:
     ident_path = REPO_ROOT / ".agents" / "controller-version.json"
     assert ident_path.is_file(), "Missing .agents/controller-version.json"
@@ -38,10 +40,13 @@ def test_controller_identity_matches_root_agents_assets() -> None:
         assert actual_sha == expected_sha, f"Controller asset {rel} drifted from controller-version.json"
 
 
+# contract: F1-C6
+# contract: F3-C6
 def test_runtime_manifest_matches_runtime_tree_and_installer() -> None:
     manifest = json.loads((REPO_ROOT / "runtime" / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["schema_version"] == 1
     install_text = (REPO_ROOT / "templates" / "install.sh").read_text(encoding="utf-8")
+    assert "runtime/manifest.json" in install_text, "templates/install.sh must consume runtime/manifest.json"
 
     manifest_srcs = set()
     for item in manifest["runtime_assets"]:
@@ -51,11 +56,12 @@ def test_runtime_manifest_matches_runtime_tree_and_installer() -> None:
         assert dst.startswith(".agents/"), f"Runtime manifest dst must target .agents/: {dst}"
         assert (REPO_ROOT / src).is_file(), f"Missing runtime asset declared in manifest: {src}"
         manifest_srcs.add(src)
-        # Every runtime asset must be synced by templates/install.sh (directly or via adapter loop)
-        if not src.startswith("runtime/adapters/"):
-            assert src in install_text, f"{src} missing from templates/install.sh"
-        else:
-            assert Path(src).name in install_text, f"Adapter {src} missing from templates/install.sh"
+
+    for item in manifest.get("init_templates", []):
+        assert (REPO_ROOT / item["src"]).is_file(), f"Missing init template declared in manifest: {item['src']}"
+    for group in ("with_ci", "with_auto_pr"):
+        for item in manifest.get("optional_ci_templates", {}).get(group, []):
+            assert (REPO_ROOT / item["src"]).is_file(), f"Missing optional CI template declared in manifest: {item['src']}"
 
     # Ensure no stray unmapped files exist in runtime/ (except manifest.json itself)
     actual_runtime_files = {
@@ -66,6 +72,8 @@ def test_runtime_manifest_matches_runtime_tree_and_installer() -> None:
     assert actual_runtime_files == manifest_srcs
 
 
+# contract: F1-C6
+# contract: F3-C6
 def test_ordinary_candidate_turn_cannot_tamper_root_controller_or_ci(tmp_path: Path) -> None:
     """Negative + positive test proving stable v0.2.2 verify-diff blocks root .agents/ & CI edits."""
     repo = tmp_path / "forge-selfhost"
@@ -79,6 +87,15 @@ def test_ordinary_candidate_turn_cannot_tamper_root_controller_or_ci(tmp_path: P
     shutil.copytree(REPO_ROOT / "runtime", repo / "runtime")
     (repo / ".github" / "workflows").mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO_ROOT / ".github/workflows/ci.yml", repo / ".github/workflows/ci.yml")
+
+    # Clean copied live-Goal acceptance/release artifacts so the minimal dummy Goal (without T999) is isolated
+    for stale_name in ("ACCEPTANCE.json", "RELEASE.json"):
+        stale_file = repo / ".agents/current" / stale_name
+        if stale_file.exists():
+            stale_file.unlink()
+    stale_ev = repo / ".agents/current/evidence"
+    if stale_ev.exists():
+        shutil.rmtree(stale_ev)
 
     # Set up active Goal F1 with task T101 scoped to runtime/**
     (repo / ".agents/current/GOAL.md").write_text("# Goal F1\n- F1-C1 [P1] runtime change\n", encoding="utf-8")

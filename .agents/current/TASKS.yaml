@@ -118,7 +118,7 @@ tasks:
   - id: T104
     milestone: F1-Distribution
     title: "Upgrade templates/install.sh with staged atomic install/upgrade, rollback on failure, immutable SHA resolution, and .agents/forge-install.json identity"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - F1-C6
     context_files:

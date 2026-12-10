@@ -1,26 +1,54 @@
 #!/usr/bin/env sh
-# Install Agateon Forge (.agents/ protocol, scripts, skill, and starter templates) into a target repo.
+# Install or upgrade Agateon Forge runtime assets into a host repository using
+# staged atomic replacement, automatic rollback on failure, immutable SHA
+# resolution, and .agents/forge-install.json identity tracking.
 set -eu
 
 TARGET_DIR=""
+SOURCE_DIR=""
 WITH_CI=0
 WITH_AUTO_PR=0
+REQUIRE_SHA=0
+REF_EXPLICIT=0
+if [ "${FORGE_REF+x}" = "x" ] && [ -n "${FORGE_REF}" ]; then
+  REF_EXPLICIT=1
+fi
 FORGE_REF="${FORGE_REF:-main}"
+FORGE_GIT_URL="${FORGE_GIT_URL:-https://github.com/agateon/forge.git}"
+FORGE_RAW_BASE="${FORGE_RAW_BASE:-https://raw.githubusercontent.com/agateon/forge}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --with-ci) WITH_CI=1; shift ;;
     --with-auto-pr) WITH_CI=1; WITH_AUTO_PR=1; shift ;;
+    --require-sha) REQUIRE_SHA=1; shift ;;
+    --source-dir)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        echo "ERROR: --source-dir requires a local Forge directory path" >&2
+        exit 2
+      fi
+      SOURCE_DIR="$2"
+      shift 2
+      ;;
+    --repo-url)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        echo "ERROR: --repo-url requires a Git repository URL" >&2
+        exit 2
+      fi
+      FORGE_GIT_URL="$2"
+      shift 2
+      ;;
     --ref)
       if [ $# -lt 2 ] || [ -z "$2" ]; then
         echo "ERROR: --ref requires a branch, tag, or commit SHA" >&2
         exit 2
       fi
       FORGE_REF="$2"
+      REF_EXPLICIT=1
       shift 2
       ;;
     -h|--help)
-      echo "Usage: sh install.sh [TARGET_DIR] [--ref <branch|tag|sha>] [--with-ci] [--with-auto-pr]"
+      echo "Usage: sh install.sh [TARGET_DIR] [--source-dir <path>] [--ref <branch|tag|sha>] [--require-sha] [--repo-url <git-url>] [--with-ci] [--with-auto-pr]"
       echo "Env:   FORGE_REF=<branch|tag|sha> (default: main; when piping, pass after '|': curl ... | FORGE_REF=v0.3.0 bash -s -- .)"
       exit 0
       ;;
@@ -46,88 +74,441 @@ if [ ! -d "$TARGET_DIR" ]; then
   exit 1
 fi
 
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "ERROR: python3 is required to install Agateon Forge." >&2
+  exit 1
+fi
+
 FORGE_ROOT=""
-if [ -f "${0:-}" ]; then
+if [ -n "$SOURCE_DIR" ]; then
+  if [ ! -d "$SOURCE_DIR" ]; then
+    echo "ERROR: Source directory does not exist: $SOURCE_DIR" >&2
+    exit 1
+  fi
+  FORGE_ROOT="$(CDPATH= cd -- "$SOURCE_DIR" && pwd)"
+elif [ -f "${0:-}" ]; then
   SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
   CANDIDATE_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
-  if [ -f "$CANDIDATE_ROOT/runtime/PROTOCOL.md" ] && [ -f "$CANDIDATE_ROOT/templates/install.sh" ]; then
+  if [ -f "$CANDIDATE_ROOT/runtime/manifest.json" ] && [ -f "$CANDIDATE_ROOT/templates/install.sh" ]; then
     FORGE_ROOT="$CANDIDATE_ROOT"
   fi
 fi
 
-mkdir -p "$TARGET_DIR/.agents/scripts" "$TARGET_DIR/.agents/skills/autodev-protocol" "$TARGET_DIR/.agents/adapters" "$TARGET_DIR/.agents/current"
+TARGET_ABS="$(CDPATH= cd -- "$TARGET_DIR" && pwd)"
 
-fetch_or_copy() {
-  rel_src="$1"
-  rel_dst="$2"
-  overwrite="$3"
-  dst_path="$TARGET_DIR/$rel_dst"
-  if [ "$overwrite" -eq 0 ] && [ -e "$dst_path" ]; then
-    return 0
-  fi
-  mkdir -p "$(dirname "$dst_path")"
-  if [ -n "$FORGE_ROOT" ]; then
-    cp "$FORGE_ROOT/$rel_src" "$dst_path"
-  else
-    curl -fsSL "https://raw.githubusercontent.com/agateon/forge/${FORGE_REF}/$rel_src" -o "$dst_path"
-  fi
-}
+export FORGE_INSTALL_TARGET_DIR="$TARGET_ABS"
+export FORGE_INSTALL_SOURCE_DIR="$FORGE_ROOT"
+export FORGE_INSTALL_REF="$FORGE_REF"
+export FORGE_INSTALL_REF_EXPLICIT="$REF_EXPLICIT"
+export FORGE_INSTALL_WITH_CI="$WITH_CI"
+export FORGE_INSTALL_WITH_AUTO_PR="$WITH_AUTO_PR"
+export FORGE_INSTALL_REQUIRE_SHA="$REQUIRE_SHA"
+export FORGE_INSTALL_GIT_URL="$FORGE_GIT_URL"
+export FORGE_INSTALL_RAW_BASE="$FORGE_RAW_BASE"
 
-if [ -n "$FORGE_ROOT" ]; then
-  echo "[forge:install] Installing from local checkout: $FORGE_ROOT (source: runtime/)"
-else
-  echo "[forge:install] Downloading Forge runtime assets from GitHub (agateon/forge@${FORGE_REF})..."
-fi
+python3 - <<'PYEOF'
+from __future__ import annotations
 
-# Always sync generic protocol, skill, adapters, and scripts from runtime/
-fetch_or_copy "runtime/PROTOCOL.md" ".agents/PROTOCOL.md" 1
-fetch_or_copy "runtime/RELEASE-ACCEPTANCE.md" ".agents/RELEASE-ACCEPTANCE.md" 1
-fetch_or_copy "runtime/TEMPLATES.md" ".agents/TEMPLATES.md" 1
-for adapter_doc in README.md gemini-task-sandbox.md dsh.md local-cli.md connector-3d.md; do
-  fetch_or_copy "runtime/adapters/$adapter_doc" ".agents/adapters/$adapter_doc" 1
-done
-if [ -f "$TARGET_DIR/.agents/CONNECTOR-ADAPTER.md" ]; then
-  rm -f "$TARGET_DIR/.agents/CONNECTOR-ADAPTER.md"
-  echo "[forge:install] Migrated legacy .agents/CONNECTOR-ADAPTER.md -> .agents/adapters/connector-3d.md (removed legacy file)."
-fi
-fetch_or_copy "runtime/skills/autodev-protocol/SKILL.md" ".agents/skills/autodev-protocol/SKILL.md" 1
-fetch_or_copy "runtime/scripts/proto.py" ".agents/scripts/proto.py" 1
-fetch_or_copy "runtime/scripts/connector_turn.py" ".agents/scripts/connector_turn.py" 1
-fetch_or_copy "runtime/scripts/hygiene_check.py" ".agents/scripts/hygiene_check.py" 1
-fetch_or_copy "runtime/scripts/init.sh" ".agents/scripts/init.sh" 1
-fetch_or_copy "runtime/scripts/forge-loop.sh" ".agents/scripts/forge-loop.sh" 1
-chmod +x \
-  "$TARGET_DIR/.agents/scripts/init.sh" \
-  "$TARGET_DIR/.agents/scripts/forge-loop.sh" \
-  "$TARGET_DIR/.agents/scripts/proto.py" \
-  "$TARGET_DIR/.agents/scripts/connector_turn.py" \
-  "$TARGET_DIR/.agents/scripts/hygiene_check.py"
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
 
-# Initialize project-private templates only if absent
-for f in config.json PLAYBOOK.md lock.json; do
-  fetch_or_copy "templates/.agents/$f" ".agents/$f" 0
-done
-for f in GOAL.md TASKS.yaml DECISIONS.md HANDOFF.md PROGRESS.jsonl; do
-  fetch_or_copy "templates/.agents/current/$f" ".agents/current/$f" 0
-done
-for doc in AGENTS.md CLAUDE.md; do
-  fetch_or_copy "templates/$doc" "$doc" 0
-done
+HEX40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 
-# Optional CI & Auto-PR workflows
-if [ "$WITH_CI" -eq 1 ]; then
-  fetch_or_copy "templates/.github/workflows/ci.yml" ".github/workflows/ci.yml" 0
-fi
-if [ "$WITH_AUTO_PR" -eq 1 ]; then
-  fetch_or_copy "templates/.github/workflows/auto-pr.yml" ".github/workflows/auto-pr.yml" 0
-fi
 
-# Ensure .tmp/ is gitignored (idempotent)
-GITIGNORE="$TARGET_DIR/.gitignore"
-if [ ! -f "$GITIGNORE" ]; then
-  printf ".tmp/\n" > "$GITIGNORE"
-elif ! grep -qxF ".tmp/" "$GITIGNORE" && ! grep -qxF ".tmp" "$GITIGNORE"; then
-  printf "\n.tmp/\n" >> "$GITIGNORE"
-fi
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
-echo "[forge:install] Done. Verify with: python3 .agents/scripts/proto.py check"
+
+def _safe_rel(rel: str, label: str) -> str:
+    if not rel or rel.startswith("/") or rel.startswith("\\"):
+        raise ValueError(f"Unsafe absolute path in manifest ({label}): {rel!r}")
+    parts = Path(rel).parts
+    if any(p in ("..", "") for p in parts):
+        raise ValueError(f"Unsafe traversal path in manifest ({label}): {rel!r}")
+    return Path(rel).as_posix()
+
+
+def _git_cmd(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    return subprocess.run(
+        ["git", *args],
+        cwd=str(cwd) if cwd else None,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _resolve_local_provenance(
+    source_root: Path, requested_ref: str, ref_explicit: bool, require_sha: bool
+) -> tuple[str | None, str, str, bool]:
+    """Resolve local checkout commit SHA, ref, provenance, and dirty status."""
+    in_git = _git_cmd(["rev-parse", "--is-inside-work-tree"], cwd=source_root)
+    if in_git.returncode != 0 or in_git.stdout.strip() != "true":
+        if ref_explicit:
+            raise RuntimeError(
+                f"Cannot verify requested --ref {requested_ref!r} against non-git local directory: {source_root}"
+            )
+        if require_sha:
+            raise RuntimeError(
+                f"--require-sha set, but local source directory is not a Git repository: {source_root}"
+            )
+        return None, "local-unversioned", f"local:{source_root}", False
+
+    head_res = _git_cmd(["rev-parse", "HEAD"], cwd=source_root)
+    if head_res.returncode != 0 or not HEX40_RE.match(head_res.stdout.strip()):
+        if require_sha:
+            raise RuntimeError(f"--require-sha set, but could not resolve HEAD SHA in {source_root}")
+        return None, "local-unversioned", f"local:{source_root}", False
+
+    head_sha = head_res.stdout.strip().lower()
+    if ref_explicit:
+        ref_res = _git_cmd(["rev-parse", "--verify", f"{requested_ref}^{{commit}}"], cwd=source_root)
+        if ref_res.returncode != 0:
+            raise RuntimeError(
+                f"Requested --ref {requested_ref!r} does not resolve to a commit in local checkout {source_root}."
+            )
+        target_sha = ref_res.stdout.strip().lower()
+        if target_sha != head_sha:
+            raise RuntimeError(
+                f"Local checkout HEAD ({head_sha[:12]}) does not match requested --ref {requested_ref!r} "
+                f"({target_sha[:12]}). Checkout {requested_ref!r} or install from remote."
+            )
+        resolved_ref = requested_ref
+    else:
+        tag_res = _git_cmd(["describe", "--tags", "--exact-match", "HEAD"], cwd=source_root)
+        if tag_res.returncode == 0 and tag_res.stdout.strip():
+            resolved_ref = tag_res.stdout.strip()
+        else:
+            br_res = _git_cmd(["symbolic-ref", "--short", "HEAD"], cwd=source_root)
+            resolved_ref = br_res.stdout.strip() if br_res.returncode == 0 and br_res.stdout.strip() else head_sha
+
+    dirty_res = _git_cmd(["status", "--porcelain"], cwd=source_root)
+    is_dirty = bool(dirty_res.stdout.strip()) if dirty_res.returncode == 0 else False
+    return head_sha, resolved_ref, f"local:{source_root}", is_dirty
+
+
+def _resolve_remote_sha(git_url: str, ref: str, require_sha: bool) -> tuple[str | None, str]:
+    """Resolve a remote ref to an immutable 40-char commit SHA when possible."""
+    if HEX40_RE.match(ref):
+        sha = ref.lower()
+        return sha, sha
+
+    if git_url and shutil.which("git"):
+        ls = _git_cmd(
+            [
+                "ls-remote",
+                git_url,
+                f"refs/tags/{ref}^{{}}",
+                f"refs/tags/{ref}",
+                f"refs/heads/{ref}",
+            ]
+        )
+        if ls.returncode == 0 and ls.stdout.strip():
+            by_ref: dict[str, str] = {}
+            for line in ls.stdout.splitlines():
+                parts = line.split()
+                if len(parts) >= 2 and HEX40_RE.match(parts[0]):
+                    by_ref[parts[1]] = parts[0].lower()
+            for candidate in (f"refs/tags/{ref}^{{}}", f"refs/tags/{ref}", f"refs/heads/{ref}"):
+                if candidate in by_ref:
+                    sha = by_ref[candidate]
+                    return sha, sha
+
+    if require_sha:
+        raise RuntimeError(
+            f"--require-sha set, but could not resolve ref {ref!r} to an immutable commit SHA from {git_url}"
+        )
+    return None, ref
+
+
+def _fetch_file(
+    rel_src: str,
+    dst_path: Path,
+    source_root: Path | None,
+    raw_base: str,
+    fetch_ref: str,
+    optional: bool = False,
+) -> bool:
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    if source_root is not None:
+        src_path = source_root / rel_src
+        if not src_path.is_file():
+            if optional:
+                return False
+            raise FileNotFoundError(f"Missing required source asset: {src_path}")
+        shutil.copy2(src_path, dst_path)
+        return True
+
+    url = f"{raw_base.rstrip('/')}/{fetch_ref}/{rel_src}"
+    res = subprocess.run(["curl", "-fsSL", url, "-o", str(dst_path)], capture_output=True, text=True)
+    if res.returncode != 0:
+        if optional:
+            if dst_path.exists():
+                dst_path.unlink()
+            return False
+        raise RuntimeError(f"Failed to download {url}: {res.stderr.strip()}")
+    return True
+
+
+def _validate_manifest(manifest: dict) -> None:
+    if manifest.get("schema_version") != 1:
+        raise ValueError(f"Unsupported runtime/manifest.json schema_version: {manifest.get('schema_version')!r}")
+    runtime_assets = manifest.get("runtime_assets")
+    if not isinstance(runtime_assets, list) or not runtime_assets:
+        raise ValueError("runtime/manifest.json must declare a non-empty runtime_assets list")
+    for item in runtime_assets:
+        src = _safe_rel(str(item.get("src", "")), "runtime_assets.src")
+        dst = _safe_rel(str(item.get("dst", "")), "runtime_assets.dst")
+        if not src.startswith("runtime/"):
+            raise ValueError(f"Host asset boundary violation: runtime_assets src must start with runtime/: {src}")
+        if not dst.startswith(".agents/"):
+            raise ValueError(f"Host asset boundary violation: runtime_assets dst must start with .agents/: {dst}")
+        if dst.startswith(".agents/current/") or dst.startswith(".agents/archive/"):
+            raise ValueError(f"Host state protection violation: runtime_assets cannot target {dst}")
+    for item in manifest.get("init_templates", []):
+        src = _safe_rel(str(item.get("src", "")), "init_templates.src")
+        _safe_rel(str(item.get("dst", "")), "init_templates.dst")
+        if not src.startswith("templates/"):
+            raise ValueError(f"Host asset boundary violation: init_templates src must start with templates/: {src}")
+    opt = manifest.get("optional_ci_templates", {})
+    for group in ("with_ci", "with_auto_pr"):
+        for item in opt.get(group, []):
+            src = _safe_rel(str(item.get("src", "")), f"optional_ci_templates.{group}.src")
+            _safe_rel(str(item.get("dst", "")), f"optional_ci_templates.{group}.dst")
+            if not src.startswith("templates/"):
+                raise ValueError(f"Host asset boundary violation: {group} src must start with templates/: {src}")
+
+
+def _remove_empty_parents(path: Path, stop_at: Path) -> None:
+    cur = path.parent
+    while cur != stop_at and stop_at in cur.parents:
+        try:
+            cur.rmdir()
+        except OSError:
+            break
+        cur = cur.parent
+
+
+def main() -> int:
+    target_dir = Path(os.environ["FORGE_INSTALL_TARGET_DIR"]).resolve()
+    source_dir_raw = os.environ.get("FORGE_INSTALL_SOURCE_DIR", "").strip()
+    source_root = Path(source_dir_raw).resolve() if source_dir_raw else None
+    requested_ref = os.environ["FORGE_INSTALL_REF"]
+    ref_explicit = os.environ["FORGE_INSTALL_REF_EXPLICIT"] == "1"
+    with_ci = os.environ["FORGE_INSTALL_WITH_CI"] == "1"
+    with_auto_pr = os.environ["FORGE_INSTALL_WITH_AUTO_PR"] == "1"
+    require_sha = os.environ["FORGE_INSTALL_REQUIRE_SHA"] == "1"
+    git_url = os.environ.get("FORGE_INSTALL_GIT_URL", "")
+    raw_base = os.environ.get("FORGE_INSTALL_RAW_BASE", "https://raw.githubusercontent.com/agateon/forge")
+    fail_after_swaps_raw = os.environ.get("FORGE_INSTALL_FAIL_AFTER_N_SWAPS", "").strip()
+    fail_after_swaps = int(fail_after_swaps_raw) if fail_after_swaps_raw else None
+
+    if source_root is not None:
+        commit_sha, source_ref, source_origin, source_dirty = _resolve_local_provenance(
+            source_root, requested_ref, ref_explicit, require_sha
+        )
+        fetch_ref = commit_sha or source_ref
+        print(
+            f"[forge:install] Installing from local checkout: {source_root} "
+            f"(source: runtime/, ref: {source_ref}, sha: {commit_sha or 'unversioned'})"
+        )
+    else:
+        commit_sha, fetch_ref = _resolve_remote_sha(git_url, requested_ref, require_sha)
+        source_ref = requested_ref
+        source_origin = f"remote:{raw_base.rstrip('/')}"
+        source_dirty = False
+        sha_note = f", resolved_sha: {commit_sha}" if commit_sha else ""
+        print(
+            f"[forge:install] Downloading Forge runtime assets from remote "
+            f"(agateon/forge@{requested_ref}{sha_note})..."
+        )
+
+    stage_root = Path(tempfile.mkdtemp(prefix=".forge-install-stage-", dir=str(target_dir)))
+    stage_files_dir = stage_root / "files"
+    backup_dir = stage_root / "backup"
+    stage_files_dir.mkdir()
+    backup_dir.mkdir()
+
+    try:
+        # Phase 1: Stage manifest, VERSION, and all required assets
+        manifest_staged = stage_root / "manifest.json"
+        _fetch_file("runtime/manifest.json", manifest_staged, source_root, raw_base, fetch_ref)
+        manifest = json.loads(manifest_staged.read_text(encoding="utf-8"))
+        _validate_manifest(manifest)
+        manifest_sha256 = _sha256(manifest_staged)
+
+        version_staged = stage_root / "VERSION"
+        if _fetch_file("VERSION", version_staged, source_root, raw_base, fetch_ref, optional=True):
+            installed_version = version_staged.read_text(encoding="utf-8").strip() or source_ref
+        else:
+            installed_version = source_ref
+
+        # Plan staged operations: (rel_dst, overwrite, executable, is_runtime_asset)
+        planned: list[tuple[str, bool, bool, bool]] = []
+        for item in manifest["runtime_assets"]:
+            src = _safe_rel(item["src"], "runtime_assets.src")
+            dst = _safe_rel(item["dst"], "runtime_assets.dst")
+            executable = bool(item.get("executable", False))
+            _fetch_file(src, stage_files_dir / dst, source_root, raw_base, fetch_ref)
+            planned.append((dst, True, executable, True))
+
+        for item in manifest.get("init_templates", []):
+            src = _safe_rel(item["src"], "init_templates.src")
+            dst = _safe_rel(item["dst"], "init_templates.dst")
+            if (target_dir / dst).exists():
+                continue
+            _fetch_file(src, stage_files_dir / dst, source_root, raw_base, fetch_ref)
+            planned.append((dst, False, False, False))
+
+        opt = manifest.get("optional_ci_templates", {})
+        if with_ci:
+            for item in opt.get("with_ci", []):
+                src = _safe_rel(item["src"], "with_ci.src")
+                dst = _safe_rel(item["dst"], "with_ci.dst")
+                if (target_dir / dst).exists():
+                    continue
+                _fetch_file(src, stage_files_dir / dst, source_root, raw_base, fetch_ref)
+                planned.append((dst, False, False, False))
+        if with_auto_pr:
+            for item in opt.get("with_auto_pr", []):
+                src = _safe_rel(item["src"], "with_auto_pr.src")
+                dst = _safe_rel(item["dst"], "with_auto_pr.dst")
+                if (target_dir / dst).exists():
+                    continue
+                _fetch_file(src, stage_files_dir / dst, source_root, raw_base, fetch_ref)
+                planned.append((dst, False, False, False))
+
+        # Validate stage completeness, integrity, and syntax before touching target_dir
+        runtime_digests: dict[str, str] = {}
+        for dst, _overwrite, executable, is_runtime in planned:
+            staged_path = stage_files_dir / dst
+            if not staged_path.is_file():
+                raise RuntimeError(f"Staged asset is missing: {dst}")
+            if is_runtime and staged_path.stat().st_size == 0:
+                raise RuntimeError(f"Staged runtime asset is empty: {dst}")
+            if is_runtime:
+                if dst.endswith(".py"):
+                    compile(staged_path.read_text(encoding="utf-8"), dst, "exec")
+                runtime_digests[dst] = _sha256(staged_path)
+            if executable:
+                staged_path.chmod(0o755)
+
+        identity_rel = ".agents/forge-install.json"
+        identity_payload = {
+            "schema_version": 1,
+            "version": installed_version,
+            "commit_sha": commit_sha,
+            "source_ref": source_ref,
+            "source_origin": source_origin,
+            "source_dirty": source_dirty,
+            "installed_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "manifest_sha256": manifest_sha256,
+            "assets": runtime_digests,
+        }
+        identity_staged = stage_files_dir / identity_rel
+        identity_staged.parent.mkdir(parents=True, exist_ok=True)
+        identity_staged.write_text(json.dumps(identity_payload, indent=2) + "\n", encoding="utf-8")
+        planned.append((identity_rel, True, False, False))
+
+        migrations_to_apply: list[tuple[str, str]] = []
+        for mig in manifest.get("legacy_migrations", []):
+            rem = _safe_rel(str(mig.get("remove", "")), "legacy_migrations.remove")
+            rep = _safe_rel(str(mig.get("replaced_by", "")), "legacy_migrations.replaced_by")
+            if (target_dir / rem).is_file():
+                migrations_to_apply.append((rem, rep))
+
+        # Phase 2: Backup existing files that will be overwritten or removed
+        backed_up: list[str] = []
+        created_new: list[str] = []
+
+        for dst, _overwrite, _executable, _is_runtime in planned:
+            target_path = target_dir / dst
+            if target_path.exists():
+                bkp_path = backup_dir / dst
+                bkp_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(target_path, bkp_path)
+                backed_up.append(dst)
+
+        for rem, _rep in migrations_to_apply:
+            target_path = target_dir / rem
+            if target_path.exists() and rem not in backed_up:
+                bkp_path = backup_dir / rem
+                bkp_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(target_path, bkp_path)
+                backed_up.append(rem)
+
+        # Phase 3: Atomic swap with automatic rollback on any failure
+        swap_count = 0
+        try:
+            for dst, _overwrite, _executable, _is_runtime in planned:
+                staged_path = stage_files_dir / dst
+                target_path = target_dir / dst
+                existed = target_path.exists()
+                target_path.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(staged_path, target_path)
+                if not existed:
+                    created_new.append(dst)
+                swap_count += 1
+                if fail_after_swaps is not None and swap_count >= fail_after_swaps:
+                    raise RuntimeError(f"Injected failure after {swap_count} swaps (testing rollback)")
+
+            for rem, rep in migrations_to_apply:
+                rem_path = target_dir / rem
+                if rem_path.is_file():
+                    rem_path.unlink()
+                    print(f"[forge:install] Migrated legacy {rem} -> {rep} (removed legacy file).")
+        except Exception as swap_err:
+            # Phase 4: Rollback to exact pre-install state
+            for rel in created_new:
+                p = target_dir / rel
+                if p.exists():
+                    p.unlink()
+                _remove_empty_parents(p, target_dir)
+            for rel in backed_up:
+                bkp_path = backup_dir / rel
+                if bkp_path.exists():
+                    dst_path = target_dir / rel
+                    dst_path.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(bkp_path, dst_path)
+            raise RuntimeError(f"Swap failed ({swap_err}); rolled back to previous state.") from swap_err
+
+        # Ensure .tmp/ is gitignored (idempotent)
+        gitignore = target_dir / ".gitignore"
+        if not gitignore.is_file():
+            gitignore.write_text(".tmp/\n", encoding="utf-8")
+        else:
+            existing_lines = [ln.strip() for ln in gitignore.read_text(encoding="utf-8").splitlines()]
+            if ".tmp/" not in existing_lines and ".tmp" not in existing_lines:
+                with gitignore.open("a", encoding="utf-8") as fh:
+                    fh.write("\n.tmp/\n")
+
+        print(
+            f"[forge:install] Done (version={installed_version}, "
+            f"sha={commit_sha[:12] if commit_sha else 'unversioned'}, "
+            f"assets={len(runtime_digests)}). Verify with: python3 .agents/scripts/proto.py check"
+        )
+        return 0
+    finally:
+        shutil.rmtree(stage_root, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print(f"[forge:install] ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1)
+PYEOF

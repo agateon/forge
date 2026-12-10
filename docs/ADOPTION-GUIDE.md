@@ -4,7 +4,7 @@ This guide explains how to equip any new or existing software repository with **
 
 ## Prerequisites
 
-- **Python 3.11+** on the runner/machine (used only to execute `.agents/scripts/*.py`, with zero third-party Python packages required). Your target project can be written in any language (TypeScript, Go, Rust, Python, etc.).
+- **Python 3.11+** on the runner/machine (used only to execute `.agents/scripts/*.py` and the staged installer, with zero third-party Python packages required). Your target project can be written in any language (TypeScript, Go, Rust, Python, etc.).
 
 ## 1. Install or Upgrade Into Your Repository
 
@@ -20,11 +20,16 @@ Ask any terminal-capable coding agent in your repository:
 curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.2.2/templates/install.sh | FORGE_REF=v0.2.2 bash -s -- . --with-ci
 ```
 
-*(Pass `--with-auto-pr` to also install `auto-pr.yml`, omit `FORGE_REF` to install from `main`, or run `sh /path/to/forge/templates/install.sh /path/to/your-repo --with-ci` offline.)*
+*(Pass `--with-auto-pr` to also install `auto-pr.yml`, `--require-sha` to fail unless an immutable 40-char commit SHA is resolved, `--source-dir /path/to/forge` or `sh /path/to/forge/templates/install.sh /path/to/your-repo --with-ci` offline, or omit `FORGE_REF` to install from `main`.)*
 
-This initializes `.agents/` (`PROTOCOL.md`, `RELEASE-ACCEPTANCE.md`, `TEMPLATES.md`, `adapters/`, `skills/autodev-protocol/SKILL.md`, `scripts/`, `config.json`, `PLAYBOOK.md`, `lock.json`, `current/`), `AGENTS.md`, `CLAUDE.md` (if absent), `.github/workflows/ci.yml` (with `--with-ci`), and adds `.tmp/` to `.gitignore`.
+### Staged Atomic Install, Rollback, Immutable SHA & `.agents/forge-install.json` (v0.3.0)
 
-**Upgrading an existing adopted repository**: Re-running `install.sh` with a newer `FORGE_REF` refreshes all generic protocol docs, skills, and scripts while preserving project-private `config.json`, `PLAYBOOK.md`, `lock.json`, `current/`, `AGENTS.md`, `CLAUDE.md`, CI workflows, and your existing directory layout.
+`templates/install.sh` is driven strictly by `runtime/manifest.json` so only necessary Forge runtime assets and missing starter templates are installed—Forge internal research docs, tests, release scripts, and history are never copied into host repositories:
+
+- **Immutable SHA resolution**: For remote installs, `install.sh` resolves `--ref` / `FORGE_REF` to a single 40-character commit SHA (via `git ls-remote`, or directly when a 40-char SHA is supplied) so every asset in one installation comes from the exact same commit. For local `--source-dir` / checkout installs, `install.sh` records the actual checkout `HEAD` SHA and refuses to proceed if an explicit `--ref` does not match the checked-out commit.
+- **Staged atomic swap & automatic rollback**: All runtime assets and missing init templates are fetched into a temporary staging directory on the target filesystem, verified for completeness, Python syntax, and SHA-256 digests, and backed up before atomic replacement (`os.replace`). If any swap step fails mid-upgrade, `install.sh` automatically restores every backed-up file and removes partially created files so old and new Forge versions are never mixed.
+- **Host state preservation**: Re-running `install.sh` (including upgrading a `v0.2.2` host to `v0.3.0`) refreshes managed runtime assets (`PROTOCOL.md`, `RELEASE-ACCEPTANCE.md`, `TEMPLATES.md`, `adapters/`, `skills/autodev-protocol/SKILL.md`, `scripts/`) and applies legacy migrations while preserving host-owned state: `.agents/config.json` (including `project_policy`), `.agents/PLAYBOOK.md`, `.agents/lock.json`, `.agents/project-state.json`, `.agents/current/`, `.agents/archive/`, `AGENTS.md`, `CLAUDE.md`, and CI workflows.
+- **Installation identity (`.agents/forge-install.json`)**: Every completed install or upgrade atomically writes `.agents/forge-install.json` recording `version` (SemVer from `VERSION`), `commit_sha` (resolved 40-char SHA or `null` in unversioned offline copies), `source_ref`, `source_origin`, `source_dirty`, `installed_at`, `manifest_sha256`, and per-file SHA-256 digests (`assets`) for all installed runtime files.
 
 ## 2. Configure Project-Specific Rules (2 Files + CI Test Job + Integration Branch)
 
