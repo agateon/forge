@@ -96,12 +96,12 @@ tasks:
   - id: T999
     milestone: F2
     title: Execute real-Harness (independent SubAgent) two-Goal product acceptance in an isolated host installed from candidate runtime/ and record evidence in RELEASE.json
-    status: IN_REVIEW
+    status: DONE
     context_files:
       - .agents/current/GOAL.md
       - .agents/current/ACCEPTANCE.json
       - .agents/RELEASE-ACCEPTANCE.md
     depends_on: [T998]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 .agents/scripts/proto.py check --require-release
