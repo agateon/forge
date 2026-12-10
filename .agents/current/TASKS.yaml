@@ -183,6 +183,24 @@ tasks:
     fail_count: 0
     review_rounds: 1
     verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
+  - id: T106
+    milestone: F1-Acceptance
+    title: "Add F3-C1..F3-C6 refinement obligations (refines F1-C1..F1-C6) to .agents/current/ACCEPTANCE.json so check_release covers all 12 GOAL.md clause tokens"
+    status: TODO
+    context_files:
+      - .agents/current/GOAL.md
+      - .agents/current/ACCEPTANCE.json
+      - .agents/RELEASE-ACCEPTANCE.md
+      - .agents/scripts/proto.py
+    write_scope:
+      - .agents/current/ACCEPTANCE.json
+    bdd_criteria:
+      - "ACCEPTANCE.json retains F1-C1..F1-C6 unchanged and adds F3-C1..F3-C6 as REQUIRED/TARGET/independent=true refinements with refines set to F1-C1..F1-C6"
+      - "proto.py verify-diff accepts the baseline refinement transition as IN_REVIEW and check_release clause-coverage check (re.findall) succeeds for all 12 GOAL.md clause tokens"
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
   - id: T999
     milestone: F1
     title: Validate the release candidate in the target environment
@@ -192,7 +210,7 @@ tasks:
       - .agents/RELEASE-ACCEPTANCE.md
     bdd_criteria:
       - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
-    depends_on: [T998]
+    depends_on: [T998, T106]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 .agents/scripts/proto.py check --require-release
