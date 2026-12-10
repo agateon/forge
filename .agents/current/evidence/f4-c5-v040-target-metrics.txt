@@ -1,0 +1,57 @@
+=== F4-C5 Target Environment Validation (candidate=fcb7770c71f96aaf37eb01ba99ab7d7d86bf0e58) ===
+[candidate metrics --json rc=0]
+{
+  "total_turns": 41,
+  "auto_turns": 0,
+  "agent_turns": 41,
+  "auto_ratio": 0.0,
+  "idle_wakes_avoided": 0,
+  "ledger_counts_note": "Legacy turn and idle estimates are progress-record counts, not observed model wakes.",
+  "driver": {
+    "status": "UNAVAILABLE",
+    "reason": "No native driver log supplied."
+  },
+  "review_rounds_total": 16,
+  "review_pass_count": 15,
+  "review_reject_count": 1,
+  "p0_count": 0,
+  "p1_count": 1,
+  "p2_count": 0,
+  "p3_count": 0,
+  "failure_count": 3,
+  "recovery_count": 1,
+  "no_progress_exit_zero_count": 0,
+  "tasks_done": 14,
+  "tasks_total": 15,
+  "pending_writebacks_count": 0,
+  "completed_writebacks_count": 0
+}
+[record-review P2 + --required-obligations-failed rc=0]
+{
+  "ts": "2026-12-10T21:25:38Z",
+  "node": "c5-reviewer",
+  "epoch": 0,
+  "task_id": "T000",
+  "action": "review_reject",
+  "commit": "fcb7770c71f96aaf37eb01ba99ab7d7d86bf0e58",
+  "verify_exit": 1,
+  "summary": "C5 target review override test",
+  "review_grading": {
+    "verdict": "REJECT",
+    "blocking": true,
+    "required_obligations_passed": false,
+    "override_reason": "REQUIRED_OBLIGATION_FAILED",
+    "severity_counts": {
+      "P0": 0,
+      "P1": 0,
+      "P2": 1,
+      "P3": 0
+    },
+    "findings": [
+      {
+        "severity": "P2",
+        "message": "minor naming suggestion"
+      }
+    ]
+  }
+}

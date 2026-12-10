@@ -1,7 +1,7 @@
 # Handoff
 
-F4 remains the active Goal. T406–T409 are complete. Independent sessions verified the T410 execution and writeback fixes and the T411 v0.4.0 packaging.
+Goal F4 (v0.3.2 -> v0.4.0) is on clean main ancestry (`origin/main` + 88 replayed F4 turns preserving original provenance on `dev/auto-dev`).
 
-T998 passed independent review at epoch 90 (`gemini-f4-t998-reviewer`, `review_rounds: 2`, `status: DONE`): proto.py check, `hygiene_check.py --strict-contracts` (6/6 clauses, 54 MD, 0 broken links, 0 stale claims), `scripts/bump_version.py check` (v0.4.0), `sh -n` on `runtime/scripts/forge-loop.sh` and `templates/install.sh`, `pytest tests/unit` (114/114 passed), 17/17 `runtime/manifest.json` assets, and 14/14 untouched v0.3.2 `.agents/controller-version.json` SHA-256 hashes all passed. The stale unleased claim branch `forge/connector/claim/f4-chat-review-epoch90` was verified unleased and discarded without merging.
+T000-T411 and T998 (epoch 90 independent review) are DONE. T999 target-environment validation (epoch 91) bound all 6/6 obligations (F4-C1..F4-C6) as OBSERVED/PASS/TARGET to candidate `fcb7770c71f96aaf37eb01ba99ab7d7d86bf0e58` in `.agents/current/RELEASE.json` while retaining earlier raw evidence artifacts.
 
-Next step: perform the clean-main-ancestry release replay preserving all F4 turns and their source SHAs (resolving the pre-F4 archive transition `d33660e` on the original integration ancestry while keeping the candidate tree identical), then execute the history gate and T999 target acceptance on the replayed candidate before release. The former T999 receipt is preliminary; T999 must bind final evidence to the replayed release candidate, verify the independent review, and retain earlier raw artifacts.
+Next step: independent T999 review (epoch 92) to verify `RELEASE.json`, all 14 evidence digests, `proto.py check --require-release`, and `proto.py verify-history --base-ref origin/main --head-ref HEAD`, then transition to `releasing` and deliver `v0.4.0`.

@@ -1,0 +1,37 @@
+=== F4-C1 Target Environment Validation (candidate=fcb7770c71f96aaf37eb01ba99ab7d7d86bf0e58) ===
+[fresh install rc=0]
+[forge:install] Installing from local checkout: /working_dir/c_deb8ca0071fd122c/release_work (source: runtime/, ref: dev/auto-dev, sha: fcb7770c71f96aaf37eb01ba99ab7d7d86bf0e58)
+[forge:install] Done (version=0.4.0, sha=fcb7770c71f9, assets=17). Verify with: python3 .agents/scripts/proto.py check
+[fresh install_meta] version=0.4.0 commit_sha=fcb7770c71f96aaf37eb01ba99ab7d7d86bf0e58 assets=17
+[configure rc=0] {"status": "ok", "applied": true, "config_path": ".agents/config.json", "install_version": "0.4.0", "install_sha": "fcb7770c71f96aaf37eb01ba99ab7d7d86bf0e58", "effective_mode": "bounded_continuous", "policy": {"mode": "bounded_continuous", "authorization_revoked": false, "explicit_stop": false, "authorization_ref": "", "allowed_sources": ["design_doc", "github_issue", "pr_review"], "input_sources": {"design_globs": [], "external_feed": "", "writeback_sink": "", "github_enabled": true, "github_repo": "agateon/forge"}}, "warnings": ["bounded_continuous mode has no authorization_ref set; pass --authorization-ref before unattended runs."], "errors": []}
+[project-decide rc=0] {
+  "project_action": "EXECUTE_SLICE",
+  "mode": "bounded_continuous",
+  "authorization_ref": "",
+  "reason": "Active Goal has claimable slice T000 (IMPLEMENT).",
+  "next": {
+    "decision": "CLAIM",
+    "mode": "IMPLEMENT",
+    "task_id": "T000",
+    "title": "Verify baseline environment and test suite",
+    "status": "TODO",
+    "context_files": [
+      ".agents/PLAYBOOK.md"
+    ],
+    "write_scope": [],
+    "verify_cmd": "python3 .agents/scripts/proto.py check",
+    "epoch": 0,
+    "next_epoch": 1,
+    "expired_takeover_task": null
+  },
+  "execution_mode": "AGENT",
+  "auto_actions": [
+    "check"
+  ],
+  "github_discovery_effective": true,
+  "configured_github_repo": "agateon/forge"
+}
+[v0.3.2->v0.4.0 upgrade rc=0]
+[forge:install] Installing from local checkout: /working_dir/c_deb8ca0071fd122c/release_work (source: runtime/, ref: dev/auto-dev, sha: fcb7770c71f96aaf37eb01ba99ab7d7d86bf0e58)
+[forge:install] Done (version=0.4.0, sha=fcb7770c71f9, assets=17). Verify with: python3 .agents/scripts/proto.py check
+[upgrade verification] TASKS.yaml & project-state.json preserved byte-for-byte; forge_lib installed; version=0.4.0.

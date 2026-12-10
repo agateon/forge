@@ -354,7 +354,7 @@ tasks:
   - id: T999
     milestone: F4
     title: Validate the release candidate in the target environment
-    status: TODO
+    status: IN_REVIEW
     context_files:
       - .agents/current/GOAL.md
       - .agents/RELEASE-ACCEPTANCE.md
