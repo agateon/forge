@@ -28,7 +28,7 @@ tasks:
   - id: T201
     milestone: F2
     title: "Implement multi-source input discovery, dormant-state new-input wake, and real external writeback execution in runtime/scripts/proto.py"
-    status: TODO
+    status: IN_REVIEW
     context_files:
       - docs/research/v0.3-product-baseline.md
       - runtime/scripts/proto.py
