@@ -1026,6 +1026,17 @@ def _release_task_errors(
     return []
 
 
+def _task_ancestors(task_map: dict[str, dict[str, Any]], start_id: str) -> set[str]:
+    seen: set[str] = set()
+    stack = list(task_map[start_id].get("depends_on") or [])
+    while stack:
+        dep = stack.pop()
+        if dep in task_map and dep not in seen:
+            seen.add(dep)
+            stack.extend(task_map[dep].get("depends_on") or [])
+    return seen
+
+
 def check_invariants(
     repo_root: Path,
     *,
@@ -1200,6 +1211,21 @@ def check_invariants(
                     errors.append(
                         f".agents/current/TASKS.yaml: functional task {tid} must transitively depend on T001 kickoff review"
                     )
+
+        # T998 -> T999 convergence-before-release ordering invariant
+        if "T998" in task_map and "T999" in task_map:
+            t998_ancestors = _task_ancestors(task_map, "T998")
+            t999_ancestors = _task_ancestors(task_map, "T999")
+            if "T999" in t998_ancestors:
+                errors.append(
+                    ".agents/current/TASKS.yaml: T998 must not depend on T999 "
+                    "(convergence audit must precede release validation)"
+                )
+            if "T998" not in t999_ancestors:
+                errors.append(
+                    ".agents/current/TASKS.yaml: T999 must depend on T998 directly or transitively "
+                    "(convergence audit must precede release validation)"
+                )
 
     elif require_release or lock.get("status") in {"releasing", "completed"}:
         errors.append("release: missing TASKS.yaml")
@@ -1721,6 +1747,113 @@ def verify_diff(
     return errors
 
 
+def _is_post_release_archive_sync_merge(
+    repo_root: Path,
+    commit: str,
+    parents: list[str],
+    changed_parents: list[str],
+) -> bool:
+    """Allow a merge with divergent Goal state ONLY when it is a clean post-release archive sync merge."""
+
+    def _show_bytes(ref: str, path: str) -> bytes | None:
+        res = _release_git(repo_root, "show", f"{ref}:{path}")
+        return res.stdout if res.returncode == 0 else None
+
+    def _read_lock(ref: str) -> dict[str, Any] | None:
+        raw = _show_bytes(ref, ".agents/lock.json")
+        if raw is None:
+            return None
+        try:
+            obj = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        return obj if isinstance(obj, dict) else None
+
+    def _read_tasks(ref: str) -> dict[str, Any] | None:
+        raw = _show_bytes(ref, ".agents/current/TASKS.yaml")
+        if raw is None:
+            return None
+        try:
+            return parse_tasks_yaml(raw.decode("utf-8"))
+        except UnicodeDecodeError:
+            return None
+
+    def _is_dormant_halted(ref: str) -> bool:
+        lock_obj = _read_lock(ref)
+        if not lock_obj or lock_obj.get("status") != "halted":
+            return False
+        tok = lock_obj.get("fencing_token")
+        if not isinstance(tok, int) or isinstance(tok, bool) or tok < 0:
+            return False
+        tasks_obj = _read_tasks(ref)
+        if not tasks_obj or tasks_obj.get("tasks"):
+            return False
+        if _show_bytes(ref, ".agents/current/ACCEPTANCE.json") is not None:
+            return False
+        if _show_bytes(ref, ".agents/current/RELEASE.json") is not None:
+            return False
+        return True
+
+    # (a) Exactly one parent is in dormant halted state, and merge commit's ENTIRE
+    # .agents/current/ tree + .agents/lock.json match archived_parent byte-for-byte.
+    halted_parents = [p for p in parents if _is_dormant_halted(p)]
+    if len(halted_parents) != 1:
+        return False
+    archived_parent = halted_parents[0]
+
+    if (
+        _release_git(
+            repo_root, "diff", "--quiet", archived_parent, commit, "--", ".agents/current", ".agents/lock.json"
+        ).returncode
+        != 0
+    ):
+        return False
+
+    # (b) Every other changed parent had an active goal_id whose TASKS.yaml was legitimately
+    # archived under .agents/archive/<goal_id>/TASKS.yaml in archived_parent and in the merge commit,
+    # and the merge commit's fencing_token >= max(parent fencing_tokens).
+    other_changed = [p for p in changed_parents if p != archived_parent]
+    if not other_changed:
+        return False
+
+    for dev_parent in other_changed:
+        dev_tasks = _read_tasks(dev_parent)
+        if not dev_tasks or not dev_tasks.get("tasks"):
+            return False
+        goal_id = str(dev_tasks.get("goal_id", "")).strip()
+        if not goal_id:
+            return False
+        arch_tasks_path = f".agents/archive/{goal_id}/TASKS.yaml"
+        arch_in_parent = _show_bytes(archived_parent, arch_tasks_path)
+        arch_in_commit = _show_bytes(commit, arch_tasks_path)
+        if arch_in_parent is None or arch_in_commit is None or arch_in_parent != arch_in_commit:
+            return False
+        try:
+            arch_parsed = parse_tasks_yaml(arch_in_commit.decode("utf-8"))
+        except UnicodeDecodeError:
+            return False
+        if str(arch_parsed.get("goal_id", "")).strip() != goal_id or not arch_parsed.get("tasks"):
+            return False
+
+    commit_lock = _read_lock(commit)
+    if not commit_lock:
+        return False
+    commit_token = commit_lock.get("fencing_token")
+    if not isinstance(commit_token, int) or isinstance(commit_token, bool) or commit_token < 0:
+        return False
+    parent_tokens: list[int] = []
+    for p in parents:
+        p_lock = _read_lock(p)
+        if p_lock is not None:
+            p_tok = p_lock.get("fencing_token")
+            if isinstance(p_tok, int) and not isinstance(p_tok, bool):
+                parent_tokens.append(p_tok)
+    if parent_tokens and commit_token < max(parent_tokens):
+        return False
+
+    return True
+
+
 def verify_history(
     repo_root: Path, base_ref: str, head_ref: str, *, require_reviewed_baseline: bool = True
 ) -> list[str]:
@@ -1755,10 +1888,20 @@ def verify_history(
                     repo_root, "diff", "--quiet", common.stdout.decode().strip(), parent, "--", *protected,
                 ).returncode != 0
             ]
-            if not carried or common.returncode or (
+            divergent = (
                 len(changed_parents) > 1 and any(
                     _release_git(repo_root, "diff", "--quiet", parent, commit, "--", *protected).returncode != 0
                     for parent in changed_parents
+                )
+            )
+            if (
+                not carried
+                or common.returncode
+                or (
+                    divergent
+                    and not _is_post_release_archive_sync_merge(
+                        repo_root, commit, parents, changed_parents
+                    )
                 )
             ):
                 errors.append(f"{commit[:12]}: history: resolve divergent Goal state in a separate audited turn")
@@ -2282,10 +2425,15 @@ def cmd_init_goal(
             t["depends_on"] = ["T001"]
 
     all_tasks = [*prefix_tasks, *built_tasks]
-    depended_by_others = {d for t in all_tasks for d in (t.get("depends_on") or [])}
+    depended_by_functional = {
+        d
+        for t in all_tasks
+        if t["id"] not in {"T998", "T999"}
+        for d in (t.get("depends_on") or [])
+    }
     functional_leaves = [
         t["id"] for t in all_tasks
-        if t["id"] not in {"T998", "T999"} and t["id"] not in depended_by_others
+        if t["id"] not in {"T998", "T999"} and t["id"] not in depended_by_functional
     ] or [kickoff_gate_id]
 
     if "T998" not in provided_ids:
@@ -2330,6 +2478,15 @@ def cmd_init_goal(
             if dep not in tmap:
                 print(f"[proto] FAIL: Task {tid} depends on unknown task {dep!r}.")
                 return 1
+    if "T998" in tmap and "T998" in (tmap["T998"].get("depends_on") or []):
+        print("[proto] FAIL: Task T998 must not depend on itself.")
+        return 1
+    if "T998" in tmap and "T999" in tmap:
+        if "T999" in _task_ancestors(tmap, "T998"):
+            print("[proto] FAIL: Task T998 must not depend on T999 (T998 must precede T999).")
+            return 1
+        if "T998" not in _task_ancestors(tmap, "T999"):
+            tmap["T999"]["depends_on"] = [*list(tmap["T999"].get("depends_on") or []), "T998"]
     color: dict[str, int] = {}
 
     def _has_cycle(node: str) -> bool:
