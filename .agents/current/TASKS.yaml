@@ -69,7 +69,7 @@ tasks:
   - id: T402
     milestone: M1
     title: "Deliver intent-native self-discovery, verifiable config transaction, and non-destructive host pointer merge"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - F4-C1
     context_files:
