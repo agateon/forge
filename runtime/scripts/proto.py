@@ -4145,19 +4145,27 @@ def _github_authenticated_json(repo_root: Path, *args: str) -> dict[str, Any]:
 
 
 def cmd_check_harness_context(repo_root: Path) -> int:
-    """Prevent an AGENT turn from starting in the trusted GitHub publisher context."""
+    """Keep GitHub API credentials out of AGENT contexts that share a writeback deployment."""
     policy = _load_project_policy(repo_root)
-    publishers = config_policy.trusted_github_publishers(policy)
-    if policy["input_sources"]["writeback_sink"] != "github" or not publishers:
+    if policy["input_sources"]["writeback_sink"] != "github":
         return 0
-    try:
-        login = config_policy.github_publisher_login(_github_authenticated_json(repo_root, "user"))
-    except (OSError, ValueError, subprocess.SubprocessError):
-        login = ""
-    if not login or login in publishers:
+
+    token_variables = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
+    credential_detected = any(os.environ.get(name) for name in token_variables)
+    gh = shutil.which("gh")
+    if gh and not credential_detected:
+        try:
+            status = subprocess.run(
+                [gh, "auth", "status", "--hostname", "github.com"],
+                cwd=repo_root, capture_output=True, text=True, timeout=5, check=False,
+            )
+            credential_detected = "You are not logged into any GitHub hosts" not in status.stderr
+        except (OSError, subprocess.SubprocessError):
+            credential_detected = True
+    if credential_detected:
         print(
-            "[proto] FAIL: GitHub publisher credential is active or the Harness identity cannot be verified. "
-            "Run AGENT turns in a separately credentialed environment with no direct comment permission.",
+            "[proto] FAIL: GitHub API credentials are present or their absence could not be verified. "
+            "Run AGENT turns without GitHub API credentials in a separate executor from the publisher.",
             file=sys.stderr,
         )
         return 1
@@ -5090,7 +5098,7 @@ def main(argv: list[str] | None = None) -> int:
     p_snap = sub.add_parser("snapshot-state", help="Emit deterministic snapshot of Git + protocol state")
     p_snap.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
-    sub.add_parser("check-harness-context", help="Require a different GitHub identity from the trusted publisher")
+    sub.add_parser("check-harness-context", help="Refuse AGENT execution with GitHub API credentials when writeback is enabled")
 
     p_vprog = sub.add_parser("verify-progress", help="Verify Git/protocol state advanced since --before-json snapshot")
     p_vprog.add_argument("--before-json", required=True, help="Prior snapshot JSON string, file path, or Git SHA")
