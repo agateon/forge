@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 0,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "f4-fixture-session-1",
+  "task_id": "T000",
+  "fencing_token": 1,
+  "acquired_at": "2026-12-10T20:26:21Z",
+  "heartbeat_at": "2026-12-10T20:26:21Z",
+  "expire_at": "2026-12-10T21:11:21Z",
+  "base_sha": "2d4779c03ae64dc586a5744b301c2262753ac845"
 }
