@@ -1,0 +1,172 @@
+=== F4-C1 Target Environment Verification (candidate=230b1552042dc5f756743f60de0e116aef3dd01f) ===
+[fresh install rc=0]
+[forge:install] Installing from local checkout: /working_dir/c_93bc16fa9b44adf0/forge (source: runtime/, ref: dev/auto-dev, sha: 193f35c59bf18e5edee40cdface37680a44a9541)
+[forge:install] Done (version=0.3.2, sha=193f35c59bf1, assets=17). Verify with: python3 .agents/scripts/proto.py check
+[pointer merge] AGENTS.md and CLAUDE.md preserved user text + merged <!-- FORGE:BEGIN --> blocks.
+[configure rc=0]
+{
+  "status": "ok",
+  "applied": true,
+  "config_path": ".agents/config.json",
+  "install_version": "0.3.2",
+  "install_sha": "193f35c59bf18e5edee40cdface37680a44a9541",
+  "effective_mode": "bounded_continuous",
+  "policy": {
+    "mode": "bounded_continuous",
+    "authorization_revoked": false,
+    "explicit_stop": false,
+    "authorization_ref": "AUTH-F4-TARGET",
+    "allowed_sources": [
+      "design_doc",
+      "github_issue",
+      "pr_review"
+    ],
+    "input_sources": {
+      "design_globs": [],
+      "external_feed": "",
+      "writeback_sink": "",
+      "github_enabled": true,
+      "github_repo": "agateon/forge"
+    }
+  },
+  "warnings": [],
+  "errors": []
+}
+[project-decide rc=0]
+{
+  "project_action": "EXECUTE_SLICE",
+  "mode": "bounded_continuous",
+  "authorization_ref": "AUTH-F4-TARGET",
+  "reason": "Active Goal has claimable slice T001 (IMPLEMENT).",
+  "next": {
+    "decision": "CLAIM",
+    "mode": "IMPLEMENT",
+    "task_id": "T001",
+    "title": "Demo",
+    "status": "TODO",
+    "context_files": [],
+    "write_scope": [],
+    "verify_cmd": "python3 --version",
+    "epoch": 1,
+    "next_epoch": 2,
+    "expired_takeover_task": null
+  },
+  "execution_mode": "AGENT",
+  "auto_actions": [
+    "check"
+  ],
+  "github_discovery_effective": true,
+  "configured_github_repo": "agateon/forge"
+}
+[probe-capabilities rc=0]
+{
+  "highest_supported_tier": "tier_3",
+  "tier_label": "agent_scheduled",
+  "zero_idle_model_cost": false,
+  "capabilities": {
+    "git": {
+      "available": true,
+      "in_repo": true,
+      "has_origin": false
+    },
+    "python": {
+      "version": "3.11.2",
+      "meets_minimum": true
+    },
+    "gh_cli": {
+      "available": false
+    },
+    "forge_loop": {
+      "available": true,
+      "path": ".agents/scripts/forge-loop.sh"
+    },
+    "crontab": {
+      "available": false
+    },
+    "systemctl": {
+      "available": true
+    },
+    "github_workflows": {
+      "available": false,
+      "event_trigger_configured": false
+    },
+    "cli_harnesses": {
+      "available": [],
+      "any": false
+    }
+  },
+  "capability_matrix": {
+    "github": {
+      "component_present": false,
+      "configured": true,
+      "actually_usable": false,
+      "status": "BLOCKED",
+      "detail": "gh CLI binary not found in PATH."
+    },
+    "scheduler": {
+      "component_present": true,
+      "configured": false,
+      "actually_usable": false,
+      "status": "UNCONFIGURED",
+      "detail": "Scheduler binary present, but no verified event workflow or local cron/systemd unit is configured."
+    },
+    "harness": {
+      "component_present": false,
+      "configured": true,
+      "actually_usable": false,
+      "status": "BLOCKED",
+      "detail": "No local CLI harness (codex, claude, opencode) found in PATH."
+    }
+  },
+  "missing_capabilities": [
+    "gh_cli",
+    "cli_harness(codex|claude|opencode)",
+    "verified_event_trigger_workflow"
+  ],
+  "degradation_reason": "No local CLI harness binary detected; degrading to Tier 3 agent-scheduled mode (at least one platform wake per check; do not claim zero idle model cost).",
+  "section_5_6_probe": {
+    "overall_status": "BLOCKED",
+    "components": {
+      "scheduler": {
+        "status": "AVAILABLE",
+        "details": [
+          "systemctl"
+        ]
+      },
+      "gh_cli": {
+        "status": "BLOCKED",
+        "blocker_reason": "gh CLI binary not found in PATH."
+      },
+      "forge_loop": {
+        "status": "AVAILABLE",
+        "path": ".agents/scripts/forge-loop.sh"
+      },
+      "git_remote": {
+        "status": "BLOCKED",
+        "blocker_reason": "Not inside a Git worktree with an 'origin' remote."
+      },
+      "cli_harness": {
+        "status": "BLOCKED",
+        "blocker_reason": "No local CLI harness (codex, claude, opencode) found in PATH."
+      }
+    },
+    "blockers": [
+      {
+        "component": "gh_cli",
+        "blocker_reason": "gh CLI binary not found in PATH."
+      },
+      {
+        "component": "git_remote",
+        "blocker_reason": "Not inside a Git worktree with an 'origin' remote."
+      },
+      {
+        "component": "cli_harness",
+        "blocker_reason": "No local CLI harness (codex, claude, opencode) found in PATH."
+      }
+    ]
+  }
+}
+[v0.3.2 -> v0.4.0 upgrade rc=0]
+[forge:install] Installing from local checkout: /working_dir/c_93bc16fa9b44adf0/forge (source: runtime/, ref: dev/auto-dev, sha: 193f35c59bf18e5edee40cdface37680a44a9541)
+[forge:install] Done (version=0.3.2, sha=193f35c59bf1, assets=17). Verify with: python3 .agents/scripts/proto.py check
+[upgrade preservation] forge_lib installed; TASKS.yaml & project-state.json preserved byte-for-byte.

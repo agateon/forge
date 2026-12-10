@@ -1,78 +1,82 @@
 {
   "schema_version": 1,
   "goal_id": "F4",
-  "candidate": "c4dcc4332833244969d826d2e8cbaf90b007490c",
+  "candidate": "230b1552042dc5f756743f60de0e116aef3dd01f",
   "results": {
     "F4-C1": {
       "execution": "OBSERVED",
       "verdict": "PASS",
       "environment": "TARGET",
-      "entrypoint": "isolated-host templates/install.sh --source-dir /working_dir/c_93bc16fa9b44adf0/forge --require-sha && .agents/scripts/proto.py configure/probe-capabilities && pytest -q tests/unit",
-      "observation": "104/104 unit tests pass; hygiene_check.py --strict-contracts OK (6/6 clauses, 54 Markdown files, 0 broken links); isolated host install preserved user AGENTS.md/CLAUDE.md content while merging Forge pointers and proto.py configure/probe-capabilities returned structured receipts.",
-      "producer": "worker-alpha-e59-implement-T402",
-      "verifier": "worker-alpha-e69-implement-T999",
-      "artifact": ".agents/current/evidence/f4_isolated_host_verification.json",
-      "sha256": "3374c41c7cc79e620d4928d66b726e91bb3abbdd66aa325a9cdd84c75384d025"
+      "entrypoint": "isolated-host templates/install.sh --source-dir /working_dir/c_93bc16fa9b44adf0/forge --require-sha (fresh + v0.3.2->v0.4.0 upgrade) && .agents/scripts/proto.py configure/project-decide/probe-capabilities",
+      "observation": "Fresh install preserved user AGENTS.md/CLAUDE.md content and merged <!-- FORGE:BEGIN --> pointers; v0.3.2->v0.4.0 upgrade installed forge_lib and preserved TASKS.yaml & project-state.json byte-for-byte; configure --mode continuous --enable-github --github-repo agateon/forge wired github_discovery_effective=true and configured_github_repo='agateon/forge' into project-decide.",
+      "producer": "worker-t999",
+      "verifier": "worker-t999",
+      "artifact": ".agents/current/evidence/f4-c1-target-install.txt",
+      "sha256": "8b6237910bbd872dbb42e55c69cac069fc7bf5971cf534afa59289fc6accecd2"
     },
     "F4-C2": {
       "execution": "OBSERVED",
       "verdict": "PASS",
       "environment": "TARGET",
-      "entrypoint": "isolated-host .agents/scripts/proto.py run-auto/snapshot-state/verify-progress && sh .agents/scripts/forge-loop.sh --once && pytest -q tests/unit",
-      "observation": "104/104 unit tests pass; installed candidate proto.py run-auto and snapshot-state succeeded, verify-progress rejected zero-progress snapshot (exit 1), and forge-loop.sh --once exited 2 without invoking any LLM wake.",
-      "producer": "worker-alpha-e57-implement-T401",
-      "verifier": "worker-alpha-e69-implement-T999",
-      "artifact": ".agents/current/evidence/f4_isolated_host_verification.json",
-      "sha256": "3374c41c7cc79e620d4928d66b726e91bb3abbdd66aa325a9cdd84c75384d025"
+      "entrypoint": "isolated-git+bare-origin sh .agents/scripts/forge-loop.sh --once (Scenario A: AUTO RETRY_WRITEBACK; Scenario B: AGENT exit-0 no-progress)",
+      "observation": "Scenario A (AUTO RETRY_WRITEBACK): forge-loop.sh --once exited 0 with 0 LLM wakes and pushed origin SHA d979f2b6->37423e12; Scenario B (AGENT exit-0 no-progress stub): forge-loop.sh --once exited 4 with explicit NO_PROGRESS_EXIT_ZERO.",
+      "producer": "worker-t999",
+      "verifier": "worker-t999",
+      "artifact": ".agents/current/evidence/f4-c2-target-auto-loop.txt",
+      "sha256": "52f8dfabc28bc0ebe42272579f30784a7cd9cfa2a6d503fea114767570668fbf"
     },
     "F4-C3": {
       "execution": "BLOCKED",
       "verdict": "UNKNOWN",
       "environment": "TARGET",
-      "entrypoint": "runtime/scripts/proto.py probe-capabilities --json && live read-only GET https://api.github.com/repos/agateon/forge/issues && pytest -q tests/unit",
-      "observation": "104/104 unit mechanism tests pass and live read-only GitHub API returned HTTP 200 (0 open issues), but real §5.6 non-interactive trigger and authenticated GitHub writeback are BLOCKED in this sandbox: gh CLI binary not found in PATH, no local CLI harness (codex, claude, opencode) found in PATH, and crontab unavailable.",
+      "entrypoint": "python3 runtime/scripts/proto.py probe-capabilities --json && python3 runtime/scripts/proto.py discover-inputs --fetch-github --json",
+      "observation": "Live read-only discover-inputs --fetch-github succeeded (rc=0, 5 items, 1 actionable PR review), but real §5.6 non-interactive trigger chain and authenticated GitHub writeback are BLOCKED in this sandbox: gh CLI binary not found in PATH, no local CLI harness (codex|claude|opencode) found in PATH, and crontab unavailable (highest_supported_tier=tier_3, section_5_6_probe.overall_status=BLOCKED).",
       "blocker_reason": "Missing gh CLI binary in PATH (no authenticated GitHub writeback), missing local CLI harness (codex|claude|opencode) in PATH, and crontab unavailable for real §5.6 non-interactive trigger chain.",
-      "producer": "worker-alpha-e63-implement-T404",
-      "verifier": "worker-alpha-e69-implement-T999",
-      "artifact": ".agents/current/evidence/f4_unit_regression.txt",
-      "sha256": "f4a1b4897394182287b0f4dd274fba471bfba0de6524a56f2459dbbf91e9bbfc"
+      "producer": "worker-t999",
+      "verifier": "worker-t999",
+      "artifact": ".agents/current/evidence/f4-c3-target-probe.txt",
+      "sha256": "0c42646c1ec369c75810682060d57000b45535f93108cb64f2d2a388aadbdef2"
     },
     "F4-C4": {
       "execution": "OBSERVED",
       "verdict": "PASS",
       "environment": "TARGET",
-      "entrypoint": "pytest -q tests/unit && sh -n runtime/scripts/forge-loop.sh && python3 .agents/scripts/hygiene_check.py --strict-contracts",
-      "observation": "104/104 unit tests pass including tests/unit/test_v04_reliability_and_writeback.py (# contract: F4-C4) verifying failure taxonomy, same-workspace vs cross-node recovery, intent-first writeback, paginated pre-check, and hard-stop on precheck error.",
-      "producer": "worker-alpha-e65-implement-T405",
-      "verifier": "worker-alpha-e69-implement-T999",
-      "artifact": ".agents/current/evidence/f4_unit_regression.txt",
-      "sha256": "f4a1b4897394182287b0f4dd274fba471bfba0de6524a56f2459dbbf91e9bbfc"
+      "entrypoint": "isolated-git+bare-origin proto.py execute-writeback --persist-intent (success + concurrent CAS rejection) && proto.py recover-preclaim --workspace-mode cross_node --json",
+      "observation": "execute-writeback --persist-intent committed & pushed pending intent to bare origin (intent_persisted_in_git=true, intent_pushed_remote=true); concurrent competing push caused CAS rejection (rc=1, aborted_before_side_effect=true, intent_persisted_in_git=false, sink untouched); recover-preclaim --workspace-mode cross_node fetched remote state (remote_fetched=true, remote_fencing_token=6) and set side_effect_guard_blocked=true & block_blind_repost=true.",
+      "producer": "worker-t999",
+      "verifier": "worker-t999",
+      "artifact": ".agents/current/evidence/f4-c4-target-recovery.txt",
+      "sha256": "fd0042f5ff37c4c828561d3d377c17df2254747675366b07697e90692da8da3c"
     },
     "F4-C5": {
       "execution": "OBSERVED",
       "verdict": "PASS",
       "environment": "TARGET",
-      "entrypoint": "runtime/scripts/proto.py metrics --json && pytest -q tests/unit",
-      "observation": "104/104 unit tests pass including tests/unit/test_v04_review_and_metrics.py (# contract: F4-C5); candidate proto.py metrics --json computed Goal F4 metrics (total_turns=16, review_rounds_total=7, review_pass_count=7, review_reject_count=0).",
-      "producer": "worker-alpha-e61-implement-T403",
-      "verifier": "worker-alpha-e69-implement-T999",
-      "artifact": ".agents/current/evidence/f4_unit_regression.txt",
-      "sha256": "f4a1b4897394182287b0f4dd274fba471bfba0de6524a56f2459dbbf91e9bbfc"
+      "entrypoint": "python3 runtime/scripts/proto.py metrics --json && isolated .agents/scripts/proto.py record-review --finding 'P2:minor naming suggestion' --required-obligations-failed --json",
+      "observation": "Candidate proto.py metrics --json collected §6.2 metrics (total_turns=30, review_rounds_total=13, review_pass_count=12, review_reject_count=1, tasks_done=12/13); isolated record-review forced verdict=REJECT and blocking=true (REQUIRED_OBLIGATION_FAILED) despite P2 severity.",
+      "producer": "worker-t999",
+      "verifier": "worker-t999",
+      "artifact": ".agents/current/evidence/f4-c5-target-metrics.txt",
+      "sha256": "5e41dd629847c1a18df91e2ac7e95236615c424f600f2e62918ed84e8dba01a7"
     },
     "F4-C6": {
       "execution": "OBSERVED",
       "verdict": "PASS",
       "environment": "TARGET",
-      "entrypoint": "isolated-host templates/install.sh --require-sha (fresh install + v0.3.2->v0.4.0 upgrade + failed-upgrade rollback) && hygiene_check.py --strict-contracts",
-      "observation": "104/104 unit tests pass; isolated host fresh install verified forge_lib (__init__.py, auto_exec.py, config_policy.py) with SHA-256 manifest, v0.3.2->v0.4.0 upgrade preserved project-state.json and TASKS.yaml, and failed upgrade preserved existing proto.py.",
-      "producer": "worker-alpha-e57-implement-T401",
-      "verifier": "worker-alpha-e69-implement-T999",
-      "artifact": ".agents/current/evidence/f4_isolated_host_verification.json",
-      "sha256": "3374c41c7cc79e620d4928d66b726e91bb3abbdd66aa325a9cdd84c75384d025"
+      "entrypoint": "manifest & v0.3.2 controller SHA256 audit + hygiene_check.py --strict-contracts + pytest -q tests/unit",
+      "observation": "runtime/manifest.json 17/17 assets present; controller-version.json 14/14 v0.3.2 SHA256 hashes (2991f96520fb95f6af012b7cdce622ccc0c746b2) matched untouched; hygiene_check.py --strict-contracts OK (6/6 clauses, 54 MD, 0 broken links); pytest -q tests/unit 112 passed.",
+      "producer": "worker-t999",
+      "verifier": "worker-t999",
+      "artifact": ".agents/current/evidence/f4-c6-target-selfhost.txt",
+      "sha256": "90362ff4221cc80582e61ba8a8cf346852cf1bd12f3611f5171d8f93b1f0f8f2"
     }
   },
   "evidence_digests": {
-    ".agents/current/evidence/f4_unit_regression.txt": "f4a1b4897394182287b0f4dd274fba471bfba0de6524a56f2459dbbf91e9bbfc",
-    ".agents/current/evidence/f4_isolated_host_verification.json": "3374c41c7cc79e620d4928d66b726e91bb3abbdd66aa325a9cdd84c75384d025"
+    ".agents/current/evidence/f4-c1-target-install.txt": "8b6237910bbd872dbb42e55c69cac069fc7bf5971cf534afa59289fc6accecd2",
+    ".agents/current/evidence/f4-c2-target-auto-loop.txt": "52f8dfabc28bc0ebe42272579f30784a7cd9cfa2a6d503fea114767570668fbf",
+    ".agents/current/evidence/f4-c3-target-probe.txt": "0c42646c1ec369c75810682060d57000b45535f93108cb64f2d2a388aadbdef2",
+    ".agents/current/evidence/f4-c4-target-recovery.txt": "fd0042f5ff37c4c828561d3d377c17df2254747675366b07697e90692da8da3c",
+    ".agents/current/evidence/f4-c5-target-metrics.txt": "5e41dd629847c1a18df91e2ac7e95236615c424f600f2e62918ed84e8dba01a7",
+    ".agents/current/evidence/f4-c6-target-selfhost.txt": "90362ff4221cc80582e61ba8a8cf346852cf1bd12f3611f5171d8f93b1f0f8f2"
   }
 }
