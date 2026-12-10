@@ -45,20 +45,22 @@
 </harness_adapter>
 
 <fast_lock_precheck>
-Adapter 3D（`connector-3d`）使用 Connector 在同一不可变 SHA 读取锁；后续直接遵循 `.agents/adapters/connector-3d.md`，不执行下述 Native Git 命令。
+Adapter 3D（`connector-3d`）使用 Connector 在同一不可变 SHA 读取锁与配置；后续直接遵循 `.agents/adapters/connector-3d.md`，不执行下述 Native Git 命令。
 按仓库可见性与适配器只读查询远端 `.agents/lock.json`（公开库用无鉴权 GitHub Contents API `Accept: application/vnd.github.raw`；私有库用 `git clone --depth 1 --filter=blob:none --no-checkout --branch <BRANCH> --single-branch <REPO_URL> <PRECHECK_DIR>` 后 `git show HEAD:.agents/lock.json`，严禁在命令中读取 `~/.git-credentials` 或使用 heredoc）：
-- 若 `status` 为 `"completed"` 或 `"halted"`：零拉库直接退出，仅回复：`SKIP: 本期 Goal 已终止（<status>，epoch <fencing_token>），等待新目标重启。`
 - 若 `status` 为 `"locked"` 或 `"releasing"` 且当前 UTC 早于 `expire_at`：无论 `owner` 是谁，零拉库直接退出，仅回复：`SKIP: 槽位 <owner> 正在执行 <task_id>（<status>，epoch <fencing_token>，租约至 <expire_at>），本轮跳过。`
+- 若 `status` 为 `"completed"` 或 `"halted"`：
+  - 默认 `single_goal` 模式下：零拉库直接退出，仅回复：`SKIP: 本期 Goal 已终止（<status>，epoch <fencing_token>），等待新目标重启。`
+  - 若项目启用了 `bounded_continuous` 模式（见远端 `.agents/config.json` `project_policy`）：**不要**仅因 `completed`/`halted` 无条件跳过——先核对 `project_policy`（`explicit_stop` 或 `authorization_revoked` 为 `true` 时**永远直接停机**，严禁继续），授权有效时再拉库并运行 `python3 .agents/scripts/proto.py project-decide --json` 决定归档接续、输入研判或等待。
 </fast_lock_precheck>
 
 <execution_loop>
 Adapter 3D（`connector-3d`）按 `.agents/adapters/connector-3d.md` 执行同一工程循环，不能以此模板的 Native Git 命令替代其候选门禁。
-完整细则以 `.agents/skills/autodev-protocol/SKILL.md` 与 `.agents/adapters/<PLATFORM_ID>.md` 为准，按 5 步执行：
-1. 同步与确定性抢锁：同步集成分支后运行 `python3 .agents/scripts/proto.py next --json`；`SKIP`/`SKIP_CAPABILITY`/`BLOCKED_ALL` 直接退出；`RECOVER_RELEASE` 核查释放 PR 与主干 CI；否则运行 `python3 .agents/scripts/proto.py lock --owner <SLOT_ID>` 提交并执行非强推 `git push`（仅 push 返回 0 视为持锁，冲突立刻 SKIP；若退出码为 2 说明接管后剩余任务均已 BLOCKED，提交推送 `TASKS.yaml` 与 `lock.json` 后退出）。
-2. 自举与按需加载：持锁后运行 `./.agents/scripts/init.sh`；仅读 `PLAYBOOK.md`、`.agents/current/{GOAL.md,TASKS.yaml,DECISIONS.md,HANDOFF.md}`、`PROGRESS.jsonl` 末 5 行及目标任务 `context_files`。
-3. 单轮单切片推进：`REVIEW` 模式做独立评审（`review_reject` 退回 `TODO` 且仅打回时 `review_rounds+1`；达轮次阈值绝不自动放行真实验收阻塞，优先自主修复/重切，仅无法自主化解时置 `BLOCKED`）；`IMPLEMENT`/`REWORK` 模式按 BDD/TDD 复用项目原生测试体系绑定契约标记。
+完整细则以 `.agents/skills/autodev-protocol/SKILL.md` 与 `.agents/adapters/<PLATFORM_ID>.md` 为准，按步骤执行：
+1. 项目决策与确定性抢锁：同步集成分支后先运行 `python3 .agents/scripts/proto.py project-decide --json`（核对 `.agents/config.json` `project_policy`：`WRONG_BRANCH` 先切回集成分支；`STOP_REVOKED`（`explicit_stop` / `authorization_revoked`）永远停机退出；`STOP_GOAL_COMPLETED` / `WAIT_FOR_WORK` / `WAIT_ACTIVE_LEASE` / `BLOCKED_GOAL` 直接退出；`RETRY_WRITEBACK` 仅幂等重试待回写项，不重复开发或发布；`ROLLOVER_ARCHIVE_AND_TRIAGE` / `TRIAGE_AND_INIT_GOAL` 按受权持续模式执行归档、来源研判与新 Goal 立项；`RELEASE_OR_RECOVER` 走专用释放/恢复流程，不调用 CLAIM-only `proto.py lock`）。返回 `EXECUTE_SLICE`（活动 Goal 有可执行任务）时运行 `python3 .agents/scripts/proto.py next --json` 与 `python3 .agents/scripts/proto.py lock --owner <SLOT_ID>` 提交并执行非强推 `git push`（仅 push 返回 0 视为持锁，冲突立刻 SKIP；若退出码为 2 说明接管后剩余任务均已 BLOCKED，提交推送 `TASKS.yaml` 与 `lock.json` 后退出）。
+2. 自举与最小认知恢复：持锁后运行 `./.agents/scripts/init.sh`；加载 `PLAYBOOK.md`、`.agents/current/{GOAL.md,TASKS.yaml,DECISIONS.md,HANDOFF.md}`、`PROGRESS.jsonl` 末 5 行及目标任务 `context_files`（`HANDOFF.md` 仅为非权威导航，以源码、`Authority Refs` 与实测为准，遇跨模块契约/权限/数据/部署变更、冲突反馈或重复失败时扩大阅读）。
+3. 单轮单切片推进与四维影响检查：改动提交 `IN_REVIEW` 或评审前按风险核查局部、纵向、横向、全局影响；`REVIEW` 模式做独立评审（`review_reject` 退回 `TODO` 且仅打回时 `review_rounds+1`；达轮次阈值绝不自动放行真实验收阻塞，优先自主修复/重切，仅无法自主化解时置 `BLOCKED`）；`IMPLEMENT`/`REWORK` 模式按 BDD/TDD 复用项目原生测试体系绑定契约标记。
 4. 阻断式门禁校验：运行 `verify_cmd`、`python3 .agents/scripts/proto.py check` 与 `python3 .agents/scripts/proto.py verify-diff --base-ref auto --task-id <ID> --strict-scope`；更新 `DECISIONS.md`（按需）、`HANDOFF.md` 与 `PROGRESS.jsonl`。
-5. Fencing 终推与收口：先 `git fetch` 复核远端 `owner` 与 `fencing_token` 未变；仍有未完成任务则运行 `proto.py unlock` 提交推送；全部 `DONE` 且过 L3 与真实业务 CI 则走 `releasing` → 释放 PR → `completed` 两阶段软停机。
+5. Fencing 终推与收口：先 `git fetch` 复核远端 `owner`、`fencing_token` 与授权未撤回；仍有未完成任务则运行 `proto.py unlock` 提交推送；全部 `DONE` 且过 L3 与真实业务 CI 则走 `releasing` → 释放 PR → `completed` 两阶段收口。
 </execution_loop>
 
 <universal_denylist>
