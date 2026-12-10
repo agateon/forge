@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 7,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-coord-e8-rework-T102",
+  "task_id": "T102",
+  "fencing_token": 8,
+  "acquired_at": "2026-12-10T03:44:50Z",
+  "heartbeat_at": "2026-12-10T03:44:50Z",
+  "expire_at": "2026-12-10T04:29:50Z",
+  "base_sha": "2b8c39bc358250546e6cccbb5cbf242379e0c5d9"
 }
