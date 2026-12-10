@@ -1,6 +1,7 @@
 #!/bin/sh
 # Continuous fresh-session autonomous loop driver (POSIX sh).
 # Executes deterministic AUTO actions directly without waking a Harness LLM,
+# honors config.json project_policy (including github_enabled/github_repo) automatically,
 # and verifies post-worker Git/protocol state advancement after AGENT runs.
 set -eu
 
@@ -106,14 +107,22 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
   PROJECT_JSON="$(run_project_decide)" || PROJECT_RC=$?
   if [ "$PROJECT_RC" -ne 0 ]; then
     if [ "$PROJECT_RC" -eq 1 ] && [ -n "$PROJECT_JSON" ]; then
-      ERR_ACTION="$($PYTHON_BIN -c 'import json,sys
+      ERR_INFO="$($PYTHON_BIN -c 'import json,sys
 try:
-    print(json.loads(sys.argv[1]).get("project_action", ""))
+    d = json.loads(sys.argv[1])
+    print(d.get("project_action", ""))
+    print(d.get("reason", ""))
 except Exception:
     sys.exit(1)
 ' "$PROJECT_JSON" 2>/dev/null || true)"
+      ERR_ACTION="$(printf '%s\n' "$ERR_INFO" | sed -n '1p')"
+      ERR_REASON="$(printf '%s\n' "$ERR_INFO" | sed -n '2p')"
       if [ "$ERR_ACTION" = "WRONG_BRANCH" ]; then
         echo "[forge:loop] ERROR: Wrong branch. Switch to config.json integration_branch and pull first." >&2
+        exit 1
+      fi
+      if [ "$ERR_ACTION" = "ERROR" ] && [ -n "$ERR_REASON" ]; then
+        echo "[forge:loop] ERROR: $ERR_REASON" >&2
         exit 1
       fi
     fi
@@ -131,11 +140,13 @@ dec = str(nxt.get("decision") or pa)
 tid = str(nxt.get("task_id") or "")
 mode = str(nxt.get("mode") or "")
 emode = str(d.get("execution_mode") or "")
+gh_eff = "1" if d.get("github_discovery_effective") else "0"
 print(pa)
 print(dec)
 print(tid)
 print(mode)
 print(emode)
+print(gh_eff)
 ' "$PROJECT_JSON" 2>/dev/null)"; then
     echo "[forge:loop] ERROR: proto.py project-decide returned invalid JSON." >&2
     exit 1
@@ -146,6 +157,12 @@ print(emode)
   TASK_ID="$(printf '%s\n' "$PARSED_LINES" | sed -n '3p')"
   MODE="$(printf '%s\n' "$PARSED_LINES" | sed -n '4p')"
   EXECUTION_MODE="$(printf '%s\n' "$PARSED_LINES" | sed -n '5p')"
+  GH_DISCOVERY_EFF="$(printf '%s\n' "$PARSED_LINES" | sed -n '6p')"
+
+  EFFECTIVE_FETCH_GITHUB="$FETCH_GITHUB"
+  if [ "$GH_DISCOVERY_EFF" = "1" ]; then
+    EFFECTIVE_FETCH_GITHUB=1
+  fi
 
   if [ -n "$EXPECTED_EPOCH" ]; then
     CUR_EPOCH="$($PYTHON_BIN -c 'import json; from pathlib import Path; p=Path(".agents/lock.json"); print(int(json.loads(p.read_text()).get("fencing_token", 0) or 0) if p.is_file() else 0)')"
@@ -256,7 +273,7 @@ except Exception:
         FORGE_ADAPTER="$RESOLVED_ADAPTER" \
         FORGE_CAPABILITIES="$CAPABILITIES" \
         FORGE_INPUTS_FILE="$INPUTS_FILE" \
-        FORGE_FETCH_GITHUB="$FETCH_GITHUB" \
+        FORGE_FETCH_GITHUB="$EFFECTIVE_FETCH_GITHUB" \
         FORGE_EXPECTED_EPOCH="$EXPECTED_EPOCH" \
         FORGE_EXPECTED_TASK_ID="$EXPECTED_TASK_ID" \
         sh -c "$FORGE_HARNESS_CMD" || HARNESS_RC=$?

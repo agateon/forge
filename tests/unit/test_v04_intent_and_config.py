@@ -329,3 +329,205 @@ def test_install_sh_non_destructive_agents_and_claude_pointer_merge_idempotent(t
     assert "STALE_POINTER_TEXT" not in agents_after_3
     assert "Full protocol reference" in agents_after_3
     assert agents_after_3.count("<!-- FORGE:BEGIN -->") == 1
+
+
+# contract: F4-C1
+# contract: F4-C3
+def test_configure_github_policy_wired_into_discover_project_decide_and_loop(tmp_path: Path, monkeypatch) -> None:
+    """proto.py configure --enable-github --github-repo org/repo drives discover_inputs, project-decide, and forge-loop without --fetch-github."""
+    host = _init_host(tmp_path, "host-gh-wiring")
+    assert _install(host).returncode == 0
+
+    # Put host in dormant halted state with NO origin remote (must use configured github_repo)
+    (host / ".agents/lock.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "status": "halted",
+                "owner": "",
+                "task_id": "",
+                "fencing_token": 5,
+                "acquired_at": "",
+                "heartbeat_at": "",
+                "expire_at": "",
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (host / ".agents/current/TASKS.yaml").write_text('goal_id: ""\ntasks: []\n', encoding="utf-8")
+
+    # Configure continuous mode + GitHub repo + enable_github via proto.py configure
+    cfg_res = _host_proto(
+        host,
+        "configure",
+        "--mode",
+        "continuous",
+        "--authorization-ref",
+        "AUTH-1",
+        "--enable-github",
+        "--github-repo",
+        "org/repo",
+        "--json",
+    )
+    assert cfg_res.returncode == 0, cfg_res.stderr + cfg_res.stdout
+
+    # Load candidate runtime proto.py module directly to test with mocked GitHub HTTP/gh page fetcher
+    proto_path = REPO_ROOT / "runtime/scripts/proto.py"
+    spec = importlib.util.spec_from_file_location("forge_proto_t407", proto_path)
+    assert spec and spec.loader
+    proto_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(proto_mod)
+
+    requested_endpoints: list[str] = []
+
+    def fake_get_page(_repo_root: Path, endpoint: str):
+        requested_endpoints.append(endpoint)
+        if endpoint.startswith("repos/org/repo/issues?"):
+            return (
+                [
+                    {
+                        "number": 42,
+                        "title": "Wire config policy",
+                        "body": "Honor config.json without --fetch-github",
+                        "state": "open",
+                        "labels": [{"name": "bug"}],
+                        "html_url": "https://github.com/org/repo/issues/42",
+                        "updated_at": "2026-12-10T10:00:00Z",
+                    }
+                ],
+                None,
+                [],
+            )
+        return ([], None, [])
+
+    monkeypatch.setattr(proto_mod, "_github_api_get_page", fake_get_page)
+
+    # 1. discover_inputs with NO fetch_github argument honors config.json github_enabled=true & github_repo='org/repo'
+    disc = proto_mod.discover_inputs(host)
+    assert disc["github_discovery_effective"] is True
+    assert disc["configured_github_repo"] == "org/repo"
+    assert disc["source_error"] is False
+    assert any(ep.startswith("repos/org/repo/issues?") for ep in requested_endpoints)
+    assert any(item["source_id"] == "issue:org/repo#42" for item in disc["actionable"])
+
+    # 2. compute_project_decision with NO fetch_github argument invokes GitHub discovery & returns TRIAGE_AND_INIT_GOAL
+    requested_endpoints.clear()
+    dec = proto_mod.compute_project_decision(host, allow_any_branch=True)
+    assert dec["project_action"] == "TRIAGE_AND_INIT_GOAL"
+    assert dec["github_discovery_effective"] is True
+    assert dec["configured_github_repo"] == "org/repo"
+    assert any(item["source_id"] == "issue:org/repo#42" for item in dec["discovered_inputs"])
+    assert any(ep.startswith("repos/org/repo/issues?") for ep in requested_endpoints)
+
+    # 3. Explicit fetch_github=False still overrides config when requested
+    requested_endpoints.clear()
+    dec_off = proto_mod.compute_project_decision(host, fetch_github=False, allow_any_branch=True)
+    assert dec_off["github_discovery_effective"] is False
+    assert dec_off["project_action"] == "WAIT_FOR_WORK"
+    assert requested_endpoints == []
+
+    # 4. GitHub source_error must NOT silently collapse into WAIT_FOR_WORK
+    def failing_get_page(_repo_root: Path, endpoint: str):
+        return (None, None, [f"github(http): 401 Unauthorized on {endpoint}"])
+
+    monkeypatch.setattr(proto_mod, "_github_api_get_page", failing_get_page)
+    dec_err = proto_mod.compute_project_decision(host, allow_any_branch=True)
+    assert dec_err["project_action"] == "ERROR"
+    assert dec_err["source_error"] is True
+    assert dec_err["discovery_errors"]
+    assert dec_err["github_discovery_effective"] is True
+
+
+# contract: F4-C1
+# contract: F4-C3
+def test_probe_capabilities_3_layer_capability_matrix(tmp_path: Path) -> None:
+    """probe_capabilities separates component_present, configured, and actually_usable for github, scheduler, and harness."""
+    host = _init_host(tmp_path, "host-matrix")
+    assert _install(host).returncode == 0
+
+    def fake_run(auth_ok: bool, cron_ok: bool = False):
+        def _runner(cmd: list[str], cwd: Path, *, timeout: float = 5.0):
+            if cmd[:2] == ["git", "rev-parse"]:
+                return subprocess.CompletedProcess(cmd, 0, stdout="true\n", stderr="")
+            if cmd[:3] == ["git", "remote", "get-url"]:
+                return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="no origin")
+            if cmd[:3] == ["gh", "auth", "status"]:
+                return subprocess.CompletedProcess(cmd, 0 if auth_ok else 1, stdout="", stderr="" if auth_ok else "not logged in")
+            if cmd[:2] == ["crontab", "-l"]:
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0 if cron_ok else 1,
+                    stdout="*/10 * * * * sh .agents/scripts/forge-loop.sh --once\n" if cron_ok else "",
+                    stderr="",
+                )
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+
+        return _runner
+
+    # 1. gh present, NOT configured in config.json, NOT authenticated
+    p1 = config_policy.probe_capabilities(
+        host,
+        which_fn=lambda name: f"/usr/bin/{name}" if name in {"git", "gh", "crontab"} else None,
+        check_remote=True,
+        run_cmd_fn=fake_run(auth_ok=False, cron_ok=False),
+    )
+    m1 = p1["capability_matrix"]
+    assert m1["github"]["component_present"] is True
+    assert m1["github"]["configured"] is False
+    assert m1["github"]["actually_usable"] is False
+    assert m1["github"]["status"] == "BLOCKED"
+    assert m1["scheduler"]["component_present"] is True
+    assert m1["scheduler"]["configured"] is False
+    assert m1["scheduler"]["actually_usable"] is False
+    assert m1["harness"]["component_present"] is False
+    assert m1["harness"]["configured"] is True
+    assert m1["harness"]["actually_usable"] is False
+
+    # 2. Configure GitHub in config.json; gh still NOT authenticated -> configured=True, actually_usable=False
+    cfg_res = _host_proto(
+        host,
+        "configure",
+        "--mode",
+        "continuous",
+        "--authorization-ref",
+        "AUTH-MATRIX",
+        "--enable-github",
+        "--github-repo",
+        "org/repo",
+        "--json",
+    )
+    assert cfg_res.returncode == 0
+    p2 = config_policy.probe_capabilities(
+        host,
+        which_fn=lambda name: f"/usr/bin/{name}" if name in {"git", "gh", "crontab", "codex"} else None,
+        check_remote=True,
+        run_cmd_fn=fake_run(auth_ok=False, cron_ok=True),
+    )
+    m2 = p2["capability_matrix"]
+    assert m2["github"]["component_present"] is True
+    assert m2["github"]["configured"] is True
+    assert m2["github"]["actually_usable"] is False
+    assert m2["github"]["status"] == "BLOCKED"
+    assert m2["scheduler"]["component_present"] is True
+    assert m2["scheduler"]["configured"] is True
+    assert m2["scheduler"]["actually_usable"] is True
+    assert m2["scheduler"]["status"] == "AVAILABLE"
+    assert m2["harness"]["component_present"] is True
+    assert m2["harness"]["configured"] is True
+    assert m2["harness"]["actually_usable"] is True
+    assert m2["harness"]["status"] == "AVAILABLE"
+
+    # 3. gh authenticated + configured -> actually_usable=True, status=AVAILABLE
+    p3 = config_policy.probe_capabilities(
+        host,
+        which_fn=lambda name: f"/usr/bin/{name}" if name in {"git", "gh", "crontab", "codex"} else None,
+        check_remote=True,
+        run_cmd_fn=fake_run(auth_ok=True, cron_ok=True),
+    )
+    m3 = p3["capability_matrix"]
+    assert m3["github"]["component_present"] is True
+    assert m3["github"]["configured"] is True
+    assert m3["github"]["actually_usable"] is True
+    assert m3["github"]["status"] == "AVAILABLE"
