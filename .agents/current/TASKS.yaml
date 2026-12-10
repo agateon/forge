@@ -3,7 +3,7 @@ tasks:
   - id: T000
     milestone: F2
     title: Verify F2 baseline environment health under promoted v0.3.0 controller
-    status: TODO
+    status: DONE
     context_files:
       - .agents/controller-version.json
       - .agents/config.json
