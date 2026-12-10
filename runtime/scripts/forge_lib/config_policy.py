@@ -41,6 +41,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "design_globs": [],
             "external_feed": "",
             "writeback_sink": "",
+            "github_enabled": False,
+            "github_repo": "",
         },
     },
 }
@@ -136,6 +138,8 @@ def load_project_policy(repo_root: Path) -> dict[str, Any]:
         "design_globs": [],
         "external_feed": "",
         "writeback_sink": "",
+        "github_enabled": False,
+        "github_repo": "",
     }
     if isinstance(raw_sources, dict):
         merged_sources.update(raw_sources)
@@ -147,6 +151,8 @@ def load_project_policy(repo_root: Path) -> dict[str, Any]:
     )
     merged_sources["external_feed"] = str(merged_sources.get("external_feed") or "").strip()
     merged_sources["writeback_sink"] = str(merged_sources.get("writeback_sink") or "").strip()
+    merged_sources["github_enabled"] = bool(merged_sources.get("github_enabled", False))
+    merged_sources["github_repo"] = str(merged_sources.get("github_repo") or "").strip()
     base["input_sources"] = merged_sources
     return base
 
@@ -376,6 +382,7 @@ def probe_capabilities(
     *,
     which_fn: Callable[[str], str | None] = shutil.which,
     check_remote: bool = True,
+    run_cmd_fn: Callable[..., subprocess.CompletedProcess[str] | None] | None = None,
 ) -> dict[str, Any]:
     """Probe local host trigger & execution capabilities honestly (never inspects env tokens/secrets).
 
@@ -385,14 +392,18 @@ def probe_capabilities(
       - tier_3: agent_scheduled (program scheduler/workflow available without local CLI harness)
       - tier_4: interactive (no verified background programmatic trigger)
     """
+    runner = run_cmd_fn or _run_readonly
+    policy = load_project_policy(repo_root)
+    input_sources = policy.get("input_sources") or {}
+
     git_bin = which_fn("git") is not None
     in_repo = False
     has_origin = False
     if git_bin:
-        res_in = _run_readonly(["git", "rev-parse", "--is-inside-work-tree"], repo_root)
+        res_in = runner(["git", "rev-parse", "--is-inside-work-tree"], repo_root)
         in_repo = bool(res_in and res_in.returncode == 0 and res_in.stdout.strip() == "true")
         if in_repo:
-            res_orig = _run_readonly(["git", "remote", "get-url", "origin"], repo_root)
+            res_orig = runner(["git", "remote", "get-url", "origin"], repo_root)
             has_origin = bool(res_orig and res_orig.returncode == 0 and res_orig.stdout.strip())
 
     py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
@@ -464,11 +475,13 @@ def probe_capabilities(
         if has_scheduler
         else {"status": "BLOCKED", "blocker_reason": "Neither crontab nor systemctl is available in PATH."}
     )
+    gh_auth_ok = False
     if not gh_available:
         gh_probe: dict[str, Any] = {"status": "BLOCKED", "blocker_reason": "gh CLI binary not found in PATH."}
     elif check_remote:
-        gh_auth = _run_readonly(["gh", "auth", "status"], repo_root, timeout=5.0)
+        gh_auth = runner(["gh", "auth", "status"], repo_root, timeout=5.0)
         if gh_auth is not None and gh_auth.returncode == 0:
+            gh_auth_ok = True
             gh_probe = {"status": "AVAILABLE", "details": "gh CLI installed and authenticated"}
         else:
             gh_probe = {"status": "BLOCKED", "blocker_reason": "gh CLI installed but not authenticated (gh auth status failed)."}
@@ -486,7 +499,7 @@ def probe_capabilities(
             "blocker_reason": "Not inside a Git worktree with an 'origin' remote.",
         }
     elif check_remote:
-        ls_res = _run_readonly(["git", "ls-remote", "--exit-code", "origin", "HEAD"], repo_root, timeout=5.0)
+        ls_res = runner(["git", "ls-remote", "--exit-code", "origin", "HEAD"], repo_root, timeout=5.0)
         if ls_res is not None and ls_res.returncode == 0:
             git_remote_probe = {"status": "AVAILABLE", "details": "origin HEAD reachable via git ls-remote"}
         else:
@@ -499,6 +512,91 @@ def probe_capabilities(
         if has_cli_harness
         else {"status": "BLOCKED", "blocker_reason": "No local CLI harness (codex, claude, opencode) found in PATH."}
     )
+
+    # 3-layer capability matrix: component_present vs configured vs actually_usable
+    github_configured = bool(
+        input_sources.get("github_enabled", False)
+        or input_sources.get("github_repo")
+        or input_sources.get("writeback_sink") == "github"
+    )
+    github_usable = bool(gh_available and check_remote and gh_auth_ok)
+    if not gh_available:
+        gh_matrix_status = "BLOCKED"
+        gh_matrix_detail = "gh CLI binary not found in PATH."
+    elif github_usable and github_configured:
+        gh_matrix_status = "AVAILABLE"
+        gh_matrix_detail = "gh CLI installed, authenticated, and configured in .agents/config.json."
+    elif github_usable:
+        gh_matrix_status = "UNCONFIGURED"
+        gh_matrix_detail = "gh CLI installed and authenticated, but GitHub input/writeback is not configured in .agents/config.json."
+    elif not check_remote:
+        gh_matrix_status = "UNVERIFIED"
+        gh_matrix_detail = "gh CLI installed (remote auth check skipped via --no-remote)."
+    else:
+        gh_matrix_status = "BLOCKED"
+        gh_matrix_detail = (
+            "gh CLI installed and configured in .agents/config.json, but not authenticated (gh auth status failed)."
+            if github_configured
+            else "gh CLI installed, but neither configured in .agents/config.json nor authenticated (gh auth status failed)."
+        )
+
+    local_cron_configured = False
+    if crontab_available:
+        cron_res = runner(["crontab", "-l"], repo_root, timeout=3.0)
+        if cron_res is not None and cron_res.returncode == 0 and "forge-loop.sh" in (cron_res.stdout or ""):
+            local_cron_configured = True
+    agents_dir = repo_root / ".agents"
+    local_unit_configured = bool(
+        agents_dir.is_dir()
+        and (list(agents_dir.glob("*.timer")) or list(agents_dir.glob("*.cron")))
+    )
+    scheduler_configured = bool(event_trigger_configured or local_cron_configured or local_unit_configured)
+    scheduler_usable = bool(has_scheduler and scheduler_configured)
+    if scheduler_usable:
+        sched_matrix_status = "AVAILABLE"
+        sched_matrix_detail = "Scheduler binary present and trigger configuration detected."
+    elif has_scheduler and not scheduler_configured:
+        sched_matrix_status = "UNCONFIGURED"
+        sched_matrix_detail = "Scheduler binary present, but no verified event workflow or local cron/systemd unit is configured."
+    else:
+        sched_matrix_status = "BLOCKED"
+        sched_matrix_detail = "Neither crontab nor systemctl binary found in PATH."
+
+    harness_configured = forge_loop_available
+    harness_usable = bool(has_cli_harness and harness_configured)
+    if harness_usable:
+        harness_matrix_status = "AVAILABLE"
+        harness_matrix_detail = f"CLI harness ({', '.join(cli_harnesses)}) present and {forge_loop_rel} installed."
+    elif has_cli_harness and not harness_configured:
+        harness_matrix_status = "UNCONFIGURED"
+        harness_matrix_detail = f"CLI harness ({', '.join(cli_harnesses)}) present, but {forge_loop_rel} is missing."
+    else:
+        harness_matrix_status = "BLOCKED"
+        harness_matrix_detail = "No local CLI harness (codex, claude, opencode) found in PATH."
+
+    capability_matrix = {
+        "github": {
+            "component_present": gh_available,
+            "configured": github_configured,
+            "actually_usable": github_usable,
+            "status": gh_matrix_status,
+            "detail": gh_matrix_detail,
+        },
+        "scheduler": {
+            "component_present": has_scheduler,
+            "configured": scheduler_configured,
+            "actually_usable": scheduler_usable,
+            "status": sched_matrix_status,
+            "detail": sched_matrix_detail,
+        },
+        "harness": {
+            "component_present": has_cli_harness,
+            "configured": harness_configured,
+            "actually_usable": harness_usable,
+            "status": harness_matrix_status,
+            "detail": harness_matrix_detail,
+        },
+    }
 
     s56_components = {
         "scheduler": scheduler_probe,
@@ -535,6 +633,7 @@ def probe_capabilities(
             },
             "cli_harnesses": {"available": cli_harnesses, "any": has_cli_harness},
         },
+        "capability_matrix": capability_matrix,
         "missing_capabilities": missing,
         "degradation_reason": degradation,
         "section_5_6_probe": section_5_6_probe,

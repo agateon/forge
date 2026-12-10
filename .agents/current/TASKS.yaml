@@ -215,7 +215,7 @@ tasks:
   - id: T407
     milestone: M1
     title: "Wire configure project_policy into project-decide/discover-inputs/forge-loop and 3-layer capability probe"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - F4-C1
       - F4-C3

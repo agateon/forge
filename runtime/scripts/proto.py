@@ -2859,7 +2859,7 @@ def build_dispatch_plan(
     harness: str = "codex",
     adapter: str = "",
     inputs_file: str | Path | None = None,
-    fetch_github: bool = False,
+    fetch_github: bool | None = None,
     allow_any_branch: bool = False,
 ) -> dict[str, Any]:
     """Compute a deterministic SubAgent / child-process dispatch packet unified over compute_project_decision."""
@@ -3164,7 +3164,7 @@ def cmd_dispatch(
     harness: str,
     adapter: str = "",
     inputs_file: str | Path | None = None,
-    fetch_github: bool = False,
+    fetch_github: bool | None = None,
     as_json: bool = False,
     allow_any_branch: bool = False,
 ) -> int:
@@ -3326,14 +3326,17 @@ def _fetch_github_inputs(
     include_comments: bool = False,
     max_pages: int = 20,
     trusted_publishers: set[str] | None = None,
+    github_repo: str | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     errors: list[str] = []
-    slug = _parse_github_origin_slug(repo_root)
-    if not slug:
-        return [], ["github: unable to determine GitHub owner/repo from git origin remote"]
-
     pstate = load_project_state(repo_root)
     policy = _load_project_policy(repo_root)
+    configured_repo = str((policy.get("input_sources") or {}).get("github_repo") or "").strip()
+    slug = (github_repo or "").strip() or configured_repo or _parse_github_origin_slug(repo_root)
+    if not slug:
+        return [], [
+            "github: unable to determine GitHub owner/repo from project_policy.input_sources.github_repo or git origin remote"
+        ]
     cfg_trusted = set(str(x).strip() for x in (policy.get("trusted_publishers") or []) if str(x).strip())
     all_trusted = (trusted_publishers or set()) | cfg_trusted
     cursors = pstate.get("github_cursors") if isinstance(pstate.get("github_cursors"), dict) else {}
@@ -3497,7 +3500,7 @@ def _fetch_github_inputs(
 def discover_inputs(
     repo_root: Path,
     inputs_file: str | Path | None = None,
-    fetch_github: bool = False,
+    fetch_github: bool | None = None,
 ) -> dict[str, Any]:
     """Discover multi-source inputs (in-repo design docs, external feed, optional live GitHub).
 
@@ -3597,8 +3600,19 @@ def discover_inputs(
                 errors.append(f"external_feed({feed_path}): {exc}")
 
     # 3. Optional live GitHub Issues / PRs / PR Reviews / Comments discovery
-    if fetch_github:
-        gh_items, gh_errors = _fetch_github_inputs(repo_root, include_prs=True, include_comments=True)
+    effective_fetch_github = (
+        bool(input_sources.get("github_enabled", False))
+        if fetch_github is None
+        else bool(fetch_github)
+    )
+    configured_github_repo = str(input_sources.get("github_repo") or "").strip()
+    if effective_fetch_github:
+        gh_items, gh_errors = _fetch_github_inputs(
+            repo_root,
+            include_prs=True,
+            include_comments=True,
+            github_repo=configured_github_repo or None,
+        )
         errors.extend(gh_errors)
         for item in gh_items:
             by_id[item["source_id"]] = item
@@ -3653,6 +3667,8 @@ def discover_inputs(
         "errors": errors,
         "source_error": source_error,
         "discovery_status": discovery_status,
+        "github_discovery_effective": effective_fetch_github,
+        "configured_github_repo": configured_github_repo,
     }
 
 
@@ -3662,16 +3678,24 @@ def compute_project_decision(
     capabilities: set[str] | None = None,
     pending_inputs_count: int = 0,
     inputs_file: str | Path | None = None,
-    fetch_github: bool = False,
+    fetch_github: bool | None = None,
     allow_any_branch: bool = False,
     now: datetime | None = None,
 ) -> dict[str, Any]:
+    policy = _load_project_policy(repo_root)
+    input_sources = policy.get("input_sources") or {}
+    effective_fetch_github = (
+        bool(input_sources.get("github_enabled", False))
+        if fetch_github is None
+        else bool(fetch_github)
+    )
+    configured_github_repo = str(input_sources.get("github_repo") or "").strip()
     res = _compute_project_decision_core(
         repo_root,
         capabilities=capabilities,
         pending_inputs_count=pending_inputs_count,
         inputs_file=inputs_file,
-        fetch_github=fetch_github,
+        fetch_github=effective_fetch_github,
         allow_any_branch=allow_any_branch,
         now=now,
     )
@@ -3690,6 +3714,8 @@ def compute_project_decision(
     )
     res["execution_mode"] = exec_mode
     res["auto_actions"] = auto_actions
+    res["github_discovery_effective"] = effective_fetch_github
+    res["configured_github_repo"] = configured_github_repo
     return res
 
 
@@ -3699,7 +3725,7 @@ def _compute_project_decision_core(
     capabilities: set[str] | None = None,
     pending_inputs_count: int = 0,
     inputs_file: str | Path | None = None,
-    fetch_github: bool = False,
+    fetch_github: bool | None = None,
     allow_any_branch: bool = False,
     now: datetime | None = None,
 ) -> dict[str, Any]:
@@ -3835,6 +3861,12 @@ def _compute_project_decision_core(
     tasks_doc = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")) if tasks_path.is_file() else {"tasks": []}
     has_active_tasks = bool(tasks_doc.get("tasks"))
     if continuous_active and (lock_status == "halted" or not has_active_tasks):
+        input_sources = policy.get("input_sources") or {}
+        effective_fetch_github = (
+            bool(input_sources.get("github_enabled", False))
+            if fetch_github is None
+            else bool(fetch_github)
+        )
         queued_sources = [
             sid for sid, rec in pstate.get("sources", {}).items()
             if isinstance(rec, dict) and rec.get("disposition") == "queued_next"
@@ -3842,9 +3874,11 @@ def _compute_project_decision_core(
         discovery = discover_inputs(
             repo_root,
             inputs_file=inputs_file,
-            fetch_github=fetch_github,
+            fetch_github=effective_fetch_github,
         )
         actionable_discovered = discovery["actionable"]
+        discovery_errors = list(discovery.get("errors") or [])
+        source_error = bool(discovery.get("source_error", False))
         if queued_sources or pending_inputs_count > 0 or actionable_discovered:
             return {
                 "project_action": "TRIAGE_AND_INIT_GOAL",
@@ -3853,7 +3887,23 @@ def _compute_project_decision_core(
                 "queued_sources": sorted(queued_sources),
                 "pending_inputs_count": pending_inputs_count,
                 "discovered_inputs": actionable_discovered,
+                "source_error": source_error,
+                "discovery_errors": discovery_errors,
                 "reason": "Bounded continuous authorization active with actionable queued/pending/discovered inputs; triage and initialize next Goal.",
+                "next": nxt,
+            }
+        if source_error and effective_fetch_github:
+            return {
+                "project_action": "ERROR",
+                "mode": policy["mode"],
+                "authorization_ref": policy["authorization_ref"],
+                "discovered_inputs": [],
+                "source_error": True,
+                "discovery_errors": discovery_errors,
+                "reason": (
+                    f"GitHub input discovery failed ({'; '.join(discovery_errors)}); "
+                    "refusing to collapse source error into idle WAIT_FOR_WORK."
+                ),
                 "next": nxt,
             }
         return {
@@ -3861,6 +3911,8 @@ def _compute_project_decision_core(
             "mode": policy["mode"],
             "authorization_ref": policy["authorization_ref"],
             "discovered_inputs": [],
+            "source_error": source_error,
+            "discovery_errors": discovery_errors,
             "reason": "No active Goal and no actionable inputs; idle exit awaiting next authorized wake.",
             "next": nxt,
         }
@@ -4394,7 +4446,7 @@ def cmd_run_auto(
     *,
     owner: str = "forge-auto",
     inputs_file: str | Path | None = None,
-    fetch_github: bool = False,
+    fetch_github: bool | None = None,
     allow_any_branch: bool = False,
     dry_run: bool = False,
     apply: bool = False,
@@ -4647,7 +4699,7 @@ def main(argv: list[str] | None = None) -> int:
     p_dispatch.add_argument("--harness", default="codex", help="Fallback child-process harness name")
     p_dispatch.add_argument("--adapter", default="", help="Optional runtime adapter ID under .agents/adapters/<id>.md (defaults to FORGE_ADAPTER)")
     p_dispatch.add_argument("--inputs-file", default=None, help="Optional JSON feed file of external Issue/PR Review inputs")
-    p_dispatch.add_argument("--fetch-github", action="store_true", help="Also query live GitHub Issues/PRs for origin repo")
+    p_dispatch.add_argument("--fetch-github", action="store_true", default=None, help="Also query live GitHub Issues/PRs for origin repo")
     p_dispatch.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
     p_dispatch.add_argument("--allow-any-branch", action="store_true", help="Skip integration_branch guard")
 
@@ -4717,13 +4769,13 @@ def main(argv: list[str] | None = None) -> int:
     p_pdecide.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
     p_pdecide.add_argument("--pending-inputs-count", type=int, default=0, help="Count of newly observed actionable external inputs")
     p_pdecide.add_argument("--inputs-file", default=None, help="Optional JSON feed file of external Issue/PR Review inputs")
-    p_pdecide.add_argument("--fetch-github", action="store_true", help="Also query live GitHub Issues/PRs for origin repo")
+    p_pdecide.add_argument("--fetch-github", action="store_true", default=None, help="Also query live GitHub Issues/PRs for origin repo")
     p_pdecide.add_argument("--allow-any-branch", action="store_true", help="Bypass integration_branch guard (read-only)")
     p_pdecide.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_discover = sub.add_parser("discover-inputs", help="Discover multi-source inputs and classify against project-state.json")
     p_discover.add_argument("--inputs-file", default=None, help="Optional JSON feed file of external Issue/PR Review inputs")
-    p_discover.add_argument("--fetch-github", action="store_true", help="Also query live GitHub Issues/PRs for origin repo")
+    p_discover.add_argument("--fetch-github", action="store_true", default=None, help="Also query live GitHub Issues/PRs for origin repo")
     p_discover.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_pstate = sub.add_parser("project-state", help="Show minimal project-state.json index and active project_policy")
@@ -4766,7 +4818,7 @@ def main(argv: list[str] | None = None) -> int:
     p_auto = sub.add_parser("run-auto", help="Execute deterministic AUTO actions without invoking an LLM")
     p_auto.add_argument("--owner", default="forge-auto", help="Logical actor name for auto execution")
     p_auto.add_argument("--inputs-file", default=None, help="Optional JSON feed file of external Issue/PR Review inputs")
-    p_auto.add_argument("--fetch-github", action="store_true", help="Also query live GitHub Issues/PRs for origin repo")
+    p_auto.add_argument("--fetch-github", action="store_true", default=None, help="Also query live GitHub Issues/PRs for origin repo")
     p_auto.add_argument("--allow-any-branch", action="store_true", help="Bypass integration_branch guard")
     p_auto.add_argument("--dry-run", action="store_true", help="Report deterministic action without mutating state")
     p_auto.add_argument("--apply", action="store_true", help="Apply deterministic AUTO action")
@@ -4946,7 +4998,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(res, ensure_ascii=False, indent=2))
         else:
             print(f"[proto] project_action={res['project_action']} mode={res['mode']} {res.get('reason', '')}")
-        return 1 if res["project_action"] == "WRONG_BRANCH" else 0
+        return 1 if res["project_action"] in {"WRONG_BRANCH", "ERROR"} else 0
 
     if args.cmd == "discover-inputs":
         res = discover_inputs(
