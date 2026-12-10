@@ -135,6 +135,7 @@ except Exception:
         exit 1
       fi
       if [ "$ERR_ACTION" = "ERROR" ] && [ -n "$ERR_REASON" ]; then
+        printf '[forge:driver] ERROR %s\n' "$ERR_ACTION"
         echo "[forge:loop] ERROR: $ERR_REASON" >&2
         exit 1
       fi
@@ -213,6 +214,7 @@ except Exception:
     print("false")
 ' "$AUTO_JSON" 2>/dev/null || echo "false")"
     if [ "$AUTO_RC" -ne 0 ] || [ "$AUTO_ADV" != "true" ]; then
+      printf '[forge:driver] AUTO_FAILED %s\n' "$PROJECT_ACTION"
       LAST_HARNESS_RC="${AUTO_RC:-1}"
       if [ "$LAST_HARNESS_RC" -eq 0 ]; then
         LAST_HARNESS_RC=4
@@ -229,7 +231,11 @@ except Exception:
     else
       LAST_HARNESS_RC=0
       CONSECUTIVE_FAILURES=0
+      printf '[forge:driver] AUTO_SUCCEEDED %s\n' "$PROJECT_ACTION"
       echo "[forge:loop] AUTO action ($PROJECT_ACTION) completed and advanced state without invoking LLM."
+    fi
+    if [ "$CONSECUTIVE_FAILURES" -gt 0 ] && [ "$ROUND" -lt "$MAX_ROUNDS" ]; then
+      printf '[forge:driver] RETRY %s\n' "$PROJECT_ACTION"
     fi
     if [ "$SLEEP_SECS" -gt 0 ] && [ "$ROUND" -lt "$MAX_ROUNDS" ]; then
       sleep "$SLEEP_SECS"
@@ -299,6 +305,7 @@ except Exception:
       fi
 
       if [ "$HARNESS_RC" -ne 0 ]; then
+        printf '[forge:driver] HARNESS_FAILED %s\n' "$PROJECT_ACTION"
         LAST_HARNESS_RC="$HARNESS_RC"
         CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
         FAIL_CLASS_LINE="$($PYTHON_BIN .agents/scripts/proto.py classify-failure --exit-code "$HARNESS_RC" --context "$PROJECT_ACTION" 2>/dev/null || echo "[proto] failure_class=logic")"
@@ -343,6 +350,9 @@ except Exception:
       ;;
   esac
 
+  if [ "$CONSECUTIVE_FAILURES" -gt 0 ] && [ "$ROUND" -lt "$MAX_ROUNDS" ]; then
+    printf '[forge:driver] RETRY %s\n' "$PROJECT_ACTION"
+  fi
   if [ "$SLEEP_SECS" -gt 0 ] && [ "$ROUND" -lt "$MAX_ROUNDS" ]; then
     sleep "$SLEEP_SECS"
   fi
