@@ -77,7 +77,7 @@ tasks:
   - id: T303
     milestone: F3
     title: "Add pre-claim anomaly awareness, bounded recovery, and staged persistence guidance"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F3-C3
       - F3-C4
@@ -101,7 +101,7 @@ tasks:
       - "Contract tests tagged # contract: F3-C3 pass and hygiene_check.py passes"
     depends_on: [T302]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: pytest -q tests/unit/test_autodev_protocol.py && python3 .agents/scripts/hygiene_check.py
   - id: T998
     milestone: F3
