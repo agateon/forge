@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-10
+### Fixed
+- **Post-Release Integration Sync Continuation (`F3-C1`)**: Updated `verify_history` in `runtime/scripts/proto.py` to legally accept a clean post-release archive sync merge (`main` -> `dev/auto-dev`) when `.agents/current/` and `.agents/lock.json` match the archived `halted` parent byte-for-byte, the superseded Goal is preserved under `.agents/archive/<goal_id>/TASKS.yaml`, and `fencing_token` is monotonic—while continuing to reject tampered, unarchived, or half-synced merges without weakening any gate.
+- **Real GitHub PR Review Discovery & Cross-Interruption Idempotent Writeback (`F3-C2`)**: Updated `_fetch_github_inputs` to skip PR items in `/issues` and fetch actual submitted PR reviews from `pulls/{num}/reviews` (`pr_review:{slug}#{num}:{review_id}`); upgraded `_write_github_comment` and `cmd_execute_writeback` with deterministic `<!-- forge-writeback-id: ... -->` markers and pre-post remote comment / local JSONL sink reconciliation so crash-retries never post duplicate comments.
+- **`T998 -> T999` Generation & DAG Ordering Invariant (`F3-C4`)**: Enforced `T998 -> T999` ordering in both `cmd_init_goal` (rejecting inverted `T998`->`T999` specs and auto-wiring `T998` into explicit `T999.depends_on`) and `check_invariants` (`proto.py check`) so overall convergence always precedes final acceptance.
+
+### Added
+- **Pre-Claim Anomaly Awareness & Bounded Recovery (`F3-C3`)**: Added `detect_pre_claim_anomaly` (surfaced in `proto.py status` and `proto.py dispatch --json`) and `proto.py recover-preclaim` (restoring only uncommitted `.agents/lock.json` when zero uncommitted product files exist, refusing otherwise), and codified Harness-native silent-blocking recovery, staged remote persistence, legal post-release sync, and `T998 -> T999` ordering across runtime docs (85/85 unit tests passing).
+
 ## [0.3.1] - 2026-12-10
 ### Added
 - **Multi-Source Input Discovery & Dormant Wake (`F2-C1`)**: Added `discover_inputs` / `proto.py discover-inputs` (GitHub Issues/PR Reviews, local inbox/input files, and repository design/spec documents), dormant `halted` wake on new or updated external inputs in `compute_project_decision` / `project-decide`, and real idempotent external writeback execution (`cmd_execute_writeback` / `proto.py execute-writeback`) in `runtime/scripts/proto.py`.
@@ -75,7 +84,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/agateon/forge/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/agateon/forge/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/agateon/forge/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/agateon/forge/compare/v0.2.1...v0.2.2
