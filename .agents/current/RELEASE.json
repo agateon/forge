@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "goal_id": "F4",
+  "candidate": "c4dcc4332833244969d826d2e8cbaf90b007490c",
+  "results": {
+    "F4-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "isolated-host templates/install.sh --source-dir /working_dir/c_93bc16fa9b44adf0/forge --require-sha && .agents/scripts/proto.py configure/probe-capabilities && pytest -q tests/unit",
+      "observation": "104/104 unit tests pass; hygiene_check.py --strict-contracts OK (6/6 clauses, 54 Markdown files, 0 broken links); isolated host install preserved user AGENTS.md/CLAUDE.md content while merging Forge pointers and proto.py configure/probe-capabilities returned structured receipts.",
+      "producer": "worker-alpha-e59-implement-T402",
+      "verifier": "worker-alpha-e69-implement-T999",
+      "artifact": ".agents/current/evidence/f4_isolated_host_verification.json",
+      "sha256": "3374c41c7cc79e620d4928d66b726e91bb3abbdd66aa325a9cdd84c75384d025"
+    },
+    "F4-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "isolated-host .agents/scripts/proto.py run-auto/snapshot-state/verify-progress && sh .agents/scripts/forge-loop.sh --once && pytest -q tests/unit",
+      "observation": "104/104 unit tests pass; installed candidate proto.py run-auto and snapshot-state succeeded, verify-progress rejected zero-progress snapshot (exit 1), and forge-loop.sh --once exited 2 without invoking any LLM wake.",
+      "producer": "worker-alpha-e57-implement-T401",
+      "verifier": "worker-alpha-e69-implement-T999",
+      "artifact": ".agents/current/evidence/f4_isolated_host_verification.json",
+      "sha256": "3374c41c7cc79e620d4928d66b726e91bb3abbdd66aa325a9cdd84c75384d025"
+    },
+    "F4-C3": {
+      "execution": "BLOCKED",
+      "verdict": "UNKNOWN",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/proto.py probe-capabilities --json && live read-only GET https://api.github.com/repos/agateon/forge/issues && pytest -q tests/unit",
+      "observation": "104/104 unit mechanism tests pass and live read-only GitHub API returned HTTP 200 (0 open issues), but real §5.6 non-interactive trigger and authenticated GitHub writeback are BLOCKED in this sandbox: gh CLI binary not found in PATH, no local CLI harness (codex, claude, opencode) found in PATH, and crontab unavailable.",
+      "blocker_reason": "Missing gh CLI binary in PATH (no authenticated GitHub writeback), missing local CLI harness (codex|claude|opencode) in PATH, and crontab unavailable for real §5.6 non-interactive trigger chain.",
+      "producer": "worker-alpha-e63-implement-T404",
+      "verifier": "worker-alpha-e69-implement-T999",
+      "artifact": ".agents/current/evidence/f4_unit_regression.txt",
+      "sha256": "f4a1b4897394182287b0f4dd274fba471bfba0de6524a56f2459dbbf91e9bbfc"
+    },
+    "F4-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q tests/unit && sh -n runtime/scripts/forge-loop.sh && python3 .agents/scripts/hygiene_check.py --strict-contracts",
+      "observation": "104/104 unit tests pass including tests/unit/test_v04_reliability_and_writeback.py (# contract: F4-C4) verifying failure taxonomy, same-workspace vs cross-node recovery, intent-first writeback, paginated pre-check, and hard-stop on precheck error.",
+      "producer": "worker-alpha-e65-implement-T405",
+      "verifier": "worker-alpha-e69-implement-T999",
+      "artifact": ".agents/current/evidence/f4_unit_regression.txt",
+      "sha256": "f4a1b4897394182287b0f4dd274fba471bfba0de6524a56f2459dbbf91e9bbfc"
+    },
+    "F4-C5": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/proto.py metrics --json && pytest -q tests/unit",
+      "observation": "104/104 unit tests pass including tests/unit/test_v04_review_and_metrics.py (# contract: F4-C5); candidate proto.py metrics --json computed Goal F4 metrics (total_turns=16, review_rounds_total=7, review_pass_count=7, review_reject_count=0).",
+      "producer": "worker-alpha-e61-implement-T403",
+      "verifier": "worker-alpha-e69-implement-T999",
+      "artifact": ".agents/current/evidence/f4_unit_regression.txt",
+      "sha256": "f4a1b4897394182287b0f4dd274fba471bfba0de6524a56f2459dbbf91e9bbfc"
+    },
+    "F4-C6": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "isolated-host templates/install.sh --require-sha (fresh install + v0.3.2->v0.4.0 upgrade + failed-upgrade rollback) && hygiene_check.py --strict-contracts",
+      "observation": "104/104 unit tests pass; isolated host fresh install verified forge_lib (__init__.py, auto_exec.py, config_policy.py) with SHA-256 manifest, v0.3.2->v0.4.0 upgrade preserved project-state.json and TASKS.yaml, and failed upgrade preserved existing proto.py.",
+      "producer": "worker-alpha-e57-implement-T401",
+      "verifier": "worker-alpha-e69-implement-T999",
+      "artifact": ".agents/current/evidence/f4_isolated_host_verification.json",
+      "sha256": "3374c41c7cc79e620d4928d66b726e91bb3abbdd66aa325a9cdd84c75384d025"
+    }
+  },
+  "evidence_digests": {
+    ".agents/current/evidence/f4_unit_regression.txt": "f4a1b4897394182287b0f4dd274fba471bfba0de6524a56f2459dbbf91e9bbfc",
+    ".agents/current/evidence/f4_isolated_host_verification.json": "3374c41c7cc79e620d4928d66b726e91bb3abbdd66aa325a9cdd84c75384d025"
+  }
+}

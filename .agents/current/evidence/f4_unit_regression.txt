@@ -1,0 +1,122 @@
+=== pytest -q tests/unit ===
+........................................................................ [ 69%]
+................................                                         [100%]
+=============================== warnings summary ===============================
+../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14
+  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+104 passed, 1 warning in 48.91s
+
+=== hygiene_check.py --strict-contracts ===
+[hygiene] Goal contract clauses: 6/6 mapped to contract tests
+[hygiene] OK (54 Markdown files checked, 0 broken links, 0 stale claims).
+
+=== runtime/scripts/proto.py probe-capabilities --json ===
+{
+  "highest_supported_tier": "tier_3",
+  "tier_label": "agent_scheduled",
+  "zero_idle_model_cost": false,
+  "capabilities": {
+    "git": {
+      "available": true,
+      "in_repo": true,
+      "has_origin": true
+    },
+    "python": {
+      "version": "3.11.2",
+      "meets_minimum": true
+    },
+    "gh_cli": {
+      "available": false
+    },
+    "forge_loop": {
+      "available": true,
+      "path": ".agents/scripts/forge-loop.sh"
+    },
+    "crontab": {
+      "available": false
+    },
+    "systemctl": {
+      "available": true
+    },
+    "github_workflows": {
+      "available": true,
+      "event_trigger_configured": false
+    },
+    "cli_harnesses": {
+      "available": [],
+      "any": false
+    }
+  },
+  "missing_capabilities": [
+    "gh_cli",
+    "cli_harness(codex|claude|opencode)",
+    "verified_event_trigger_workflow"
+  ],
+  "degradation_reason": "No local CLI harness binary detected; degrading to Tier 3 agent-scheduled mode (at least one platform wake per check; do not claim zero idle model cost).",
+  "section_5_6_probe": {
+    "overall_status": "BLOCKED",
+    "components": {
+      "scheduler": {
+        "status": "AVAILABLE",
+        "details": [
+          "systemctl"
+        ]
+      },
+      "gh_cli": {
+        "status": "BLOCKED",
+        "blocker_reason": "gh CLI binary not found in PATH."
+      },
+      "forge_loop": {
+        "status": "AVAILABLE",
+        "path": ".agents/scripts/forge-loop.sh"
+      },
+      "git_remote": {
+        "status": "AVAILABLE",
+        "details": "origin HEAD reachable via git ls-remote"
+      },
+      "cli_harness": {
+        "status": "BLOCKED",
+        "blocker_reason": "No local CLI harness (codex, claude, opencode) found in PATH."
+      }
+    },
+    "blockers": [
+      {
+        "component": "gh_cli",
+        "blocker_reason": "gh CLI binary not found in PATH."
+      },
+      {
+        "component": "cli_harness",
+        "blocker_reason": "No local CLI harness (codex, claude, opencode) found in PATH."
+      }
+    ]
+  }
+}
+
+=== runtime/scripts/proto.py metrics --json ===
+{
+  "total_turns": 16,
+  "auto_turns": 0,
+  "agent_turns": 16,
+  "auto_ratio": 0.0,
+  "idle_wakes_avoided": 0,
+  "review_rounds_total": 7,
+  "review_pass_count": 7,
+  "review_reject_count": 0,
+  "p0_count": 0,
+  "p1_count": 0,
+  "p2_count": 0,
+  "p3_count": 0,
+  "failure_count": 0,
+  "recovery_count": 0,
+  "no_progress_exit_zero_count": 0,
+  "tasks_done": 8,
+  "tasks_total": 9,
+  "pending_writebacks_count": 0,
+  "completed_writebacks_count": 0
+}
