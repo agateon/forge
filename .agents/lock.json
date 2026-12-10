@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 14,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-coord-e15-review-T104",
+  "task_id": "T104",
+  "fencing_token": 15,
+  "acquired_at": "2026-12-10T04:18:14Z",
+  "heartbeat_at": "2026-12-10T04:18:14Z",
+  "expire_at": "2026-12-10T05:03:14Z",
+  "base_sha": "a41c4fab5eed720ced4cf5d72a46f441a53ae0bc"
 }
