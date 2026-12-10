@@ -3308,3 +3308,300 @@ tasks:
         encoding="utf-8",
     )
     assert proto.check_invariants(repo_check) == []
+
+
+# contract: F3-C2
+def test_fetch_github_inputs_separates_issues_and_real_pr_reviews_contract(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """F3-C2 contract: _fetch_github_inputs skips PR entries in /issues and emits only real submitted PR reviews from /pulls/{n}/reviews."""
+    monkeypatch.setattr(proto, "_parse_github_origin_slug", lambda _root: "acme/forge")
+
+    endpoints_called: list[str] = []
+
+    def fake_api_get(_root: Path, endpoint: str) -> tuple[Any | None, list[str]]:
+        endpoints_called.append(endpoint)
+        if endpoint == "repos/acme/forge/issues?state=open&per_page=30":
+            return (
+                [
+                    {
+                        "number": 10,
+                        "title": "Real bug issue",
+                        "body": "Crash on empty config",
+                        "html_url": "https://github.com/acme/forge/issues/10",
+                        "updated_at": "2026-12-10T01:00:00Z",
+                    },
+                    {
+                        "number": 21,
+                        "title": "PR entry returned by /issues",
+                        "body": "Should NOT be emitted as pr_review",
+                        "html_url": "https://github.com/acme/forge/pull/21",
+                        "updated_at": "2026-12-10T01:05:00Z",
+                        "pull_request": {"url": "https://api.github.com/repos/acme/forge/pulls/21"},
+                    },
+                ],
+                [],
+            )
+        if endpoint == "repos/acme/forge/pulls?state=open&per_page=30":
+            return (
+                [
+                    {
+                        "number": 21,
+                        "title": "Add writeback idempotency",
+                        "html_url": "https://github.com/acme/forge/pull/21",
+                        "updated_at": "2026-12-10T01:05:00Z",
+                    }
+                ],
+                [],
+            )
+        if endpoint == "repos/acme/forge/pulls/21/reviews?per_page=30":
+            return (
+                [
+                    {
+                        "id": 9001,
+                        "state": "CHANGES_REQUESTED",
+                        "body": "Please scan remote comments before posting.",
+                        "html_url": "https://github.com/acme/forge/pull/21#pullrequestreview-9001",
+                        "submitted_at": "2026-12-10T01:10:00Z",
+                    },
+                    {
+                        "id": 9002,
+                        "state": "PENDING",
+                        "body": "Draft review not yet submitted",
+                        "html_url": "https://github.com/acme/forge/pull/21#pullrequestreview-9002",
+                        "submitted_at": "",
+                    },
+                    {
+                        "id": 9003,
+                        "state": "APPROVED",
+                        "body": "   ",
+                        "html_url": "https://github.com/acme/forge/pull/21#pullrequestreview-9003",
+                        "submitted_at": "2026-12-10T01:11:00Z",
+                    },
+                    {
+                        "id": 9004,
+                        "state": "COMMENTED",
+                        "body": "",
+                        "html_url": "https://github.com/acme/forge/pull/21#pullrequestreview-9004",
+                        "submitted_at": "2026-12-10T01:12:00Z",
+                    },
+                ],
+                [],
+            )
+        return None, [f"unexpected endpoint: {endpoint}"]
+
+    monkeypatch.setattr(proto, "_github_api_get_json", fake_api_get)
+
+    items, errors = proto._fetch_github_inputs(tmp_path)
+    assert errors == []
+    by_id = {it["source_id"]: it for it in items}
+
+    # PR list entry from /issues must NEVER be emitted as pr_review or pr:...
+    assert "pr:acme/forge#21" not in by_id
+    # PENDING and empty APPROVED reviews must be skipped
+    assert "pr_review:acme/forge#21:9002" not in by_id
+    assert "pr_review:acme/forge#21:9003" not in by_id
+
+    # Real issue + real submitted reviews (CHANGES_REQUESTED and COMMENTED) must be emitted
+    assert set(by_id.keys()) == {
+        "issue:acme/forge#10",
+        "pr_review:acme/forge#21:9001",
+        "pr_review:acme/forge#21:9004",
+    }
+    assert by_id["issue:acme/forge#10"]["source_type"] == "github_issue"
+    assert by_id["pr_review:acme/forge#21:9001"]["source_type"] == "pr_review"
+    assert by_id["pr_review:acme/forge#21:9001"]["source_ref"] == (
+        "https://github.com/acme/forge/pull/21#pullrequestreview-9001"
+    )
+    assert by_id["pr_review:acme/forge#21:9001"]["updated_at"] == "2026-12-10T01:10:00Z"
+    assert len(by_id["pr_review:acme/forge#21:9001"]["revision"]) == 16
+    assert by_id["pr_review:acme/forge#21:9004"]["source_type"] == "pr_review"
+
+
+# contract: F3-C2
+def test_execute_writeback_github_crash_reconciliation_and_pr_review_target_contract(
+    tmp_path: Path, monkeypatch: Any, capsys: Any
+) -> None:
+    """F3-C2 contract: GitHub writeback embeds forge-writeback-id marker, resolves pr_review targets, and reconciles remote comments without duplicate posts across simulated crash."""
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "completed",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 14,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml="goal_id: F3\ntasks:\n  - id: T000\n    status: DONE\n",
+    )
+    (tmp_path / ".agents/config.json").write_text(
+        json.dumps(
+            {
+                "project_policy": {
+                    "mode": "bounded_continuous",
+                    "authorization_ref": "auth-gh-wb",
+                    "input_sources": {"writeback_sink": "github"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    remote_comments: dict[str, list[dict[str, Any]]] = {}
+    post_calls: list[list[str]] = []
+
+    monkeypatch.setattr(proto.shutil, "which", lambda cmd: "/usr/bin/gh" if cmd == "gh" else None)
+
+    def fake_api_get(_root: Path, endpoint: str) -> tuple[Any | None, list[str]]:
+        return list(remote_comments.get(endpoint, [])), []
+
+    def fake_run(cmd: list[str], **_kwargs: Any) -> Any:
+        post_calls.append(list(cmd))
+        assert cmd[:3] == ["gh", "issue", "comment"]
+        num = cmd[3]
+        repo_idx = cmd.index("--repo") + 1
+        body_idx = cmd.index("--body") + 1
+        slug = cmd[repo_idx]
+        body = cmd[body_idx]
+        ep = f"repos/{slug}/issues/{num}/comments?per_page=100"
+        cid = 5000 + len(post_calls)
+        remote_comments.setdefault(ep, []).append(
+            {
+                "id": cid,
+                "body": body,
+                "html_url": f"https://github.com/{slug}/issues/{num}#issuecomment-{cid}",
+            }
+        )
+        return subprocess.CompletedProcess(cmd, 0, stdout="ok\n", stderr="")
+
+    monkeypatch.setattr(proto, "_github_api_get_json", fake_api_get)
+    monkeypatch.setattr(proto.subprocess, "run", fake_run)
+
+    # 1. First writeback using pr_review:{slug}#{num}:{review_id} source_id (no source_ref URL)
+    rc1 = proto.cmd_execute_writeback(
+        tmp_path,
+        wb_id="wb-pr-rev-77",
+        body="Addressed review feedback in F3.",
+        sink="github",
+        source_id="pr_review:acme/forge#77:9001",
+        source_ref="",
+        goal_id="F3",
+        candidate="abc1234",
+        delivery_state="released",
+        as_json=True,
+    )
+    assert rc1 == 0
+    out1 = json.loads(capsys.readouterr().out)
+    assert out1["status"] == "completed"
+    assert out1["reconciled_from_remote"] is False
+    assert len(post_calls) == 1
+    assert post_calls[0][3] == "77"
+    assert post_calls[0][post_calls[0].index("--repo") + 1] == "acme/forge"
+    posted_body = post_calls[0][post_calls[0].index("--body") + 1]
+    assert "<!-- forge-writeback-id: wb-pr-rev-77 -->" in posted_body
+
+    # 2. Simulate crash right after remote comment landed: reset local project-state.json back to pending
+    pstate = proto.load_project_state(tmp_path)
+    for item in pstate["pending_writebacks"]:
+        if item["id"] == "wb-pr-rev-77":
+            item["status"] = "pending"
+    proto.save_project_state(tmp_path, pstate)
+
+    # 3. Retry execute-writeback -> must detect marker on remote and reconcile without a 2nd post
+    rc2 = proto.cmd_execute_writeback(
+        tmp_path,
+        wb_id="wb-pr-rev-77",
+        body="Addressed review feedback in F3.",
+        sink="github",
+        as_json=True,
+    )
+    assert rc2 == 0
+    out2 = json.loads(capsys.readouterr().out)
+    assert out2["status"] == "completed"
+    assert out2["reconciled_from_remote"] is True
+    assert out2["remote_comment_id"] == 5001
+    assert out2["remote_comment_url"] == "https://github.com/acme/forge/issues/77#issuecomment-5001"
+    assert len(post_calls) == 1  # ZERO duplicate remote posts
+
+    reconciled_state = proto.load_project_state(tmp_path)
+    wb_rec = next(x for x in reconciled_state["pending_writebacks"] if x["id"] == "wb-pr-rev-77")
+    assert wb_rec["status"] == "completed"
+
+
+# contract: F3-C2
+def test_execute_writeback_jsonl_sink_crash_reconciliation_contract(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """F3-C2 contract: local JSONL sink scans existing lines for wb_id and reconciles without duplicate lines across simulated crash."""
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "completed",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 15,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml="goal_id: F3\ntasks:\n  - id: T000\n    status: DONE\n",
+    )
+    sink_file = tmp_path / "out/writebacks.jsonl"
+    (tmp_path / ".agents/config.json").write_text(
+        json.dumps(
+            {
+                "project_policy": {
+                    "mode": "bounded_continuous",
+                    "authorization_ref": "auth-jsonl-wb",
+                    "input_sources": {"writeback_sink": str(sink_file)},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # 1. First execution writes 1 JSONL line
+    rc1 = proto.cmd_execute_writeback(
+        tmp_path,
+        wb_id="wb-jsonl-88",
+        body="Released F3 fix",
+        source_id="issue:acme/forge#88",
+        source_ref="https://github.com/acme/forge/issues/88",
+        goal_id="F3",
+        candidate="def5678",
+        delivery_state="released",
+        as_json=True,
+    )
+    assert rc1 == 0
+    out1 = json.loads(capsys.readouterr().out)
+    assert out1["status"] == "completed"
+    assert out1["reconciled_from_sink"] is False
+    assert len(sink_file.read_text(encoding="utf-8").splitlines()) == 1
+
+    # 2. Simulate crash after sink append before project-state.json persisted: reset local state to pending
+    pstate = proto.load_project_state(tmp_path)
+    for item in pstate["pending_writebacks"]:
+        if item["id"] == "wb-jsonl-88":
+            item["status"] = "pending"
+    proto.save_project_state(tmp_path, pstate)
+
+    # 3. Retry -> reconciles from sink with reconciled_from_sink=True and ZERO duplicate lines
+    rc2 = proto.cmd_execute_writeback(
+        tmp_path,
+        wb_id="wb-jsonl-88",
+        body="Released F3 fix",
+        as_json=True,
+    )
+    assert rc2 == 0
+    out2 = json.loads(capsys.readouterr().out)
+    assert out2["status"] == "completed"
+    assert out2["reconciled_from_sink"] is True
+    lines = [ln for ln in sink_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert len(lines) == 1
+    reconciled_state = proto.load_project_state(tmp_path)
+    wb_rec = next(x for x in reconciled_state["pending_writebacks"] if x["id"] == "wb-jsonl-88")
+    assert wb_rec["status"] == "completed"

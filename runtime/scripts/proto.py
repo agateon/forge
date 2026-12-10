@@ -3143,17 +3143,13 @@ def _parse_github_origin_slug(repo_root: Path) -> str:
     return m.group(1) if m else ""
 
 
-def _fetch_github_inputs(repo_root: Path) -> tuple[list[dict[str, Any]], list[str]]:
+def _github_api_get_json(repo_root: Path, endpoint: str) -> tuple[Any | None, list[str]]:
     errors: list[str] = []
-    slug = _parse_github_origin_slug(repo_root)
-    if not slug:
-        return [], ["github: unable to determine GitHub owner/repo from git origin remote"]
-
-    raw_items: list[Any] | None = None
+    clean_endpoint = endpoint.lstrip("/")
     if shutil.which("gh"):
         try:
             proc = subprocess.run(
-                ["gh", "api", f"repos/{slug}/issues?state=open&per_page=30"],
+                ["gh", "api", clean_endpoint],
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
@@ -3161,57 +3157,112 @@ def _fetch_github_inputs(repo_root: Path) -> tuple[list[dict[str, Any]], list[st
                 check=False,
             )
             if proc.returncode == 0 and proc.stdout.strip():
-                parsed = json.loads(proc.stdout)
-                if isinstance(parsed, list):
-                    raw_items = parsed
-            else:
-                err_txt = (proc.stderr or proc.stdout).strip()
-                if err_txt:
-                    errors.append(f"github(gh): {err_txt[:200]}")
+                return json.loads(proc.stdout), errors
+            err_txt = (proc.stderr or proc.stdout).strip()
+            if err_txt:
+                errors.append(f"github(gh): {err_txt[:200]}")
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
             errors.append(f"github(gh): {exc}")
 
-    if raw_items is None:
-        api_url = f"https://api.github.com/repos/{slug}/issues?state=open&per_page=30"
-        req = urllib.request.Request(
-            api_url,
-            headers={
-                "Accept": "application/vnd.github+json",
-                "User-Agent": _GITHUB_USER_AGENT,
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                parsed = json.loads(resp.read().decode("utf-8", errors="replace"))
-                if isinstance(parsed, list):
-                    raw_items = parsed
-        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-            errors.append(f"github(http): {exc}")
-            return [], errors
+    api_url = f"https://api.github.com/{clean_endpoint}"
+    req = urllib.request.Request(
+        api_url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": _GITHUB_USER_AGENT,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="replace")), errors
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        errors.append(f"github(http): {exc}")
+        return None, errors
+
+
+def _fetch_github_inputs(repo_root: Path) -> tuple[list[dict[str, Any]], list[str]]:
+    errors: list[str] = []
+    slug = _parse_github_origin_slug(repo_root)
+    if not slug:
+        return [], ["github: unable to determine GitHub owner/repo from git origin remote"]
 
     discovered: list[dict[str, Any]] = []
-    for item in raw_items or []:
-        if not isinstance(item, dict) or "number" not in item:
-            continue
-        num = item["number"]
-        is_pr = "pull_request" in item
-        source_type = "pr_review" if is_pr else "github_issue"
-        prefix = "pr" if is_pr else "issue"
-        title = str(item.get("title") or "").strip()
-        body = str(item.get("body") or "").strip()
-        updated_at = str(item.get("updated_at") or "").strip()
-        rev_seed = f"{updated_at}\n{title}\n{body}".encode("utf-8")
-        discovered.append(
-            {
-                "source_id": f"{prefix}:{slug}#{num}",
-                "source_type": source_type,
-                "revision": hashlib.sha256(rev_seed).hexdigest()[:16],
-                "source_ref": str(item.get("html_url") or ""),
-                "title": title,
-                "body": body,
-                "updated_at": updated_at,
-            }
-        )
+
+    raw_issues, issue_errors = _github_api_get_json(
+        repo_root, f"repos/{slug}/issues?state=open&per_page=30"
+    )
+    errors.extend(issue_errors)
+    if isinstance(raw_issues, list):
+        for item in raw_issues:
+            if not isinstance(item, dict) or "number" not in item:
+                continue
+            if "pull_request" in item:
+                continue
+            num = item["number"]
+            title = str(item.get("title") or "").strip()
+            body = str(item.get("body") or "").strip()
+            updated_at = str(item.get("updated_at") or "").strip()
+            rev_seed = f"{updated_at}\n{title}\n{body}".encode("utf-8")
+            discovered.append(
+                {
+                    "source_id": f"issue:{slug}#{num}",
+                    "source_type": "github_issue",
+                    "revision": hashlib.sha256(rev_seed).hexdigest()[:16],
+                    "source_ref": str(item.get("html_url") or ""),
+                    "title": title,
+                    "body": body,
+                    "updated_at": updated_at,
+                }
+            )
+
+    raw_pulls, pull_errors = _github_api_get_json(
+        repo_root, f"repos/{slug}/pulls?state=open&per_page=30"
+    )
+    errors.extend(pull_errors)
+    if isinstance(raw_pulls, list):
+        for pr in raw_pulls:
+            if not isinstance(pr, dict) or "number" not in pr:
+                continue
+            pr_num = pr["number"]
+            pr_title = str(pr.get("title") or "").strip()
+            pr_html_url = str(pr.get("html_url") or "")
+            pr_updated_at = str(pr.get("updated_at") or "").strip()
+            raw_reviews, rev_errors = _github_api_get_json(
+                repo_root, f"repos/{slug}/pulls/{pr_num}/reviews?per_page=30"
+            )
+            errors.extend(rev_errors)
+            if not isinstance(raw_reviews, list):
+                continue
+            for review in raw_reviews:
+                if not isinstance(review, dict) or "id" not in review:
+                    continue
+                state = str(review.get("state") or "").strip().upper()
+                body = str(review.get("body") or "").strip()
+                if state == "PENDING":
+                    continue
+                if state not in {"CHANGES_REQUESTED", "COMMENTED"} and not body:
+                    continue
+                review_id = review["id"]
+                title = (
+                    f"PR #{pr_num} review ({state}): {pr_title}"
+                    if pr_title
+                    else f"PR #{pr_num} review ({state})"
+                )
+                updated_at = str(review.get("submitted_at") or pr_updated_at).strip()
+                source_ref = str(review.get("html_url") or pr_html_url)
+                rev_seed = f"{updated_at}\n{state}\n{title}\n{body}".encode("utf-8")
+                discovered.append(
+                    {
+                        "source_id": f"pr_review:{slug}#{pr_num}:{review_id}",
+                        "source_type": "pr_review",
+                        "revision": hashlib.sha256(rev_seed).hexdigest()[:16],
+                        "source_ref": source_ref,
+                        "title": title,
+                        "body": body,
+                        "updated_at": updated_at,
+                    }
+                )
+
     return discovered, errors
 
 
@@ -3686,9 +3737,11 @@ def cmd_record_writeback(
     return 0
 
 
-def _write_github_comment(repo_root: Path, delivery_record: dict[str, Any]) -> None:
-    if not shutil.which("gh"):
-        raise OSError("gh CLI not available for github writeback sink")
+def _writeback_marker(wb_id: str) -> str:
+    return f"<!-- forge-writeback-id: {wb_id} -->"
+
+
+def _write_github_comment(repo_root: Path, delivery_record: dict[str, Any]) -> dict[str, Any]:
     ref = str(delivery_record.get("source_ref") or "").strip()
     sid = str(delivery_record.get("source_id") or "").strip()
     slug = ""
@@ -3700,10 +3753,42 @@ def _write_github_comment(repo_root: Path, delivery_record: dict[str, Any]) -> N
         m_id = re.match(r"^(?:issue|pr):([^/\s#]+/[^/\s#]+)#(\d+)$", sid)
         if m_id:
             slug, num = m_id.group(1), m_id.group(2)
+        else:
+            m_rev = re.match(r"^pr_review:([^/\s#]+/[^/\s#]+)#(\d+):([^\s]+)$", sid)
+            if m_rev:
+                slug, num = m_rev.group(1), m_rev.group(2)
     if not slug or not num:
         raise ValueError(f"Cannot resolve GitHub issue/PR target from source_ref={ref!r} source_id={sid!r}")
+
+    wb_id = str(delivery_record.get("wb_id") or "").strip()
+    marker = _writeback_marker(wb_id)
+    raw_body = str(delivery_record.get("body") or "")
+    if marker in raw_body:
+        marked_body = raw_body
+    elif raw_body.strip():
+        marked_body = f"{raw_body.rstrip()}\n\n{marker}"
+    else:
+        marked_body = marker
+
+    existing_comments, _scan_errors = _github_api_get_json(
+        repo_root, f"repos/{slug}/issues/{num}/comments?per_page=100"
+    )
+    if isinstance(existing_comments, list):
+        for comment in existing_comments:
+            if not isinstance(comment, dict):
+                continue
+            if marker in str(comment.get("body") or ""):
+                res: dict[str, Any] = {"reconciled_from_remote": True}
+                if comment.get("id") is not None:
+                    res["remote_comment_id"] = comment["id"]
+                if comment.get("html_url"):
+                    res["remote_comment_url"] = str(comment["html_url"])
+                return res
+
+    if not shutil.which("gh"):
+        raise OSError("gh CLI not available for github writeback sink")
     proc = subprocess.run(
-        ["gh", "issue", "comment", num, "--repo", slug, "--body", str(delivery_record["body"])],
+        ["gh", "issue", "comment", num, "--repo", slug, "--body", marked_body],
         cwd=repo_root,
         capture_output=True,
         text=True,
@@ -3712,6 +3797,7 @@ def _write_github_comment(repo_root: Path, delivery_record: dict[str, Any]) -> N
     )
     if proc.returncode != 0:
         raise OSError((proc.stderr or proc.stdout or "gh issue comment failed").strip())
+    return {"reconciled_from_remote": False}
 
 
 def cmd_execute_writeback(
@@ -3845,11 +3931,14 @@ def cmd_execute_writeback(
             print(f"[proto] DRY-RUN execute-writeback {wb_id} -> {raw_sink or '<unconfigured>'}")
         return 0
 
+    extra_meta: dict[str, Any] = {}
     try:
         if not raw_sink:
             raise OSError("No writeback sink configured (--sink or project_policy.input_sources.writeback_sink).")
         if raw_sink == "github":
-            _write_github_comment(repo_root, delivery_record)
+            gh_meta = _write_github_comment(repo_root, delivery_record)
+            if isinstance(gh_meta, dict):
+                extra_meta.update(gh_meta)
             sink_label = "github"
         else:
             sink_path = Path(raw_sink) if Path(raw_sink).is_absolute() else (repo_root / raw_sink)
@@ -3865,14 +3954,35 @@ def cmd_execute_writeback(
                         if not isinstance(loaded, list):
                             raise ValueError(f"JSON writeback sink must contain a list: {sink_path}")
                         existing_entries = loaded
-                existing_entries.append(delivery_record)
-                sink_path.write_text(
-                    json.dumps(existing_entries, ensure_ascii=False, indent=2) + "\n",
-                    encoding="utf-8",
+                already_in_sink = any(
+                    isinstance(entry, dict) and entry.get("wb_id") == record["id"]
+                    for entry in existing_entries
                 )
+                if not already_in_sink:
+                    existing_entries.append(delivery_record)
+                    sink_path.write_text(
+                        json.dumps(existing_entries, ensure_ascii=False, indent=2) + "\n",
+                        encoding="utf-8",
+                    )
+                extra_meta["reconciled_from_sink"] = already_in_sink
             else:
-                with sink_path.open("a", encoding="utf-8") as fh:
-                    fh.write(json.dumps(delivery_record, ensure_ascii=False) + "\n")
+                already_in_sink = False
+                if sink_path.is_file():
+                    for raw_line in sink_path.read_text(encoding="utf-8").splitlines():
+                        line = raw_line.strip()
+                        if not line:
+                            continue
+                        try:
+                            entry = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(entry, dict) and entry.get("wb_id") == record["id"]:
+                            already_in_sink = True
+                            break
+                if not already_in_sink:
+                    with sink_path.open("a", encoding="utf-8") as fh:
+                        fh.write(json.dumps(delivery_record, ensure_ascii=False) + "\n")
+                extra_meta["reconciled_from_sink"] = already_in_sink
             sink_label = str(sink_path)
     except (OSError, ValueError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
         record["status"] = "failed"
@@ -3910,6 +4020,7 @@ def cmd_execute_writeback(
         "last_error": "",
         "sink": sink_label,
         "record": delivery_record,
+        **extra_meta,
     }
     if as_json:
         print(json.dumps(ok_res, ensure_ascii=False, indent=2))

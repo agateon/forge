@@ -57,7 +57,7 @@ tasks:
   - id: T302
     milestone: F3
     title: Complete real GitHub PR Review discovery and cross-interruption idempotent writeback
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - F3-C2
     context_files:
