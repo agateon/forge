@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 11,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-coord-e12-rework-T103",
+  "task_id": "T103",
+  "fencing_token": 12,
+  "acquired_at": "2026-12-10T04:03:18Z",
+  "heartbeat_at": "2026-12-10T04:03:18Z",
+  "expire_at": "2026-12-10T04:48:18Z",
+  "base_sha": "df0808b5be2d35ece5fc1ebfaa5985eb1ffe7884"
 }
