@@ -1,0 +1,53 @@
+{
+  "candidate": "d8efe8c8ed93a09a00b9b80404f30fe7690d19fe",
+  "install": {
+    "command": "sh templates/install.sh /working_dir/c_93bc16fa9b44adf0/f3_verify_host --source-dir /working_dir/c_93bc16fa9b44adf0/f3_cand_src --ref d8efe8c8ed93a09a00b9b80404f30fe7690d19fe --require-sha",
+    "exit_code": 0,
+    "proto_sha256": "8c00cc7a724da8f97aea701f5a4b5e1a4defd6408d2916ac79d995abcfe50191"
+  },
+  "clauses": {
+    "F3-C1": {
+      "verdict": "PASS",
+      "archive_exit_code": 0,
+      "clean_sync_merge_exit_code": 0,
+      "clean_sync_merge_output": "[proto] OK: Proposed history passed its turn-level guardrails.",
+      "half_synced_merge_exit_code": 1,
+      "half_synced_merge_output": "[proto] FAIL: 5e0dfa975c77: history: resolve divergent Goal state in a separate audited turn"
+    },
+    "F3-C2": {
+      "verdict": "PASS",
+      "discovered_source_ids": [
+        "issue:acme/forge#10",
+        "pr_review:acme/forge#21:9001",
+        "pr_review:acme/forge#21:9004"
+      ],
+      "remote_marker_reconciled": true,
+      "remote_comment_id": 5001,
+      "remote_comment_url": "https://github.com/acme/forge/pull/21#issuecomment-5001",
+      "sink_lines_after_crash_retry": 1
+    },
+    "F3-C3": {
+      "verdict": "PASS",
+      "status_pre_claim_has_anomaly": true,
+      "status_safe_auto_recoverable": true,
+      "dispatch_pre_claim_has_anomaly": true,
+      "recover_clean_exit_code": 0,
+      "recover_clean_recovered": true,
+      "recover_dirty_product_exit_code": 1,
+      "product_file_preserved": true
+    },
+    "F3-C4": {
+      "verdict": "PASS",
+      "init_goal_reversed_exit_code": 1,
+      "init_goal_reversed_output": "[proto] FAIL: Task T998 must not depend on T999 (T998 must precede T999).",
+      "init_goal_autowire_exit_code": 0,
+      "t999_autowired_depends_on": [
+        "T010",
+        "T998"
+      ],
+      "check_autowired_exit_code": 0,
+      "check_unchained_t999_exit_code": 1,
+      "check_unchained_t999_output": "[proto] FAIL: Protocol state invariant violations:\n  - .agents/current/TASKS.yaml: T999 must depend on T998 directly or transitively (convergence audit must precede release validation)"
+    }
+  }
+}

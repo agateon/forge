@@ -3008,3 +3008,802 @@ def test_t202_forge_loop_inputs_file_dormant_wake_stop_and_driver_doc_unificatio
         doc_text = (REPO_ROOT / rel).read_text(encoding="utf-8")
         for tok in ("project-decide", "dispatch", "discover-inputs", "execute-writeback"):
             assert tok in doc_text, f"Missing {tok!r} in {rel}"
+
+
+def test_verify_history_post_release_archive_sync_merge_contract(tmp_path: Path) -> None:
+    # contract: F3-C1
+    """Real-Git verify_history allows clean post-release archive sync merges and rejects tampered/half-synced ones."""
+    import hashlib
+
+    _init_git_repo(tmp_path)
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+
+    def commit(msg: str) -> str:
+        git("add", "-A")
+        git("commit", "-qm", msg)
+        return git("rev-parse", "HEAD")
+
+    done_tasks = """goal_id: G1
+tasks:
+  - id: T000
+    status: DONE
+    depends_on: []
+  - id: T998
+    status: DONE
+    depends_on: [T000]
+  - id: T999
+    status: DONE
+    depends_on: [T998]
+"""
+    _write_min_repo(
+        tmp_path,
+        lock_payload={"schema_version": 2, "status": "unlocked", "fencing_token": 9},
+        tasks_yaml=done_tasks,
+        goal_md="# Goal G1\n- G1-C1 [P1] ship cleanly\n",
+    )
+    (tmp_path / ".agents/current/ACCEPTANCE.json").write_text(
+        json.dumps({
+            "schema_version": 1,
+            "goal_id": "G1",
+            "obligations": {
+                "G1-C1": {"criterion": "ship cleanly", "applicability": "REQUIRED", "environment": "TARGET"}
+            },
+        }),
+        encoding="utf-8",
+    )
+    candidate_sha = commit("candidate G1")
+
+    evidence_bytes = b"OK\n"
+    artifact = tmp_path / ".agents/current/evidence/run.txt"
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    artifact.write_bytes(evidence_bytes)
+    release_payload = {
+        "schema_version": 1,
+        "goal_id": "G1",
+        "candidate": candidate_sha,
+        "results": {
+            "G1-C1": {
+                "execution": "OBSERVED",
+                "verdict": "PASS",
+                "environment": "TARGET",
+                "entrypoint": "echo OK",
+                "observation": "OK",
+                "verifier": "runtime-reviewer",
+                "artifact": ".agents/current/evidence/run.txt",
+                "sha256": hashlib.sha256(evidence_bytes).hexdigest(),
+            }
+        },
+    }
+    (tmp_path / ".agents/current/RELEASE.json").write_text(json.dumps(release_payload), encoding="utf-8")
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "completed", "fencing_token": 10}),
+        encoding="utf-8",
+    )
+    release_base_sha = commit("release verified G1")
+
+    # dev/auto-dev still holds releasing Goal state (fencing_token=10)
+    git("checkout", "-qb", "dev/auto-dev")
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({
+            "schema_version": 2,
+            "status": "releasing",
+            "owner": "release-bot",
+            "task_id": "T999",
+            "fencing_token": 10,
+            "expire_at": "2026-12-10T12:00:00Z",
+        }),
+        encoding="utf-8",
+    )
+    with (tmp_path / ".agents/current/PROGRESS.jsonl").open("a", encoding="utf-8") as stream:
+        stream.write(
+            json.dumps({
+                "ts": "2026-12-10T01:00:00Z",
+                "node": "release-bot",
+                "epoch": 10,
+                "task_id": "T999",
+                "action": "release",
+                "commit": release_base_sha,
+                "verify_exit": 0,
+                "summary": "release PR opened",
+            })
+            + "\n"
+        )
+    dev_release_sha = commit("dev/auto-dev releasing G1")
+
+    # Clean archived main branch via real proto.cmd_archive (halted, fencing_token=11)
+    git("checkout", "-qb", "archived-main", release_base_sha)
+    assert proto.cmd_archive(tmp_path) == 0
+    main_archived_sha = commit("archive G1 on main")
+
+    # Tampered branch 1: dormant halted WITHOUT archiving G1 under .agents/archive/G1/
+    git("checkout", "-qb", "unarchived-main", release_base_sha)
+    (tmp_path / ".agents/current/TASKS.yaml").write_text("goal_id: \"\"\ntasks: []\n", encoding="utf-8")
+    (tmp_path / ".agents/current/GOAL.md").write_text("# No Active Goal\n", encoding="utf-8")
+    (tmp_path / ".agents/current/PROGRESS.jsonl").write_text("", encoding="utf-8")
+    for leftover in ("ACCEPTANCE.json", "RELEASE.json"):
+        p = tmp_path / ".agents/current" / leftover
+        if p.exists():
+            p.unlink()
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "halted", "fencing_token": 11}),
+        encoding="utf-8",
+    )
+    unarchived_sha = commit("dormant without archive")
+
+    # Tampered branch 2: archived G1 cleanly, but fencing_token regressed (10 -> 5)
+    git("checkout", "-qb", "regressed-main", release_base_sha)
+    assert proto.cmd_archive(tmp_path) == 0
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "halted", "fencing_token": 5}),
+        encoding="utf-8",
+    )
+    regressed_sha = commit("archive with regressed fencing_token")
+
+    def perform_sync_merge(target_ref: str, *, leave_release_json: bool = False) -> str:
+        git("checkout", "-q", "dev/auto-dev")
+        git("reset", "--hard", dev_release_sha)
+        subprocess.run(["git", "merge", "--no-commit", "--no-ff", target_ref], cwd=tmp_path, capture_output=True)
+        # Clear current dir then restore target_ref's exact .agents/current and .agents/lock.json
+        for child in list((tmp_path / ".agents/current").rglob("*")):
+            if child.is_file():
+                child.unlink()
+        git("checkout", target_ref, "--", ".agents/current", ".agents/lock.json")
+        if leave_release_json:
+            (tmp_path / ".agents/current/RELEASE.json").write_text(json.dumps(release_payload), encoding="utf-8")
+        return commit(f"sync merge {target_ref}")
+
+    # 1. Clean post-release archive sync merge PASSES verify_history
+    clean_merge_sha = perform_sync_merge(main_archived_sha)
+    assert proto.verify_history(tmp_path, release_base_sha, clean_merge_sha, require_reviewed_baseline=False) == []
+
+    # 2. Half-synced merge leaving .agents/current/RELEASE.json behind is REJECTED
+    half_sync_sha = perform_sync_merge(main_archived_sha, leave_release_json=True)
+    errs_half = proto.verify_history(tmp_path, release_base_sha, half_sync_sha, require_reviewed_baseline=False)
+    assert f"{half_sync_sha[:12]}: history: resolve divergent Goal state in a separate audited turn" in errs_half, errs_half
+
+    # 3. Divergent merge where Goal was NOT archived under .agents/archive/<goal_id>/ is REJECTED
+    unarchived_merge_sha = perform_sync_merge(unarchived_sha)
+    errs_unarch = proto.verify_history(tmp_path, release_base_sha, unarchived_merge_sha, require_reviewed_baseline=False)
+    assert f"{unarchived_merge_sha[:12]}: history: resolve divergent Goal state in a separate audited turn" in errs_unarch, errs_unarch
+
+    # 4. Merge regressing fencing_token (10 -> 5) is REJECTED
+    regressed_merge_sha = perform_sync_merge(regressed_sha)
+    errs_reg = proto.verify_history(tmp_path, release_base_sha, regressed_merge_sha, require_reviewed_baseline=False)
+    assert f"{regressed_merge_sha[:12]}: history: resolve divergent Goal state in a separate audited turn" in errs_reg, errs_reg
+
+
+def test_init_goal_and_check_enforce_t998_before_t999_contract(tmp_path: Path) -> None:
+    # contract: F3-C4
+    """init-goal and check_invariants enforce T998 -> T999 ordering for auto-generated and explicit specs."""
+
+    def make_dormant_repo(name: str) -> Path:
+        repo = tmp_path / name
+        repo.mkdir(parents=True, exist_ok=True)
+        _write_min_repo(
+            repo,
+            lock_payload={"schema_version": 2, "status": "halted", "fencing_token": 1},
+            tasks_yaml="goal_id: \"\"\ntasks: []\n",
+            goal_md="# Dormant\n",
+        )
+        return repo
+
+    base_clauses = [{"id": "G9-C1", "text": "Ordering invariant enforced"}]
+
+    # 1. init-goal rejects explicit spec where T998 depends on T999 (direct)
+    repo_direct = make_dormant_repo("reject_direct")
+    spec_direct = repo_direct / "spec.json"
+    spec_direct.write_text(
+        json.dumps({
+            "goal_id": "G9",
+            "title": "Reject T998->T999",
+            "clauses": base_clauses,
+            "tasks": [
+                {"id": "T010", "title": "Work", "clauses": ["G9-C1"], "verify_cmd": "true"},
+                {"id": "T999", "title": "Release", "depends_on": ["T010"], "verify_cmd": "true"},
+                {"id": "T998", "title": "Audit", "depends_on": ["T999"], "verify_cmd": "true"},
+            ],
+        }),
+        encoding="utf-8",
+    )
+    assert proto.cmd_init_goal(repo_direct, from_json=spec_direct, acceptance_mode="bootstrap", unlock=True) == 1
+
+    # 1b. init-goal rejects explicit spec where T998 depends on T999 (transitively)
+    repo_trans = make_dormant_repo("reject_transitive")
+    spec_trans = repo_trans / "spec.json"
+    spec_trans.write_text(
+        json.dumps({
+            "goal_id": "G9",
+            "title": "Reject transitive T998->T999",
+            "clauses": base_clauses,
+            "tasks": [
+                {"id": "T010", "title": "Work", "clauses": ["G9-C1"], "verify_cmd": "true"},
+                {"id": "T999", "title": "Release", "depends_on": ["T010"], "verify_cmd": "true"},
+                {"id": "T020", "title": "Mid", "depends_on": ["T999"], "verify_cmd": "true"},
+                {"id": "T998", "title": "Audit", "depends_on": ["T020"], "verify_cmd": "true"},
+            ],
+        }),
+        encoding="utf-8",
+    )
+    assert proto.cmd_init_goal(repo_trans, from_json=spec_trans, acceptance_mode="bootstrap", unlock=True) == 1
+
+    # 2. init-goal auto-wires T998 into T999.depends_on when explicit T999 omits T998
+    repo_autowire = make_dormant_repo("autowire_t999")
+    spec_autowire = repo_autowire / "spec.json"
+    spec_autowire.write_text(
+        json.dumps({
+            "goal_id": "G9",
+            "title": "Autowire T998 -> T999",
+            "clauses": base_clauses,
+            "tasks": [
+                {"id": "T010", "title": "Work", "clauses": ["G9-C1"], "verify_cmd": "true"},
+                {"id": "T999", "title": "Custom Release", "depends_on": ["T010"], "verify_cmd": "true"},
+            ],
+        }),
+        encoding="utf-8",
+    )
+    assert proto.cmd_init_goal(repo_autowire, from_json=spec_autowire, acceptance_mode="bootstrap", unlock=True) == 0
+    parsed = proto.parse_tasks_yaml((repo_autowire / ".agents/current/TASKS.yaml").read_text(encoding="utf-8"))
+    by_id = {t["id"]: t for t in parsed["tasks"]}
+    assert "T998" in by_id and "T999" in by_id
+    assert by_id["T998"]["depends_on"] == ["T010"]
+    assert "T998" in by_id["T999"]["depends_on"]
+    assert proto.check_invariants(repo_autowire) == []
+
+    # 3. proto.py check rejects TASKS.yaml where T999 does not depend on T998 or T998 depends on T999
+    repo_check = make_dormant_repo("check_invariants_t998_t999")
+    (repo_check / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "unlocked", "fencing_token": 2}), encoding="utf-8"
+    )
+    (repo_check / ".agents/current/TASKS.yaml").write_text(
+        """goal_id: G9
+tasks:
+  - id: T010
+    status: TODO
+    depends_on: []
+  - id: T998
+    status: TODO
+    depends_on: [T010]
+  - id: T999
+    status: TODO
+    depends_on: [T010]
+""",
+        encoding="utf-8",
+    )
+    errs_missing = proto.check_invariants(repo_check)
+    assert any("T999 must depend on T998" in e for e in errs_missing), errs_missing
+
+    (repo_check / ".agents/current/TASKS.yaml").write_text(
+        """goal_id: G9
+tasks:
+  - id: T010
+    status: TODO
+    depends_on: []
+  - id: T999
+    status: TODO
+    depends_on: [T010]
+  - id: T998
+    status: TODO
+    depends_on: [T999]
+""",
+        encoding="utf-8",
+    )
+    errs_inverted = proto.check_invariants(repo_check)
+    assert any("T998 must not depend on T999" in e for e in errs_inverted), errs_inverted
+
+    (repo_check / ".agents/current/TASKS.yaml").write_text(
+        """goal_id: G9
+tasks:
+  - id: T010
+    status: TODO
+    depends_on: []
+  - id: T998
+    status: TODO
+    depends_on: [T010]
+  - id: T999
+    status: TODO
+    depends_on: [T998]
+""",
+        encoding="utf-8",
+    )
+    assert proto.check_invariants(repo_check) == []
+
+
+# contract: F3-C2
+def test_fetch_github_inputs_separates_issues_and_real_pr_reviews_contract(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """F3-C2 contract: _fetch_github_inputs skips PR entries in /issues and emits only real submitted PR reviews from /pulls/{n}/reviews."""
+    monkeypatch.setattr(proto, "_parse_github_origin_slug", lambda _root: "acme/forge")
+
+    endpoints_called: list[str] = []
+
+    def fake_api_get(_root: Path, endpoint: str) -> tuple[Any | None, list[str]]:
+        endpoints_called.append(endpoint)
+        if endpoint == "repos/acme/forge/issues?state=open&per_page=30":
+            return (
+                [
+                    {
+                        "number": 10,
+                        "title": "Real bug issue",
+                        "body": "Crash on empty config",
+                        "html_url": "https://github.com/acme/forge/issues/10",
+                        "updated_at": "2026-12-10T01:00:00Z",
+                    },
+                    {
+                        "number": 21,
+                        "title": "PR entry returned by /issues",
+                        "body": "Should NOT be emitted as pr_review",
+                        "html_url": "https://github.com/acme/forge/pull/21",
+                        "updated_at": "2026-12-10T01:05:00Z",
+                        "pull_request": {"url": "https://api.github.com/repos/acme/forge/pulls/21"},
+                    },
+                ],
+                [],
+            )
+        if endpoint == "repos/acme/forge/pulls?state=open&per_page=30":
+            return (
+                [
+                    {
+                        "number": 21,
+                        "title": "Add writeback idempotency",
+                        "html_url": "https://github.com/acme/forge/pull/21",
+                        "updated_at": "2026-12-10T01:05:00Z",
+                    }
+                ],
+                [],
+            )
+        if endpoint == "repos/acme/forge/pulls/21/reviews?per_page=30":
+            return (
+                [
+                    {
+                        "id": 9001,
+                        "state": "CHANGES_REQUESTED",
+                        "body": "Please scan remote comments before posting.",
+                        "html_url": "https://github.com/acme/forge/pull/21#pullrequestreview-9001",
+                        "submitted_at": "2026-12-10T01:10:00Z",
+                    },
+                    {
+                        "id": 9002,
+                        "state": "PENDING",
+                        "body": "Draft review not yet submitted",
+                        "html_url": "https://github.com/acme/forge/pull/21#pullrequestreview-9002",
+                        "submitted_at": "",
+                    },
+                    {
+                        "id": 9003,
+                        "state": "APPROVED",
+                        "body": "   ",
+                        "html_url": "https://github.com/acme/forge/pull/21#pullrequestreview-9003",
+                        "submitted_at": "2026-12-10T01:11:00Z",
+                    },
+                    {
+                        "id": 9004,
+                        "state": "COMMENTED",
+                        "body": "",
+                        "html_url": "https://github.com/acme/forge/pull/21#pullrequestreview-9004",
+                        "submitted_at": "2026-12-10T01:12:00Z",
+                    },
+                ],
+                [],
+            )
+        return None, [f"unexpected endpoint: {endpoint}"]
+
+    monkeypatch.setattr(proto, "_github_api_get_json", fake_api_get)
+
+    items, errors = proto._fetch_github_inputs(tmp_path)
+    assert errors == []
+    by_id = {it["source_id"]: it for it in items}
+
+    # PR list entry from /issues must NEVER be emitted as pr_review or pr:...
+    assert "pr:acme/forge#21" not in by_id
+    # PENDING and empty APPROVED reviews must be skipped
+    assert "pr_review:acme/forge#21:9002" not in by_id
+    assert "pr_review:acme/forge#21:9003" not in by_id
+
+    # Real issue + real submitted reviews (CHANGES_REQUESTED and COMMENTED) must be emitted
+    assert set(by_id.keys()) == {
+        "issue:acme/forge#10",
+        "pr_review:acme/forge#21:9001",
+        "pr_review:acme/forge#21:9004",
+    }
+    assert by_id["issue:acme/forge#10"]["source_type"] == "github_issue"
+    assert by_id["pr_review:acme/forge#21:9001"]["source_type"] == "pr_review"
+    assert by_id["pr_review:acme/forge#21:9001"]["source_ref"] == (
+        "https://github.com/acme/forge/pull/21#pullrequestreview-9001"
+    )
+    assert by_id["pr_review:acme/forge#21:9001"]["updated_at"] == "2026-12-10T01:10:00Z"
+    assert len(by_id["pr_review:acme/forge#21:9001"]["revision"]) == 16
+    assert by_id["pr_review:acme/forge#21:9004"]["source_type"] == "pr_review"
+
+
+# contract: F3-C2
+def test_execute_writeback_github_crash_reconciliation_and_pr_review_target_contract(
+    tmp_path: Path, monkeypatch: Any, capsys: Any
+) -> None:
+    """F3-C2 contract: GitHub writeback embeds forge-writeback-id marker, resolves pr_review targets, and reconciles remote comments without duplicate posts across simulated crash."""
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "completed",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 14,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml="goal_id: F3\ntasks:\n  - id: T000\n    status: DONE\n",
+    )
+    (tmp_path / ".agents/config.json").write_text(
+        json.dumps(
+            {
+                "project_policy": {
+                    "mode": "bounded_continuous",
+                    "authorization_ref": "auth-gh-wb",
+                    "input_sources": {"writeback_sink": "github"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    remote_comments: dict[str, list[dict[str, Any]]] = {}
+    post_calls: list[list[str]] = []
+
+    monkeypatch.setattr(proto.shutil, "which", lambda cmd: "/usr/bin/gh" if cmd == "gh" else None)
+
+    def fake_api_get(_root: Path, endpoint: str) -> tuple[Any | None, list[str]]:
+        return list(remote_comments.get(endpoint, [])), []
+
+    def fake_run(cmd: list[str], **_kwargs: Any) -> Any:
+        post_calls.append(list(cmd))
+        assert cmd[:3] == ["gh", "issue", "comment"]
+        num = cmd[3]
+        repo_idx = cmd.index("--repo") + 1
+        body_idx = cmd.index("--body") + 1
+        slug = cmd[repo_idx]
+        body = cmd[body_idx]
+        ep = f"repos/{slug}/issues/{num}/comments?per_page=100"
+        cid = 5000 + len(post_calls)
+        remote_comments.setdefault(ep, []).append(
+            {
+                "id": cid,
+                "body": body,
+                "html_url": f"https://github.com/{slug}/issues/{num}#issuecomment-{cid}",
+            }
+        )
+        return subprocess.CompletedProcess(cmd, 0, stdout="ok\n", stderr="")
+
+    monkeypatch.setattr(proto, "_github_api_get_json", fake_api_get)
+    monkeypatch.setattr(proto.subprocess, "run", fake_run)
+
+    # 1. First writeback using pr_review:{slug}#{num}:{review_id} source_id (no source_ref URL)
+    rc1 = proto.cmd_execute_writeback(
+        tmp_path,
+        wb_id="wb-pr-rev-77",
+        body="Addressed review feedback in F3.",
+        sink="github",
+        source_id="pr_review:acme/forge#77:9001",
+        source_ref="",
+        goal_id="F3",
+        candidate="abc1234",
+        delivery_state="released",
+        as_json=True,
+    )
+    assert rc1 == 0
+    out1 = json.loads(capsys.readouterr().out)
+    assert out1["status"] == "completed"
+    assert out1["reconciled_from_remote"] is False
+    assert len(post_calls) == 1
+    assert post_calls[0][3] == "77"
+    assert post_calls[0][post_calls[0].index("--repo") + 1] == "acme/forge"
+    posted_body = post_calls[0][post_calls[0].index("--body") + 1]
+    assert "<!-- forge-writeback-id: wb-pr-rev-77 -->" in posted_body
+
+    # 2. Simulate crash right after remote comment landed: reset local project-state.json back to pending
+    pstate = proto.load_project_state(tmp_path)
+    for item in pstate["pending_writebacks"]:
+        if item["id"] == "wb-pr-rev-77":
+            item["status"] = "pending"
+    proto.save_project_state(tmp_path, pstate)
+
+    # 3. Retry execute-writeback -> must detect marker on remote and reconcile without a 2nd post
+    rc2 = proto.cmd_execute_writeback(
+        tmp_path,
+        wb_id="wb-pr-rev-77",
+        body="Addressed review feedback in F3.",
+        sink="github",
+        as_json=True,
+    )
+    assert rc2 == 0
+    out2 = json.loads(capsys.readouterr().out)
+    assert out2["status"] == "completed"
+    assert out2["reconciled_from_remote"] is True
+    assert out2["remote_comment_id"] == 5001
+    assert out2["remote_comment_url"] == "https://github.com/acme/forge/issues/77#issuecomment-5001"
+    assert len(post_calls) == 1  # ZERO duplicate remote posts
+
+    reconciled_state = proto.load_project_state(tmp_path)
+    wb_rec = next(x for x in reconciled_state["pending_writebacks"] if x["id"] == "wb-pr-rev-77")
+    assert wb_rec["status"] == "completed"
+
+
+# contract: F3-C2
+def test_execute_writeback_jsonl_sink_crash_reconciliation_contract(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """F3-C2 contract: local JSONL sink scans existing lines for wb_id and reconciles without duplicate lines across simulated crash."""
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "completed",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 15,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml="goal_id: F3\ntasks:\n  - id: T000\n    status: DONE\n",
+    )
+    sink_file = tmp_path / "out/writebacks.jsonl"
+    (tmp_path / ".agents/config.json").write_text(
+        json.dumps(
+            {
+                "project_policy": {
+                    "mode": "bounded_continuous",
+                    "authorization_ref": "auth-jsonl-wb",
+                    "input_sources": {"writeback_sink": str(sink_file)},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # 1. First execution writes 1 JSONL line
+    rc1 = proto.cmd_execute_writeback(
+        tmp_path,
+        wb_id="wb-jsonl-88",
+        body="Released F3 fix",
+        source_id="issue:acme/forge#88",
+        source_ref="https://github.com/acme/forge/issues/88",
+        goal_id="F3",
+        candidate="def5678",
+        delivery_state="released",
+        as_json=True,
+    )
+    assert rc1 == 0
+    out1 = json.loads(capsys.readouterr().out)
+    assert out1["status"] == "completed"
+    assert out1["reconciled_from_sink"] is False
+    assert len(sink_file.read_text(encoding="utf-8").splitlines()) == 1
+
+    # 2. Simulate crash after sink append before project-state.json persisted: reset local state to pending
+    pstate = proto.load_project_state(tmp_path)
+    for item in pstate["pending_writebacks"]:
+        if item["id"] == "wb-jsonl-88":
+            item["status"] = "pending"
+    proto.save_project_state(tmp_path, pstate)
+
+    # 3. Retry -> reconciles from sink with reconciled_from_sink=True and ZERO duplicate lines
+    rc2 = proto.cmd_execute_writeback(
+        tmp_path,
+        wb_id="wb-jsonl-88",
+        body="Released F3 fix",
+        as_json=True,
+    )
+    assert rc2 == 0
+    out2 = json.loads(capsys.readouterr().out)
+    assert out2["status"] == "completed"
+    assert out2["reconciled_from_sink"] is True
+    lines = [ln for ln in sink_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert len(lines) == 1
+    reconciled_state = proto.load_project_state(tmp_path)
+    wb_rec = next(x for x in reconciled_state["pending_writebacks"] if x["id"] == "wb-jsonl-88")
+    assert wb_rec["status"] == "completed"
+
+
+# contract: F3-C3
+def test_detect_pre_claim_anomaly_surfaces_in_dispatch_and_status_contract(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """F3-C3 contract: detect_pre_claim_anomaly, build_dispatch_plan, and cmd_status surface uncommitted .agents/lock.json pre-claim anomalies."""
+    _init_git_repo(tmp_path)
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "unlocked",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 7,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml=(
+            "goal_id: F3\n"
+            "tasks:\n"
+            "  - id: T101\n"
+            "    milestone: F3\n"
+            "    title: Implement feature\n"
+            "    status: TODO\n"
+            "    depends_on: []\n"
+            "    fail_count: 0\n"
+            "    review_rounds: 0\n"
+        ),
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=tmp_path, check=True)
+
+    # 1. Clean repo -> no anomaly
+    clean = proto.detect_pre_claim_anomaly(tmp_path)
+    assert clean == {
+        "lock_dirty": False,
+        "product_dirty": False,
+        "dirty_files": [],
+        "has_anomaly": False,
+        "safe_auto_recoverable": False,
+    }
+
+    # 2. Mutate .agents/lock.json (simulating a pre-claim crash before commit/push)
+    lock_file = tmp_path / ".agents/lock.json"
+    dirty_lock = json.loads(lock_file.read_text(encoding="utf-8"))
+    dirty_lock["status"] = "locked"
+    dirty_lock["owner"] = "crashed-subagent"
+    dirty_lock["task_id"] = "T101"
+    dirty_lock["fencing_token"] = 8
+    lock_file.write_text(json.dumps(dirty_lock, indent=2) + "\n", encoding="utf-8")
+
+    anomaly = proto.detect_pre_claim_anomaly(tmp_path)
+    assert anomaly["lock_dirty"] is True
+    assert anomaly["product_dirty"] is False
+    assert anomaly["dirty_files"] == [".agents/lock.json"]
+    assert anomaly["has_anomaly"] is True
+    assert anomaly["safe_auto_recoverable"] is True
+
+    # 3. build_dispatch_plan surfaces pre_claim_anomaly
+    plan = proto.build_dispatch_plan(
+        tmp_path, owner="coord", capabilities=set(), allow_any_branch=True
+    )
+    assert plan["pre_claim_anomaly"] == anomaly
+
+    # 4. cmd_status surfaces pre_claim_anomaly in both JSON and text diagnostic output
+    assert proto.main(["--repo-root", str(tmp_path), "status", "--json"]) == 0
+    status_json = json.loads(capsys.readouterr().out)
+    assert status_json["pre_claim_anomaly"] == anomaly
+
+    assert proto.main(["--repo-root", str(tmp_path), "status"]) == 0
+    status_text = capsys.readouterr().out
+    assert "pre_claim_anomaly=true" in status_text
+    assert "recover-preclaim" in status_text
+
+
+# contract: F3-C3
+def test_recover_preclaim_restores_lock_only_when_clean_of_product_edits_contract(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """F3-C3 contract: proto.py recover-preclaim returns recovered=False when clean, and safely restores unstaged or staged .agents/lock.json when no product files are dirty."""
+    _init_git_repo(tmp_path)
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "unlocked",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 10,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml="goal_id: F3\ntasks:\n  - id: T101\n    status: TODO\n",
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=tmp_path, check=True)
+
+    lock_file = tmp_path / ".agents/lock.json"
+    original_lock_text = lock_file.read_text(encoding="utf-8")
+
+    # 1. Clean worktree -> exit 0, recovered=False
+    rc_clean = proto.main(["--repo-root", str(tmp_path), "recover-preclaim", "--json"])
+    assert rc_clean == 0
+    out_clean = json.loads(capsys.readouterr().out)
+    assert out_clean["recovered"] is False
+    assert out_clean["status"] == "clean"
+
+    # 2. Unstaged dirty .agents/lock.json -> exit 0, recovered=True, restored to HEAD
+    lock_file.write_text('{"status": "locked", "fencing_token": 11}\n', encoding="utf-8")
+    rc_rec1 = proto.main(["--repo-root", str(tmp_path), "recover-preclaim", "--json"])
+    assert rc_rec1 == 0
+    out_rec1 = json.loads(capsys.readouterr().out)
+    assert out_rec1["recovered"] is True
+    assert out_rec1["status"] == "recovered"
+    assert lock_file.read_text(encoding="utf-8") == original_lock_text
+    assert proto.detect_pre_claim_anomaly(tmp_path)["dirty_files"] == []
+
+    # 3. Staged dirty .agents/lock.json -> exit 0, recovered=True, both index and worktree clean
+    lock_file.write_text('{"status": "locked", "fencing_token": 12}\n', encoding="utf-8")
+    subprocess.run(["git", "add", ".agents/lock.json"], cwd=tmp_path, check=True)
+    rc_rec2 = proto.main(["--repo-root", str(tmp_path), "recover-preclaim", "--json"])
+    assert rc_rec2 == 0
+    out_rec2 = json.loads(capsys.readouterr().out)
+    assert out_rec2["recovered"] is True
+    assert lock_file.read_text(encoding="utf-8") == original_lock_text
+    assert proto.detect_pre_claim_anomaly(tmp_path)["dirty_files"] == []
+
+
+# contract: F3-C3
+def test_recover_preclaim_refuses_when_product_files_dirty_contract(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """F3-C3 contract: proto.py recover-preclaim refuses (exit 1) when an uncommitted product file exists alongside dirty .agents/lock.json, leaving the product file untouched."""
+    _init_git_repo(tmp_path)
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "unlocked",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 20,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml="goal_id: F3\ntasks:\n  - id: T101\n    status: TODO\n",
+    )
+    app_file = tmp_path / "src/app.py"
+    app_file.parent.mkdir(parents=True, exist_ok=True)
+    app_file.write_text("VALUE = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=tmp_path, check=True)
+
+    # Dirty both .agents/lock.json and tracked product file + untracked file
+    lock_file = tmp_path / ".agents/lock.json"
+    dirty_lock_text = '{"status": "locked", "fencing_token": 21}\n'
+    lock_file.write_text(dirty_lock_text, encoding="utf-8")
+    app_file.write_text("VALUE = 2  # uncommitted work\n", encoding="utf-8")
+    untracked_file = tmp_path / "src/new_helper.py"
+    untracked_file.write_text("def helper(): return 42\n", encoding="utf-8")
+
+    anomaly = proto.detect_pre_claim_anomaly(tmp_path)
+    assert anomaly["lock_dirty"] is True
+    assert anomaly["product_dirty"] is True
+    assert anomaly["has_anomaly"] is True
+    assert anomaly["safe_auto_recoverable"] is False
+    assert ".agents/lock.json" in anomaly["dirty_files"]
+    assert "src/app.py" in anomaly["dirty_files"]
+
+    rc = proto.main(["--repo-root", str(tmp_path), "recover-preclaim", "--json"])
+    assert rc == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["recovered"] is False
+    assert out["status"] == "refused"
+    assert "src/app.py" in out["dirty_files"]
+    assert ".agents/lock.json" in out["dirty_files"]
+
+    # Zero uncommitted product edits discarded, and lock also untouched on refusal
+    assert app_file.read_text(encoding="utf-8") == "VALUE = 2  # uncommitted work\n"
+    assert untracked_file.read_text(encoding="utf-8") == "def helper(): return 42\n"
+    assert lock_file.read_text(encoding="utf-8") == dirty_lock_text
+
+
+# contract: F3-C3
+def test_runtime_docs_codify_preclaim_recovery_staged_persistence_and_sync_merge_contract() -> None:
+    """F3-C3 contract: runtime docs codify pre_claim_anomaly / recover-preclaim, staged persistence, legal post-release sync merge, and T998 -> T999 ordering."""
+    for rel in (
+        "runtime/skills/autodev-protocol/SKILL.md",
+        "runtime/PROTOCOL.md",
+        "runtime/TEMPLATES.md",
+        "runtime/adapters/gemini-task-sandbox.md",
+    ):
+        text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        assert "pre_claim_anomaly" in text, f"Missing pre_claim_anomaly in {rel}"
+        assert "recover-preclaim" in text, f"Missing recover-preclaim in {rel}"
+        assert "T998" in text and "T999" in text, f"Missing T998/T999 ordering in {rel}"
+        assert "halted" in text, f"Missing halted sync guidance in {rel}"

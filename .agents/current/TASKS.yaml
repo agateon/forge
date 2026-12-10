@@ -1,2 +1,133 @@
-goal_id: ""
-tasks: []
+goal_id: F3
+tasks:
+  - id: T000
+    milestone: F3
+    title: Verify baseline environment and test suite
+    status: DONE
+    context_files:
+      - .agents/PLAYBOOK.md
+      - docs/research/v0.3-product-baseline.md
+      - docs/ADOPTION-GUIDE.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: F3
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: DONE
+    context_files:
+      - .agents/current/GOAL.md
+      - .agents/current/TASKS.yaml
+      - docs/research/v0.3-product-baseline.md
+      - docs/ADOPTION-GUIDE.md
+    write_scope:
+      - .agents/current/GOAL.md
+      - .agents/current/TASKS.yaml
+      - .agents/current/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T301
+    milestone: F3
+    title: Fix post-release sync continuation in verify-history and enforce T998 -> T999 ordering
+    status: DONE
+    clauses:
+      - F3-C1
+      - F3-C4
+    context_files:
+      - runtime/scripts/proto.py
+      - tests/unit/test_autodev_protocol.py
+    write_scope:
+      - runtime/scripts/proto.py
+      - tests/unit/test_autodev_protocol.py
+    bdd_criteria:
+      - "verify_history legally accepts a clean post-release archive sync merge whose .agents/current/ and .agents/lock.json match the archived halted parent intact with preserved archive/<goal_id>/ and monotonic fencing_token, while rejecting tampered or half-synced commits"
+      - init-goal and check_invariants enforce T998 -> T999 ordering whether T998/T999 are auto-generated or explicitly supplied
+      - "Contract tests tagged # contract: F3-C1 and # contract: F3-C4 pass"
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: pytest -q tests/unit/test_autodev_protocol.py
+  - id: T302
+    milestone: F3
+    title: Complete real GitHub PR Review discovery and cross-interruption idempotent writeback
+    status: DONE
+    clauses:
+      - F3-C2
+    context_files:
+      - runtime/scripts/proto.py
+      - tests/unit/test_autodev_protocol.py
+    write_scope:
+      - runtime/scripts/proto.py
+      - tests/unit/test_autodev_protocol.py
+    bdd_criteria:
+      - "_fetch_github_inputs separates real GitHub Issues from real PR Reviews fetched from pulls/{num}/reviews rather than treating PR list items as reviews"
+      - cmd_execute_writeback / _write_github_comment embeds deterministic forge-writeback-id markers and reconciles pre-existing remote GitHub comments or sink records across crash/interruption retries without posting duplicates
+      - "Contract tests tagged # contract: F3-C2 pass"
+    depends_on: [T301]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: pytest -q tests/unit/test_autodev_protocol.py
+  - id: T303
+    milestone: F3
+    title: "Add pre-claim anomaly awareness, bounded recovery, and staged persistence guidance"
+    status: DONE
+    clauses:
+      - F3-C3
+      - F3-C4
+    context_files:
+      - runtime/scripts/proto.py
+      - runtime/PROTOCOL.md
+      - runtime/TEMPLATES.md
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/adapters/gemini-task-sandbox.md
+      - tests/unit/test_autodev_protocol.py
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/PROTOCOL.md
+      - runtime/TEMPLATES.md
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/adapters/gemini-task-sandbox.md
+      - tests/unit/test_autodev_protocol.py
+    bdd_criteria:
+      - proto.py status/dispatch surfaces uncommitted .agents/lock.json pre-claim anomalies and provides bounded safe recovery without discarding product changes
+      - "Runtime docs codify Harness-native silent-blocking recovery, staged remote persistence, legal post-release dev/auto-dev sync, and T998 -> T999 ordering"
+      - "Contract tests tagged # contract: F3-C3 pass and hygiene_check.py passes"
+    depends_on: [T302]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: pytest -q tests/unit/test_autodev_protocol.py && python3 .agents/scripts/hygiene_check.py
+  - id: T998
+    milestone: F3
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: DONE
+    context_files:
+      - .agents/current/GOAL.md
+      - docs/research/v0.3-product-baseline.md
+      - docs/ADOPTION-GUIDE.md
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T303]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
+  - id: T999
+    milestone: F3
+    title: Validate the release candidate in the target environment
+    status: DONE
+    context_files:
+      - .agents/current/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release

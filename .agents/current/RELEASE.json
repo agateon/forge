@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "goal_id": "F3",
+  "candidate": "825928c929266bd22cf2d59eed13504e1c510422",
+  "results": {
+    "F3-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -v tests/unit && isolated-host templates/install.sh --require-sha + proto.py verify-history (clean vs half-synced archive sync merge)",
+      "observation": "85/85 unit tests pass; installed candidate proto.py archive exited 0, verify-history accepted clean post-release archive sync merge (exit 0) and rejected half-synced merge retaining RELEASE.json (exit 1: resolve divergent Goal state in a separate audited turn).",
+      "producer": "forge-coord-e43-implement-T301",
+      "verifier": "forge-coord-e51-implement-T999",
+      "artifact": ".agents/current/evidence/f3_isolated_host_verification.json",
+      "sha256": "5493a85564c6ac964e0215b2c6660e27c828645e080897cb147655bf42aa8408"
+    },
+    "F3-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -v tests/unit && isolated-host proto.py _fetch_github_inputs + _write_github_comment + cmd_execute_writeback crash-retry reconciliation",
+      "observation": "85/85 unit tests pass; installed candidate _fetch_github_inputs separated issue:acme/forge#10 from real pulls/21/reviews (pr_review:acme/forge#21:9001, 9004) while skipping PR list items, PENDING, and empty APPROVED reviews; _write_github_comment reconciled remote marker wb-gh-retry-1 (comment 5001) without duplicate post; JSONL sink crash-retry reconciled wb-sink-retry-1 with 1 total line.",
+      "producer": "forge-coord-e45-implement-T302",
+      "verifier": "forge-coord-e51-implement-T999",
+      "artifact": ".agents/current/evidence/f3_isolated_host_verification.json",
+      "sha256": "5493a85564c6ac964e0215b2c6660e27c828645e080897cb147655bf42aa8408"
+    },
+    "F3-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -v tests/unit && isolated-host proto.py status/dispatch pre_claim_anomaly + recover-preclaim (clean vs dirty product) && hygiene_check.py",
+      "observation": "85/85 unit tests pass; installed candidate status/dispatch surfaced pre_claim_anomaly.has_anomaly=true on dirty .agents/lock.json; recover-preclaim restored lock cleanly (exit 0, recovered=true) when product tree was clean and refused (exit 1) while preserving uncommitted README.md edits when product tree was dirty.",
+      "producer": "forge-coord-e47-implement-T303",
+      "verifier": "forge-coord-e51-implement-T999",
+      "artifact": ".agents/current/evidence/f3_acceptance_report.md",
+      "sha256": "79449ec4581d925fa477483be4b0323edf8b2f286e3871550ae3c3c1f26c50e6"
+    },
+    "F3-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -v tests/unit && isolated-host proto.py init-goal + check (reversed T998->T999, auto-wired T999.depends_on, unchained T999 rejection)",
+      "observation": "85/85 unit tests pass; installed candidate init-goal rejected reversed T998->T999 (exit 1), auto-wired T999.depends_on=['T010','T998'] (exit 0, check exit 0), and proto.py check rejected unchained T999 missing T998 dependency (exit 1).",
+      "producer": "forge-coord-e43-implement-T301",
+      "verifier": "forge-coord-e51-implement-T999",
+      "artifact": ".agents/current/evidence/f3_unit_regression.txt",
+      "sha256": "ee988458b6852a503c4ba74fbafba5533b1ee7e353a19c16a4eb6ce3798df730"
+    }
+  },
+  "evidence_digests": {
+    ".agents/current/evidence/f3_unit_regression.txt": "ee988458b6852a503c4ba74fbafba5533b1ee7e353a19c16a4eb6ce3798df730",
+    ".agents/current/evidence/f3_isolated_host_verification.json": "5493a85564c6ac964e0215b2c6660e27c828645e080897cb147655bf42aa8408",
+    ".agents/current/evidence/f3_acceptance_report.md": "79449ec4581d925fa477483be4b0323edf8b2f286e3871550ae3c3c1f26c50e6"
+  }
+}
