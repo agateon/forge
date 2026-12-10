@@ -266,7 +266,7 @@ tasks:
   - id: T409
     milestone: M2
     title: "Unify dispatch, forge-loop, Skill, and Gemini Task Sandbox adapter lock/unlock stage-commit-push-CAS contract"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - F4-C1
       - F4-C2

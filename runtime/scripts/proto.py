@@ -3146,15 +3146,27 @@ def build_dispatch_plan(
                     f"--max-rounds 1 --sleep 0"
                 )
             else:
+                sandbox_discipline = (
+                    " Follow `.agents/adapters/gemini-task-sandbox.md` strictly: execute ONE standalone command per bash/Git call "
+                    "(never chain with `&&`, `;`, `||`, `|`, `$(...)`, or `<<`), write commit messages via native file tools or "
+                    "`--write-commit-msg <commit_msg_file>` (never `git commit -m`), and run `git add`, `git commit -F <commit_msg_file>`, "
+                    "and non-force `git push` in separate sequential turns while preserving remote CAS, Fencing, and all acceptance gates."
+                    if resolved_adapter == "gemini-task-sandbox"
+                    else ""
+                )
                 worker_prompt = (
                     f"Execute ONE Forge slice on integration branch `{exp_branch}` using fresh worker owner `{worker_owner}`.{nl}"
                     f"- Decision: {decision} | Mode: {mode or decision} | Target: {task_id or 'release'} | Expected epoch: {cur_epoch}"
                     f"{extra_context}{nl}"
-                    f"Steps: first sync `{exp_branch}` via `git fetch` and `git pull --ff-only`, then follow `.agents/skills/autodev-protocol/SKILL.md`: "
-                    f"run `{lock_cmd}` and push the lock commit via non-force `git push`. "
+                    f"Steps: first sync `{exp_branch}` via `git fetch` and `git pull --ff-only`, then follow `.agents/skills/autodev-protocol/SKILL.md`:{sandbox_discipline} "
+                    f"`proto.py lock` only mutates local `.agents/lock.json` (and `.agents/current/TASKS.yaml` on expired-lease takeover), so run "
+                    f"`{lock_cmd} --write-commit-msg <commit_msg_file>`, then stage (`git add .agents/lock.json` plus `.agents/current/TASKS.yaml` if modified), "
+                    f"commit (`git commit -F <commit_msg_file>`), and confirm remote CAS/Fencing via non-force `git push`. "
                     f"If `proto.py lock` exits 3 (`STALE_DISPATCH`) or `git push` fails CAS, stop immediately without editing files so the coordinator discards this stale dispatch and recomputes `proto.py dispatch`. "
                     f"Otherwise bootstrap with `./.agents/scripts/init.sh`, complete this single slice only, pass `verify_cmd` + `proto.py check` + "
-                    f"`proto.py verify-diff --base-ref auto --task-id {task_id or '<ID>'} --strict-scope`, then `proto.py unlock` and `git push`. "
+                    f"`proto.py verify-diff --base-ref auto --task-id {task_id or '<ID>'} --strict-scope`, then run `git fetch` to confirm remote fencing, "
+                    f"run `proto.py unlock --write-commit-msg <commit_msg_file>` (local-only mutation), stage (slice changes + `.agents/current/` + `.agents/lock.json`), "
+                    f"commit (`git commit -F <commit_msg_file>`), and confirm remote CAS via non-force `git push`. "
                     f"Do NOT claim a second task. Return <= 6 lines: worker_owner, task_id, mode, commit, verify_exit, next_handoff."
                 )
                 exp_task_flag = f" --expected-task-id {task_id}" if task_id else ""
