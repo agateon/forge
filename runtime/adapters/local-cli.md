@@ -1,0 +1,6 @@
+# Adapter 3C：本地 CLI Harness 节点（`platform="local-cli"`，如 OpenCode / Claude Code / Codex）
+
+1. **命令与工具**：允许标准 bash 与 `timeout 300s`；结构化批处理使用对应 Harness 的 JSON 输出模式；代码改动遵守跨轮 `IN_REVIEW`。
+2. **工作区与分支**：运行 `proto.py` 或 `forge-loop.sh` 前必须先切至 `.agents/config.json` 指定的 `integration_branch` 并 `git pull --ff-only`；每轮起止与远端集成分支对齐，测试全部使用临时隔离目录与临时状态路径。
+3. **凭证与只读查询**：复用只读 `gh api` 或无鉴权 `curl` 查锁与 CI；具备本地真实目标环境时，**优先承担 `node_requirement: local_*` 的 L3 端到端验收任务**并回写 `.agents/current/L3-EVIDENCE.md`。
+4. **平台特有禁令与隔离**：除全局 `<universal_denylist>`（见 [PROTOCOL.md](../PROTOCOL.md) §2.4）外，严禁触碰宿主机 `~/.ssh`、`~/.aws` 及用户全局应用配置。

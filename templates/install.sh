@@ -21,7 +21,7 @@ while [ $# -gt 0 ]; do
       ;;
     -h|--help)
       echo "Usage: sh install.sh [TARGET_DIR] [--ref <branch|tag|sha>] [--with-ci] [--with-auto-pr]"
-      echo "Env:   FORGE_REF=<branch|tag|sha> (default: main; when piping, pass after '|': curl ... | FORGE_REF=v0.2.2 bash -s -- .)"
+      echo "Env:   FORGE_REF=<branch|tag|sha> (default: main; when piping, pass after '|': curl ... | FORGE_REF=v0.3.0 bash -s -- .)"
       exit 0
       ;;
     -*)
@@ -50,7 +50,7 @@ FORGE_ROOT=""
 if [ -f "${0:-}" ]; then
   SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
   CANDIDATE_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
-  if [ -f "$CANDIDATE_ROOT/.agents/PROTOCOL.md" ] && [ -f "$CANDIDATE_ROOT/templates/install.sh" ]; then
+  if [ -f "$CANDIDATE_ROOT/runtime/PROTOCOL.md" ] && [ -f "$CANDIDATE_ROOT/templates/install.sh" ]; then
     FORGE_ROOT="$CANDIDATE_ROOT"
   fi
 fi
@@ -74,28 +74,28 @@ fetch_or_copy() {
 }
 
 if [ -n "$FORGE_ROOT" ]; then
-  echo "[forge:install] Installing from local checkout: $FORGE_ROOT"
+  echo "[forge:install] Installing from local checkout: $FORGE_ROOT (source: runtime/)"
 else
-  echo "[forge:install] Downloading Forge assets from GitHub (agateon/forge@${FORGE_REF})..."
+  echo "[forge:install] Downloading Forge runtime assets from GitHub (agateon/forge@${FORGE_REF})..."
 fi
 
-# Always sync generic protocol, skill, and scripts
-fetch_or_copy ".agents/PROTOCOL.md" ".agents/PROTOCOL.md" 1
-fetch_or_copy ".agents/RELEASE-ACCEPTANCE.md" ".agents/RELEASE-ACCEPTANCE.md" 1
-fetch_or_copy ".agents/TEMPLATES.md" ".agents/TEMPLATES.md" 1
+# Always sync generic protocol, skill, adapters, and scripts from runtime/
+fetch_or_copy "runtime/PROTOCOL.md" ".agents/PROTOCOL.md" 1
+fetch_or_copy "runtime/RELEASE-ACCEPTANCE.md" ".agents/RELEASE-ACCEPTANCE.md" 1
+fetch_or_copy "runtime/TEMPLATES.md" ".agents/TEMPLATES.md" 1
 for adapter_doc in README.md gemini-task-sandbox.md dsh.md local-cli.md connector-3d.md; do
-  fetch_or_copy ".agents/adapters/$adapter_doc" ".agents/adapters/$adapter_doc" 1
+  fetch_or_copy "runtime/adapters/$adapter_doc" ".agents/adapters/$adapter_doc" 1
 done
 if [ -f "$TARGET_DIR/.agents/CONNECTOR-ADAPTER.md" ]; then
   rm -f "$TARGET_DIR/.agents/CONNECTOR-ADAPTER.md"
   echo "[forge:install] Migrated legacy .agents/CONNECTOR-ADAPTER.md -> .agents/adapters/connector-3d.md (removed legacy file)."
 fi
-fetch_or_copy ".agents/skills/autodev-protocol/SKILL.md" ".agents/skills/autodev-protocol/SKILL.md" 1
-fetch_or_copy ".agents/scripts/proto.py" ".agents/scripts/proto.py" 1
-fetch_or_copy ".agents/scripts/connector_turn.py" ".agents/scripts/connector_turn.py" 1
-fetch_or_copy ".agents/scripts/hygiene_check.py" ".agents/scripts/hygiene_check.py" 1
-fetch_or_copy ".agents/scripts/init.sh" ".agents/scripts/init.sh" 1
-fetch_or_copy ".agents/scripts/forge-loop.sh" ".agents/scripts/forge-loop.sh" 1
+fetch_or_copy "runtime/skills/autodev-protocol/SKILL.md" ".agents/skills/autodev-protocol/SKILL.md" 1
+fetch_or_copy "runtime/scripts/proto.py" ".agents/scripts/proto.py" 1
+fetch_or_copy "runtime/scripts/connector_turn.py" ".agents/scripts/connector_turn.py" 1
+fetch_or_copy "runtime/scripts/hygiene_check.py" ".agents/scripts/hygiene_check.py" 1
+fetch_or_copy "runtime/scripts/init.sh" ".agents/scripts/init.sh" 1
+fetch_or_copy "runtime/scripts/forge-loop.sh" ".agents/scripts/forge-loop.sh" 1
 chmod +x \
   "$TARGET_DIR/.agents/scripts/init.sh" \
   "$TARGET_DIR/.agents/scripts/forge-loop.sh" \

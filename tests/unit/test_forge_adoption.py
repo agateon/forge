@@ -17,11 +17,11 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 def test_forge_scripts_shell_syntax_and_zero_project_leaks() -> None:
     """All shell scripts pass sh -n and forge-loop.sh contains zero project-specific leaks."""
-    for rel in [".agents/scripts/init.sh", ".agents/scripts/forge-loop.sh", "templates/install.sh"]:
+    for rel in ["runtime/scripts/init.sh", "runtime/scripts/forge-loop.sh", "templates/install.sh"]:
         res = subprocess.run(["sh", "-n", str(REPO_ROOT / rel)], capture_output=True, text=True)
         assert res.returncode == 0, f"sh -n failed for {rel}: {res.stderr}"
 
-    loop_text = (REPO_ROOT / ".agents/scripts/forge-loop.sh").read_text(encoding="utf-8")
+    loop_text = (REPO_ROOT / "runtime/scripts/forge-loop.sh").read_text(encoding="utf-8")
     for token in ["agateon", "Agateon", "PRODUCT-BASELINE", "9 个一等概念"]:
         assert token not in loop_text
 
@@ -331,7 +331,7 @@ def test_reusable_protocol_gate_workflow_and_connector_mcp_boundary() -> None:
     assert "github.event.pull_request.user.login != 'github-actions[bot]'" not in ci_tpl
     assert ci_tpl.count("fetch-depth: 0") >= 2
 
-    connector_doc = (REPO_ROOT / ".agents/adapters/connector-3d.md").read_text(encoding="utf-8")
+    connector_doc = (REPO_ROOT / "runtime/adapters/connector-3d.md").read_text(encoding="utf-8")
     assert "https://api.githubcopilot.com/mcp/" in connector_doc
     assert "expected_old_sha" in connector_doc
     assert "Capability self-check" in connector_doc
@@ -818,7 +818,7 @@ def test_pinned_install_pipe_env_and_ref_flag_fetch_exact_version(tmp_path: Path
     urls1 = log_file.read_text(encoding="utf-8").splitlines()
     assert urls1, "Expected mock curl to be invoked"
     assert all("/agateon/forge/v0.1.1/" in u for u in urls1), f"Leaked non-v0.1.1 URLs: {urls1}"
-    assert (t1 / ".agents/scripts/proto.py").read_bytes() == (REPO_ROOT / ".agents/scripts/proto.py").read_bytes()
+    assert (t1 / ".agents/scripts/proto.py").read_bytes() == (REPO_ROOT / "runtime/scripts/proto.py").read_bytes()
 
     # 2. Explicit --ref v0.1.1 flag
     log_file.write_text("", encoding="utf-8")

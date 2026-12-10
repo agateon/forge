@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "runtime_assets": [
+    {
+      "src": "runtime/PROTOCOL.md",
+      "dst": ".agents/PROTOCOL.md",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/RELEASE-ACCEPTANCE.md",
+      "dst": ".agents/RELEASE-ACCEPTANCE.md",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/TEMPLATES.md",
+      "dst": ".agents/TEMPLATES.md",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/adapters/README.md",
+      "dst": ".agents/adapters/README.md",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/adapters/gemini-task-sandbox.md",
+      "dst": ".agents/adapters/gemini-task-sandbox.md",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/adapters/dsh.md",
+      "dst": ".agents/adapters/dsh.md",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/adapters/local-cli.md",
+      "dst": ".agents/adapters/local-cli.md",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/adapters/connector-3d.md",
+      "dst": ".agents/adapters/connector-3d.md",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/skills/autodev-protocol/SKILL.md",
+      "dst": ".agents/skills/autodev-protocol/SKILL.md",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/proto.py",
+      "dst": ".agents/scripts/proto.py",
+      "overwrite": true,
+      "executable": true
+    },
+    {
+      "src": "runtime/scripts/connector_turn.py",
+      "dst": ".agents/scripts/connector_turn.py",
+      "overwrite": true,
+      "executable": true
+    },
+    {
+      "src": "runtime/scripts/hygiene_check.py",
+      "dst": ".agents/scripts/hygiene_check.py",
+      "overwrite": true,
+      "executable": true
+    },
+    {
+      "src": "runtime/scripts/init.sh",
+      "dst": ".agents/scripts/init.sh",
+      "overwrite": true,
+      "executable": true
+    },
+    {
+      "src": "runtime/scripts/forge-loop.sh",
+      "dst": ".agents/scripts/forge-loop.sh",
+      "overwrite": true,
+      "executable": true
+    }
+  ],
+  "init_templates": [
+    {
+      "src": "templates/.agents/config.json",
+      "dst": ".agents/config.json",
+      "overwrite": false
+    },
+    {
+      "src": "templates/.agents/PLAYBOOK.md",
+      "dst": ".agents/PLAYBOOK.md",
+      "overwrite": false
+    },
+    {
+      "src": "templates/.agents/lock.json",
+      "dst": ".agents/lock.json",
+      "overwrite": false
+    },
+    {
+      "src": "templates/.agents/current/GOAL.md",
+      "dst": ".agents/current/GOAL.md",
+      "overwrite": false
+    },
+    {
+      "src": "templates/.agents/current/TASKS.yaml",
+      "dst": ".agents/current/TASKS.yaml",
+      "overwrite": false
+    },
+    {
+      "src": "templates/.agents/current/DECISIONS.md",
+      "dst": ".agents/current/DECISIONS.md",
+      "overwrite": false
+    },
+    {
+      "src": "templates/.agents/current/HANDOFF.md",
+      "dst": ".agents/current/HANDOFF.md",
+      "overwrite": false
+    },
+    {
+      "src": "templates/.agents/current/PROGRESS.jsonl",
+      "dst": ".agents/current/PROGRESS.jsonl",
+      "overwrite": false
+    },
+    {
+      "src": "templates/AGENTS.md",
+      "dst": "AGENTS.md",
+      "overwrite": false
+    },
+    {
+      "src": "templates/CLAUDE.md",
+      "dst": "CLAUDE.md",
+      "overwrite": false
+    }
+  ],
+  "optional_ci_templates": {
+    "with_ci": [
+      {
+        "src": "templates/.github/workflows/ci.yml",
+        "dst": ".github/workflows/ci.yml",
+        "overwrite": false
+      }
+    ],
+    "with_auto_pr": [
+      {
+        "src": "templates/.github/workflows/auto-pr.yml",
+        "dst": ".github/workflows/auto-pr.yml",
+        "overwrite": false
+      }
+    ]
+  },
+  "legacy_migrations": [
+    {
+      "remove": ".agents/CONNECTOR-ADAPTER.md",
+      "replaced_by": ".agents/adapters/connector-3d.md"
+    }
+  ]
+}

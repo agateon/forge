@@ -28,8 +28,8 @@ def _load_script_module(name: str, rel_path: str) -> Any:
     return mod
 
 
-proto = _load_script_module("autodev_proto", ".agents/scripts/proto.py")
-hygiene = _load_script_module("autodev_hygiene", ".agents/scripts/hygiene_check.py")
+proto = _load_script_module("autodev_proto", "runtime/scripts/proto.py")
+hygiene = _load_script_module("autodev_hygiene", "runtime/scripts/hygiene_check.py")
 
 
 def _init_git_repo(root: Path) -> None:
@@ -71,19 +71,19 @@ def _write_min_repo(
 def test_generic_protocol_files_contain_zero_project_leaks() -> None:
     """PROTOCOL.md, SKILL.md, proto.py, hygiene_check.py, and init.sh must be project-agnostic."""
     generic_files = [
-        ".agents/PROTOCOL.md",
-        ".agents/RELEASE-ACCEPTANCE.md",
-        ".agents/TEMPLATES.md",
-        ".agents/adapters/README.md",
-        ".agents/adapters/gemini-task-sandbox.md",
-        ".agents/adapters/dsh.md",
-        ".agents/adapters/local-cli.md",
-        ".agents/adapters/connector-3d.md",
-        ".agents/skills/autodev-protocol/SKILL.md",
-        ".agents/scripts/proto.py",
-        ".agents/scripts/hygiene_check.py",
-        ".agents/scripts/init.sh",
-        ".agents/scripts/forge-loop.sh",
+        "runtime/PROTOCOL.md",
+        "runtime/RELEASE-ACCEPTANCE.md",
+        "runtime/TEMPLATES.md",
+        "runtime/adapters/README.md",
+        "runtime/adapters/gemini-task-sandbox.md",
+        "runtime/adapters/dsh.md",
+        "runtime/adapters/local-cli.md",
+        "runtime/adapters/connector-3d.md",
+        "runtime/skills/autodev-protocol/SKILL.md",
+        "runtime/scripts/proto.py",
+        "runtime/scripts/hygiene_check.py",
+        "runtime/scripts/init.sh",
+        "runtime/scripts/forge-loop.sh",
     ]
     forbidden_tokens = [
         "agateon",
@@ -610,8 +610,8 @@ tasks:
     scripts_dir = repo_dir / ".agents/scripts"
     scripts_dir.mkdir(parents=True, exist_ok=True)
     for name in ("init.sh", "proto.py", "hygiene_check.py"):
-        shutil.copy2(REPO_ROOT / ".agents/scripts" / name, scripts_dir / name)
-    shutil.copy2(REPO_ROOT / ".agents/config.json", repo_dir / ".agents/config.json")
+        shutil.copy2(REPO_ROOT / "runtime/scripts" / name, scripts_dir / name)
+    shutil.copy2(REPO_ROOT / "templates/.agents/config.json", repo_dir / ".agents/config.json")
 
     (repo_dir / "src").mkdir(exist_ok=True)
     (repo_dir / "src/mod_a.py").write_text("x = 1\n", encoding="utf-8")
