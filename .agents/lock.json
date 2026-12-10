@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "forge-coord-e17-review-T105",
-  "task_id": "T105",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 17,
-  "acquired_at": "2026-12-10T04:28:49Z",
-  "heartbeat_at": "2026-12-10T04:28:49Z",
-  "expire_at": "2026-12-10T05:13:49Z",
-  "base_sha": "022789215c35186ab45b70b4339c1b779700eb0b"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }

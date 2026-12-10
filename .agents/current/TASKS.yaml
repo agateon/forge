@@ -144,7 +144,7 @@ tasks:
   - id: T105
     milestone: F1-Acceptance
     title: Build and execute isolated-host end-to-end product acceptance suite covering all six v0.3.0 obligations (F1-C1..F1-C6)
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F1-C1
       - F1-C2
@@ -165,7 +165,7 @@ tasks:
       - "Isolated-host test proves clean install, v0.2.2 upgrade preserving history, and context-switch intent retention"
     depends_on: [T103, T104]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: pytest -q tests/unit/test_v03_product_acceptance.py
   - id: T998
     milestone: F1
