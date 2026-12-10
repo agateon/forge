@@ -2904,6 +2904,7 @@ def build_dispatch_plan(
     inputs_file: str | Path | None = None,
     fetch_github: bool | None = None,
     allow_any_branch: bool = False,
+    fixed_owner: bool = False,
 ) -> dict[str, Any]:
     """Compute a deterministic SubAgent / child-process dispatch packet unified over compute_project_decision."""
     anomaly = detect_pre_claim_anomaly(repo_root)
@@ -3001,6 +3002,7 @@ def build_dispatch_plan(
     task_title = str(task_obj.get("title", "")) if task_obj else ""
     context_files = [str(x) for x in (task_obj.get("context_files") or [])] if task_obj else []
     write_scope = [str(x) for x in (task_obj.get("write_scope") or [])] if task_obj else []
+    clauses = [str(x) for x in (task_obj.get("clauses") or [])] if task_obj else []
 
     actionable_project_actions = {
         "EXECUTE_SLICE",
@@ -3023,7 +3025,7 @@ def build_dispatch_plan(
 
         if project_action in {"ROLLOVER_ARCHIVE_AND_TRIAGE", "TRIAGE_AND_INIT_GOAL", "RETRY_WRITEBACK"}:
             mode_slug = _slug_token(project_action.lower())
-            worker_owner = f"{base_owner}-e{next_epoch}-{mode_slug}-project"
+            worker_owner = base_owner if fixed_owner else f"{base_owner}-e{next_epoch}-{mode_slug}-project"
             scope_lines: list[str] = []
             if sorted_caps:
                 scope_lines.append(f"- Capabilities: {','.join(sorted_caps)}")
@@ -3089,7 +3091,7 @@ def build_dispatch_plan(
         else:
             mode_slug = _slug_token((mode or decision).lower())
             task_slug = _slug_token(task_id or "release")
-            worker_owner = f"{base_owner}-e{next_epoch}-{mode_slug}-{task_slug}"
+            worker_owner = base_owner if fixed_owner else f"{base_owner}-e{next_epoch}-{mode_slug}-{task_slug}"
 
             scope_lines = []
             if task_title:
@@ -3098,6 +3100,8 @@ def build_dispatch_plan(
                 scope_lines.append(f"- Capabilities: {','.join(sorted_caps)}")
             if context_files:
                 scope_lines.append(f"- Context files: {', '.join(context_files)}")
+            if clauses:
+                scope_lines.append(f"- Goal obligations: {', '.join(clauses)} in .agents/current/ACCEPTANCE.json")
             if write_scope:
                 scope_lines.append(f"- Write scope: {', '.join(write_scope)}")
             if adapter_path:
@@ -3157,9 +3161,9 @@ def build_dispatch_plan(
                 )
                 worker_prompt = (
                     f"Execute ONE Forge slice on integration branch `{exp_branch}` using fresh worker owner `{worker_owner}`.{nl}"
-                    f"- Decision: {decision} | Mode: {mode or decision} | Target: {task_id or 'release'} | Expected epoch: {cur_epoch}"
+                    f"- Decision: {decision} | Mode: {mode or decision} | Target: {task_id or 'release'} | Expected epoch: {cur_epoch} | Base SHA: {head_sha}"
                     f"{extra_context}{nl}"
-                    f"Steps: first sync `{exp_branch}` via `git fetch` and `git pull --ff-only`, then follow `.agents/skills/autodev-protocol/SKILL.md`:{sandbox_discipline} "
+                    f"Steps: first sync `{exp_branch}` via `git fetch` and `git pull --ff-only`, confirm HEAD is still `{head_sha}`, then follow `.agents/skills/autodev-protocol/SKILL.md`:{sandbox_discipline} "
                     f"`proto.py lock` only mutates local `.agents/lock.json` (and `.agents/current/TASKS.yaml` on expired-lease takeover), so run "
                     f"`{lock_cmd} --write-commit-msg <commit_msg_file>`, then stage (`git add .agents/lock.json` plus `.agents/current/TASKS.yaml` if modified), "
                     f"commit (`git commit -F <commit_msg_file>`), and confirm remote CAS/Fencing via non-force `git push`. "
@@ -3185,6 +3189,7 @@ def build_dispatch_plan(
     return {
         "action": action,
         "execution_mode": exec_mode,
+        "github_discovery_effective": bool(proj.get("github_discovery_effective")),
         "auto_actions": auto_actions,
         "project_action": project_action,
         "decision": decision,
@@ -3201,6 +3206,7 @@ def build_dispatch_plan(
         "worker_owner": worker_owner,
         "context_files": context_files,
         "write_scope": write_scope,
+        "clauses": clauses,
         "discovered_inputs": discovered_inputs,
         "queued_sources": queued_sources,
         "pending_writebacks": pending_writebacks,
@@ -3222,6 +3228,7 @@ def cmd_dispatch(
     fetch_github: bool | None = None,
     as_json: bool = False,
     allow_any_branch: bool = False,
+    fixed_owner: bool = False,
 ) -> int:
     plan = build_dispatch_plan(
         repo_root,
@@ -3232,6 +3239,7 @@ def cmd_dispatch(
         inputs_file=inputs_file,
         fetch_github=fetch_github,
         allow_any_branch=allow_any_branch,
+        fixed_owner=fixed_owner,
     )
     if as_json:
         print(json.dumps(plan, ensure_ascii=False, indent=2))
@@ -4895,6 +4903,7 @@ def cmd_metrics(
     repo_root: Path,
     *,
     progress_file: str | Path | None = None,
+    driver_log: str | Path | None = None,
     as_json: bool = False,
 ) -> int:
     pfile = Path(progress_file) if progress_file else None
@@ -4903,6 +4912,7 @@ def cmd_metrics(
     report = auto_exec.compute_metrics(
         repo_root,
         progress_file=pfile,
+        driver_log=repo_root / driver_log if driver_log else None,
         parse_tasks_fn=parse_tasks_yaml,
         progress_entries_fn=_progress_entries,
         load_project_state_fn=load_project_state,
@@ -4945,6 +4955,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_dispatch = sub.add_parser("dispatch", help="Build a fresh SubAgent / child-process single-slice dispatch packet")
     p_dispatch.add_argument("--owner", required=True, help="Base coordinator slot owner ID")
+    p_dispatch.add_argument("--fixed-owner", action="store_true", help="Use the owner already assigned to this native worker")
     p_dispatch.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
     p_dispatch.add_argument("--harness", default="codex", help="Fallback child-process harness name")
     p_dispatch.add_argument("--adapter", default="", help="Optional runtime adapter ID under .agents/adapters/<id>.md (defaults to FORGE_ADAPTER)")
@@ -5117,6 +5128,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_met = sub.add_parser("metrics", help="Compute §6.2 objective effectiveness metrics from PROGRESS.jsonl and TASKS.yaml")
     p_met.add_argument("--progress-file", default=None, help="Optional alternate PROGRESS.jsonl path")
+    p_met.add_argument("--driver-log", default=None, help="Native forge-loop.sh output for observed invocation counts")
     p_met.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_cf = sub.add_parser("classify-failure", help="Classify a failure into transient|environment|conflict|logic|permission")
@@ -5160,6 +5172,7 @@ def main(argv: list[str] | None = None) -> int:
             fetch_github=args.fetch_github,
             as_json=args.as_json,
             allow_any_branch=args.allow_any_branch,
+            fixed_owner=args.fixed_owner,
         )
 
     if args.cmd == "lock":
@@ -5385,7 +5398,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     if args.cmd == "metrics":
-        return cmd_metrics(repo_root, progress_file=args.progress_file, as_json=args.as_json)
+        return cmd_metrics(repo_root, progress_file=args.progress_file, driver_log=args.driver_log, as_json=args.as_json)
 
     if args.cmd == "classify-failure":
         return cmd_classify_failure(

@@ -757,10 +757,32 @@ def record_review_entry(
     return entry
 
 
+def measure_driver_log(path: Path | None) -> dict[str, Any]:
+    """Count native driver observations without inferring provider calls from ledger entries."""
+    if path is None:
+        return {"status": "UNAVAILABLE", "reason": "No native driver log supplied."}
+    pattern = re.compile(r"\[forge:driver\] (AUTO|AGENT|STOP|NO_PROGRESS) ([A-Z_]+)")
+    events = [match.groups() for line in path.read_text(encoding="utf-8").splitlines() if (match := pattern.fullmatch(line))]
+    if not events:
+        return {"status": "UNAVAILABLE", "reason": "No native driver observations found."}
+    idle = sum(mode == "STOP" and action in {"WAIT_FOR_WORK", "STOP_GOAL_COMPLETED"} for mode, action in events)
+    return {
+        "status": "OBSERVED",
+        "harness_dispatches": sum(mode == "AGENT" for mode, _ in events),
+        "auto_invocations": sum(mode == "AUTO" for mode, _ in events),
+        "idle_program_checks": idle,
+        "idle_harness_dispatches": 0 if idle else None,
+        "no_progress_exits": sum(mode == "NO_PROGRESS" for mode, _ in events),
+        "provider_model_requests": None,
+        "provider_cost": None,
+    }
+
+
 def compute_metrics(
     repo_root: Path,
     *,
     progress_file: Path | None = None,
+    driver_log: Path | None = None,
     parse_tasks_fn: Callable[[str], dict[str, Any]],
     progress_entries_fn: Callable[[str], list[dict[str, Any]]],
     load_project_state_fn: Callable[[Path], dict[str, Any]],
@@ -849,6 +871,8 @@ def compute_metrics(
         "agent_turns": agent_turns,
         "auto_ratio": auto_ratio,
         "idle_wakes_avoided": idle_wakes_avoided,
+        "ledger_counts_note": "Legacy turn and idle estimates are progress-record counts, not observed model wakes.",
+        "driver": measure_driver_log(driver_log),
         "review_rounds_total": review_rounds_total,
         "review_pass_count": review_pass_count,
         "review_reject_count": review_reject_count,

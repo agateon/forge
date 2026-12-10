@@ -53,8 +53,21 @@ if [ -x "$REPO_ROOT/.venv/bin/python" ]; then
   PYTHON_BIN="$REPO_ROOT/.venv/bin/python"
 fi
 
-run_project_decide() {
-  set -- "$PYTHON_BIN" .agents/scripts/proto.py project-decide --json
+if [ -z "$ADAPTER" ]; then
+  case "$HARNESS" in
+    codex|claude|opencode) ADAPTER="local-cli" ;;
+    dsh) ADAPTER="dsh" ;;
+  esac
+  if [ -n "$ADAPTER" ] && [ ! -f ".agents/adapters/$ADAPTER.md" ]; then
+    ADAPTER=""
+  fi
+fi
+
+run_dispatch() {
+  set -- "$PYTHON_BIN" .agents/scripts/proto.py dispatch --json --owner "$OWNER" --fixed-owner --harness "$HARNESS"
+  if [ -n "$ADAPTER" ]; then
+    set -- "$@" --adapter "$ADAPTER"
+  fi
   if [ -n "$CAPABILITIES" ]; then
     set -- "$@" --capabilities "$CAPABILITIES"
   fi
@@ -104,7 +117,7 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
   fi
 
   PROJECT_RC=0
-  PROJECT_JSON="$(run_project_decide)" || PROJECT_RC=$?
+  PROJECT_JSON="$(run_dispatch)" || PROJECT_RC=$?
   if [ "$PROJECT_RC" -ne 0 ]; then
     if [ "$PROJECT_RC" -eq 1 ] && [ -n "$PROJECT_JSON" ]; then
       ERR_INFO="$($PYTHON_BIN -c 'import json,sys
@@ -134,11 +147,10 @@ except Exception:
 d = json.loads(sys.argv[1])
 if not isinstance(d, dict) or not d.get("project_action"):
     sys.exit(1)
-nxt = d.get("next") if isinstance(d.get("next"), dict) else {}
 pa = str(d.get("project_action") or "")
-dec = str(nxt.get("decision") or pa)
-tid = str(nxt.get("task_id") or "")
-mode = str(nxt.get("mode") or "")
+dec = str(d.get("decision") or pa)
+tid = str(d.get("task_id") or "")
+mode = str(d.get("mode") or "")
 emode = str(d.get("execution_mode") or "")
 gh_eff = "1" if d.get("github_discovery_effective") else "0"
 print(pa)
@@ -147,8 +159,11 @@ print(tid)
 print(mode)
 print(emode)
 print(gh_eff)
+print(d.get("base_sha", ""))
+print(d.get("expected_epoch", ""))
+print(d.get("worker_owner", ""))
 ' "$PROJECT_JSON" 2>/dev/null)"; then
-    echo "[forge:loop] ERROR: proto.py project-decide returned invalid JSON." >&2
+    echo "[forge:loop] ERROR: proto.py dispatch returned invalid JSON." >&2
     exit 1
   fi
 
@@ -158,6 +173,10 @@ print(gh_eff)
   MODE="$(printf '%s\n' "$PARSED_LINES" | sed -n '4p')"
   EXECUTION_MODE="$(printf '%s\n' "$PARSED_LINES" | sed -n '5p')"
   GH_DISCOVERY_EFF="$(printf '%s\n' "$PARSED_LINES" | sed -n '6p')"
+
+  DISPATCH_BASE="$(printf '%s\n' "$PARSED_LINES" | sed -n '7p')"
+  DISPATCH_EPOCH="$(printf '%s\n' "$PARSED_LINES" | sed -n '8p')"
+  WORKER_OWNER="$(printf '%s\n' "$PARSED_LINES" | sed -n '9p')"
 
   EFFECTIVE_FETCH_GITHUB="$FETCH_GITHUB"
   if [ "$GH_DISCOVERY_EFF" = "1" ]; then
@@ -185,6 +204,7 @@ print(gh_eff)
     fi
     AUTO_RC=0
     AUTO_JSON="$(run_auto_exec)" || AUTO_RC=$?
+    printf '[forge:driver] AUTO %s\n' "$PROJECT_ACTION"
     AUTO_ADV="$($PYTHON_BIN -c 'import json,sys
 try:
     d = json.loads(sys.argv[1])
@@ -223,41 +243,19 @@ except Exception:
       exit 1
       ;;
     STOP_REVOKED|STOP_GOAL_COMPLETED|WAIT_FOR_WORK|WAIT_ACTIVE_LEASE|BLOCKED_GOAL)
+      printf '[forge:driver] STOP %s\n' "$PROJECT_ACTION"
       echo "[forge:loop] Stopping cleanly ($PROJECT_ACTION / $DECISION)."
       exit 0
       ;;
     ROLLOVER_ARCHIVE_AND_TRIAGE|TRIAGE_AND_INIT_GOAL|RETRY_WRITEBACK|RELEASE_OR_RECOVER|EXECUTE_SLICE)
-      LOCK_ARGS="--owner '$OWNER'"
-      if [ -n "$TASK_ID" ]; then
-        LOCK_ARGS="$LOCK_ARGS --task-id '$TASK_ID'"
-      fi
-      if [ -n "$EXPECTED_EPOCH" ]; then
-        LOCK_ARGS="$LOCK_ARGS --expected-epoch $EXPECTED_EPOCH"
-      fi
-      if [ -n "$CAPABILITIES" ]; then
-        LOCK_ARGS="$LOCK_ARGS --capabilities '$CAPABILITIES'"
-      fi
-      RESOLVED_ADAPTER="$ADAPTER"
-      if [ -z "$RESOLVED_ADAPTER" ]; then
-        case "$HARNESS" in
-          codex|claude|opencode) RESOLVED_ADAPTER="local-cli" ;;
-          dsh) RESOLVED_ADAPTER="dsh" ;;
-        esac
-      fi
-      ADAPTER_CLAUSE=""
-      if [ -n "$RESOLVED_ADAPTER" ] && [ -f "$REPO_ROOT/.agents/adapters/$RESOLVED_ADAPTER.md" ]; then
-        ADAPTER_CLAUSE=" and .agents/adapters/$RESOLVED_ADAPTER.md"
-      fi
-      if [ "$PROJECT_ACTION" = "ROLLOVER_ARCHIVE_AND_TRIAGE" ] || [ "$PROJECT_ACTION" = "TRIAGE_AND_INIT_GOAL" ] || [ "$PROJECT_ACTION" = "RETRY_WRITEBACK" ]; then
-        PROMPT="Follow .agents/PROTOCOL.md${ADAPTER_CLAUSE} for ONE project-level turn ($PROJECT_ACTION) using owner '$OWNER'. Respect config.json project_policy and .agents/project-state.json; archive delivered Goal via proto.py archive, run proto.py discover-inputs + triage-input + init-goal without 1-to-1 spam, or retry pending writeback idempotently via proto.py execute-writeback, then stage -> file-based commit (git commit -F <commit_msg_file>) -> expected-head non-force git push (CAS)."
-      elif [ "$DECISION" = "READY_TO_RELEASE" ] || [ "$DECISION" = "RECOVER_RELEASE" ]; then
-        PROMPT="Follow .agents/PROTOCOL.md, .agents/RELEASE-ACCEPTANCE.md${ADAPTER_CLAUSE} for ONE release/recovery turn ($DECISION) using owner '$OWNER'. Do NOT run CLAIM-only proto.py lock; run proto.py check --require-release, verify/complete the release PR to default_branch, and transition .agents/lock.json via releasing -> completed using stage -> file-based commit (git commit -F <commit_msg_file>) -> non-force git push (CAS)."
-      else
-        PROMPT="Follow .agents/skills/autodev-protocol/SKILL.md${ADAPTER_CLAUSE} for ONE slice ($DECISION $MODE $TASK_ID) using owner '$OWNER'. proto.py lock $LOCK_ARGS --write-commit-msg <commit_msg_file> only mutates local state: stage (.agents/lock.json and any updated TASKS.yaml) -> file-based commit (git commit -F <commit_msg_file>) -> non-force git push (remote CAS/Fencing confirmation). Execute this single slice, pass verify_cmd + proto.py check + proto.py verify-diff, then run proto.py unlock --write-commit-msg <commit_msg_file> (local-only mutation) -> stage (slice changes + .agents/current/ + .agents/lock.json) -> file-based commit (git commit -F <commit_msg_file>) -> non-force git push (remote CAS confirmation)."
-      fi
+      PROMPT="$(printf '%s\n' "$PROJECT_JSON" | "$PYTHON_BIN" -c 'import json,sys; print(json.load(sys.stdin)["worker_prompt"])')"
       if [ "$DRY_RUN" -eq 1 ]; then
         echo "[forge:loop] DRY_RUN prompt: $PROMPT"
         exit 0
+      fi
+      if [ -z "$PROMPT" ] || [ -z "$DISPATCH_BASE" ] || [ "$(git rev-parse --verify HEAD)" != "$DISPATCH_BASE" ]; then
+        echo "[forge:loop] STALE_DISPATCH: work package no longer matches local HEAD." >&2
+        exit 3
       fi
 
       if ! "$PYTHON_BIN" .agents/scripts/proto.py check-harness-context; then
@@ -269,24 +267,26 @@ except Exception:
 
       HARNESS_RC=0
       if [ -n "${FORGE_HARNESS_CMD:-}" ]; then
+        printf '[forge:driver] AGENT %s\n' "$PROJECT_ACTION"
         FORGE_PROMPT="$PROMPT" \
         FORGE_PROJECT_ACTION="$PROJECT_ACTION" \
         FORGE_DECISION="$DECISION" \
         FORGE_TASK_ID="$TASK_ID" \
         FORGE_MODE="$MODE" \
-        FORGE_OWNER="$OWNER" \
-        FORGE_ADAPTER="$RESOLVED_ADAPTER" \
+        FORGE_OWNER="$WORKER_OWNER" \
+        FORGE_ADAPTER="$ADAPTER" \
         FORGE_CAPABILITIES="$CAPABILITIES" \
         FORGE_INPUTS_FILE="$INPUTS_FILE" \
         FORGE_FETCH_GITHUB="$EFFECTIVE_FETCH_GITHUB" \
-        FORGE_EXPECTED_EPOCH="$EXPECTED_EPOCH" \
-        FORGE_EXPECTED_TASK_ID="$EXPECTED_TASK_ID" \
+        FORGE_EXPECTED_EPOCH="$DISPATCH_EPOCH" \
+        FORGE_EXPECTED_BASE="$DISPATCH_BASE" \
+        FORGE_EXPECTED_TASK_ID="$TASK_ID" \
         sh -c "$FORGE_HARNESS_CMD" || HARNESS_RC=$?
       else
         case "$HARNESS" in
-          codex) codex exec "$PROMPT" || HARNESS_RC=$? ;;
-          claude) claude -p "$PROMPT" || HARNESS_RC=$? ;;
-          opencode) opencode run "$PROMPT" || HARNESS_RC=$? ;;
+          codex) printf '[forge:driver] AGENT %s\n' "$PROJECT_ACTION"; codex exec "$PROMPT" || HARNESS_RC=$? ;;
+          claude) printf '[forge:driver] AGENT %s\n' "$PROJECT_ACTION"; claude -p "$PROMPT" || HARNESS_RC=$? ;;
+          opencode) printf '[forge:driver] AGENT %s\n' "$PROJECT_ACTION"; opencode run "$PROMPT" || HARNESS_RC=$? ;;
           dsh)
             echo "[forge:loop] DSH CLI flags vary by version; use DSH native automation or set FORGE_HARNESS_CMD." >&2
             exit 2
@@ -314,12 +314,13 @@ except Exception:
       else
         PROG_RC=0
         if has_upstream; then
-          $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --task-id "$TASK_ID" --owner "$OWNER" --require-remote --json >/dev/null 2>&1 || PROG_RC=$?
+          $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --task-id "$TASK_ID" --owner "$WORKER_OWNER" --require-remote --json >/dev/null 2>&1 || PROG_RC=$?
         else
-          $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --task-id "$TASK_ID" --owner "$OWNER" --json >/dev/null 2>&1 || PROG_RC=$?
+          $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --task-id "$TASK_ID" --owner "$WORKER_OWNER" --json >/dev/null 2>&1 || PROG_RC=$?
         fi
         if [ "$PROG_RC" -ne 0 ]; then
           LAST_HARNESS_RC=4
+          printf '[forge:driver] NO_PROGRESS %s\n' "$PROJECT_ACTION"
           CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
           echo "[forge:loop] WARN: NO_PROGRESS_EXIT_ZERO — Harness exited 0 without advancing Git or protocol state ($CONSECUTIVE_FAILURES/$MAX_FAILURES consecutive failures)." >&2
           if [ "$MAX_ROUNDS" -eq 1 ]; then
