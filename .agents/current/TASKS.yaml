@@ -154,7 +154,7 @@ tasks:
   - id: T405
     milestone: M2
     title: "Harden failure taxonomy, cross-node CAS/fencing recovery, writeback pre-check safety, and runtime docs"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F4-C4
       - F4-C3
