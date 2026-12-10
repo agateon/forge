@@ -1,26 +1,26 @@
 {
   "schema_version": 1,
-  "version": "0.3.0",
-  "commit_sha": "ac4307f98850ae58b14fee175535b8dce9dc67df",
-  "source_ref": "v0.3.0",
+  "version": "0.3.1",
+  "commit_sha": "79cc321ed36ffa35c221175800461ef8fbd96ac0",
+  "source_ref": "v0.3.1",
   "source_origin": "local:/working_dir/c_93bc16fa9b44adf0/forge",
   "source_dirty": false,
-  "installed_at": "2026-12-10T05:12:50Z",
+  "installed_at": "2026-12-10T09:35:35Z",
   "manifest_sha256": "c79ec0c3b609e3732165b5de0e36f0d037f65877992e848b568230918c30cd80",
   "assets": {
-    ".agents/PROTOCOL.md": "447c6587a1cfaf86123b0d4af881f5bcb7368e58b6a396fea061fc41b6638b0a",
+    ".agents/PROTOCOL.md": "936ebf6cddb35c227edd44ed76020311bc672c09dbd1b9a0c2467f2896830a33",
     ".agents/RELEASE-ACCEPTANCE.md": "8ca1489b3c321fa7e7eb140933de0cefc30153ed20d3066495ed7c7137af9833",
-    ".agents/TEMPLATES.md": "a454577957ba66069407ba7ce101c82aa669d2fd2636a03ed07f6fd3181c19db",
-    ".agents/adapters/README.md": "5c78cec1b2cf0f64714a7562f0f6305e47ddef62644436dc5a7e01202a99fdcb",
-    ".agents/adapters/gemini-task-sandbox.md": "fd8c5ce0f255df60ac851316afc1e6c30191050145f51ae1404463093364dcd0",
+    ".agents/TEMPLATES.md": "55dbc4b00e46829fdc25d0c22790d24fecd31f9f00768933fc8b956e6cc0107c",
+    ".agents/adapters/README.md": "5ef3363d52c7c4fe84e702ee40387fece6a604f3c8d69d13594a9e92594b76b3",
+    ".agents/adapters/gemini-task-sandbox.md": "7bf122934716b845c3027056572cbc3dc13c06c3c106618c5934dcec886e6c5b",
     ".agents/adapters/dsh.md": "6a9bb0a51d3547c8208476564d34e800dfa2b2bd94dce75257f52ecac9b8ac56",
     ".agents/adapters/local-cli.md": "c861b053d2a009dec52eccc87d094a2cfda3452650e7e6f671f270481eb50473",
     ".agents/adapters/connector-3d.md": "d3caa65f41bd270ebb58cfdf134c8de7d5b7dbdc09f5c8c67396db9cb175b9c8",
-    ".agents/skills/autodev-protocol/SKILL.md": "68bb6aa8edf4018cce4847bf279ebc5a6a1666314bc5dcd118344c01090950cc",
-    ".agents/scripts/proto.py": "0b439ada2dfee196f5a9b091faaa51b827d2399ed850a2b216b1f384edd42c2a",
+    ".agents/skills/autodev-protocol/SKILL.md": "8fe8705d32746cce89f9a2d78d3edc7e320e7e5d5cee81c9073af5bd2d347fed",
+    ".agents/scripts/proto.py": "837bc5c6052340b37c9e726750201e4e9fadfe49722725a75f50f6ffb4ee08af",
     ".agents/scripts/connector_turn.py": "aaa7cefcf0849bc3c64a40605d9850ec7cf96bdb52a1c3a4cedb99ae5796c32c",
     ".agents/scripts/hygiene_check.py": "fea9d82d7cff31741c45be436076068be68c45f19db606e20c99aa98e9ea043e",
     ".agents/scripts/init.sh": "cfb1881490a6936de6a034ce2f0dc523900dcdb917a10359fa6667a92fefa6ba",
-    ".agents/scripts/forge-loop.sh": "752a96d292196a1e32774b42804d44030aa09f34b6dfdb13289614f3ea35f3e2"
+    ".agents/scripts/forge-loop.sh": "f709772dc444aec29fa915620c4aab750a03bd33f39be1efbea6423de6929088"
   }
 }
