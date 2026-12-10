@@ -305,7 +305,7 @@ tasks:
       - AUTO seals only action-owned paths and ignores unrelated commits and lease-only transitions as progress
       - GitHub reconciliation binds trusted publisher, target, body and durable writeback identity
       - Stale, unauthorized or uncertain executors cannot post through the controlled writeback path
-    contract_refs: [F4-C2, F4-C3, F4-C4]
+    clauses: [F4-C2, F4-C3, F4-C4]
     write_scope:
       - runtime/scripts/forge_lib/auto_exec.py
       - runtime/scripts/forge_lib/config_policy.py
@@ -315,6 +315,8 @@ tasks:
       - tests/unit/test_v04_github_discovery.py
       - tests/unit/test_v04_reliability_and_writeback.py
       - tests/unit/test_autodev_protocol.py
+      - tests/unit/test_forge_adoption.py
+      - runtime/RELEASE-ACCEPTANCE.md
     depends_on: [T409]
     fail_count: 0
     review_rounds: 0
