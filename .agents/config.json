@@ -14,7 +14,17 @@
       "docs/**/*.md"
     ],
     "protected_docs": [
-      ".agents/current/GOAL.md"
+      ".agents/current/GOAL.md",
+      ".agents/current/ACCEPTANCE.json",
+      ".agents/config.json",
+      ".agents/controller-version.json",
+      ".agents/PROTOCOL.md",
+      ".agents/RELEASE-ACCEPTANCE.md",
+      ".agents/TEMPLATES.md",
+      ".agents/adapters/**",
+      ".agents/skills/**",
+      ".agents/scripts/**",
+      ".github/workflows/**"
     ],
     "state_files_prefix": ".agents/current/"
   },
