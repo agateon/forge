@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 70,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "verifier-gamma-e71-review-T406",
+  "task_id": "T406",
+  "fencing_token": 71,
+  "acquired_at": "2026-12-10T14:52:51Z",
+  "heartbeat_at": "2026-12-10T14:52:51Z",
+  "expire_at": "2026-12-10T15:37:51Z",
+  "base_sha": "2b19938749146212f0adffe7dbea6b1a06600600"
 }
