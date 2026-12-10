@@ -14,8 +14,8 @@
 
 执行步骤：
 1. 盘点仓库并更新 `.agents/config.json` 与 `.agents/PLAYBOOK.md`（项目名、构建/测试命令、陈旧词表与红线仅写在这两处，严禁污染通用协议与适配器资产）。
-2. 同步分支与整目录归档：首次从默认分支切出集成分支；重启新期时先将默认分支合入集成分支（严禁 `--force`/`branch -D`），若存在 `.agents/current/` 则运行 `python3 .agents/scripts/proto.py archive` 整目录归档至 `.agents/archive/<old-goal-id>/`。
-3. 核验 `.agents/` 单域结构：常态资产（`PROTOCOL.md`、`RELEASE-ACCEPTANCE.md`、`TEMPLATES.md`、`adapters/`、`config.json`、`PLAYBOOK.md`、`skills/autodev-protocol/SKILL.md`、`scripts/{proto.py,hygiene_check.py,connector_turn.py,init.sh,forge-loop.sh}`）、全局锁（`proto.py unlock` 保留 `fencing_token` 不归零）、以及当期隔离盒 `.agents/current/{GOAL.md,TASKS.yaml,DECISIONS.md,HANDOFF.md,PROGRESS.jsonl}`（按高内聚子模块与不重叠 `write_scope` 切分，必含 `T000`/`T998`/`T999`）。
+2. 同步分支与整目录归档：首次从默认分支切出集成分支；发布后同步 `main` → `dev/auto-dev` 时须在合并提交本身将 `.agents/current/` 与 `.agents/lock.json` 对齐至 `origin/main` 的归档 `halted` 态（禁止半同步合并 + 补清理提交，严禁 `--force`/`branch -D`）；若存在未归档 `.agents/current/` 则运行 `python3 .agents/scripts/proto.py archive` 整目录归档至 `.agents/archive/<old-goal-id>/`。
+3. 核验 `.agents/` 单域结构：常态资产（`PROTOCOL.md`、`RELEASE-ACCEPTANCE.md`、`TEMPLATES.md`、`adapters/`、`config.json`、`PLAYBOOK.md`、`skills/autodev-protocol/SKILL.md`、`scripts/{proto.py,hygiene_check.py,connector_turn.py,init.sh,forge-loop.sh}`）、全局锁（`proto.py unlock` 保留 `fencing_token` 不归零）、以及当期隔离盒 `.agents/current/{GOAL.md,TASKS.yaml,DECISIONS.md,HANDOFF.md,PROGRESS.jsonl}`（按高内聚子模块与不重叠 `write_scope` 切分，必含 `T000`/`T998`/`T999` 且显式保持 `T998` → `T999` 顺序）。
 4. 确认 `.github/workflows/ci.yml` 同时包含协议门禁（`protocol-gate`）与真实项目构建测试（`project-tests`）；运行 `./.agents/scripts/init.sh` 与 `python3 .agents/scripts/proto.py check` 验证基线全绿后提交推送集成分支，汇报技术栈、条款总数、任务总数与首个待认领任务 ID。
 ```
 
@@ -60,7 +60,7 @@ Adapter 3D（`connector-3d`）按 `.agents/adapters/connector-3d.md` 执行同�
 2. 自举与最小认知恢复：持锁后运行 `./.agents/scripts/init.sh`；加载 `PLAYBOOK.md`、`.agents/current/{GOAL.md,TASKS.yaml,DECISIONS.md,HANDOFF.md}`、`PROGRESS.jsonl` 末 5 行及目标任务 `context_files`（`HANDOFF.md` 仅为非权威导航，以源码、`Authority Refs` 与实测为准，遇跨模块契约/权限/数据/部署变更、冲突反馈或重复失败时扩大阅读）。
 3. 单轮单切片推进与四维影响检查：改动提交 `IN_REVIEW` 或评审前按风险核查局部、纵向、横向、全局影响；`REVIEW` 模式做独立评审（`review_reject` 退回 `TODO` 且仅打回时 `review_rounds+1`；达轮次阈值绝不自动放行真实验收阻塞，优先自主修复/重切，仅无法自主化解时置 `BLOCKED`）；`IMPLEMENT`/`REWORK` 模式按 BDD/TDD 复用项目原生测试体系绑定契约标记。
 4. 阻断式门禁校验：运行 `verify_cmd`、`python3 .agents/scripts/proto.py check` 与 `python3 .agents/scripts/proto.py verify-diff --base-ref auto --task-id <ID> --strict-scope`；更新 `DECISIONS.md`（按需）、`HANDOFF.md` 与 `PROGRESS.jsonl`。
-5. Fencing 终推与收口：先 `git fetch` 复核远端 `owner`、`fencing_token` 与授权未撤回；仍有未完成任务则运行 `proto.py unlock` 提交推送；全部 `DONE` 且过 L3 与真实业务 CI 则走 `releasing` → 释放 PR → `completed` 两阶段收口。
+5. Fencing 终推、分段持久化与异常恢复：按切片/里程碑及时推送已提交进度至远端（不积压本地提交）；若遇 SubAgent 静默卡住或预认领中断，核查 Harness 状态与 `proto.py status` `pre_claim_anomaly`，仅 `.agents/lock.json` 脏时运行 `proto.py recover-preclaim` 并最多有界重试 1 次后升级。终推前先 `git fetch` 复核远端 `owner`、`fencing_token` 与授权未撤回；仍有未完成任务则运行 `proto.py unlock` 提交推送；全部 `DONE` 且过 L3 与真实业务 CI 则走 `releasing` → 释放 PR → `completed` 两阶段收口。
 </execution_loop>
 
 <universal_denylist>

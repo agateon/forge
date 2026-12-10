@@ -1026,6 +1026,17 @@ def _release_task_errors(
     return []
 
 
+def _task_ancestors(task_map: dict[str, dict[str, Any]], start_id: str) -> set[str]:
+    seen: set[str] = set()
+    stack = list(task_map[start_id].get("depends_on") or [])
+    while stack:
+        dep = stack.pop()
+        if dep in task_map and dep not in seen:
+            seen.add(dep)
+            stack.extend(task_map[dep].get("depends_on") or [])
+    return seen
+
+
 def check_invariants(
     repo_root: Path,
     *,
@@ -1200,6 +1211,21 @@ def check_invariants(
                     errors.append(
                         f".agents/current/TASKS.yaml: functional task {tid} must transitively depend on T001 kickoff review"
                     )
+
+        # T998 -> T999 convergence-before-release ordering invariant
+        if "T998" in task_map and "T999" in task_map:
+            t998_ancestors = _task_ancestors(task_map, "T998")
+            t999_ancestors = _task_ancestors(task_map, "T999")
+            if "T999" in t998_ancestors:
+                errors.append(
+                    ".agents/current/TASKS.yaml: T998 must not depend on T999 "
+                    "(convergence audit must precede release validation)"
+                )
+            if "T998" not in t999_ancestors:
+                errors.append(
+                    ".agents/current/TASKS.yaml: T999 must depend on T998 directly or transitively "
+                    "(convergence audit must precede release validation)"
+                )
 
     elif require_release or lock.get("status") in {"releasing", "completed"}:
         errors.append("release: missing TASKS.yaml")
@@ -1721,6 +1747,113 @@ def verify_diff(
     return errors
 
 
+def _is_post_release_archive_sync_merge(
+    repo_root: Path,
+    commit: str,
+    parents: list[str],
+    changed_parents: list[str],
+) -> bool:
+    """Allow a merge with divergent Goal state ONLY when it is a clean post-release archive sync merge."""
+
+    def _show_bytes(ref: str, path: str) -> bytes | None:
+        res = _release_git(repo_root, "show", f"{ref}:{path}")
+        return res.stdout if res.returncode == 0 else None
+
+    def _read_lock(ref: str) -> dict[str, Any] | None:
+        raw = _show_bytes(ref, ".agents/lock.json")
+        if raw is None:
+            return None
+        try:
+            obj = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        return obj if isinstance(obj, dict) else None
+
+    def _read_tasks(ref: str) -> dict[str, Any] | None:
+        raw = _show_bytes(ref, ".agents/current/TASKS.yaml")
+        if raw is None:
+            return None
+        try:
+            return parse_tasks_yaml(raw.decode("utf-8"))
+        except UnicodeDecodeError:
+            return None
+
+    def _is_dormant_halted(ref: str) -> bool:
+        lock_obj = _read_lock(ref)
+        if not lock_obj or lock_obj.get("status") != "halted":
+            return False
+        tok = lock_obj.get("fencing_token")
+        if not isinstance(tok, int) or isinstance(tok, bool) or tok < 0:
+            return False
+        tasks_obj = _read_tasks(ref)
+        if not tasks_obj or tasks_obj.get("tasks"):
+            return False
+        if _show_bytes(ref, ".agents/current/ACCEPTANCE.json") is not None:
+            return False
+        if _show_bytes(ref, ".agents/current/RELEASE.json") is not None:
+            return False
+        return True
+
+    # (a) Exactly one parent is in dormant halted state, and merge commit's ENTIRE
+    # .agents/current/ tree + .agents/lock.json match archived_parent byte-for-byte.
+    halted_parents = [p for p in parents if _is_dormant_halted(p)]
+    if len(halted_parents) != 1:
+        return False
+    archived_parent = halted_parents[0]
+
+    if (
+        _release_git(
+            repo_root, "diff", "--quiet", archived_parent, commit, "--", ".agents/current", ".agents/lock.json"
+        ).returncode
+        != 0
+    ):
+        return False
+
+    # (b) Every other changed parent had an active goal_id whose TASKS.yaml was legitimately
+    # archived under .agents/archive/<goal_id>/TASKS.yaml in archived_parent and in the merge commit,
+    # and the merge commit's fencing_token >= max(parent fencing_tokens).
+    other_changed = [p for p in changed_parents if p != archived_parent]
+    if not other_changed:
+        return False
+
+    for dev_parent in other_changed:
+        dev_tasks = _read_tasks(dev_parent)
+        if not dev_tasks or not dev_tasks.get("tasks"):
+            return False
+        goal_id = str(dev_tasks.get("goal_id", "")).strip()
+        if not goal_id:
+            return False
+        arch_tasks_path = f".agents/archive/{goal_id}/TASKS.yaml"
+        arch_in_parent = _show_bytes(archived_parent, arch_tasks_path)
+        arch_in_commit = _show_bytes(commit, arch_tasks_path)
+        if arch_in_parent is None or arch_in_commit is None or arch_in_parent != arch_in_commit:
+            return False
+        try:
+            arch_parsed = parse_tasks_yaml(arch_in_commit.decode("utf-8"))
+        except UnicodeDecodeError:
+            return False
+        if str(arch_parsed.get("goal_id", "")).strip() != goal_id or not arch_parsed.get("tasks"):
+            return False
+
+    commit_lock = _read_lock(commit)
+    if not commit_lock:
+        return False
+    commit_token = commit_lock.get("fencing_token")
+    if not isinstance(commit_token, int) or isinstance(commit_token, bool) or commit_token < 0:
+        return False
+    parent_tokens: list[int] = []
+    for p in parents:
+        p_lock = _read_lock(p)
+        if p_lock is not None:
+            p_tok = p_lock.get("fencing_token")
+            if isinstance(p_tok, int) and not isinstance(p_tok, bool):
+                parent_tokens.append(p_tok)
+    if parent_tokens and commit_token < max(parent_tokens):
+        return False
+
+    return True
+
+
 def verify_history(
     repo_root: Path, base_ref: str, head_ref: str, *, require_reviewed_baseline: bool = True
 ) -> list[str]:
@@ -1755,10 +1888,20 @@ def verify_history(
                     repo_root, "diff", "--quiet", common.stdout.decode().strip(), parent, "--", *protected,
                 ).returncode != 0
             ]
-            if not carried or common.returncode or (
+            divergent = (
                 len(changed_parents) > 1 and any(
                     _release_git(repo_root, "diff", "--quiet", parent, commit, "--", *protected).returncode != 0
                     for parent in changed_parents
+                )
+            )
+            if (
+                not carried
+                or common.returncode
+                or (
+                    divergent
+                    and not _is_post_release_archive_sync_merge(
+                        repo_root, commit, parents, changed_parents
+                    )
                 )
             ):
                 errors.append(f"{commit[:12]}: history: resolve divergent Goal state in a separate audited turn")
@@ -2282,10 +2425,15 @@ def cmd_init_goal(
             t["depends_on"] = ["T001"]
 
     all_tasks = [*prefix_tasks, *built_tasks]
-    depended_by_others = {d for t in all_tasks for d in (t.get("depends_on") or [])}
+    depended_by_functional = {
+        d
+        for t in all_tasks
+        if t["id"] not in {"T998", "T999"}
+        for d in (t.get("depends_on") or [])
+    }
     functional_leaves = [
         t["id"] for t in all_tasks
-        if t["id"] not in {"T998", "T999"} and t["id"] not in depended_by_others
+        if t["id"] not in {"T998", "T999"} and t["id"] not in depended_by_functional
     ] or [kickoff_gate_id]
 
     if "T998" not in provided_ids:
@@ -2330,6 +2478,15 @@ def cmd_init_goal(
             if dep not in tmap:
                 print(f"[proto] FAIL: Task {tid} depends on unknown task {dep!r}.")
                 return 1
+    if "T998" in tmap and "T998" in (tmap["T998"].get("depends_on") or []):
+        print("[proto] FAIL: Task T998 must not depend on itself.")
+        return 1
+    if "T998" in tmap and "T999" in tmap:
+        if "T999" in _task_ancestors(tmap, "T998"):
+            print("[proto] FAIL: Task T998 must not depend on T999 (T998 must precede T999).")
+            return 1
+        if "T998" not in _task_ancestors(tmap, "T999"):
+            tmap["T999"]["depends_on"] = [*list(tmap["T999"].get("depends_on") or []), "T998"]
     color: dict[str, int] = {}
 
     def _has_cycle(node: str) -> bool:
@@ -2496,6 +2653,137 @@ def cmd_init_goal(
     return 0
 
 
+def detect_pre_claim_anomaly(repo_root: Path) -> dict[str, Any]:
+    """Inspect `git status --porcelain=v1` (non-mutating) for uncommitted `.agents/lock.json` pre-claim anomalies."""
+    try:
+        proc = subprocess.run(
+            ["git", "status", "--porcelain=v1"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return {
+            "lock_dirty": False,
+            "product_dirty": False,
+            "dirty_files": [],
+            "has_anomaly": False,
+            "safe_auto_recoverable": False,
+        }
+    if proc.returncode != 0:
+        return {
+            "lock_dirty": False,
+            "product_dirty": False,
+            "dirty_files": [],
+            "has_anomaly": False,
+            "safe_auto_recoverable": False,
+        }
+
+    dirty_files: list[str] = []
+    seen: set[str] = set()
+    for raw_line in proc.stdout.splitlines():
+        if not raw_line or len(raw_line) < 4:
+            continue
+        path_part = raw_line[3:].strip()
+        if not path_part:
+            continue
+        candidates = path_part.split(" -> ") if " -> " in path_part else [path_part]
+        for cand in candidates:
+            cleaned = cand.strip()
+            if len(cleaned) >= 2 and cleaned[0] == '"' and cleaned[-1] == '"':
+                cleaned = cleaned[1:-1]
+            cleaned = cleaned.replace("\\", "/")
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                dirty_files.append(cleaned)
+
+    lock_dirty = ".agents/lock.json" in seen
+    product_dirty = any(p != ".agents/lock.json" for p in dirty_files)
+    return {
+        "lock_dirty": lock_dirty,
+        "product_dirty": product_dirty,
+        "dirty_files": dirty_files,
+        "has_anomaly": lock_dirty,
+        "safe_auto_recoverable": lock_dirty and not product_dirty,
+    }
+
+
+def cmd_recover_preclaim(repo_root: Path, *, as_json: bool = False) -> int:
+    """Safely restore uncommitted `.agents/lock.json` from HEAD iff no other dirty files exist."""
+    anomaly = detect_pre_claim_anomaly(repo_root)
+    if not anomaly["lock_dirty"]:
+        payload = {
+            "recovered": False,
+            "status": "clean",
+            "dirty_files": anomaly["dirty_files"],
+            "pre_claim_anomaly": anomaly,
+            "reason": "No uncommitted .agents/lock.json pre-claim anomaly detected.",
+        }
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print("[proto] OK: No uncommitted .agents/lock.json pre-claim anomaly to recover.")
+        return 0
+
+    if anomaly["product_dirty"]:
+        payload = {
+            "recovered": False,
+            "status": "refused",
+            "dirty_files": anomaly["dirty_files"],
+            "pre_claim_anomaly": anomaly,
+            "reason": (
+                "Uncommitted product/other files present alongside .agents/lock.json; "
+                "refusing auto-recovery to avoid discarding uncommitted edits."
+            ),
+        }
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print(
+                "[proto] REFUSED: Pre-claim recovery blocked because non-lock files are dirty: "
+                + ", ".join(anomaly["dirty_files"])
+            )
+        return 1
+
+    proc = subprocess.run(
+        ["git", "checkout", "HEAD", "--", ".agents/lock.json"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "git checkout HEAD -- .agents/lock.json failed").strip()
+        payload = {
+            "recovered": False,
+            "status": "error",
+            "dirty_files": anomaly["dirty_files"],
+            "pre_claim_anomaly": anomaly,
+            "reason": err,
+        }
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print(f"[proto] FAIL: Could not restore .agents/lock.json from HEAD: {err}")
+        return 1
+
+    after = detect_pre_claim_anomaly(repo_root)
+    payload = {
+        "recovered": True,
+        "status": "recovered",
+        "restored_file": ".agents/lock.json",
+        "dirty_files": after["dirty_files"],
+        "pre_claim_anomaly": after,
+        "reason": "Restored uncommitted .agents/lock.json from HEAD.",
+    }
+    if as_json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print("[proto] OK: Restored uncommitted .agents/lock.json from HEAD (pre-claim anomaly recovered).")
+    return 0
+
+
 def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int:
     ok_branch, cur_branch, exp_branch = check_integration_branch(repo_root)
     lock_path = repo_root / ".agents/lock.json"
@@ -2508,6 +2796,7 @@ def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int
         counts[st] = counts.get(st, 0) + 1
     nxt = compute_next(repo_root, capabilities=capabilities)
     loop_running = _is_local_loop_running(repo_root)
+    anomaly = detect_pre_claim_anomaly(repo_root)
 
     payload = {
         "branch": {
@@ -2526,6 +2815,7 @@ def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int
         "tasks": counts,
         "next": nxt,
         "local_loop_running": loop_running,
+        "pre_claim_anomaly": anomaly,
     }
     if as_json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -2538,6 +2828,17 @@ def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int
         )
         print(f"[forge:status] tasks={counts} | local_loop={'running' if loop_running else 'stopped'}")
         print(f"[forge:status] next={nxt['decision']} task={nxt.get('task_id', '-')} {nxt.get('reason', '')}")
+        if anomaly["has_anomaly"]:
+            if anomaly["safe_auto_recoverable"]:
+                print(
+                    "[forge:status] pre_claim_anomaly=true safe_auto_recoverable=true "
+                    "(uncommitted .agents/lock.json only; run: python3 .agents/scripts/proto.py recover-preclaim)"
+                )
+            else:
+                print(
+                    "[forge:status] pre_claim_anomaly=true safe_auto_recoverable=false "
+                    f"dirty_files={anomaly['dirty_files']}"
+                )
     return 0 if ok_branch else 1
 
 
@@ -2559,6 +2860,7 @@ def build_dispatch_plan(
     allow_any_branch: bool = False,
 ) -> dict[str, Any]:
     """Compute a deterministic SubAgent / child-process dispatch packet unified over compute_project_decision."""
+    anomaly = detect_pre_claim_anomaly(repo_root)
     base_owner = _slug_token(owner)
     resolved_adapter = (adapter or os.environ.get("FORGE_ADAPTER", "")).strip()
     adapter_path = ""
@@ -2590,6 +2892,7 @@ def build_dispatch_plan(
                 "pending_writebacks": [],
                 "worker_prompt": "",
                 "child_process_cmd": "",
+                "pre_claim_anomaly": anomaly,
                 "reason": f"Unknown runtime adapter {resolved_adapter!r}; available: {avail}",
             }
         adapter_path = f".agents/adapters/{resolved_adapter}.md"
@@ -2838,6 +3141,7 @@ def build_dispatch_plan(
         "pending_writebacks": pending_writebacks,
         "worker_prompt": worker_prompt,
         "child_process_cmd": child_process_cmd,
+        "pre_claim_anomaly": anomaly,
         "reason": reason,
     }
 
@@ -2986,17 +3290,13 @@ def _parse_github_origin_slug(repo_root: Path) -> str:
     return m.group(1) if m else ""
 
 
-def _fetch_github_inputs(repo_root: Path) -> tuple[list[dict[str, Any]], list[str]]:
+def _github_api_get_json(repo_root: Path, endpoint: str) -> tuple[Any | None, list[str]]:
     errors: list[str] = []
-    slug = _parse_github_origin_slug(repo_root)
-    if not slug:
-        return [], ["github: unable to determine GitHub owner/repo from git origin remote"]
-
-    raw_items: list[Any] | None = None
+    clean_endpoint = endpoint.lstrip("/")
     if shutil.which("gh"):
         try:
             proc = subprocess.run(
-                ["gh", "api", f"repos/{slug}/issues?state=open&per_page=30"],
+                ["gh", "api", clean_endpoint],
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
@@ -3004,57 +3304,112 @@ def _fetch_github_inputs(repo_root: Path) -> tuple[list[dict[str, Any]], list[st
                 check=False,
             )
             if proc.returncode == 0 and proc.stdout.strip():
-                parsed = json.loads(proc.stdout)
-                if isinstance(parsed, list):
-                    raw_items = parsed
-            else:
-                err_txt = (proc.stderr or proc.stdout).strip()
-                if err_txt:
-                    errors.append(f"github(gh): {err_txt[:200]}")
+                return json.loads(proc.stdout), errors
+            err_txt = (proc.stderr or proc.stdout).strip()
+            if err_txt:
+                errors.append(f"github(gh): {err_txt[:200]}")
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
             errors.append(f"github(gh): {exc}")
 
-    if raw_items is None:
-        api_url = f"https://api.github.com/repos/{slug}/issues?state=open&per_page=30"
-        req = urllib.request.Request(
-            api_url,
-            headers={
-                "Accept": "application/vnd.github+json",
-                "User-Agent": _GITHUB_USER_AGENT,
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                parsed = json.loads(resp.read().decode("utf-8", errors="replace"))
-                if isinstance(parsed, list):
-                    raw_items = parsed
-        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-            errors.append(f"github(http): {exc}")
-            return [], errors
+    api_url = f"https://api.github.com/{clean_endpoint}"
+    req = urllib.request.Request(
+        api_url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": _GITHUB_USER_AGENT,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="replace")), errors
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        errors.append(f"github(http): {exc}")
+        return None, errors
+
+
+def _fetch_github_inputs(repo_root: Path) -> tuple[list[dict[str, Any]], list[str]]:
+    errors: list[str] = []
+    slug = _parse_github_origin_slug(repo_root)
+    if not slug:
+        return [], ["github: unable to determine GitHub owner/repo from git origin remote"]
 
     discovered: list[dict[str, Any]] = []
-    for item in raw_items or []:
-        if not isinstance(item, dict) or "number" not in item:
-            continue
-        num = item["number"]
-        is_pr = "pull_request" in item
-        source_type = "pr_review" if is_pr else "github_issue"
-        prefix = "pr" if is_pr else "issue"
-        title = str(item.get("title") or "").strip()
-        body = str(item.get("body") or "").strip()
-        updated_at = str(item.get("updated_at") or "").strip()
-        rev_seed = f"{updated_at}\n{title}\n{body}".encode("utf-8")
-        discovered.append(
-            {
-                "source_id": f"{prefix}:{slug}#{num}",
-                "source_type": source_type,
-                "revision": hashlib.sha256(rev_seed).hexdigest()[:16],
-                "source_ref": str(item.get("html_url") or ""),
-                "title": title,
-                "body": body,
-                "updated_at": updated_at,
-            }
-        )
+
+    raw_issues, issue_errors = _github_api_get_json(
+        repo_root, f"repos/{slug}/issues?state=open&per_page=30"
+    )
+    errors.extend(issue_errors)
+    if isinstance(raw_issues, list):
+        for item in raw_issues:
+            if not isinstance(item, dict) or "number" not in item:
+                continue
+            if "pull_request" in item:
+                continue
+            num = item["number"]
+            title = str(item.get("title") or "").strip()
+            body = str(item.get("body") or "").strip()
+            updated_at = str(item.get("updated_at") or "").strip()
+            rev_seed = f"{updated_at}\n{title}\n{body}".encode("utf-8")
+            discovered.append(
+                {
+                    "source_id": f"issue:{slug}#{num}",
+                    "source_type": "github_issue",
+                    "revision": hashlib.sha256(rev_seed).hexdigest()[:16],
+                    "source_ref": str(item.get("html_url") or ""),
+                    "title": title,
+                    "body": body,
+                    "updated_at": updated_at,
+                }
+            )
+
+    raw_pulls, pull_errors = _github_api_get_json(
+        repo_root, f"repos/{slug}/pulls?state=open&per_page=30"
+    )
+    errors.extend(pull_errors)
+    if isinstance(raw_pulls, list):
+        for pr in raw_pulls:
+            if not isinstance(pr, dict) or "number" not in pr:
+                continue
+            pr_num = pr["number"]
+            pr_title = str(pr.get("title") or "").strip()
+            pr_html_url = str(pr.get("html_url") or "")
+            pr_updated_at = str(pr.get("updated_at") or "").strip()
+            raw_reviews, rev_errors = _github_api_get_json(
+                repo_root, f"repos/{slug}/pulls/{pr_num}/reviews?per_page=30"
+            )
+            errors.extend(rev_errors)
+            if not isinstance(raw_reviews, list):
+                continue
+            for review in raw_reviews:
+                if not isinstance(review, dict) or "id" not in review:
+                    continue
+                state = str(review.get("state") or "").strip().upper()
+                body = str(review.get("body") or "").strip()
+                if state == "PENDING":
+                    continue
+                if state not in {"CHANGES_REQUESTED", "COMMENTED"} and not body:
+                    continue
+                review_id = review["id"]
+                title = (
+                    f"PR #{pr_num} review ({state}): {pr_title}"
+                    if pr_title
+                    else f"PR #{pr_num} review ({state})"
+                )
+                updated_at = str(review.get("submitted_at") or pr_updated_at).strip()
+                source_ref = str(review.get("html_url") or pr_html_url)
+                rev_seed = f"{updated_at}\n{state}\n{title}\n{body}".encode("utf-8")
+                discovered.append(
+                    {
+                        "source_id": f"pr_review:{slug}#{pr_num}:{review_id}",
+                        "source_type": "pr_review",
+                        "revision": hashlib.sha256(rev_seed).hexdigest()[:16],
+                        "source_ref": source_ref,
+                        "title": title,
+                        "body": body,
+                        "updated_at": updated_at,
+                    }
+                )
+
     return discovered, errors
 
 
@@ -3529,9 +3884,11 @@ def cmd_record_writeback(
     return 0
 
 
-def _write_github_comment(repo_root: Path, delivery_record: dict[str, Any]) -> None:
-    if not shutil.which("gh"):
-        raise OSError("gh CLI not available for github writeback sink")
+def _writeback_marker(wb_id: str) -> str:
+    return f"<!-- forge-writeback-id: {wb_id} -->"
+
+
+def _write_github_comment(repo_root: Path, delivery_record: dict[str, Any]) -> dict[str, Any]:
     ref = str(delivery_record.get("source_ref") or "").strip()
     sid = str(delivery_record.get("source_id") or "").strip()
     slug = ""
@@ -3543,10 +3900,42 @@ def _write_github_comment(repo_root: Path, delivery_record: dict[str, Any]) -> N
         m_id = re.match(r"^(?:issue|pr):([^/\s#]+/[^/\s#]+)#(\d+)$", sid)
         if m_id:
             slug, num = m_id.group(1), m_id.group(2)
+        else:
+            m_rev = re.match(r"^pr_review:([^/\s#]+/[^/\s#]+)#(\d+):([^\s]+)$", sid)
+            if m_rev:
+                slug, num = m_rev.group(1), m_rev.group(2)
     if not slug or not num:
         raise ValueError(f"Cannot resolve GitHub issue/PR target from source_ref={ref!r} source_id={sid!r}")
+
+    wb_id = str(delivery_record.get("wb_id") or "").strip()
+    marker = _writeback_marker(wb_id)
+    raw_body = str(delivery_record.get("body") or "")
+    if marker in raw_body:
+        marked_body = raw_body
+    elif raw_body.strip():
+        marked_body = f"{raw_body.rstrip()}\n\n{marker}"
+    else:
+        marked_body = marker
+
+    existing_comments, _scan_errors = _github_api_get_json(
+        repo_root, f"repos/{slug}/issues/{num}/comments?per_page=100"
+    )
+    if isinstance(existing_comments, list):
+        for comment in existing_comments:
+            if not isinstance(comment, dict):
+                continue
+            if marker in str(comment.get("body") or ""):
+                res: dict[str, Any] = {"reconciled_from_remote": True}
+                if comment.get("id") is not None:
+                    res["remote_comment_id"] = comment["id"]
+                if comment.get("html_url"):
+                    res["remote_comment_url"] = str(comment["html_url"])
+                return res
+
+    if not shutil.which("gh"):
+        raise OSError("gh CLI not available for github writeback sink")
     proc = subprocess.run(
-        ["gh", "issue", "comment", num, "--repo", slug, "--body", str(delivery_record["body"])],
+        ["gh", "issue", "comment", num, "--repo", slug, "--body", marked_body],
         cwd=repo_root,
         capture_output=True,
         text=True,
@@ -3555,6 +3944,7 @@ def _write_github_comment(repo_root: Path, delivery_record: dict[str, Any]) -> N
     )
     if proc.returncode != 0:
         raise OSError((proc.stderr or proc.stdout or "gh issue comment failed").strip())
+    return {"reconciled_from_remote": False}
 
 
 def cmd_execute_writeback(
@@ -3688,11 +4078,14 @@ def cmd_execute_writeback(
             print(f"[proto] DRY-RUN execute-writeback {wb_id} -> {raw_sink or '<unconfigured>'}")
         return 0
 
+    extra_meta: dict[str, Any] = {}
     try:
         if not raw_sink:
             raise OSError("No writeback sink configured (--sink or project_policy.input_sources.writeback_sink).")
         if raw_sink == "github":
-            _write_github_comment(repo_root, delivery_record)
+            gh_meta = _write_github_comment(repo_root, delivery_record)
+            if isinstance(gh_meta, dict):
+                extra_meta.update(gh_meta)
             sink_label = "github"
         else:
             sink_path = Path(raw_sink) if Path(raw_sink).is_absolute() else (repo_root / raw_sink)
@@ -3708,14 +4101,35 @@ def cmd_execute_writeback(
                         if not isinstance(loaded, list):
                             raise ValueError(f"JSON writeback sink must contain a list: {sink_path}")
                         existing_entries = loaded
-                existing_entries.append(delivery_record)
-                sink_path.write_text(
-                    json.dumps(existing_entries, ensure_ascii=False, indent=2) + "\n",
-                    encoding="utf-8",
+                already_in_sink = any(
+                    isinstance(entry, dict) and entry.get("wb_id") == record["id"]
+                    for entry in existing_entries
                 )
+                if not already_in_sink:
+                    existing_entries.append(delivery_record)
+                    sink_path.write_text(
+                        json.dumps(existing_entries, ensure_ascii=False, indent=2) + "\n",
+                        encoding="utf-8",
+                    )
+                extra_meta["reconciled_from_sink"] = already_in_sink
             else:
-                with sink_path.open("a", encoding="utf-8") as fh:
-                    fh.write(json.dumps(delivery_record, ensure_ascii=False) + "\n")
+                already_in_sink = False
+                if sink_path.is_file():
+                    for raw_line in sink_path.read_text(encoding="utf-8").splitlines():
+                        line = raw_line.strip()
+                        if not line:
+                            continue
+                        try:
+                            entry = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(entry, dict) and entry.get("wb_id") == record["id"]:
+                            already_in_sink = True
+                            break
+                if not already_in_sink:
+                    with sink_path.open("a", encoding="utf-8") as fh:
+                        fh.write(json.dumps(delivery_record, ensure_ascii=False) + "\n")
+                extra_meta["reconciled_from_sink"] = already_in_sink
             sink_label = str(sink_path)
     except (OSError, ValueError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
         record["status"] = "failed"
@@ -3753,6 +4167,7 @@ def cmd_execute_writeback(
         "last_error": "",
         "sink": sink_label,
         "record": delivery_record,
+        **extra_meta,
     }
     if as_json:
         print(json.dumps(ok_res, ensure_ascii=False, indent=2))
@@ -3776,6 +4191,12 @@ def main(argv: list[str] | None = None) -> int:
     p_status = sub.add_parser("status", help="Show branch check, lock state, task counts, and loop status")
     p_status.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
     p_status.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_recover = sub.add_parser(
+        "recover-preclaim",
+        help="Safely restore uncommitted .agents/lock.json from HEAD when no product files are dirty",
+    )
+    p_recover.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_next = sub.add_parser("next", help="Compute lock status and next claimable task")
     p_next.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
@@ -3909,6 +4330,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "status":
         return cmd_status(repo_root, capabilities=_parse_capabilities(args.capabilities), as_json=args.as_json)
+
+    if args.cmd == "recover-preclaim":
+        return cmd_recover_preclaim(repo_root, as_json=args.as_json)
 
     if args.cmd == "next":
         res = compute_next(

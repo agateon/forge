@@ -45,7 +45,7 @@
     ├── project-state.json           # 【可选项目级最小状态索引】跨期接续、输入去重与待回写索引（受保护，不存完整 Issue/产品规格/第二套锁）
     ├── PLAYBOOK.md                  # 【项目私有手册】建议 <= 200 行（技术栈、构建/测试命令、项目红线与避坑）
     ├── scripts/                     # 【可执行状态机与门禁 — 零第三方依赖 Python 3.11+ & POSIX sh】
-    │   ├── proto.py                 # 确定性 FSM CLI（status / project-decide / discover-inputs / next / dispatch / lock / unlock / check / verify-diff / verify-history / archive / init-goal / triage-input / record-writeback / execute-writeback）
+    │   ├── proto.py                 # 确定性 FSM CLI（status / recover-preclaim / project-decide / discover-inputs / next / dispatch / lock / unlock / check / verify-diff / verify-history / archive / init-goal / triage-input / record-writeback / execute-writeback）
     │   ├── hygiene_check.py         # 全仓断链、陈旧口径、孤儿文档、.tmp/ 误提交阻断、证据体积提醒与 --strict-contracts [--phase]
     │   ├── connector_turn.py        # Adapter 3D 暂存分支 prepare / verify / seal 辅助脚本
     │   ├── init.sh                  # POSIX sh 环境自举 + proto.py check + hygiene_check + 基线测试
@@ -76,7 +76,7 @@
 ### 2.2 完整生命周期：启动 → 运行 → 退出
 
 #### 1. 启动、粒度参考与滚动规划（Rolling Wave）
-- **首次启动与新期重启**：严禁对集成分支使用 `--force` 或 `branch -D`。开启新期前先将默认分支最新提交合入集成分支，运行 `python3 .agents/scripts/proto.py archive` 将 `.agents/current/` 完整归档至 `.agents/archive/<old-goal-id>/` 并进入 `halted` 休眠态（严格保留 `fencing_token` 不归零），再通过 `python3 .agents/scripts/proto.py init-goal --from-json <spec.json>` 立项（默认插入 `T001` 独立立项整体质量审查，按需 `--unlock` 放行抢锁；可选在 Skill 层复用 Spec Kit 的澄清/规划/分析/收敛能力，但 `.agents/current/TASKS.yaml` 始终为唯一任务状态源）。
+- **首次启动与新期重启**：严禁对集成分支使用 `--force` 或 `branch -D`。发布后将默认分支（如 `origin/main`）合入集成分支（如 `dev/auto-dev`）时，须在**该合并提交本身**中将 `.agents/current/` 与 `.agents/lock.json` 完整对齐至默认分支的归档 `halted` 态（严禁制造半同步合并后再补清理提交）；同时显式保证 **`T998` → `T999` 顺序**（收敛审计 `T998` 永远先于终态验收 `T999`，`T999.depends_on` 必含 `T998`）。开启新期前先将默认分支最新提交合入集成分支，运行 `python3 .agents/scripts/proto.py archive` 将 `.agents/current/` 完整归档至 `.agents/archive/<old-goal-id>/` 并进入 `halted` 休眠态（严格保留 `fencing_token` 不归零），再通过 `python3 .agents/scripts/proto.py init-goal --from-json <spec.json>` 立项（默认插入 `T001` 独立立项整体质量审查，按需 `--unlock` 放行抢锁；可选在 Skill 层复用 Spec Kit 的澄清/规划/分析/收敛能力，但 `.agents/current/TASKS.yaml` 始终为唯一任务状态源）。
 - **禁止直换 Goal 与统一中止归档审计**：`proto.py verify-diff` 物理禁止未经完整归档直接将旧 Goal 替换为新 Goal（即使旧任务全部 `DONE`/`DEFERRED` 也不得直跳）。受权中止未完成 Goal 必须使用 `proto.py archive --force-incomplete --reason <REASON>`，由脚本在归档目录写入 `ARCHIVE_META.json` 记录中止原因、授权与未履行义务；严禁伪装成正常交付归档或改写历史归档。
 - **CI 双层分离（协议门禁 + 业务构建测试）**：CI 须具备集成分支触发、`paths-ignore`（覆盖 `.agents/lock.json` 与 `.agents/archive/**`，**不要**忽略 `.agents/current/**` 以保证 `TASKS.yaml` 变更触发门禁）、`concurrency: cancel-in-progress` 与 `workflow_dispatch`，并显式拆分 **`protocol-gate`**（可内联运行 `proto.py check` / `verify-diff` / `hygiene_check.py`，或直接通过 `workflow_call` 复用协议仓的 `.github/workflows/protocol-gate.yml`）与 **`project-tests`**（真实项目构建、单测与集成测试）。**自动合流（`auto-pr.yml`）必须要求真实项目构建测试通过，严禁仅凭协议门禁绿灯合并业务代码。**
 - **Goal 与 Task 粒度建议（经验参考，非硬阻断）**：
@@ -100,6 +100,7 @@
      - `EXECUTE_SLICE`（对应底层 `CLAIM`）：在运行 `init.sh` 或读业务代码前，立即执行 `python3 .agents/scripts/proto.py lock --owner <SLOT_ID>`（自动写入 `fencing_token+1`、已校验的目标 `task_id`、`base_sha` 与租约，且在过期接管时自动给原超时任务 `fail_count+1` 并在达阈值时置 `BLOCKED`；若接管后已无剩余可执行任务，脚本返回退出码 `2` 并释放过期锁，提交推送该 `BLOCKED` 状态后退出），提交并执行非强推 `git push`。
    - **Native Git 持锁判据是非强推 `git push` 返回 `0`；Connector 以 Adapter 3D 的精确提交 CAS 与远端回读为准**。返回非 `0` 时严禁 `pull`/`rebase`/`merge`/`--force` 或重提抢锁：冲突立刻 `SKIP`；断网不明先 `git fetch` 复核远端 `lock.json` 是否已落盘本轮 `owner + new_token`，未落盘一律 `SKIP`。
 3. **Fencing 终推防僵尸**：Native Git 终推解锁前必须先 `git fetch`，核对远端 `.agents/lock.json` 的 `owner` 与 `fencing_token` 仍为本轮持有值，并确认授权未被撤回；若已被接管则放弃推送且严禁改写 `lock.json`。正常解锁运行 `python3 .agents/scripts/proto.py unlock`。Connector 必须按 Adapter 3D 的候选校验、未过期租约回读和非强制 CAS 执行。
+4. **预认领异常感知、有界恢复与分段远端持久化**：主控协调器在 Harness 原生 SubAgent 静默卡住或未完成抢锁退出时，须结合 Harness 子代理状态与 `proto.py status` / `dispatch` 的 `pre_claim_anomaly` 排查；若仅 `.agents/lock.json` 脏（`safe_auto_recoverable=true`），可运行 `python3 .agents/scripts/proto.py recover-preclaim` 仅恢复锁文件（存在未提交产品改动时必须拒绝，绝不丢弃业务代码），并最多执行 **1 次有界重试**，仍失败则升级人工（不另建调度守护进程）。长程运行期间须**按切片/里程碑分段推送**已提交进度至远端，避免积压本地提交。
 
 #### 3. 运行期执行、风险适配验证与横向审计（`T*98` / `T998`）
 1. **持锁后自举与最小认知恢复**：仅持锁成功后运行 `.agents/scripts/init.sh`（自动执行 `proto.py check`、`hygiene_check.py` 与项目基线测试），按 §2.3 恢复最小认知包并按影响边界决定是否扩大阅读范围。
