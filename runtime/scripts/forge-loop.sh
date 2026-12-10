@@ -1,7 +1,7 @@
 #!/bin/sh
 # Continuous fresh-session autonomous loop driver (POSIX sh).
-# Drives one task slice or project-level continuation turn per fresh harness invocation
-# until Goal completes, continuous mode waits for work, or authorization stops.
+# Executes deterministic AUTO actions directly without waking a Harness LLM,
+# and verifies post-worker Git/protocol state advancement after AGENT runs.
 set -eu
 
 REPO_ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
@@ -65,6 +65,17 @@ run_project_decide() {
   "$@"
 }
 
+run_auto_exec() {
+  set -- "$PYTHON_BIN" .agents/scripts/proto.py run-auto --apply --owner "$OWNER" --json
+  if [ -n "$INPUTS_FILE" ]; then
+    set -- "$@" --inputs-file "$INPUTS_FILE"
+  fi
+  if [ "$FETCH_GITHUB" = "1" ] || [ "$FETCH_GITHUB" = "true" ]; then
+    set -- "$@" --fetch-github
+  fi
+  "$@"
+}
+
 PID_FILE="$REPO_ROOT/.tmp/forge-loop.pid"
 mkdir -p "$REPO_ROOT/.tmp"
 echo "$$" > "$PID_FILE"
@@ -111,10 +122,12 @@ pa = str(d.get("project_action") or "")
 dec = str(nxt.get("decision") or pa)
 tid = str(nxt.get("task_id") or "")
 mode = str(nxt.get("mode") or "")
+emode = str(d.get("execution_mode") or "")
 print(pa)
 print(dec)
 print(tid)
 print(mode)
+print(emode)
 ' "$PROJECT_JSON" 2>/dev/null)"; then
     echo "[forge:loop] ERROR: proto.py project-decide returned invalid JSON." >&2
     exit 1
@@ -124,6 +137,7 @@ print(mode)
   DECISION="$(printf '%s\n' "$PARSED_LINES" | sed -n '2p')"
   TASK_ID="$(printf '%s\n' "$PARSED_LINES" | sed -n '3p')"
   MODE="$(printf '%s\n' "$PARSED_LINES" | sed -n '4p')"
+  EXECUTION_MODE="$(printf '%s\n' "$PARSED_LINES" | sed -n '5p')"
 
   if [ -n "$EXPECTED_EPOCH" ]; then
     CUR_EPOCH="$($PYTHON_BIN -c 'import json; from pathlib import Path; p=Path(".agents/lock.json"); print(int(json.loads(p.read_text()).get("fencing_token", 0) or 0) if p.is_file() else 0)')"
@@ -137,7 +151,46 @@ print(mode)
     exit 3
   fi
 
-  echo "[forge:loop] round=$ROUND decision=$DECISION mode=$MODE task=$TASK_ID project_action=$PROJECT_ACTION"
+  echo "[forge:loop] round=$ROUND decision=$DECISION mode=$MODE task=$TASK_ID project_action=$PROJECT_ACTION execution_mode=${EXECUTION_MODE:-AGENT}"
+
+  if [ "$EXECUTION_MODE" = "AUTO" ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "[forge:loop] DRY_RUN auto ($PROJECT_ACTION): $PYTHON_BIN .agents/scripts/proto.py run-auto --apply --owner '$OWNER' --json"
+      exit 0
+    fi
+    AUTO_RC=0
+    AUTO_JSON="$(run_auto_exec)" || AUTO_RC=$?
+    AUTO_ADV="$($PYTHON_BIN -c 'import json,sys
+try:
+    d = json.loads(sys.argv[1])
+    print("true" if d.get("state_advanced") else "false")
+except Exception:
+    print("false")
+' "$AUTO_JSON" 2>/dev/null || echo "false")"
+    if [ "$AUTO_RC" -ne 0 ] || [ "$AUTO_ADV" != "true" ]; then
+      LAST_HARNESS_RC="${AUTO_RC:-1}"
+      if [ "$LAST_HARNESS_RC" -eq 0 ]; then
+        LAST_HARNESS_RC=4
+      fi
+      CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
+      echo "[forge:loop] WARN: Deterministic AUTO ($PROJECT_ACTION) did not advance state (exit=$AUTO_RC advanced=$AUTO_ADV, $CONSECUTIVE_FAILURES/$MAX_FAILURES consecutive failures)." >&2
+      if [ "$MAX_ROUNDS" -eq 1 ]; then
+        exit "$LAST_HARNESS_RC"
+      fi
+      if [ "$CONSECUTIVE_FAILURES" -ge "$MAX_FAILURES" ]; then
+        echo "[forge:loop] ERROR: Reached max consecutive AUTO failures ($MAX_FAILURES). Stopping." >&2
+        exit 1
+      fi
+    else
+      LAST_HARNESS_RC=0
+      CONSECUTIVE_FAILURES=0
+      echo "[forge:loop] AUTO action ($PROJECT_ACTION) completed and advanced state without invoking LLM."
+    fi
+    if [ "$SLEEP_SECS" -gt 0 ] && [ "$ROUND" -lt "$MAX_ROUNDS" ]; then
+      sleep "$SLEEP_SECS"
+    fi
+    continue
+  fi
 
   case "$PROJECT_ACTION" in
     WRONG_BRANCH)
@@ -181,6 +234,8 @@ print(mode)
         echo "[forge:loop] DRY_RUN prompt: $PROMPT"
         exit 0
       fi
+
+      BEFORE_SNAP="$($PYTHON_BIN .agents/scripts/proto.py snapshot-state --json)"
 
       HARNESS_RC=0
       if [ -n "${FORGE_HARNESS_CMD:-}" ]; then
@@ -226,8 +281,24 @@ print(mode)
           exit 1
         fi
       else
-        LAST_HARNESS_RC=0
-        CONSECUTIVE_FAILURES=0
+        PROG_RC=0
+        $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --json >/dev/null 2>&1 || PROG_RC=$?
+        if [ "$PROG_RC" -ne 0 ]; then
+          LAST_HARNESS_RC=4
+          CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
+          echo "[forge:loop] WARN: NO_PROGRESS_EXIT_ZERO — Harness exited 0 without advancing Git or protocol state ($CONSECUTIVE_FAILURES/$MAX_FAILURES consecutive failures)." >&2
+          if [ "$MAX_ROUNDS" -eq 1 ]; then
+            echo "[forge:loop] ERROR: Single-slice delegated harness exited 0 with zero state advancement (NO_PROGRESS_EXIT_ZERO)." >&2
+            exit 4
+          fi
+          if [ "$CONSECUTIVE_FAILURES" -ge "$MAX_FAILURES" ]; then
+            echo "[forge:loop] ERROR: Reached max consecutive no-progress/harness failures ($MAX_FAILURES). Stopping." >&2
+            exit 1
+          fi
+        else
+          LAST_HARNESS_RC=0
+          CONSECUTIVE_FAILURES=0
+        fi
       fi
       ;;
     *)

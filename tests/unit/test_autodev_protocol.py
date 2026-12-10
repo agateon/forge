@@ -612,6 +612,7 @@ tasks:
     scripts_dir.mkdir(parents=True, exist_ok=True)
     for name in ("init.sh", "proto.py", "hygiene_check.py"):
         shutil.copy2(REPO_ROOT / "runtime/scripts" / name, scripts_dir / name)
+    shutil.copytree(REPO_ROOT / "runtime/scripts/forge_lib", scripts_dir / "forge_lib")
     shutil.copy2(REPO_ROOT / "templates/.agents/config.json", repo_dir / ".agents/config.json")
 
     (repo_dir / "src").mkdir(exist_ok=True)
@@ -2919,6 +2920,7 @@ def test_t202_forge_loop_inputs_file_dormant_wake_stop_and_driver_doc_unificatio
     scripts_dir = tmp_path / ".agents/scripts"
     scripts_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO_ROOT / "runtime/scripts/proto.py", scripts_dir / "proto.py")
+    shutil.copytree(REPO_ROOT / "runtime/scripts/forge_lib", scripts_dir / "forge_lib")
     shutil.copy2(REPO_ROOT / "runtime/scripts/forge-loop.sh", scripts_dir / "forge-loop.sh")
 
     cfg_path = tmp_path / ".agents/config.json"

@@ -36,6 +36,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+sys.dont_write_bytecode = True
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+from forge_lib import auto_exec, config_policy  # noqa: E402
+
 VALID_LOCK_STATUSES = {"unlocked", "locked", "releasing", "completed", "halted"}
 VALID_TASK_STATUSES = {"TODO", "IN_PROGRESS", "IN_REVIEW", "DONE", "BLOCKED", "DEFERRED"}
 CLAIMABLE_TASK_STATUSES = {"TODO", "IN_PROGRESS", "IN_REVIEW"}
@@ -59,59 +65,15 @@ REQUIRED_PROGRESS_KEYS = {
     "summary",
 }
 
-DEFAULT_CONFIG: dict[str, Any] = {
-    "protocol": {
-        "lease_minutes": 45,
-        "max_fail_count": 3,
-        "max_review_rounds": 2,
-        "max_decisions_lines": 80,
-        "doc_only_globs": ["*.md", "docs/**/*.md"],
-        "protected_docs": [
-            ".agents/current/GOAL.md",
-            ".agents/current/ACCEPTANCE.json",
-            ".agents/config.json",
-            ".agents/project-state.json",
-        ],
-        "state_files_prefix": ".agents/current/",
-    },
-    "project_policy": {
-        "mode": "single_goal",
-        "authorization_revoked": False,
-        "explicit_stop": False,
-        "authorization_ref": "",
-        "allowed_sources": ["design_doc", "github_issue", "pr_review"],
-        "input_sources": {
-            "design_globs": [],
-            "external_feed": "",
-            "writeback_sink": "",
-        },
-    },
-}
-
-VALID_PROJECT_MODES = {"single_goal", "bounded_continuous"}
-VALID_SOURCE_DISPOSITIONS = {
-    "accepted_current",
-    "queued_next",
-    "rejected_duplicate",
-    "rejected_invalid",
-    "out_of_scope",
-    "resolved",
-}
-VALID_WRITEBACK_STATES = {"pending", "completed", "failed"}
-VALID_DELIVERY_STATES = {"merged", "released", "deployed"}
+DEFAULT_CONFIG: dict[str, Any] = config_policy.DEFAULT_CONFIG
+VALID_PROJECT_MODES = config_policy.VALID_PROJECT_MODES
+VALID_SOURCE_DISPOSITIONS = config_policy.VALID_SOURCE_DISPOSITIONS
+VALID_WRITEBACK_STATES = config_policy.VALID_WRITEBACK_STATES
+VALID_DELIVERY_STATES = config_policy.VALID_DELIVERY_STATES
 
 
 def load_config(repo_root: Path) -> dict[str, Any]:
-    cfg_path = repo_root / ".agents/config.json"
-    merged = json.loads(json.dumps(DEFAULT_CONFIG))
-    if cfg_path.is_file():
-        user_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-        for k, v in user_cfg.items():
-            if isinstance(v, dict) and isinstance(merged.get(k), dict):
-                merged[k].update(v)
-            else:
-                merged[k] = v
-    return merged
+    return config_policy.load_config(repo_root)
 
 
 def _strip_inline_comment(raw: str) -> str:
@@ -3119,8 +3081,15 @@ def build_dispatch_plan(
                     f"--max-rounds 1 --sleep 0"
                 )
 
+    exec_mode, auto_actions = auto_exec.classify_execution_mode(
+        proj,
+        pre_claim_anomaly=anomaly,
+        lock_status=str(lock.get("status", "unlocked")),
+    )
     return {
         "action": action,
+        "execution_mode": exec_mode,
+        "auto_actions": auto_actions,
         "project_action": project_action,
         "decision": decision,
         "mode": mode,
@@ -3185,74 +3154,15 @@ def cmd_dispatch(
 
 def load_project_state(repo_root: Path) -> dict[str, Any]:
     """Load minimal `.agents/project-state.json` index (never duplicates full Issues/Tasks/locks)."""
-    ps_path = repo_root / ".agents/project-state.json"
-    default: dict[str, Any] = {
-        "schema_version": 1,
-        "authorization_ref": "",
-        "last_completed_goal": "",
-        "last_archived_goal": "",
-        "sources": {},
-        "pending_writebacks": [],
-    }
-    if not ps_path.is_file():
-        return default
-    raw = json.loads(ps_path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        return default
-    merged = dict(default)
-    merged.update(raw)
-    if not isinstance(merged.get("sources"), dict):
-        merged["sources"] = {}
-    if not isinstance(merged.get("pending_writebacks"), list):
-        merged["pending_writebacks"] = []
-    return merged
+    return config_policy.load_project_state(repo_root)
 
 
 def save_project_state(repo_root: Path, state: dict[str, Any]) -> Path:
-    ps_path = repo_root / ".agents/project-state.json"
-    ps_path.parent.mkdir(parents=True, exist_ok=True)
-    ps_path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return ps_path
+    return config_policy.save_project_state(repo_root, state)
 
 
 def _load_project_policy(repo_root: Path) -> dict[str, Any]:
-    cfg = load_config(repo_root)
-    raw = cfg.get("project_policy") or {}
-    base = json.loads(json.dumps(DEFAULT_CONFIG["project_policy"]))
-    if isinstance(raw, dict):
-        for k, v in raw.items():
-            if k == "input_sources" and isinstance(v, dict) and isinstance(base.get("input_sources"), dict):
-                base["input_sources"].update(v)
-            else:
-                base[k] = v
-    mode = str(base.get("mode", "single_goal")).strip()
-    if mode not in VALID_PROJECT_MODES:
-        mode = "single_goal"
-    base["mode"] = mode
-    base["authorization_revoked"] = bool(base.get("authorization_revoked", False))
-    base["explicit_stop"] = bool(base.get("explicit_stop", False))
-    base["authorization_ref"] = str(base.get("authorization_ref", "")).strip()
-    allowed = base.get("allowed_sources")
-    base["allowed_sources"] = [str(x).strip() for x in allowed if str(x).strip()] if isinstance(allowed, list) else []
-    raw_sources = base.get("input_sources")
-    merged_sources: dict[str, Any] = {
-        "design_globs": [],
-        "external_feed": "",
-        "writeback_sink": "",
-    }
-    if isinstance(raw_sources, dict):
-        merged_sources.update(raw_sources)
-    raw_globs = merged_sources.get("design_globs")
-    merged_sources["design_globs"] = (
-        [str(x).strip() for x in raw_globs if str(x).strip()]
-        if isinstance(raw_globs, list)
-        else []
-    )
-    merged_sources["external_feed"] = str(merged_sources.get("external_feed") or "").strip()
-    merged_sources["writeback_sink"] = str(merged_sources.get("writeback_sink") or "").strip()
-    base["input_sources"] = merged_sources
-    return base
-
+    return config_policy.load_project_policy(repo_root)
 
 _GITHUB_USER_AGENT = (
     "Mozilla/5.0 (compatible; Google-Agent; "
@@ -3568,6 +3478,43 @@ def discover_inputs(
 
 
 def compute_project_decision(
+    repo_root: Path,
+    *,
+    capabilities: set[str] | None = None,
+    pending_inputs_count: int = 0,
+    inputs_file: str | Path | None = None,
+    fetch_github: bool = False,
+    allow_any_branch: bool = False,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    res = _compute_project_decision_core(
+        repo_root,
+        capabilities=capabilities,
+        pending_inputs_count=pending_inputs_count,
+        inputs_file=inputs_file,
+        fetch_github=fetch_github,
+        allow_any_branch=allow_any_branch,
+        now=now,
+    )
+    lock_path = repo_root / ".agents/lock.json"
+    lock_status = ""
+    if lock_path.is_file():
+        try:
+            lock_status = str(json.loads(lock_path.read_text(encoding="utf-8")).get("status", ""))
+        except (OSError, ValueError):
+            lock_status = ""
+    anomaly = detect_pre_claim_anomaly(repo_root) if res.get("project_action") not in {"WRONG_BRANCH", "STOP_REVOKED"} else None
+    exec_mode, auto_actions = auto_exec.classify_execution_mode(
+        res,
+        pre_claim_anomaly=anomaly,
+        lock_status=lock_status,
+    )
+    res["execution_mode"] = exec_mode
+    res["auto_actions"] = auto_actions
+    return res
+
+
+def _compute_project_decision_core(
     repo_root: Path,
     *,
     capabilities: set[str] | None = None,
@@ -4179,6 +4126,93 @@ def cmd_execute_writeback(
     return 0
 
 
+def snapshot_state(repo_root: Path) -> dict[str, Any]:
+    """Capture deterministic snapshot of Git + protocol state for progress verification."""
+    return auto_exec.snapshot_state(
+        repo_root,
+        parse_tasks_fn=parse_tasks_yaml,
+        progress_entries_fn=_progress_entries,
+        load_project_state_fn=load_project_state,
+    )
+
+
+def verify_progress(repo_root: Path, *, before_json: str) -> dict[str, Any]:
+    """Verify whether repository/protocol state advanced relative to a prior snapshot or SHA."""
+    before = auto_exec.parse_before_snapshot(before_json)
+    after = snapshot_state(repo_root)
+    return auto_exec.compare_snapshots(before, after)
+
+
+def cmd_snapshot_state(repo_root: Path, *, as_json: bool = False) -> int:
+    snap = snapshot_state(repo_root)
+    if as_json:
+        print(json.dumps(snap, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] snapshot head={snap['head_sha'][:12] or '-'} epoch={snap['fencing_token']} "
+            f"lock={snap['lock_status']} progress={snap['progress_count']} writebacks={snap['writeback_count']}"
+        )
+    return 0
+
+
+def cmd_verify_progress(repo_root: Path, *, before_json: str, as_json: bool = False) -> int:
+    try:
+        res = verify_progress(repo_root, before_json=before_json)
+    except ValueError as exc:
+        if as_json:
+            print(json.dumps({"state_advanced": False, "reason": "INVALID_BEFORE_SNAPSHOT", "error": str(exc)}, ensure_ascii=False, indent=2))
+        else:
+            print(f"[proto] FAIL: {exc}")
+        return 1
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        if res["state_advanced"]:
+            print(f"[proto] OK: STATE_ADVANCED ({', '.join(res['changes'])})")
+        else:
+            print("[proto] FAIL: NO_PROGRESS_EXIT_ZERO (no observable Git or protocol state advancement)")
+    return 0 if res["state_advanced"] else 1
+
+
+def cmd_run_auto(
+    repo_root: Path,
+    *,
+    owner: str = "forge-auto",
+    inputs_file: str | Path | None = None,
+    fetch_github: bool = False,
+    allow_any_branch: bool = False,
+    dry_run: bool = False,
+    apply: bool = False,
+    as_json: bool = False,
+) -> int:
+    effective_apply = bool(apply) and not bool(dry_run)
+    rc, payload = auto_exec.run_auto_action(
+        repo_root,
+        owner=owner,
+        inputs_file=inputs_file,
+        fetch_github=fetch_github,
+        allow_any_branch=allow_any_branch,
+        apply=effective_apply,
+        compute_project_decision_fn=compute_project_decision,
+        detect_pre_claim_anomaly_fn=detect_pre_claim_anomaly,
+        check_invariants_fn=check_invariants,
+        cmd_recover_preclaim_fn=cmd_recover_preclaim,
+        cmd_execute_writeback_fn=cmd_execute_writeback,
+        cmd_archive_fn=cmd_archive,
+        parse_tasks_fn=parse_tasks_yaml,
+        progress_entries_fn=_progress_entries,
+        load_project_state_fn=load_project_state,
+    )
+    if as_json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] run-auto mode={payload['execution_mode']} action={payload['action']} "
+            f"executed={payload['executed']} state_advanced={payload['state_advanced']} {payload['reason']}"
+        )
+    return rc
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
     parser.add_argument(
@@ -4324,6 +4358,22 @@ def main(argv: list[str] | None = None) -> int:
     p_ewb.add_argument("--delivery-state", default="")
     p_ewb.add_argument("--dry-run", action="store_true")
     p_ewb.add_argument("--json", action="store_true", dest="as_json")
+
+    p_auto = sub.add_parser("run-auto", help="Execute deterministic AUTO actions without invoking an LLM")
+    p_auto.add_argument("--owner", default="forge-auto", help="Logical actor name for auto execution")
+    p_auto.add_argument("--inputs-file", default=None, help="Optional JSON feed file of external Issue/PR Review inputs")
+    p_auto.add_argument("--fetch-github", action="store_true", help="Also query live GitHub Issues/PRs for origin repo")
+    p_auto.add_argument("--allow-any-branch", action="store_true", help="Bypass integration_branch guard")
+    p_auto.add_argument("--dry-run", action="store_true", help="Report deterministic action without mutating state")
+    p_auto.add_argument("--apply", action="store_true", help="Apply deterministic AUTO action")
+    p_auto.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_snap = sub.add_parser("snapshot-state", help="Emit deterministic snapshot of Git + protocol state")
+    p_snap.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_vprog = sub.add_parser("verify-progress", help="Verify Git/protocol state advanced since --before-json snapshot")
+    p_vprog.add_argument("--before-json", required=True, help="Prior snapshot JSON string, file path, or Git SHA")
+    p_vprog.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
@@ -4521,6 +4571,24 @@ def main(argv: list[str] | None = None) -> int:
             dry_run=args.dry_run,
             as_json=args.as_json,
         )
+
+    if args.cmd == "run-auto":
+        return cmd_run_auto(
+            repo_root,
+            owner=args.owner,
+            inputs_file=args.inputs_file,
+            fetch_github=args.fetch_github,
+            allow_any_branch=args.allow_any_branch,
+            dry_run=args.dry_run,
+            apply=args.apply,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "snapshot-state":
+        return cmd_snapshot_state(repo_root, as_json=args.as_json)
+
+    if args.cmd == "verify-progress":
+        return cmd_verify_progress(repo_root, before_json=args.before_json, as_json=args.as_json)
 
     return 1
 
