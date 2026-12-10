@@ -316,12 +316,17 @@ def _is_doc_only_path(
     return any(_matches_glob(path_posix, g) for g in globs)
 
 
+_BASELINE_SCOPABLE_PATHS = {".agents/current/GOAL.md", ".agents/current/ACCEPTANCE.json"}
+
+
 def _path_in_scope(
     path_posix: str,
     scope_entries: list[str],
     state_prefix: str,
     protected_docs: list[str],
 ) -> bool:
+    if path_posix in _BASELINE_SCOPABLE_PATHS and path_posix in scope_entries:
+        return True
     if _is_protected_doc(path_posix, protected_docs):
         return False
     if path_posix == ".agents/lock.json" or path_posix.startswith(state_prefix):
@@ -1444,13 +1449,22 @@ def verify_diff(
             tid for tid, t in old_tasks.items()
             if t.get("status") not in {"DONE", "DEFERRED"} or (tid == "T999" and t.get("status") != "DONE")
         )
-        if unfinished_old:
-            errors.append(
-                f"Goal transition violation: cannot change goal_id {old_goal_id!r} -> {new_goal_id!r} "
-                f"while previous Goal still has unfinished tasks: {unfinished_old}"
-            )
-        if baseline_proposals:
-            errors.append("baseline: cannot roll over a Goal with pending baseline review")
+        new_archive_dirs_pre = {
+            f.split("/", 3)[2]
+            for f in changed_files
+            if f.startswith(".agents/archive/") and len(f.split("/", 3)) >= 4
+        }
+        abort_meta: dict[str, Any] | None = None
+        if len(new_archive_dirs_pre) == 1:
+            meta_path = f".agents/archive/{next(iter(new_archive_dirs_pre))}/ARCHIVE_META.json"
+            meta_raw = read_file(meta_path, target_ref)
+            if meta_raw:
+                try:
+                    parsed_meta = json.loads(meta_raw)
+                    if isinstance(parsed_meta, dict):
+                        abort_meta = parsed_meta
+                except json.JSONDecodeError:
+                    errors.append(f"archive: invalid JSON in {meta_path}")
 
         old_lock_raw = read_file(".agents/lock.json", resolved_ref)
         new_lock_raw = read_file(".agents/lock.json", target_ref)
@@ -1463,9 +1477,28 @@ def verify_diff(
         old_baseline_text = read_file(current + "ACCEPTANCE.json", resolved_ref)
         old_release_text = read_file(current + "RELEASE.json", resolved_ref)
         has_release_gate = ("T999" in old_tasks) or bool(old_baseline_text)
-        if has_release_gate and not (
+        release_unfulfilled = has_release_gate and not (
             old_lock_obj.get("status") == "completed" and bool(old_release_text)
-        ):
+        )
+
+        is_valid_aborted_archive = (
+            abort_meta is not None
+            and abort_meta.get("disposition") == "aborted_incomplete"
+            and bool(str(abort_meta.get("reason", "")).strip())
+            and sorted(str(x) for x in (abort_meta.get("unfulfilled_tasks") or [])) == unfinished_old
+            and bool(abort_meta.get("unfulfilled_release", False)) == release_unfulfilled
+        )
+
+        if unfinished_old and not is_valid_aborted_archive:
+            errors.append(
+                f"Goal transition violation: cannot change goal_id {old_goal_id!r} -> {new_goal_id!r} "
+                f"while previous Goal still has unfinished tasks: {unfinished_old} "
+                "(authorized incomplete archival requires ARCHIVE_META.json with disposition='aborted_incomplete', reason, and unfulfilled_tasks)"
+            )
+        if baseline_proposals and not is_valid_aborted_archive:
+            errors.append("baseline: cannot roll over a Goal with pending baseline review")
+
+        if release_unfulfilled and not is_valid_aborted_archive:
             errors.append(
                 "archive: release-gated Goal must reach lock status 'completed' with RELEASE.json before archival"
             )
@@ -1519,21 +1552,15 @@ def verify_diff(
     if target_ref is None:
         errors.extend(_release_task_errors(repo_root, new_parsed))
 
-    # Cross-Goal rollover guard: allow Goal replacement ONLY when previous Goal is 100% DONE/DEFERRED.
+    # Cross-Goal rollover guard: direct Goal A -> Goal B replacement is strictly forbidden.
+    # Previous Goal must be archived via `proto.py archive` (dormant halted state) before initializing a new Goal.
     is_cross_goal = bool(old_goal_id and new_goal_id and old_goal_id != new_goal_id)
     skip_same_goal_rules = False
     if is_cross_goal:
-        unfinished_old = sorted(
-            tid for tid, t in old_tasks.items()
-            if t.get("status") not in {"DONE", "DEFERRED"} or (tid == "T999" and t.get("status") != "DONE")
+        errors.append(
+            f"Goal transition violation: direct Goal replacement ({old_goal_id!r} -> {new_goal_id!r}) is forbidden; "
+            f"archive {old_goal_id!r} via `proto.py archive` before initializing {new_goal_id!r}"
         )
-        if not unfinished_old:
-            skip_same_goal_rules = True
-        else:
-            errors.append(
-                f"Goal transition violation: cannot change goal_id {old_goal_id!r} -> {new_goal_id!r} "
-                f"while previous Goal still has unfinished tasks: {unfinished_old}"
-            )
 
     if not is_cross_goal:
         old_baseline = read_file(current + "ACCEPTANCE.json", resolved_ref)
@@ -1907,30 +1934,30 @@ def cmd_archive(
         )
         return 0
 
-    if force_incomplete:
-        progress_path = current_dir / "PROGRESS.jsonl"
-        audit_entry = {
-            "ts": _format_iso_utc(now_utc),
-            "node": "archive-cli",
-            "epoch": token,
-            "task_id": "ARCHIVE",
-            "action": "plan_update",
-            "commit": _current_head_sha(repo_root) or "HEAD",
-            "verify_exit": 0,
-            "summary": f"archive(force-incomplete): {reason.strip()}",
-        }
-        with progress_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(audit_entry, ensure_ascii=False) + "\n")
-        handoff_path = current_dir / "HANDOFF.md"
-        prev_handoff = handoff_path.read_text(encoding="utf-8") if handoff_path.is_file() else "# Handoff\n"
-        handoff_path.write_text(
-            f"# Handoff (Archived Incomplete)\n\n- Force-archived reason: {reason.strip()}\n\n{prev_handoff}",
-            encoding="utf-8",
-        )
-
     orig_lock_bytes = lock_path.read_bytes()
     archive_dir.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(current_dir), str(archive_dir))
+    if force_incomplete:
+        unfinished_sorted = sorted(
+            str(t.get("id", ""))
+            for t in tasks
+            if t.get("status") not in {"DONE", "DEFERRED"} or (t.get("id") == "T999" and t.get("status") != "DONE")
+        )
+        abort_meta = {
+            "schema_version": 1,
+            "goal_id": goal_id,
+            "disposition": "aborted_incomplete",
+            "reason": reason.strip(),
+            "unfulfilled_tasks": unfinished_sorted,
+            "unfulfilled_release": bool(needs_completed_lock or bool(release_errors)),
+            "release_errors": release_errors,
+            "archived_at": _format_iso_utc(now_utc),
+            "fencing_token": token,
+        }
+        (archive_dir / "ARCHIVE_META.json").write_text(
+            json.dumps(abort_meta, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
     try:
         current_dir.mkdir(parents=True, exist_ok=True)
         (current_dir / "GOAL.md").write_text("# Goal (Halted — Awaiting Next Goal)\n", encoding="utf-8")
@@ -2558,6 +2585,31 @@ def build_dispatch_plan(
                 f"Do NOT claim a second task. Return <= 6 lines: worker_owner, task_id, mode, commit, verify_exit, next_handoff."
             )
             child_process_cmd = ""
+        elif decision in {"READY_TO_RELEASE", "RECOVER_RELEASE"}:
+            release_steps = (
+                f"verify `python3 .agents/scripts/proto.py check --require-release` passes, "
+                f"transition `.agents/lock.json` to `status: 'releasing'` (owner `{worker_owner}`, fencing_token `{next_epoch}`) and push CAS, "
+                f"open/verify the release PR to `default_branch`, and transition `.agents/lock.json` to `status: 'completed'` once merged."
+                if decision == "READY_TO_RELEASE"
+                else f"inspect existing release PR and `default_branch` against `{exp_branch}` candidate; "
+                f"if already merged and verified, transition `.agents/lock.json` to `status: 'completed'`; "
+                f"otherwise complete or recover the release PR and `proto.py check --require-release` without calling CLAIM-only `proto.py lock`."
+            )
+            worker_prompt = (
+                f"Execute ONE Forge release/recovery turn on integration branch `{exp_branch}` using fresh worker owner `{worker_owner}`.{nl}"
+                f"- Decision: {decision} | Mode: {mode or decision} | Target: release | Expected epoch: {cur_epoch}"
+                f"{extra_context}{nl}"
+                f"Steps: first sync `{exp_branch}` via `git fetch` and `git pull --ff-only`, verify `fencing_token == {cur_epoch}` "
+                f"(if changed, stop immediately as stale dispatch), then follow `.agents/PROTOCOL.md` & `.agents/RELEASE-ACCEPTANCE.md` "
+                f"(do NOT run CLAIM-only `proto.py lock`): {release_steps} "
+                f"Return <= 6 lines: worker_owner, decision, commit, verify_exit, release_status."
+            )
+            adapter_flag = f" --adapter {resolved_adapter}" if resolved_adapter else ""
+            child_process_cmd = (
+                f"sh .agents/scripts/forge-loop.sh --harness {_slug_token(harness)}{adapter_flag} "
+                f"--owner {worker_owner}{caps_flag} --expected-epoch {cur_epoch} "
+                f"--max-rounds 1 --sleep 0"
+            )
         else:
             worker_prompt = (
                 f"Execute ONE Forge slice on integration branch `{exp_branch}` using fresh worker owner `{worker_owner}`.{nl}"

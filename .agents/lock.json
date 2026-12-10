@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "forge-lead-impl",
-  "task_id": "T101",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 4,
-  "acquired_at": "2026-12-10T03:23:21Z",
-  "heartbeat_at": "2026-12-10T03:23:21Z",
-  "expire_at": "2026-12-10T04:08:21Z",
-  "base_sha": "6df4cd8945a45345fc6948cc8b8efff5cde0f5cd"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }

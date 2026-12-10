@@ -118,7 +118,11 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
       if [ -n "$RESOLVED_ADAPTER" ] && [ -f "$REPO_ROOT/.agents/adapters/$RESOLVED_ADAPTER.md" ]; then
         ADAPTER_CLAUSE=" and .agents/adapters/$RESOLVED_ADAPTER.md"
       fi
-      PROMPT="Follow .agents/skills/autodev-protocol/SKILL.md${ADAPTER_CLAUSE} for ONE slice ($DECISION $MODE $TASK_ID) using owner '$OWNER'. Run proto.py lock $LOCK_ARGS, execute, pass verify_cmd + proto.py check + proto.py verify-diff, and run proto.py unlock + git push."
+            if [ "$DECISION" = "READY_TO_RELEASE" ] || [ "$DECISION" = "RECOVER_RELEASE" ]; then
+        PROMPT="Follow .agents/PROTOCOL.md, .agents/RELEASE-ACCEPTANCE.md${ADAPTER_CLAUSE} for ONE release/recovery turn ($DECISION) using owner '$OWNER'. Do NOT run CLAIM-only proto.py lock; run proto.py check --require-release, verify/complete the release PR to default_branch, and transition .agents/lock.json via releasing -> completed."
+      else
+        PROMPT="Follow .agents/skills/autodev-protocol/SKILL.md${ADAPTER_CLAUSE} for ONE slice ($DECISION $MODE $TASK_ID) using owner '$OWNER'. Run proto.py lock $LOCK_ARGS, execute, pass verify_cmd + proto.py check + proto.py verify-diff, and run proto.py unlock + git push."
+      fi
       if [ "$DRY_RUN" -eq 1 ]; then
         echo "[forge:loop] DRY_RUN prompt: $PROMPT"
         exit 0

@@ -681,7 +681,7 @@ tasks:
     subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "g1 done"], cwd=tmp_path, check=True)
 
-    # 1. Legitimate cross-Goal release (G1 all DONE -> G2 new tasks with 0 counters) MUST pass.
+    # 1. Direct cross-Goal replacement (G1 all DONE -> G2 without archival) MUST be BLOCKED (v0.3.0 F1-C5/F3-C5).
     g2_yaml = """goal_id: G2
 tasks:
   - id: T101
@@ -693,7 +693,8 @@ tasks:
     (tmp_path / ".agents/current/TASKS.yaml").write_text(g2_yaml, encoding="utf-8")
     (tmp_path / "src").mkdir(exist_ok=True)
     (tmp_path / "src/feature.py").write_text("ok = True\n", encoding="utf-8")
-    assert proto.verify_diff(tmp_path, base_ref="HEAD") == []
+    errs_direct = proto.verify_diff(tmp_path, base_ref="HEAD")
+    assert any("direct Goal replacement" in e and "archive" in e for e in errs_direct), errs_direct
 
     # 2. Same-Goal: completed DONE task with high counters does NOT trigger Rule 2 on newly added task.
     g1_plus = g1_done_yaml + """  - id: T004
@@ -1351,7 +1352,10 @@ tasks:
     assert proto.cmd_archive(tmp_path, force_incomplete=True, reason="") == 1
     assert proto.cmd_archive(tmp_path, force_incomplete=True, reason="superseded") == 1  # G1 already exists
     assert proto.cmd_archive(tmp_path, archive_name="G1-aborted", force_incomplete=True, reason="superseded") == 0
-    assert "superseded" in (tmp_path / ".agents/archive/G1-aborted/PROGRESS.jsonl").read_text(encoding="utf-8")
+    meta = json.loads((tmp_path / ".agents/archive/G1-aborted/ARCHIVE_META.json").read_text(encoding="utf-8"))
+    assert meta["disposition"] == "aborted_incomplete"
+    assert meta["reason"] == "superseded"
+    assert meta["unfulfilled_tasks"] == ["T010", "T999"]
 
 
 def test_proto_init_goal_lifecycle_disjoint_scopes_and_no_overwrite(tmp_path: Path) -> None:
@@ -1934,8 +1938,16 @@ tasks:
     subprocess.run(["git", "commit", "-qm", "seed release-gated G1 without formal delivery"], cwd=tmp_path, check=True)
     unreleased_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp_path, text=True).strip()
 
-    # 1. Archiving release-gated Goal before lock=completed / RELEASE.json MUST fail verify_diff
-    assert proto.cmd_archive(tmp_path, force_incomplete=True, reason="bypass attempt") == 0
+    # 1. Archiving release-gated Goal via force-incomplete records explicit abort metadata (passes as audited abort),
+    #    while removing/forging ARCHIVE_META.json to pretend normal delivery MUST fail verify_diff.
+    assert proto.cmd_archive(tmp_path, force_incomplete=True, reason="authorized abort") == 0
+    assert proto.verify_diff(tmp_path, base_ref=unreleased_sha) == []
+    meta_p = tmp_path / ".agents/archive/G1/ARCHIVE_META.json"
+    meta_obj = json.loads(meta_p.read_text(encoding="utf-8"))
+    assert meta_obj["disposition"] == "aborted_incomplete"
+    assert meta_obj["unfulfilled_release"] is True
+    # Removing ARCHIVE_META.json (attempting to masquerade as normal completed delivery) MUST fail verify_diff
+    meta_p.unlink()
     errs_unreleased = proto.verify_diff(tmp_path, base_ref=unreleased_sha)
     assert any("completed" in e and "RELEASE.json" in e for e in errs_unreleased), errs_unreleased
 
@@ -1992,3 +2004,114 @@ tasks:
     errs_token = proto.verify_diff(tmp_path, base_ref=completed_sha)
     assert any("fencing_token" in e for e in errs_token), errs_token
     lock_file.write_text(orig_lock, encoding="utf-8")
+
+
+def test_t101_ready_to_release_and_recover_release_dispatch_and_baseline_scope(tmp_path: Path) -> None:
+    """Contract test [F1-C3][F3-C3][F1-C5][F3-C5]: release/recovery dispatch avoids CLAIM-only lock and baseline write_scope honors explicit ACCEPTANCE.json."""
+    import hashlib
+
+    _init_git_repo(tmp_path)
+    (tmp_path / "app.py").write_text("print('ok')\n", encoding="utf-8")
+    tasks_done = """goal_id: G1
+tasks:
+  - id: T001
+    status: DONE
+    depends_on: []
+    write_scope: [.agents/current/GOAL.md, .agents/current/TASKS.yaml, .agents/current/ACCEPTANCE.json]
+  - id: T999
+    status: DONE
+    depends_on: [T001]
+"""
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "unlocked",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 4,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml=tasks_done,
+        goal_md="# Goal G1\n- G1-C1 app works\n",
+    )
+    current = tmp_path / ".agents/current"
+    baseline = {
+        "schema_version": 1,
+        "goal_id": "G1",
+        "obligations": {
+            "G1-C1": {"criterion": "app works", "applicability": "REQUIRED", "environment": "TARGET"}
+        },
+    }
+    (current / "ACCEPTANCE.json").write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "candidate"], cwd=tmp_path, check=True)
+    cand_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp_path, text=True).strip()
+
+    ev = current / "evidence/check.txt"
+    ev.parent.mkdir(parents=True, exist_ok=True)
+    ev.write_text("ok\n", encoding="utf-8")
+    receipt = {
+        "schema_version": 1,
+        "goal_id": "G1",
+        "candidate": cand_sha,
+        "results": {
+            "G1-C1": {
+                "execution": "OBSERVED",
+                "verdict": "PASS",
+                "environment": "TARGET",
+                "entrypoint": "python3 app.py",
+                "observation": "ok",
+                "verifier": "reviewer",
+                "artifact": ".agents/current/evidence/check.txt",
+                "sha256": hashlib.sha256(ev.read_bytes()).hexdigest(),
+            }
+        },
+    }
+    (current / "RELEASE.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "ready to release"], cwd=tmp_path, check=True)
+
+    # 1. READY_TO_RELEASE dispatch plan must NOT instruct CLAIM-only `proto.py lock --owner`
+    plan_rel = proto.build_dispatch_plan(tmp_path, owner="coord", capabilities=set(), harness="codex", allow_any_branch=True)
+    assert plan_rel["action"] == "DISPATCH"
+    assert plan_rel["decision"] == "READY_TO_RELEASE"
+    assert "check --require-release" in plan_rel["worker_prompt"]
+    assert "do NOT run CLAIM-only `proto.py lock`" in plan_rel["worker_prompt"]
+    assert plan_rel["child_process_cmd"]
+
+    # 2. RECOVER_RELEASE dispatch plan (expired releasing lock) also avoids CLAIM-only lock
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({
+            "schema_version": 2,
+            "status": "releasing",
+            "owner": "old-node",
+            "task_id": "",
+            "fencing_token": 5,
+            "acquired_at": "2020-01-01T00:00:00Z",
+            "heartbeat_at": "2020-01-01T00:00:00Z",
+            "expire_at": "2020-01-01T00:45:00Z",
+        }),
+        encoding="utf-8",
+    )
+    plan_rec = proto.build_dispatch_plan(tmp_path, owner="coord", capabilities=set(), harness="codex", allow_any_branch=True)
+    assert plan_rec["action"] == "DISPATCH"
+    assert plan_rec["decision"] == "RECOVER_RELEASE"
+    assert "do NOT run CLAIM-only `proto.py lock`" in plan_rec["worker_prompt"]
+
+    # 3. _path_in_scope allows exact baseline files listed in write_scope while still blocking protected controller scripts
+    protected = [".agents/current/GOAL.md", ".agents/current/ACCEPTANCE.json", ".agents/scripts/**"]
+    assert proto._path_in_scope(
+        ".agents/current/ACCEPTANCE.json",
+        [".agents/current/GOAL.md", ".agents/current/ACCEPTANCE.json"],
+        ".agents/current/",
+        protected,
+    )
+    assert not proto._path_in_scope(
+        ".agents/scripts/proto.py",
+        [".agents/scripts/proto.py", ".agents/**"],
+        ".agents/current/",
+        protected,
+    )
