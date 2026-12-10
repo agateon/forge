@@ -4258,6 +4258,13 @@ def _write_github_comment(
     comments, scan, errors = _github_api_get_paginated(repo_root, f"{endpoint}?per_page=100")
     if errors or scan.get("truncated") or scan.get("source_error") or not isinstance(comments, list):
         raise WritebackPrecheckError("WRITEBACK_PRECHECK_UNKNOWN: GitHub comment scan failed or was incomplete.")
+    issue_url = f"https://api.github.com/repos/{slug}/issues/{number}"
+    if any(
+        not isinstance(comment, dict) or not isinstance(comment.get("id"), int) or comment["id"] < 1
+        or not isinstance(comment.get("body"), str) or str(comment.get("issue_url") or "").lower() != issue_url
+        for comment in comments
+    ):
+        raise WritebackPrecheckError("WRITEBACK_PRECHECK_UNKNOWN: GitHub returned an incomplete or mismatched comment.")
     matches = [
         comment for comment in comments
         if isinstance(comment, dict)

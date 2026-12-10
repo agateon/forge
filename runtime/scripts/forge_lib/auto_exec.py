@@ -282,7 +282,9 @@ def _task_turn_completed(
         return False
     return any(
         entry.get("task_id") == task_id and entry.get("node") == claimed_owner and entry.get("epoch") == epoch
-        and entry.get("action") in actions and (new == "BLOCKED" or entry.get("verify_exit") == 0)
+        and entry.get("action") in actions
+        and (new == "BLOCKED" or entry.get("verify_exit") == 0
+             or (entry.get("action") == "review_reject" and entry.get("verify_exit") == 1))
         for entry in after_entries[len(before_entries):]
     )
 

@@ -446,6 +446,19 @@ def test_verify_progress_and_forge_loop_auto_first_and_no_progress_guard(tmp_pat
     assert vp_adv.returncode == 0, vp_adv.stdout + vp_adv.stderr
     assert json.loads(vp_adv.stdout)["changes"] == ["task_statuses", "head_sha"]
 
+    review_base = _host_proto(host, "snapshot-state", "--json", check=True).stdout
+    _host_proto(host, "lock", "--task-id", "T001", "--owner", "fresh-reviewer", check=True)
+    _git(host, "add", ".agents/lock.json")
+    _git(host, "commit", "-m", "claim review")
+    tasks_path.write_text(tasks_path.read_text().replace("status: IN_REVIEW", "status: TODO"), encoding="utf-8")
+    _host_proto(host, "record-review", "--task-id", "T001", "--node", "fresh-reviewer",
+                "--summary", "Required criterion failed", "--finding", "P1:Observed failure", check=True)
+    _host_proto(host, "unlock", check=True)
+    _git(host, "add", ".agents")
+    _git(host, "commit", "-m", "record review rejection")
+    _host_proto(host, "verify-progress", "--before-json", review_base, "--task-id", "T001",
+                "--owner", "fresh-reviewer", check=True)
+
     # 3. forge-loop.sh runs AUTO (writeback + archive) -> WAIT_FOR_WORK WITHOUT ever waking FORGE_HARNESS_CMD
     cfg_path.write_text(
         json.dumps(
