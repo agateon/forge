@@ -1,5 +1,6 @@
 # Handoff
 
-- **Last Action**: `T101` independent code & behavior review PASSED (epoch 5, `forge-reviewer-t101`); `T101` marked `DONE`.
-- **Verified**: Direct cross-Goal overwrite block, `archive --force-incomplete` byte-for-byte preservation & `ARCHIVE_META.json` audit in `verify_diff`, `READY_TO_RELEASE`/`RECOVER_RELEASE` dispatch & `forge-loop.sh`, exact baseline `_path_in_scope`, untouched root `.agents/` controller files; `pytest` 28/28 pass and `sh -n` pass.
-- **Next Entry Point**: Implementation node claims `T102` (F1-ProjectControl: project-level operational contract, protected `project_policy`, minimal `.agents/project-state.json`, input triage/writeback tracking, and unified `project-decide` CLI).
+- **Last Action**: `T102` submitted to `IN_REVIEW` (epoch 6, `forge-lead-impl`).
+- **Changes**: `runtime/scripts/proto.py`, `runtime/scripts/forge-loop.sh`, `templates/.agents/config.json`, `tests/unit/test_project_continuous.py` (30/30 + 15/15 adoption tests pass).
+- **Note for T104**: `test_bootstrap_trust_boundary.py` copies live `.agents/` (now containing F1 `ACCEPTANCE.json`) into a dummy repo without `T999`; fix test fixture isolation in `T104`.
+- **Next Entry Point**: Independent reviewer audits `T102` against `F1-C4`/`F1-C5` & `docs/research/v0.3-product-baseline.md` §5A.

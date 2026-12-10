@@ -62,7 +62,7 @@ tasks:
   - id: T102
     milestone: F1-ProjectControl
     title: "Implement project-level operational contract, protected project_policy, minimal .agents/project-state.json, input triage/writeback tracking, and unified project-decide CLI"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - F1-C4
       - F1-C5

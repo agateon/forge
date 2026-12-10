@@ -1,6 +1,7 @@
 #!/bin/sh
 # Continuous fresh-session autonomous loop driver (POSIX sh).
-# Drives one task slice per fresh harness invocation until Goal completes or blocks.
+# Drives one task slice or project-level continuation turn per fresh harness invocation
+# until Goal completes, continuous mode waits for work, or authorization stops.
 set -eu
 
 REPO_ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
@@ -65,10 +66,13 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
   fi
 
   if [ -n "$CAPABILITIES" ]; then
+    PROJECT_JSON="$($PYTHON_BIN .agents/scripts/proto.py project-decide --json --capabilities "$CAPABILITIES" || true)"
     NEXT_JSON="$($PYTHON_BIN .agents/scripts/proto.py next --json --capabilities "$CAPABILITIES")"
   else
+    PROJECT_JSON="$($PYTHON_BIN .agents/scripts/proto.py project-decide --json || true)"
     NEXT_JSON="$($PYTHON_BIN .agents/scripts/proto.py next --json)"
   fi
+  PROJECT_ACTION="$($PYTHON_BIN -c 'import json,sys; print(json.loads(sys.argv[1]).get("project_action",""))' "$PROJECT_JSON")"
   DECISION="$($PYTHON_BIN -c 'import json,sys; print(json.loads(sys.argv[1]).get("decision",""))' "$NEXT_JSON")"
   TASK_ID="$($PYTHON_BIN -c 'import json,sys; print(json.loads(sys.argv[1]).get("task_id") or "")' "$NEXT_JSON")"
   MODE="$($PYTHON_BIN -c 'import json,sys; print(json.loads(sys.argv[1]).get("mode") or "")' "$NEXT_JSON")"
@@ -85,18 +89,18 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
     exit 3
   fi
 
-  echo "[forge:loop] round=$ROUND decision=$DECISION mode=$MODE task=$TASK_ID"
+  echo "[forge:loop] round=$ROUND decision=$DECISION mode=$MODE task=$TASK_ID project_action=$PROJECT_ACTION"
 
-  case "$DECISION" in
+  case "$PROJECT_ACTION" in
     WRONG_BRANCH)
       echo "[forge:loop] ERROR: Wrong branch. Switch to config.json integration_branch and pull first." >&2
       exit 1
       ;;
-    SKIP|SKIP_CAPABILITY|BLOCKED_ALL)
-      echo "[forge:loop] Stopping cleanly ($DECISION)."
+    STOP_REVOKED|STOP_GOAL_COMPLETED|WAIT_FOR_WORK|WAIT_ACTIVE_LEASE|BLOCKED_GOAL)
+      echo "[forge:loop] Stopping cleanly ($PROJECT_ACTION / $DECISION)."
       exit 0
       ;;
-    RECOVER_RELEASE|CLAIM|READY_TO_RELEASE)
+    ROLLOVER_ARCHIVE_AND_TRIAGE|TRIAGE_AND_INIT_GOAL|RETRY_WRITEBACK|RELEASE_OR_RECOVER|EXECUTE_SLICE)
       LOCK_ARGS="--owner '$OWNER'"
       if [ -n "$TASK_ID" ]; then
         LOCK_ARGS="$LOCK_ARGS --task-id '$TASK_ID'"
@@ -118,7 +122,9 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
       if [ -n "$RESOLVED_ADAPTER" ] && [ -f "$REPO_ROOT/.agents/adapters/$RESOLVED_ADAPTER.md" ]; then
         ADAPTER_CLAUSE=" and .agents/adapters/$RESOLVED_ADAPTER.md"
       fi
-            if [ "$DECISION" = "READY_TO_RELEASE" ] || [ "$DECISION" = "RECOVER_RELEASE" ]; then
+      if [ "$PROJECT_ACTION" = "ROLLOVER_ARCHIVE_AND_TRIAGE" ] || [ "$PROJECT_ACTION" = "TRIAGE_AND_INIT_GOAL" ] || [ "$PROJECT_ACTION" = "RETRY_WRITEBACK" ]; then
+        PROMPT="Follow .agents/PROTOCOL.md${ADAPTER_CLAUSE} for ONE project-level turn ($PROJECT_ACTION) using owner '$OWNER'. Respect config.json project_policy and .agents/project-state.json; archive delivered Goal, triage allowed sources, or retry pending writeback idempotently via expected-head non-force git push."
+      elif [ "$DECISION" = "READY_TO_RELEASE" ] || [ "$DECISION" = "RECOVER_RELEASE" ]; then
         PROMPT="Follow .agents/PROTOCOL.md, .agents/RELEASE-ACCEPTANCE.md${ADAPTER_CLAUSE} for ONE release/recovery turn ($DECISION) using owner '$OWNER'. Do NOT run CLAIM-only proto.py lock; run proto.py check --require-release, verify/complete the release PR to default_branch, and transition .agents/lock.json via releasing -> completed."
       else
         PROMPT="Follow .agents/skills/autodev-protocol/SKILL.md${ADAPTER_CLAUSE} for ONE slice ($DECISION $MODE $TASK_ID) using owner '$OWNER'. Run proto.py lock $LOCK_ARGS, execute, pass verify_cmd + proto.py check + proto.py verify-diff, and run proto.py unlock + git push."
@@ -131,6 +137,7 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
       HARNESS_RC=0
       if [ -n "${FORGE_HARNESS_CMD:-}" ]; then
         FORGE_PROMPT="$PROMPT" \
+        FORGE_PROJECT_ACTION="$PROJECT_ACTION" \
         FORGE_DECISION="$DECISION" \
         FORGE_TASK_ID="$TASK_ID" \
         FORGE_MODE="$MODE" \
@@ -174,7 +181,7 @@ while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
       fi
       ;;
     *)
-      echo "[forge:loop] Unexpected decision: $DECISION" >&2
+      echo "[forge:loop] Unexpected project_action: $PROJECT_ACTION (decision=$DECISION)" >&2
       exit 1
       ;;
   esac

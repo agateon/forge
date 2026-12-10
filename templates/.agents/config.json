@@ -30,5 +30,16 @@
       ".agents/PLAYBOOK.md",
       ".agents/skills/autodev-protocol/SKILL.md"
     ]
+  },
+  "project_policy": {
+    "mode": "single_goal",
+    "authorization_revoked": false,
+    "explicit_stop": false,
+    "authorization_ref": "",
+    "allowed_sources": [
+      "design_doc",
+      "github_issue",
+      "pr_review"
+    ]
   }
 }
