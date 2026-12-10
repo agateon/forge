@@ -14,3 +14,4 @@
 - Verified clauses (target-environment OBSERVED/PASS): F4-C1, F4-C2, F4-C4, F4-C5, F4-C6
 - Blocked clauses (missing sandbox §5.6 prerequisites): F4-C3 (`gh` CLI, `codex|claude|opencode` CLI harness, `crontab`)
 - Next step: run `T999` on an authorized target host with `gh` CLI + a CLI harness (`codex|claude|opencode`) + `cron`/`systemd` to complete `F4-C3` live §5.6 verification, then run `proto.py check --require-release` and proceed to release.
+- `T406` (`F4-C2`, `F4-C6`): `IN_REVIEW` (epoch 70, `reviewer-beta-e70-implement-T406`; `run-auto --push` remote CAS sealing, hardened `verify-progress --require-remote`, `forge-loop.sh --once`; `49 passed`, `sh -n` OK).

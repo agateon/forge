@@ -391,16 +391,39 @@ def test_verify_progress_and_forge_loop_auto_first_and_no_progress_guard(tmp_pat
     assert vp_same_json["state_advanced"] is False
     assert vp_same_json["reason"] == "NO_PROGRESS_EXIT_ZERO"
 
-    # Mutate task status -> state_advanced True
+    # Uncommitted task status mutation, local PROGRESS.jsonl append, and bare lock claim are all rejected
     tasks_path.write_text(
         "goal_id: G1\ntasks:\n  - id: T001\n    milestone: M1\n    title: Work\n    status: TODO\n    depends_on: []\n    fail_count: 0\n    review_rounds: 0\n    verify_cmd: 'true'\n",
         encoding="utf-8",
     )
+    vp_dirty_task = _host_proto(host, "verify-progress", "--before-json", snap1, "--json")
+    assert vp_dirty_task.returncode == 1
+    assert json.loads(vp_dirty_task.stdout)["reason"] == "NO_PROGRESS_EXIT_ZERO"
+
+    (host / ".agents/current/PROGRESS.jsonl").write_text(
+        '{"ts": "2026-12-10T00:00:00Z", "node": "w", "epoch": 1, "task_id": "T001", "action": "implement", "commit": "abc", "verify_exit": 0, "summary": "local only"}\n',
+        encoding="utf-8",
+    )
+    vp_dirty_prog = _host_proto(host, "verify-progress", "--before-json", snap1, "--json")
+    assert vp_dirty_prog.returncode == 1
+    assert json.loads(vp_dirty_prog.stdout)["reason"] == "NO_PROGRESS_EXIT_ZERO"
+
+    lock_path.write_text(
+        json.dumps({"schema_version": 2, "status": "locked", "owner": "w", "task_id": "T001", "fencing_token": 2, "acquired_at": "2026-12-10T00:00:00Z", "heartbeat_at": "2026-12-10T00:00:00Z", "expire_at": "2099-12-10T00:00:00Z"}),
+        encoding="utf-8",
+    )
+    vp_dirty_lock = _host_proto(host, "verify-progress", "--before-json", snap1, "--json")
+    assert vp_dirty_lock.returncode == 1
+    assert json.loads(vp_dirty_lock.stdout)["reason"] == "NO_PROGRESS_EXIT_ZERO"
+
+    # Authoritative commit -> state_advanced True
+    _git(host, "add", ".agents")
+    _git(host, "commit", "-m", "chore: authoritative task commit")
     vp_adv = _host_proto(host, "verify-progress", "--before-json", snap1, "--json")
     assert vp_adv.returncode == 0, vp_adv.stdout + vp_adv.stderr
     vp_adv_json = json.loads(vp_adv.stdout)
     assert vp_adv_json["state_advanced"] is True
-    assert "task_statuses" in vp_adv_json["changes"]
+    assert "head_sha" in vp_adv_json["changes"]
 
     # 3. forge-loop.sh runs AUTO (writeback + archive) -> WAIT_FOR_WORK WITHOUT ever waking FORGE_HARNESS_CMD
     cfg_path.write_text(
@@ -490,3 +513,183 @@ def test_verify_progress_and_forge_loop_auto_first_and_no_progress_guard(tmp_pat
     )
     assert loop_noop.returncode == 4, loop_noop.stdout + loop_noop.stderr
     assert "NO_PROGRESS_EXIT_ZERO" in loop_noop.stderr
+
+
+# contract: F4-C2
+def test_run_auto_push_bare_remote_and_cas_divergence(tmp_path: Path) -> None:
+    """run-auto --apply --push commits, pushes non-force, verifies remote SHA, and rejects CAS divergence."""
+    bare = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True, text=True)
+
+    host = _init_installed_host(tmp_path, "host-auto-push")
+    _git(host, "remote", "add", "origin", str(bare))
+    _git(host, "push", "-u", "origin", "dev/auto-dev")
+
+    cfg_path = host / ".agents/config.json"
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "integration_branch": "dev/auto-dev",
+                "project_policy": {
+                    "mode": "bounded_continuous",
+                    "authorization_ref": "auth-push",
+                    "input_sources": {"writeback_sink": "auto_wb.jsonl"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (host / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "completed", "owner": "", "task_id": "", "fencing_token": 2, "acquired_at": "", "heartbeat_at": "", "expire_at": ""}),
+        encoding="utf-8",
+    )
+    (host / ".agents/current/TASKS.yaml").write_text(
+        "goal_id: G1\ntasks:\n  - id: T001\n    milestone: M1\n    title: Done\n    status: DONE\n    depends_on: []\n    fail_count: 0\n    review_rounds: 0\n    verify_cmd: 'true'\n",
+        encoding="utf-8",
+    )
+    (host / ".agents/current/GOAL.md").write_text("# Goal G1\n", encoding="utf-8")
+    (host / ".agents/current/PROGRESS.jsonl").write_text(
+        '{"ts": "2026-12-10T00:00:00Z", "node": "w", "epoch": 2, "task_id": "T001", "action": "implement", "commit": "abc1234", "verify_exit": 0, "summary": "done"}\n',
+        encoding="utf-8",
+    )
+    (host / ".agents/project-state.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "authorization_ref": "auth-push",
+                "sources": {},
+                "pending_writebacks": [
+                    {
+                        "id": "wb-push-1",
+                        "source_id": "issue:org/repo#99",
+                        "goal_id": "G1",
+                        "candidate": "d" * 40,
+                        "delivery_state": "released",
+                        "status": "pending",
+                        "attempts": 0,
+                        "last_error": "",
+                        "updated_at": "2026-12-10T00:00:00Z",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    _git(host, "add", "-A")
+    _git(host, "commit", "-m", "chore: seed completed goal with pending writeback")
+    _git(host, "push", "origin", "dev/auto-dev")
+
+    res = _host_proto(host, "run-auto", "--apply", "--push", "--json")
+    assert res.returncode == 0, res.stdout + res.stderr
+    data = json.loads(res.stdout)
+    assert data["execution_mode"] == "AUTO"
+    assert data["action"] == "execute_writeback"
+    assert data["executed"] is True
+    assert data["pushed"] is True
+    assert data["cas_conflict"] is False
+    assert data["state_advanced"] is True
+    assert data["details"]["seal"]["committed"] is True
+    assert data["details"]["seal"]["pushed"] is True
+    head_sha = _git(host, "rev-parse", "HEAD").stdout.strip()
+    assert data["after_snapshot"]["head_sha"] == head_sha
+    assert data["after_snapshot"]["remote_head_sha"] == head_sha
+
+    # Simulate remote divergence via a second clone pushing a competing commit
+    other = tmp_path / "other-clone"
+    subprocess.run(["git", "clone", "-b", "dev/auto-dev", str(bare), str(other)], check=True, capture_output=True, text=True)
+    _git(other, "config", "user.name", "Other")
+    _git(other, "config", "user.email", "other@example.com")
+    (other / "REMOTE_CHANGE.txt").write_text("remote update\n", encoding="utf-8")
+    _git(other, "add", "REMOTE_CHANGE.txt")
+    _git(other, "commit", "-m", "chore: competing remote commit")
+    _git(other, "push", "origin", "dev/auto-dev")
+
+    # Now host is behind origin/dev/auto-dev; run-auto --apply --push must fail with cas_conflict=True
+    cas_res = _host_proto(host, "run-auto", "--apply", "--push", "--json")
+    assert cas_res.returncode == 1, cas_res.stdout + cas_res.stderr
+    cas_data = json.loads(cas_res.stdout)
+    assert cas_data["cas_conflict"] is True
+    assert cas_data["state_advanced"] is False
+    assert ".agents/" not in _git(host, "status", "--porcelain").stdout
+
+
+# contract: F4-C2
+def test_forge_loop_once_with_bare_remote_auto_sealing(tmp_path: Path) -> None:
+    """forge-loop.sh --once executes one AUTO round, seals+pushes to bare remote, and wakes 0 LLMs."""
+    help_res = subprocess.run(["sh", str(FORGE_LOOP_SH), "--help"], capture_output=True, text=True)
+    assert help_res.returncode == 0
+    assert "--once" in help_res.stdout
+
+    bare = tmp_path / "origin-once.git"
+    subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True, text=True)
+
+    host = _init_installed_host(tmp_path, "host-loop-once")
+    _git(host, "remote", "add", "origin", str(bare))
+    _git(host, "push", "-u", "origin", "dev/auto-dev")
+
+    (host / ".agents/config.json").write_text(
+        json.dumps(
+            {
+                "integration_branch": "dev/auto-dev",
+                "project_policy": {
+                    "mode": "bounded_continuous",
+                    "authorization_ref": "auth-once",
+                    "input_sources": {"writeback_sink": "once_wb.jsonl"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (host / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "completed", "owner": "", "task_id": "", "fencing_token": 3, "acquired_at": "", "heartbeat_at": "", "expire_at": ""}),
+        encoding="utf-8",
+    )
+    (host / ".agents/current/TASKS.yaml").write_text(
+        "goal_id: G1\ntasks:\n  - id: T001\n    milestone: M1\n    title: Done\n    status: DONE\n    depends_on: []\n    fail_count: 0\n    review_rounds: 0\n    verify_cmd: 'true'\n",
+        encoding="utf-8",
+    )
+    (host / ".agents/current/GOAL.md").write_text("# Goal G1\n", encoding="utf-8")
+    (host / ".agents/current/PROGRESS.jsonl").write_text(
+        '{"ts": "2026-12-10T00:00:00Z", "node": "w", "epoch": 3, "task_id": "T001", "action": "implement", "commit": "abc1234", "verify_exit": 0, "summary": "done"}\n',
+        encoding="utf-8",
+    )
+    (host / ".agents/project-state.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "authorization_ref": "auth-once",
+                "sources": {},
+                "pending_writebacks": [
+                    {
+                        "id": "wb-once-1",
+                        "source_id": "issue:org/repo#101",
+                        "goal_id": "G1",
+                        "candidate": "e" * 40,
+                        "delivery_state": "released",
+                        "status": "pending",
+                        "attempts": 0,
+                        "last_error": "",
+                        "updated_at": "2026-12-10T00:00:00Z",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    _git(host, "add", "-A")
+    _git(host, "commit", "-m", "chore: seed once auto test")
+    _git(host, "push", "origin", "dev/auto-dev")
+
+    loop_once = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--once", "--sleep", "0"],
+        cwd=host,
+        env=_clean_env({"FORGE_HARNESS_CMD": "exit 99"}),
+        capture_output=True,
+        text=True,
+    )
+    assert loop_once.returncode == 0, loop_once.stdout + loop_once.stderr
+    assert "AUTO action (RETRY_WRITEBACK) completed" in loop_once.stdout
+    assert "Reached max rounds (1)." in loop_once.stdout
+    head_sha = _git(host, "rev-parse", "HEAD").stdout.strip()
+    ls_out = _git(host, "ls-remote", "origin", "refs/heads/dev/auto-dev").stdout.strip()
+    assert ls_out.startswith(head_sha)

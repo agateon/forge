@@ -29,12 +29,13 @@ while [ $# -gt 0 ]; do
     --inputs-file) INPUTS_FILE="$2"; shift 2 ;;
     --fetch-github) FETCH_GITHUB=1; shift ;;
     --max-rounds) MAX_ROUNDS="$2"; shift 2 ;;
+    --once) MAX_ROUNDS=1; shift ;;
     --sleep) SLEEP_SECS="$2"; shift 2 ;;
     --expected-epoch) EXPECTED_EPOCH="$2"; shift 2 ;;
     --expected-task-id) EXPECTED_TASK_ID="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help)
-      echo "Usage: sh .agents/scripts/forge-loop.sh [--harness codex|claude|opencode|dsh|custom] [--adapter ID] [--owner ID] [--capabilities CAPS] [--inputs-file PATH] [--fetch-github] [--max-rounds N] [--sleep SEC] [--expected-epoch N] [--expected-task-id ID] [--dry-run]"
+      echo "Usage: sh .agents/scripts/forge-loop.sh [--harness codex|claude|opencode|dsh|custom] [--adapter ID] [--owner ID] [--capabilities CAPS] [--inputs-file PATH] [--fetch-github] [--max-rounds N | --once] [--sleep SEC] [--expected-epoch N] [--expected-task-id ID] [--dry-run]"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -65,8 +66,15 @@ run_project_decide() {
   "$@"
 }
 
+has_upstream() {
+  git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1
+}
+
 run_auto_exec() {
   set -- "$PYTHON_BIN" .agents/scripts/proto.py run-auto --apply --owner "$OWNER" --json
+  if has_upstream; then
+    set -- "$@" --push
+  fi
   if [ -n "$INPUTS_FILE" ]; then
     set -- "$@" --inputs-file "$INPUTS_FILE"
   fi
@@ -283,7 +291,11 @@ except Exception:
         fi
       else
         PROG_RC=0
-        $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --json >/dev/null 2>&1 || PROG_RC=$?
+        if has_upstream; then
+          $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --require-remote --json >/dev/null 2>&1 || PROG_RC=$?
+        else
+          $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --json >/dev/null 2>&1 || PROG_RC=$?
+        fi
         if [ "$PROG_RC" -ne 0 ]; then
           LAST_HARNESS_RC=4
           CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
