@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "version": "0.3.2",
-  "commit_sha": "29ace03dd124b332913e9f94467d438b14e5bb55",
+  "commit_sha": "6fe2a1e4f9a0afc67a43a50a9ce9518ebe59fc0e",
   "source_ref": "dev/auto-dev",
   "source_origin": "local:/workspace/forge",
   "source_dirty": false,
-  "installed_at": "2026-12-10T20:19:19Z",
+  "installed_at": "2026-12-10T20:21:04Z",
   "manifest_sha256": "4ff1b12f245abc20abef5857ef566247e670df8579b59bee5ffd8e149ef00706",
   "assets": {
     ".agents/PROTOCOL.md": "d36074be105419e8e994b055e0d84d59fee293839ff2de3bef5770c80d12ce78",
@@ -21,7 +21,7 @@
     ".agents/scripts/connector_turn.py": "aaa7cefcf0849bc3c64a40605d9850ec7cf96bdb52a1c3a4cedb99ae5796c32c",
     ".agents/scripts/hygiene_check.py": "fea9d82d7cff31741c45be436076068be68c45f19db606e20c99aa98e9ea043e",
     ".agents/scripts/init.sh": "cfb1881490a6936de6a034ce2f0dc523900dcdb917a10359fa6667a92fefa6ba",
-    ".agents/scripts/forge-loop.sh": "8461acecc6ab95ced986375e493033e5c661cc2270da3fbc9feb76c5ceff9fba",
+    ".agents/scripts/forge-loop.sh": "6f2e583f86163e4f7c8983b125a6fa4d5bf4ef043f65f73994bd8d24f17f73e0",
     ".agents/scripts/forge_lib/__init__.py": "68137870b1fa1697e4d85e3a2fc56d571a9c47a47913cac7307452d3f9606108",
     ".agents/scripts/forge_lib/config_policy.py": "4c58255e430f282ce896af1f17a701e0183d5c0c6784cdbe236559246ffb7bb5",
     ".agents/scripts/forge_lib/auto_exec.py": "7bd93d5e7f4af33d21009c162677265c89b609998d66d354470672ab5dcea63f"

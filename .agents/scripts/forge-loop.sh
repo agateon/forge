@@ -80,13 +80,26 @@ run_dispatch() {
   "$@"
 }
 
-has_upstream() {
-  git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1
+has_origin() {
+  git remote get-url origin >/dev/null 2>&1
+}
+
+sync_integration() {
+  INTEGRATION_BRANCH="$("$PYTHON_BIN" -c 'import json; from pathlib import Path
+p=Path(".agents/config.json")
+print((json.loads(p.read_text()) if p.is_file() else {}).get("integration_branch", "dev/auto-dev"))')"
+  ACTIVE_BRANCH="$(git symbolic-ref --quiet --short HEAD || true)"
+  if [ "$ACTIVE_BRANCH" != "$INTEGRATION_BRANCH" ]; then
+    return 0
+  fi
+  git fetch --no-tags origin "refs/heads/$INTEGRATION_BRANCH" &&
+    git merge --ff-only FETCH_HEAD &&
+    [ "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)" ]
 }
 
 run_auto_exec() {
   set -- "$PYTHON_BIN" .agents/scripts/proto.py run-auto --apply --owner "$OWNER" --json
-  if has_upstream; then
+  if has_origin; then
     set -- "$@" --push
   fi
   if [ -n "$INPUTS_FILE" ]; then
@@ -109,11 +122,9 @@ LAST_HARNESS_RC=0
 while [ "$ROUND" -lt "$MAX_ROUNDS" ]; do
   ROUND=$((ROUND + 1))
 
-  if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
-    if ! git pull --ff-only >/dev/null 2>&1; then
-      echo "[forge:loop] ERROR: git pull --ff-only failed (dirty working tree or diverged branch). Aborting." >&2
-      exit 1
-    fi
+  if has_origin && ! sync_integration >/dev/null 2>&1; then
+    echo "[forge:loop] ERROR: Could not match the live origin integration branch." >&2
+    exit 1
   fi
 
   PROJECT_RC=0
@@ -320,7 +331,7 @@ except Exception:
         fi
       else
         PROG_RC=0
-        if has_upstream; then
+        if has_origin; then
           $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --task-id "$TASK_ID" --owner "$WORKER_OWNER" --require-remote --json >/dev/null 2>&1 || PROG_RC=$?
         else
           $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --task-id "$TASK_ID" --owner "$WORKER_OWNER" --json >/dev/null 2>&1 || PROG_RC=$?
