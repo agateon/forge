@@ -10,7 +10,7 @@ All discovery, configuration, branch switching, lock checks, trigger capability 
 
 | User Intent | Say to Your Agent |
 | :--- | :--- |
-| **Install / Adopt** | `Set up https://github.com/agateon/forge (pinned release v0.3.2) and verify readiness` |
+| **Install / Adopt** | `Set up https://github.com/agateon/forge (pinned release v0.4.0) and verify readiness` |
 | **Enable & Configure** | `Configure Forge for continuous maintenance on <owner/repo> and probe trigger capabilities` |
 | **Adjust Policy / Goal** | `Adjust Forge policy (e.g. switch mode or add requirement X) without dropping existing obligations` |
 | **Check Real Status** | `Check Forge status` |
@@ -30,10 +30,10 @@ All discovery, configuration, branch switching, lock checks, trigger capability 
 
 ## Manual Install & Safe Upgrade
 
-Pin a stable release tag (e.g. `v0.3.2`) with `--ref` / `FORGE_REF` (and optionally `--require-sha`) for reproducible installs. Re-running the same command in an already-adopted repository safely updates runtime assets and refreshes only the delimited Forge pointer block in `AGENTS.md`/`CLAUDE.md` **without overwriting** project-private `config.json`, `PLAYBOOK.md`, existing `AGENTS.md`/`CLAUDE.md` user content, or active Goal state:
+Pin a stable release tag (e.g. `v0.4.0`) with `--ref` / `FORGE_REF` (and optionally `--require-sha`) for reproducible installs. Re-running the same command in an already-adopted repository safely updates runtime assets and refreshes only the delimited Forge pointer block in `AGENTS.md`/`CLAUDE.md` **without overwriting** project-private `config.json`, `PLAYBOOK.md`, existing `AGENTS.md`/`CLAUDE.md` user content, or active Goal state:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.3.2/templates/install.sh | FORGE_REF=v0.3.2 bash -s -- . --ref v0.3.2 --require-sha --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.4.0/templates/install.sh | FORGE_REF=v0.4.0 bash -s -- . --ref v0.4.0 --require-sha --with-ci
 ```
 
 *(Pass `--with-auto-pr` to also install `auto-pr.yml`, or omit `--ref` / `FORGE_REF` to install from `main`.)*

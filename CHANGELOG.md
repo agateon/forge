@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-10
+### Added
+- Installed intent-routing guidance, verifiable configuration receipts, and explicit trigger capability reporting.
+- Deterministic AUTO execution, structured Harness dispatch and measured driver outcomes.
+- Semantic GitHub input revisions, pagination, and identity-bound writeback reconciliation.
+
+### Fixed
+- Restrict AUTO commits to the active operation and bind worker progress to an audited lease and the live integration branch.
+- Persist external writeback reservations before posting and stop when the authoritative intent, publisher or remote response cannot be verified.
+
 ## [0.3.2] - 2026-12-10
 ### Fixed
 - **Post-Release Integration Sync Continuation (`F3-C1`)**: Updated `verify_history` in `runtime/scripts/proto.py` to legally accept a clean post-release archive sync merge (`main` -> `dev/auto-dev`) when `.agents/current/` and `.agents/lock.json` match the archived `halted` parent byte-for-byte, the superseded Goal is preserved under `.agents/archive/<goal_id>/TASKS.yaml`, and `fencing_token` is monotonic—while continuing to reject tampered, unarchived, or half-synced merges without weakening any gate.
@@ -84,7 +94,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/agateon/forge/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/agateon/forge/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/agateon/forge/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/agateon/forge/compare/v0.2.2...v0.3.0
