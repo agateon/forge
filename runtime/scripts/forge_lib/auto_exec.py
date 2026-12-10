@@ -381,3 +381,209 @@ def run_auto_action(
         "reason": reason,
     }
     return rc, payload
+
+
+VALID_REVIEW_SEVERITIES = ("P0", "P1", "P2", "P3")
+
+
+def evaluate_review_findings(
+    findings: list[dict[str, Any]] | None = None,
+    *,
+    required_obligations_passed: bool = True,
+) -> dict[str, Any]:
+    """Evaluate structured P0-P3 review findings with §6.1 semantic blocking enforcement.
+
+    - P0: safety / data-integrity / authoritative control blocker (always blocks)
+    - P1: product obligation / functional / contract blocker (always blocks)
+    - P2: non-blocking quality / maintainability improvement
+    - P3: minor / stylistic preference
+    - §6.1 rule: If `required_obligations_passed` is False, the verdict MUST block
+      (`verdict="REJECT"`, `blocking=True`) regardless of whether findings are P2/P3 or empty.
+    """
+    severity_counts: dict[str, int] = {sev: 0 for sev in VALID_REVIEW_SEVERITIES}
+    normalized: list[dict[str, Any]] = []
+
+    for idx, raw in enumerate(findings or []):
+        if not isinstance(raw, dict):
+            raise ValueError(f"Finding at index {idx} must be a JSON object.")
+        sev = str(raw.get("severity") or "").strip().upper()
+        if sev not in severity_counts:
+            raise ValueError(
+                f"Invalid review severity {raw.get('severity')!r}; expected one of {VALID_REVIEW_SEVERITIES}."
+            )
+        msg = str(raw.get("message") or raw.get("summary") or "").strip()
+        if not msg:
+            raise ValueError(f"Finding at index {idx} ({sev}) must include a non-empty 'message'.")
+        item: dict[str, Any] = {"severity": sev, "message": msg}
+        if raw.get("clause"):
+            item["clause"] = str(raw["clause"]).strip()
+        if raw.get("evidence"):
+            item["evidence"] = str(raw["evidence"]).strip()
+        severity_counts[sev] += 1
+        normalized.append(item)
+
+    has_p0_or_p1 = (severity_counts["P0"] > 0) or (severity_counts["P1"] > 0)
+    req_ok = bool(required_obligations_passed)
+    blocking = has_p0_or_p1 or (not req_ok)
+    override_reason = ""
+    if not req_ok and not has_p0_or_p1:
+        override_reason = "REQUIRED_OBLIGATION_FAILED"
+
+    return {
+        "verdict": "REJECT" if blocking else "PASS",
+        "blocking": blocking,
+        "required_obligations_passed": req_ok,
+        "override_reason": override_reason,
+        "severity_counts": severity_counts,
+        "findings": normalized,
+    }
+
+
+def record_review_entry(
+    repo_root: Path,
+    *,
+    task_id: str,
+    node: str,
+    commit: str,
+    summary: str,
+    epoch: int,
+    findings: list[dict[str, Any]] | None = None,
+    required_obligations_passed: bool = True,
+    ts: str = "",
+) -> dict[str, Any]:
+    """Evaluate P0-P3 findings and append a structured review entry to PROGRESS.jsonl."""
+    from datetime import UTC, datetime
+
+    grading = evaluate_review_findings(
+        findings,
+        required_obligations_passed=required_obligations_passed,
+    )
+    action = "review_reject" if grading["blocking"] else "review_pass"
+    timestamp = ts.strip() or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    entry = {
+        "ts": timestamp,
+        "node": node,
+        "epoch": int(epoch),
+        "task_id": task_id,
+        "action": action,
+        "commit": commit,
+        "verify_exit": 1 if grading["blocking"] else 0,
+        "summary": summary,
+        "review_grading": grading,
+    }
+    progress_path = repo_root / ".agents/current/PROGRESS.jsonl"
+    progress_path.parent.mkdir(parents=True, exist_ok=True)
+    existing = progress_path.read_text(encoding="utf-8") if progress_path.is_file() else ""
+    prefix = "" if (not existing or existing.endswith("\n")) else "\n"
+    with progress_path.open("a", encoding="utf-8") as fh:
+        fh.write(prefix + json.dumps(entry, ensure_ascii=False) + "\n")
+    return entry
+
+
+def compute_metrics(
+    repo_root: Path,
+    *,
+    progress_file: Path | None = None,
+    parse_tasks_fn: Callable[[str], dict[str, Any]],
+    progress_entries_fn: Callable[[str], list[dict[str, Any]]],
+    load_project_state_fn: Callable[[Path], dict[str, Any]],
+) -> dict[str, Any]:
+    """Compute frozen §6.2 objective effectiveness metrics from PROGRESS.jsonl, TASKS.yaml, and project-state.json."""
+    prog_path = progress_file if progress_file is not None else (repo_root / ".agents/current/PROGRESS.jsonl")
+    entries: list[dict[str, Any]] = []
+    if prog_path.is_file():
+        entries = progress_entries_fn(prog_path.read_text(encoding="utf-8"))
+
+    total_turns = len(entries)
+    auto_turns = 0
+    idle_wakes_avoided = 0
+    review_pass_count = 0
+    review_reject_count = 0
+    p0_count = 0
+    p1_count = 0
+    p2_count = 0
+    p3_count = 0
+    failure_count = 0
+    recovery_count = 0
+    no_progress_exit_zero_count = 0
+
+    for entry in entries:
+        action = str(entry.get("action") or "").strip()
+        exec_mode = str(entry.get("execution_mode") or "").strip().upper()
+        reason = str(entry.get("reason") or "").strip()
+
+        is_auto = (
+            exec_mode == "AUTO"
+            or action in {"auto_exec", "recover_preclaim", "execute_writeback", "archive"}
+        )
+        if is_auto:
+            auto_turns += 1
+        if is_auto or exec_mode == "STOP" or action == "idle_check":
+            idle_wakes_avoided += 1
+
+        if action == "review_pass":
+            review_pass_count += 1
+        elif action == "review_reject":
+            review_reject_count += 1
+
+        grading = entry.get("review_grading")
+        if isinstance(grading, dict):
+            sc = grading.get("severity_counts")
+            if isinstance(sc, dict):
+                p0_count += int(sc.get("P0", 0) or 0)
+                p1_count += int(sc.get("P1", 0) or 0)
+                p2_count += int(sc.get("P2", 0) or 0)
+                p3_count += int(sc.get("P3", 0) or 0)
+
+        v_exit = int(entry.get("verify_exit", 0) or 0)
+        if v_exit != 0 or action in {"blocked", "failure", "review_reject"}:
+            failure_count += 1
+
+        if action in {"recover_preclaim", "recovery", "review_fix"} or entry.get("recovered") is True:
+            recovery_count += 1
+
+        if reason == "NO_PROGRESS_EXIT_ZERO" or action == "no_progress_exit_zero":
+            no_progress_exit_zero_count += 1
+
+    agent_turns = total_turns - auto_turns
+    auto_ratio = round(auto_turns / total_turns, 4) if total_turns > 0 else 0.0
+
+    tasks_path = repo_root / ".agents/current/TASKS.yaml"
+    tasks_total = 0
+    tasks_done = 0
+    task_review_rounds = 0
+    if tasks_path.is_file():
+        doc = parse_tasks_fn(tasks_path.read_text(encoding="utf-8"))
+        tasks = [t for t in doc.get("tasks", []) if isinstance(t, dict)]
+        tasks_total = len(tasks)
+        tasks_done = sum(1 for t in tasks if str(t.get("status", "")) == "DONE")
+        task_review_rounds = sum(int(t.get("review_rounds", 0) or 0) for t in tasks)
+
+    review_rounds_total = max(task_review_rounds, review_pass_count + review_reject_count)
+
+    pstate = load_project_state_fn(repo_root)
+    wbs = [wb for wb in pstate.get("pending_writebacks", []) if isinstance(wb, dict)]
+    pending_wbs = sum(1 for wb in wbs if wb.get("status") in {"pending", "failed"})
+    completed_wbs = sum(1 for wb in wbs if wb.get("status") == "completed")
+
+    return {
+        "total_turns": total_turns,
+        "auto_turns": auto_turns,
+        "agent_turns": agent_turns,
+        "auto_ratio": auto_ratio,
+        "idle_wakes_avoided": idle_wakes_avoided,
+        "review_rounds_total": review_rounds_total,
+        "review_pass_count": review_pass_count,
+        "review_reject_count": review_reject_count,
+        "p0_count": p0_count,
+        "p1_count": p1_count,
+        "p2_count": p2_count,
+        "p3_count": p3_count,
+        "failure_count": failure_count,
+        "recovery_count": recovery_count,
+        "no_progress_exit_zero_count": no_progress_exit_zero_count,
+        "tasks_done": tasks_done,
+        "tasks_total": tasks_total,
+        "pending_writebacks_count": pending_wbs,
+        "completed_writebacks_count": completed_wbs,
+    }

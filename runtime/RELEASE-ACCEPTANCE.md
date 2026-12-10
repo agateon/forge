@@ -56,6 +56,16 @@ The gate checks the declared environment, result, digest, candidate and required
 
 Upgrade active Goals by creating the baseline and recording existing trustworthy observations. If T999 currently says DONE without a valid receipt, resume verification under that Goal. Leave already archived Goals intact. To activate the template release gate in an existing project, update its CI and auto-merge workflow as well as the protocol scripts.
 
+## Structured P0–P3 review grading and objective metrics
+
+Independent reviews may record structured findings (`P0`, `P1`, `P2`, `P3`) alongside `required_obligations_passed` via `proto.py record-review`:
+
+- **P0**: Safety, data integrity, or authoritative control breach — always blocks (`REJECT`).
+- **P1**: Unmet product obligation, functional regression, or contract failure — always blocks (`REJECT`).
+- **P2**: Non-blocking quality or maintainability improvement — recorded without blocking when all `REQUIRED` obligations pass.
+- **P3**: Minor preference or phrasing suggestion — optional, non-blocking.
+- **Mandatory semantic rule**: If `required_obligations_passed` is `false` (any `REQUIRED` obligation failed), the verdict MUST be `REJECT` (`blocking: true`) regardless of whether findings are labeled `P2`/`P3` or empty. Objective turn/review/recovery metrics can be inspected anytime via `proto.py metrics --json`.
+
 ## Turn audit, release flow, and external feedback writeback
 
 Use `verify-diff` against the lease base for a single implementation or review turn. A completed Goal may have many intermediate commits. For its merge candidate, `verify-history --base-ref HEAD^1 --head-ref HEAD^2` audits the introduced commits and requires the baseline's independent review. Then run `check --require-release` on the merge tree. Preserve the turn commits until release.

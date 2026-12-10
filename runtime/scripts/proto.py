@@ -4255,17 +4255,129 @@ def cmd_configure(
     return rc
 
 
-def cmd_probe_capabilities(repo_root: Path, *, as_json: bool = False) -> int:
-    report = config_policy.probe_capabilities(repo_root)
+def cmd_probe_capabilities(
+    repo_root: Path,
+    *,
+    as_json: bool = False,
+    check_remote: bool = True,
+) -> int:
+    report = config_policy.probe_capabilities(repo_root, check_remote=check_remote)
+    if as_json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        s56 = report.get("section_5_6_probe", {})
+        print(
+            f"[proto] capabilities tier={report['highest_supported_tier']} ({report['tier_label']}) "
+            f"zero_idle_model_cost={report['zero_idle_model_cost']} "
+            f"s56={s56.get('overall_status', 'UNKNOWN')} "
+            f"missing={','.join(report['missing_capabilities']) or 'none'}"
+        )
+        print(f"[proto] note: {report['degradation_reason']}")
+    return 0
+
+
+def _parse_review_findings(
+    raw_findings: list[str] | None,
+    findings_json: str | None,
+) -> list[dict[str, Any]]:
+    findings: list[dict[str, Any]] = []
+    if findings_json:
+        raw_text = findings_json.strip()
+        cand = Path(raw_text)
+        if not raw_text.startswith("[") and cand.is_file():
+            raw_text = cand.read_text(encoding="utf-8")
+        decoded = json.loads(raw_text)
+        if not isinstance(decoded, list):
+            raise ValueError("--findings-json must decode to a JSON array.")
+        findings.extend(decoded)
+    for item in raw_findings or []:
+        s = item.strip()
+        if not s:
+            continue
+        if s.startswith("{"):
+            findings.append(json.loads(s))
+        elif ":" in s:
+            sev, msg = s.split(":", 1)
+            findings.append({"severity": sev.strip(), "message": msg.strip()})
+        else:
+            raise ValueError(f"Invalid --finding {item!r}; expected 'SEVERITY:MESSAGE' or JSON object.")
+    return findings
+
+
+def cmd_record_review(
+    repo_root: Path,
+    *,
+    task_id: str,
+    node: str,
+    commit: str,
+    summary: str,
+    raw_findings: list[str] | None = None,
+    findings_json: str | None = None,
+    required_obligations_passed: bool = True,
+    epoch: int | None = None,
+    as_json: bool = False,
+) -> int:
+    try:
+        findings = _parse_review_findings(raw_findings, findings_json)
+        if epoch is None:
+            lock_path = repo_root / ".agents/lock.json"
+            if lock_path.is_file():
+                epoch = int(json.loads(lock_path.read_text(encoding="utf-8")).get("fencing_token", 0) or 0)
+            else:
+                epoch = 0
+        entry = auto_exec.record_review_entry(
+            repo_root,
+            task_id=task_id,
+            node=node,
+            commit=commit,
+            summary=summary,
+            epoch=epoch,
+            findings=findings,
+            required_obligations_passed=required_obligations_passed,
+        )
+    except (ValueError, OSError) as exc:
+        if as_json:
+            print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False, indent=2))
+        else:
+            print(f"[proto] FAIL: {exc}")
+        return 1
+
+    grading = entry["review_grading"]
+    if as_json:
+        print(json.dumps(entry, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] record-review task={task_id} action={entry['action']} "
+            f"verdict={grading['verdict']} blocking={grading['blocking']} "
+            f"counts={grading['severity_counts']}"
+        )
+    return 0
+
+
+def cmd_metrics(
+    repo_root: Path,
+    *,
+    progress_file: str | Path | None = None,
+    as_json: bool = False,
+) -> int:
+    pfile = Path(progress_file) if progress_file else None
+    if pfile is not None and not pfile.is_absolute():
+        pfile = repo_root / pfile
+    report = auto_exec.compute_metrics(
+        repo_root,
+        progress_file=pfile,
+        parse_tasks_fn=parse_tasks_yaml,
+        progress_entries_fn=_progress_entries,
+        load_project_state_fn=load_project_state,
+    )
     if as_json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
         print(
-            f"[proto] capabilities tier={report['highest_supported_tier']} ({report['tier_label']}) "
-            f"zero_idle_model_cost={report['zero_idle_model_cost']} "
-            f"missing={','.join(report['missing_capabilities']) or 'none'}"
+            f"[proto] metrics total_turns={report['total_turns']} auto_turns={report['auto_turns']} "
+            f"agent_turns={report['agent_turns']} idle_wakes_avoided={report['idle_wakes_avoided']} "
+            f"review_rounds={report['review_rounds_total']} tasks={report['tasks_done']}/{report['tasks_total']}"
         )
-        print(f"[proto] note: {report['degradation_reason']}")
     return 0
 
 
@@ -4444,7 +4556,23 @@ def main(argv: list[str] | None = None) -> int:
     p_cfg.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_probe = sub.add_parser("probe-capabilities", help="Probe local host trigger & execution capabilities honestly")
+    p_probe.add_argument("--no-remote", action="store_true", help="Skip network git ls-remote / gh auth checks")
     p_probe.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_rrev = sub.add_parser("record-review", help="Evaluate P0-P3 review findings and record structured verdict in PROGRESS.jsonl")
+    p_rrev.add_argument("--task-id", required=True, help="Reviewed task ID")
+    p_rrev.add_argument("--node", required=True, help="Independent reviewer node identifier")
+    p_rrev.add_argument("--commit", default="HEAD", help="Candidate commit SHA")
+    p_rrev.add_argument("--summary", required=True, help="Review verdict summary")
+    p_rrev.add_argument("--finding", action="append", default=[], help="Structured finding ('P0|P1|P2|P3:message' or JSON)")
+    p_rrev.add_argument("--findings-json", default=None, help="JSON array or file path of structured findings")
+    p_rrev.add_argument("--required-obligations-failed", action="store_true", help="Mark REQUIRED obligation as failed (forces REJECT even on P2/P3)")
+    p_rrev.add_argument("--epoch", type=int, default=None, help="Fencing token epoch (defaults to lock.json)")
+    p_rrev.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_met = sub.add_parser("metrics", help="Compute §6.2 objective effectiveness metrics from PROGRESS.jsonl and TASKS.yaml")
+    p_met.add_argument("--progress-file", default=None, help="Optional alternate PROGRESS.jsonl path")
+    p_met.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
@@ -4677,7 +4805,24 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     if args.cmd == "probe-capabilities":
-        return cmd_probe_capabilities(repo_root, as_json=args.as_json)
+        return cmd_probe_capabilities(repo_root, as_json=args.as_json, check_remote=not args.no_remote)
+
+    if args.cmd == "record-review":
+        return cmd_record_review(
+            repo_root,
+            task_id=args.task_id,
+            node=args.node,
+            commit=args.commit,
+            summary=args.summary,
+            raw_findings=args.finding,
+            findings_json=args.findings_json,
+            required_obligations_passed=not args.required_obligations_failed,
+            epoch=args.epoch,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "metrics":
+        return cmd_metrics(repo_root, progress_file=args.progress_file, as_json=args.as_json)
 
     return 1
 

@@ -351,10 +351,23 @@ def configure_project(
     }
 
 
-def _run_readonly(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str] | None:
+def _run_readonly(
+    cmd: list[str],
+    cwd: Path,
+    *,
+    timeout: float = 5.0,
+) -> subprocess.CompletedProcess[str] | None:
     try:
-        return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
-    except OSError:
+        return subprocess.run(
+            cmd,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired):
         return None
 
 
@@ -362,6 +375,7 @@ def probe_capabilities(
     repo_root: Path,
     *,
     which_fn: Callable[[str], str | None] = shutil.which,
+    check_remote: bool = True,
 ) -> dict[str, Any]:
     """Probe local host trigger & execution capabilities honestly (never inspects env tokens/secrets).
 
@@ -444,6 +458,66 @@ def probe_capabilities(
         zero_idle = False
         degradation = "No verified local programmatic scheduler or event trigger; degrading to Tier 4 interactive continuation (do not promise unattended background maintenance)."
 
+    # Early §5.6 real-environment trigger & GitHub capability probe (honest AVAILABLE vs BLOCKED)
+    scheduler_probe = (
+        {"status": "AVAILABLE", "details": [n for n, ok in (("crontab", crontab_available), ("systemctl", systemctl_available)) if ok]}
+        if has_scheduler
+        else {"status": "BLOCKED", "blocker_reason": "Neither crontab nor systemctl is available in PATH."}
+    )
+    if not gh_available:
+        gh_probe: dict[str, Any] = {"status": "BLOCKED", "blocker_reason": "gh CLI binary not found in PATH."}
+    elif check_remote:
+        gh_auth = _run_readonly(["gh", "auth", "status"], repo_root, timeout=5.0)
+        if gh_auth is not None and gh_auth.returncode == 0:
+            gh_probe = {"status": "AVAILABLE", "details": "gh CLI installed and authenticated"}
+        else:
+            gh_probe = {"status": "BLOCKED", "blocker_reason": "gh CLI installed but not authenticated (gh auth status failed)."}
+    else:
+        gh_probe = {"status": "AVAILABLE", "details": "gh CLI installed (remote auth check skipped)"}
+
+    forge_loop_probe = (
+        {"status": "AVAILABLE", "path": forge_loop_rel}
+        if forge_loop_available
+        else {"status": "BLOCKED", "blocker_reason": f"Missing {forge_loop_rel} in target repository."}
+    )
+    if not (git_bin and in_repo and has_origin):
+        git_remote_probe: dict[str, Any] = {
+            "status": "BLOCKED",
+            "blocker_reason": "Not inside a Git worktree with an 'origin' remote.",
+        }
+    elif check_remote:
+        ls_res = _run_readonly(["git", "ls-remote", "--exit-code", "origin", "HEAD"], repo_root, timeout=5.0)
+        if ls_res is not None and ls_res.returncode == 0:
+            git_remote_probe = {"status": "AVAILABLE", "details": "origin HEAD reachable via git ls-remote"}
+        else:
+            git_remote_probe = {"status": "BLOCKED", "blocker_reason": "git ls-remote origin HEAD failed or timed out."}
+    else:
+        git_remote_probe = {"status": "AVAILABLE", "details": "origin remote configured (network check skipped)"}
+
+    cli_harness_probe = (
+        {"status": "AVAILABLE", "details": cli_harnesses}
+        if has_cli_harness
+        else {"status": "BLOCKED", "blocker_reason": "No local CLI harness (codex, claude, opencode) found in PATH."}
+    )
+
+    s56_components = {
+        "scheduler": scheduler_probe,
+        "gh_cli": gh_probe,
+        "forge_loop": forge_loop_probe,
+        "git_remote": git_remote_probe,
+        "cli_harness": cli_harness_probe,
+    }
+    s56_blockers = [
+        {"component": comp, "blocker_reason": info["blocker_reason"]}
+        for comp, info in s56_components.items()
+        if info["status"] != "AVAILABLE"
+    ]
+    section_5_6_probe = {
+        "overall_status": "AVAILABLE" if not s56_blockers else "BLOCKED",
+        "components": s56_components,
+        "blockers": s56_blockers,
+    }
+
     return {
         "highest_supported_tier": tier,
         "tier_label": label,
@@ -463,4 +537,5 @@ def probe_capabilities(
         },
         "missing_capabilities": missing,
         "degradation_reason": degradation,
+        "section_5_6_probe": section_5_6_probe,
     }
