@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "authorization_ref": "authorized-f4-issue-49",
+  "last_completed_goal": "",
+  "last_archived_goal": "",
+  "sources": {
+    "issue:agateon/forge#49": {
+      "source_type": "github_issue",
+      "revision": "6cec93a088ba613c",
+      "source_ref": "https://github.com/agateon/forge/issues/49",
+      "candidate": "",
+      "disposition": "accepted_current",
+      "goal_id": "G49",
+      "rationale": "Bounded isolated health command acceptance",
+      "updated_at": "2026-12-10T20:25:37Z"
+    }
+  },
+  "pending_writebacks": []
+}

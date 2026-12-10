@@ -1,2 +1,46 @@
-goal_id: ""
-tasks: []
+goal_id: G49
+tasks:
+  - id: T000
+    milestone: G49
+    title: Verify baseline environment and test suite
+    status: TODO
+    context_files:
+      - .agents/PLAYBOOK.md
+      - README.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T010
+    milestone: G49
+    title: Implement the sample health command
+    status: TODO
+    clauses:
+      - G49-C1
+    context_files:
+      - verify_health.py
+      - README.md
+    write_scope:
+      - health.py
+    bdd_criteria:
+      - The command passes the shipped health contract.
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 verify_health.py
+  - id: T998
+    milestone: G49
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: TODO
+    context_files:
+      - .agents/current/GOAL.md
+      - README.md
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T010]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
