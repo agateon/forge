@@ -763,7 +763,7 @@ def measure_driver_log(path: Path | None) -> dict[str, Any]:
     """Count native driver observations without inferring provider calls from ledger entries."""
     if path is None:
         return {"status": "UNAVAILABLE", "reason": "No native driver log supplied."}
-    pattern = re.compile(r"\[forge:driver\] (AUTO|AGENT|STOP|NO_PROGRESS) ([A-Z_]+)")
+    pattern = re.compile(r"\[forge:driver\] (AUTO|AUTO_SUCCEEDED|AUTO_FAILED|AGENT|STOP|ERROR|HARNESS_FAILED|RETRY|NO_PROGRESS) ([A-Z_]+)")
     events = [match.groups() for line in path.read_text(encoding="utf-8").splitlines() if (match := pattern.fullmatch(line))]
     if not events:
         return {"status": "UNAVAILABLE", "reason": "No native driver observations found."}
@@ -772,6 +772,12 @@ def measure_driver_log(path: Path | None) -> dict[str, Any]:
         "status": "OBSERVED",
         "harness_dispatches": sum(mode == "AGENT" for mode, _ in events),
         "auto_invocations": sum(mode == "AUTO" for mode, _ in events),
+        "auto_successes": sum(mode == "AUTO_SUCCEEDED" for mode, _ in events),
+        "auto_failures": sum(mode == "AUTO_FAILED" for mode, _ in events),
+        "harness_failures": sum(mode == "HARNESS_FAILED" for mode, _ in events),
+        "blocked_checks": sum(mode == "STOP" and action == "BLOCKED_GOAL" for mode, action in events),
+        "source_or_decision_errors": sum(mode == "ERROR" for mode, _ in events),
+        "scheduled_retries": sum(mode == "RETRY" for mode, _ in events),
         "idle_program_checks": idle,
         "idle_harness_dispatches": 0 if idle else None,
         "no_progress_exits": sum(mode == "NO_PROGRESS" for mode, _ in events),
