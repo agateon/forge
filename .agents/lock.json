@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "forge-coord-e32-review-T202",
-  "task_id": "T202",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 32,
-  "acquired_at": "2026-12-10T06:10:53Z",
-  "heartbeat_at": "2026-12-10T06:10:53Z",
-  "expire_at": "2026-12-10T06:55:53Z",
-  "base_sha": "fa6b6ed861b38d4cad50d13d6810cab875120341"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
