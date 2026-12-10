@@ -266,7 +266,7 @@ tasks:
   - id: T409
     milestone: M2
     title: "Unify dispatch, forge-loop, Skill, and Gemini Task Sandbox adapter lock/unlock stage-commit-push-CAS contract"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F4-C1
       - F4-C2
@@ -289,7 +289,7 @@ tasks:
       - "SKILL.md, gemini-task-sandbox.md, and tests/unit/test_forge_adoption.py verify unified dispatch/lock/unlock execution semantics"
     depends_on: [T408]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: pytest -q tests/unit/test_forge_adoption.py
   - id: T998
     milestone: F4
