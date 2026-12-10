@@ -84,14 +84,14 @@ tasks:
   - id: T998
     milestone: F2
     title: "Goal F2 convergence audit, full regression suite, strict contract hygiene, and trusted v0.3.0 controller verification"
-    status: IN_REVIEW
+    status: DONE
     context_files:
       - .agents/current/GOAL.md
       - .agents/current/ACCEPTANCE.json
       - docs/research/v0.3-product-baseline.md
     depends_on: [T203]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: pytest -q tests/unit && python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 runtime/scripts/hygiene_check.py --strict-contracts
   - id: T999
     milestone: F2
