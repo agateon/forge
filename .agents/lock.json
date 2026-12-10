@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "forge-coord-e7-review-T102",
-  "task_id": "T102",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 7,
-  "acquired_at": "2026-12-10T03:40:49Z",
-  "heartbeat_at": "2026-12-10T03:40:49Z",
-  "expire_at": "2026-12-10T04:25:49Z",
-  "base_sha": "f5617f0462e749d15489ea66fca7f9e18101ca4d"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }

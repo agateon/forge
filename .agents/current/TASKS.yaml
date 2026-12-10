@@ -62,7 +62,7 @@ tasks:
   - id: T102
     milestone: F1-ProjectControl
     title: "Implement project-level operational contract, protected project_policy, minimal .agents/project-state.json, input triage/writeback tracking, and unified project-decide CLI"
-    status: IN_REVIEW
+    status: TODO
     clauses:
       - F1-C4
       - F1-C5
@@ -82,7 +82,7 @@ tasks:
       - New revision of a previously triaged source re-opens evaluation instead of permanent suppression; explicit stop/revocation overrides completed/halted wake
     depends_on: [T101]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: pytest -q tests/unit/test_project_continuous.py tests/unit/test_autodev_protocol.py
   - id: T103
     milestone: F1-Cognition
