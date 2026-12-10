@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 12,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-coord-e13-review-T103",
+  "task_id": "T103",
+  "fencing_token": 13,
+  "acquired_at": "2026-12-10T04:07:26Z",
+  "heartbeat_at": "2026-12-10T04:07:26Z",
+  "expire_at": "2026-12-10T04:52:26Z",
+  "base_sha": "8d3fbacf8eefa86919c20ecf481277b85214ed5a"
 }
