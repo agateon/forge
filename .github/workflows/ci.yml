@@ -29,7 +29,7 @@ permissions:
   contents: read
 
 env:
-  TRUSTED_CONTROLLER_SHA: 4dd534cfb6ca4ee241fda159fa0faec955613274
+  TRUSTED_CONTROLLER_SHA: ac4307f98850ae58b14fee175535b8dce9dc67df
 
 jobs:
   forge-gate-and-tests:
@@ -56,12 +56,12 @@ jobs:
           key: pip-pytest-xdist-${{ runner.os }}-py311-v1
       - name: Install pytest & xdist
         run: pip install --disable-pip-version-check -q pytest pytest-xdist
-      - name: Extract pinned trusted controller (v0.2.2) & verify root .agents integrity
+      - name: Extract pinned trusted controller (v0.3.0) & verify root .agents integrity
         run: |
           rm -rf /tmp/forge-trusted-controller
           mkdir -p /tmp/forge-trusted-controller
           git rev-parse --verify "${TRUSTED_CONTROLLER_SHA}^{commit}" >/dev/null
-          git archive "${TRUSTED_CONTROLLER_SHA}" .agents | tar -x -C /tmp/forge-trusted-controller
+          git archive "${TRUSTED_CONTROLLER_SHA}" runtime | tar -x -C /tmp/forge-trusted-controller
           python3 - << 'EOF'
           import hashlib, json, os, sys
           from pathlib import Path
@@ -78,7 +78,7 @@ jobs:
           trusted_root = Path("/tmp/forge-trusted-controller")
           for rel, expected_sha in ident.get("assets", {}).items():
               local_p = Path(rel)
-              trusted_p = trusted_root / rel
+              trusted_p = trusted_root / ("runtime/" + rel.removeprefix(".agents/"))
               if not local_p.is_file() or not trusted_p.is_file():
                   print(f"ERROR: missing controller asset: {rel}", file=sys.stderr)
                   sys.exit(1)
@@ -95,14 +95,14 @@ jobs:
           EOF
       - name: Prepare Connector claim
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/claim/')
-        run: python3 /tmp/forge-trusted-controller/.agents/scripts/connector_turn.py prepare --candidate "$GITHUB_SHA"
+        run: python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py prepare --candidate "$GITHUB_SHA"
       - name: Verify Connector work candidate
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
-        run: python3 /tmp/forge-trusted-controller/.agents/scripts/connector_turn.py verify --candidate "$GITHUB_SHA"
+        run: python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py verify --candidate "$GITHUB_SHA"
       - name: Protocol, hygiene & version gates (trusted controller)
         run: |
-          python3 /tmp/forge-trusted-controller/.agents/scripts/proto.py --repo-root . check
-          python3 /tmp/forge-trusted-controller/.agents/scripts/hygiene_check.py --repo-root .
+          python3 /tmp/forge-trusted-controller/runtime/scripts/proto.py --repo-root . check
+          python3 /tmp/forge-trusted-controller/runtime/scripts/hygiene_check.py --repo-root .
           python3 scripts/bump_version.py check
       - name: Verify landed turns or proposed history (trusted controller)
         if: github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/forge/connector/')
@@ -113,7 +113,7 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           BEFORE: ${{ github.event.before }}
         run: |
-          PROTO="/tmp/forge-trusted-controller/.agents/scripts/proto.py"
+          PROTO="/tmp/forge-trusted-controller/runtime/scripts/proto.py"
           if [ -n "$CANDIDATE" ] || { [ "$EVENT" = pull_request ] && [ "$BASE_REF" = "$DEFAULT_BRANCH" ]; }; then
             if [ -n "$CANDIDATE" ]; then
               test "$(git rev-parse HEAD)" = "$CANDIDATE"
@@ -141,4 +141,4 @@ jobs:
         run: pytest -q -n auto tests/unit
       - name: Seal verified Connector turn
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
-        run: python3 /tmp/forge-trusted-controller/.agents/scripts/connector_turn.py seal --candidate "$GITHUB_SHA"
+        run: python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py seal --candidate "$GITHUB_SHA"

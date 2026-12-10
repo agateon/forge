@@ -63,10 +63,34 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "max_review_rounds": 2,
         "max_decisions_lines": 80,
         "doc_only_globs": ["*.md", "docs/**/*.md"],
-        "protected_docs": [".agents/current/GOAL.md"],
+        "protected_docs": [
+            ".agents/current/GOAL.md",
+            ".agents/current/ACCEPTANCE.json",
+            ".agents/config.json",
+            ".agents/project-state.json",
+        ],
         "state_files_prefix": ".agents/current/",
-    }
+    },
+    "project_policy": {
+        "mode": "single_goal",
+        "authorization_revoked": False,
+        "explicit_stop": False,
+        "authorization_ref": "",
+        "allowed_sources": ["design_doc", "github_issue", "pr_review"],
+    },
 }
+
+VALID_PROJECT_MODES = {"single_goal", "bounded_continuous"}
+VALID_SOURCE_DISPOSITIONS = {
+    "accepted_current",
+    "queued_next",
+    "rejected_duplicate",
+    "rejected_invalid",
+    "out_of_scope",
+    "resolved",
+}
+VALID_WRITEBACK_STATES = {"pending", "completed", "failed"}
+VALID_DELIVERY_STATES = {"merged", "released", "deployed"}
 
 
 def load_config(repo_root: Path) -> dict[str, Any]:
@@ -316,12 +340,17 @@ def _is_doc_only_path(
     return any(_matches_glob(path_posix, g) for g in globs)
 
 
+_BASELINE_SCOPABLE_PATHS = {".agents/current/GOAL.md", ".agents/current/ACCEPTANCE.json"}
+
+
 def _path_in_scope(
     path_posix: str,
     scope_entries: list[str],
     state_prefix: str,
     protected_docs: list[str],
 ) -> bool:
+    if path_posix in _BASELINE_SCOPABLE_PATHS and path_posix in scope_entries:
+        return True
     if _is_protected_doc(path_posix, protected_docs):
         return False
     if path_posix == ".agents/lock.json" or path_posix.startswith(state_prefix):
@@ -669,6 +698,14 @@ def cmd_lock(
 ) -> int:
     cfg = load_config(repo_root)["protocol"]
     now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    policy = _load_project_policy(repo_root)
+    if policy["explicit_stop"] or policy["authorization_revoked"]:
+        why = "explicit_stop" if policy["explicit_stop"] else "authorization_revoked"
+        print(
+            f"[proto] Cannot lock: STOP_REVOKED ({why}) — "
+            "project operation is stopped; clear explicit_stop/authorization_revoked before claiming tasks."
+        )
+        return 1
     if expected_epoch is not None:
         lock_file = repo_root / ".agents/lock.json"
         actual_epoch = (
@@ -1408,7 +1445,12 @@ def verify_diff(
     old_tasks = {t["id"]: t for t in old_parsed.get("tasks", [])}
     new_tasks = {t["id"]: t for t in new_parsed.get("tasks", [])}
 
-    protected_docs = [*cfg["protected_docs"], ".agents/current/ACCEPTANCE.json"]
+    protected_docs = list(dict.fromkeys([
+        *cfg["protected_docs"],
+        ".agents/current/ACCEPTANCE.json",
+        ".agents/config.json",
+        ".agents/project-state.json",
+    ]))
     doc_only_globs = list(cfg.get("doc_only_globs", DEFAULT_CONFIG["protocol"]["doc_only_globs"]))
     state_prefix = str(cfg["state_files_prefix"])
 
@@ -1444,13 +1486,22 @@ def verify_diff(
             tid for tid, t in old_tasks.items()
             if t.get("status") not in {"DONE", "DEFERRED"} or (tid == "T999" and t.get("status") != "DONE")
         )
-        if unfinished_old:
-            errors.append(
-                f"Goal transition violation: cannot change goal_id {old_goal_id!r} -> {new_goal_id!r} "
-                f"while previous Goal still has unfinished tasks: {unfinished_old}"
-            )
-        if baseline_proposals:
-            errors.append("baseline: cannot roll over a Goal with pending baseline review")
+        new_archive_dirs_pre = {
+            f.split("/", 3)[2]
+            for f in changed_files
+            if f.startswith(".agents/archive/") and len(f.split("/", 3)) >= 4
+        }
+        abort_meta: dict[str, Any] | None = None
+        if len(new_archive_dirs_pre) == 1:
+            meta_path = f".agents/archive/{next(iter(new_archive_dirs_pre))}/ARCHIVE_META.json"
+            meta_raw = read_file(meta_path, target_ref)
+            if meta_raw:
+                try:
+                    parsed_meta = json.loads(meta_raw)
+                    if isinstance(parsed_meta, dict):
+                        abort_meta = parsed_meta
+                except json.JSONDecodeError:
+                    errors.append(f"archive: invalid JSON in {meta_path}")
 
         old_lock_raw = read_file(".agents/lock.json", resolved_ref)
         new_lock_raw = read_file(".agents/lock.json", target_ref)
@@ -1463,9 +1514,28 @@ def verify_diff(
         old_baseline_text = read_file(current + "ACCEPTANCE.json", resolved_ref)
         old_release_text = read_file(current + "RELEASE.json", resolved_ref)
         has_release_gate = ("T999" in old_tasks) or bool(old_baseline_text)
-        if has_release_gate and not (
+        release_unfulfilled = has_release_gate and not (
             old_lock_obj.get("status") == "completed" and bool(old_release_text)
-        ):
+        )
+
+        is_valid_aborted_archive = (
+            abort_meta is not None
+            and abort_meta.get("disposition") == "aborted_incomplete"
+            and bool(str(abort_meta.get("reason", "")).strip())
+            and sorted(str(x) for x in (abort_meta.get("unfulfilled_tasks") or [])) == unfinished_old
+            and bool(abort_meta.get("unfulfilled_release", False)) == release_unfulfilled
+        )
+
+        if unfinished_old and not is_valid_aborted_archive:
+            errors.append(
+                f"Goal transition violation: cannot change goal_id {old_goal_id!r} -> {new_goal_id!r} "
+                f"while previous Goal still has unfinished tasks: {unfinished_old} "
+                "(authorized incomplete archival requires ARCHIVE_META.json with disposition='aborted_incomplete', reason, and unfulfilled_tasks)"
+            )
+        if baseline_proposals and not is_valid_aborted_archive:
+            errors.append("baseline: cannot roll over a Goal with pending baseline review")
+
+        if release_unfulfilled and not is_valid_aborted_archive:
             errors.append(
                 "archive: release-gated Goal must reach lock status 'completed' with RELEASE.json before archival"
             )
@@ -1484,7 +1554,7 @@ def verify_diff(
 
         bundled_non_doc = [
             f for f in changed_files
-            if f != ".agents/lock.json"
+            if f not in {".agents/lock.json", ".agents/project-state.json"}
             and not f.startswith((".agents/current/", ".agents/archive/"))
             and (_is_protected_doc(f, protected_docs) or not _is_doc_only_path(f, protected_docs, doc_only_globs))
         ]
@@ -1519,21 +1589,15 @@ def verify_diff(
     if target_ref is None:
         errors.extend(_release_task_errors(repo_root, new_parsed))
 
-    # Cross-Goal rollover guard: allow Goal replacement ONLY when previous Goal is 100% DONE/DEFERRED.
+    # Cross-Goal rollover guard: direct Goal A -> Goal B replacement is strictly forbidden.
+    # Previous Goal must be archived via `proto.py archive` (dormant halted state) before initializing a new Goal.
     is_cross_goal = bool(old_goal_id and new_goal_id and old_goal_id != new_goal_id)
     skip_same_goal_rules = False
     if is_cross_goal:
-        unfinished_old = sorted(
-            tid for tid, t in old_tasks.items()
-            if t.get("status") not in {"DONE", "DEFERRED"} or (tid == "T999" and t.get("status") != "DONE")
+        errors.append(
+            f"Goal transition violation: direct Goal replacement ({old_goal_id!r} -> {new_goal_id!r}) is forbidden; "
+            f"archive {old_goal_id!r} via `proto.py archive` before initializing {new_goal_id!r}"
         )
-        if not unfinished_old:
-            skip_same_goal_rules = True
-        else:
-            errors.append(
-                f"Goal transition violation: cannot change goal_id {old_goal_id!r} -> {new_goal_id!r} "
-                f"while previous Goal still has unfinished tasks: {unfinished_old}"
-            )
 
     if not is_cross_goal:
         old_baseline = read_file(current + "ACCEPTANCE.json", resolved_ref)
@@ -1907,30 +1971,32 @@ def cmd_archive(
         )
         return 0
 
-    if force_incomplete:
-        progress_path = current_dir / "PROGRESS.jsonl"
-        audit_entry = {
-            "ts": _format_iso_utc(now_utc),
-            "node": "archive-cli",
-            "epoch": token,
-            "task_id": "ARCHIVE",
-            "action": "plan_update",
-            "commit": _current_head_sha(repo_root) or "HEAD",
-            "verify_exit": 0,
-            "summary": f"archive(force-incomplete): {reason.strip()}",
-        }
-        with progress_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(audit_entry, ensure_ascii=False) + "\n")
-        handoff_path = current_dir / "HANDOFF.md"
-        prev_handoff = handoff_path.read_text(encoding="utf-8") if handoff_path.is_file() else "# Handoff\n"
-        handoff_path.write_text(
-            f"# Handoff (Archived Incomplete)\n\n- Force-archived reason: {reason.strip()}\n\n{prev_handoff}",
-            encoding="utf-8",
-        )
-
     orig_lock_bytes = lock_path.read_bytes()
+    ps_path = repo_root / ".agents/project-state.json"
+    orig_ps_bytes = ps_path.read_bytes() if ps_path.is_file() else None
     archive_dir.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(current_dir), str(archive_dir))
+    if force_incomplete:
+        unfinished_sorted = sorted(
+            str(t.get("id", ""))
+            for t in tasks
+            if t.get("status") not in {"DONE", "DEFERRED"} or (t.get("id") == "T999" and t.get("status") != "DONE")
+        )
+        abort_meta = {
+            "schema_version": 1,
+            "goal_id": goal_id,
+            "disposition": "aborted_incomplete",
+            "reason": reason.strip(),
+            "unfulfilled_tasks": unfinished_sorted,
+            "unfulfilled_release": bool(needs_completed_lock or bool(release_errors)),
+            "release_errors": release_errors,
+            "archived_at": _format_iso_utc(now_utc),
+            "fencing_token": token,
+        }
+        (archive_dir / "ARCHIVE_META.json").write_text(
+            json.dumps(abort_meta, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
     try:
         current_dir.mkdir(parents=True, exist_ok=True)
         (current_dir / "GOAL.md").write_text("# Goal (Halted — Awaiting Next Goal)\n", encoding="utf-8")
@@ -1955,14 +2021,26 @@ def cmd_archive(
         }
         lock_path.write_text(json.dumps(halted_lock, indent=2) + "\n", encoding="utf-8")
 
+        if ps_path.is_file():
+            ps = load_project_state(repo_root)
+            ps["last_archived_goal"] = goal_id
+            if not force_incomplete:
+                ps["last_completed_goal"] = goal_id
+            save_project_state(repo_root, ps)
+
         post_errs = check_invariants(repo_root)
         if post_errs:
             raise RuntimeError("; ".join(post_errs))
     except Exception as exc:
         shutil.rmtree(current_dir, ignore_errors=True)
         if archive_dir.exists():
+            meta_file = archive_dir / "ARCHIVE_META.json"
+            if meta_file.exists():
+                meta_file.unlink()
             shutil.move(str(archive_dir), str(current_dir))
         lock_path.write_bytes(orig_lock_bytes)
+        if orig_ps_bytes is not None:
+            ps_path.write_bytes(orig_ps_bytes)
         print(f"[proto] FAIL: Archive rolled back cleanly after error: {exc}")
         return 1
 
@@ -1991,6 +2069,14 @@ def cmd_init_goal(
     now: datetime | None = None,
 ) -> int:
     now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    policy = _load_project_policy(repo_root)
+    if policy["explicit_stop"] or policy["authorization_revoked"]:
+        why = "explicit_stop" if policy["explicit_stop"] else "authorization_revoked"
+        print(
+            f"[proto] FAIL: Cannot initialize new Goal: STOP_REVOKED ({why}) — "
+            "project operation is stopped."
+        )
+        return 1
     lock_path = repo_root / ".agents/lock.json"
     current_dir = repo_root / ".agents/current"
     tasks_path = current_dir / "TASKS.yaml"
@@ -2500,6 +2586,13 @@ def build_dispatch_plan(
     mode = str(nxt.get("mode") or "")
     task_id = str(nxt.get("task_id") or "")
     reason = str(nxt.get("reason") or "")
+    policy = _load_project_policy(repo_root)
+    if decision != "WRONG_BRANCH" and (policy["explicit_stop"] or policy["authorization_revoked"]):
+        why = "explicit_stop" if policy["explicit_stop"] else "authorization_revoked"
+        decision = "STOP_REVOKED"
+        mode = ""
+        task_id = ""
+        reason = f"Project operation stopped ({why}); no claim, init-goal, release, or external writeback permitted."
 
     lock_path = repo_root / ".agents/lock.json"
     lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.is_file() else {}
@@ -2558,6 +2651,31 @@ def build_dispatch_plan(
                 f"Do NOT claim a second task. Return <= 6 lines: worker_owner, task_id, mode, commit, verify_exit, next_handoff."
             )
             child_process_cmd = ""
+        elif decision in {"READY_TO_RELEASE", "RECOVER_RELEASE"}:
+            release_steps = (
+                f"verify `python3 .agents/scripts/proto.py check --require-release` passes, "
+                f"transition `.agents/lock.json` to `status: 'releasing'` (owner `{worker_owner}`, fencing_token `{next_epoch}`) and push CAS, "
+                f"open/verify the release PR to `default_branch`, and transition `.agents/lock.json` to `status: 'completed'` once merged."
+                if decision == "READY_TO_RELEASE"
+                else f"inspect existing release PR and `default_branch` against `{exp_branch}` candidate; "
+                f"if already merged and verified, transition `.agents/lock.json` to `status: 'completed'`; "
+                f"otherwise complete or recover the release PR and `proto.py check --require-release` without calling CLAIM-only `proto.py lock`."
+            )
+            worker_prompt = (
+                f"Execute ONE Forge release/recovery turn on integration branch `{exp_branch}` using fresh worker owner `{worker_owner}`.{nl}"
+                f"- Decision: {decision} | Mode: {mode or decision} | Target: release | Expected epoch: {cur_epoch}"
+                f"{extra_context}{nl}"
+                f"Steps: first sync `{exp_branch}` via `git fetch` and `git pull --ff-only`, verify `fencing_token == {cur_epoch}` "
+                f"(if changed, stop immediately as stale dispatch), then follow `.agents/PROTOCOL.md` & `.agents/RELEASE-ACCEPTANCE.md` "
+                f"(do NOT run CLAIM-only `proto.py lock`): {release_steps} "
+                f"Return <= 6 lines: worker_owner, decision, commit, verify_exit, release_status."
+            )
+            adapter_flag = f" --adapter {resolved_adapter}" if resolved_adapter else ""
+            child_process_cmd = (
+                f"sh .agents/scripts/forge-loop.sh --harness {_slug_token(harness)}{adapter_flag} "
+                f"--owner {worker_owner}{caps_flag} --expected-epoch {cur_epoch} "
+                f"--max-rounds 1 --sleep 0"
+            )
         else:
             worker_prompt = (
                 f"Execute ONE Forge slice on integration branch `{exp_branch}` using fresh worker owner `{worker_owner}`.{nl}"
@@ -2630,6 +2748,363 @@ def cmd_dispatch(
         elif plan["reason"]:
             print(f"[forge:dispatch] reason: {plan['reason']}")
     return 1 if plan["decision"] in {"WRONG_BRANCH", "ERROR"} else 0
+
+
+def load_project_state(repo_root: Path) -> dict[str, Any]:
+    """Load minimal `.agents/project-state.json` index (never duplicates full Issues/Tasks/locks)."""
+    ps_path = repo_root / ".agents/project-state.json"
+    default: dict[str, Any] = {
+        "schema_version": 1,
+        "authorization_ref": "",
+        "last_completed_goal": "",
+        "last_archived_goal": "",
+        "sources": {},
+        "pending_writebacks": [],
+    }
+    if not ps_path.is_file():
+        return default
+    raw = json.loads(ps_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        return default
+    merged = dict(default)
+    merged.update(raw)
+    if not isinstance(merged.get("sources"), dict):
+        merged["sources"] = {}
+    if not isinstance(merged.get("pending_writebacks"), list):
+        merged["pending_writebacks"] = []
+    return merged
+
+
+def save_project_state(repo_root: Path, state: dict[str, Any]) -> Path:
+    ps_path = repo_root / ".agents/project-state.json"
+    ps_path.parent.mkdir(parents=True, exist_ok=True)
+    ps_path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return ps_path
+
+
+def _load_project_policy(repo_root: Path) -> dict[str, Any]:
+    cfg = load_config(repo_root)
+    raw = cfg.get("project_policy") or {}
+    base = dict(DEFAULT_CONFIG["project_policy"])
+    if isinstance(raw, dict):
+        base.update(raw)
+    mode = str(base.get("mode", "single_goal")).strip()
+    if mode not in VALID_PROJECT_MODES:
+        mode = "single_goal"
+    base["mode"] = mode
+    base["authorization_revoked"] = bool(base.get("authorization_revoked", False))
+    base["explicit_stop"] = bool(base.get("explicit_stop", False))
+    base["authorization_ref"] = str(base.get("authorization_ref", "")).strip()
+    allowed = base.get("allowed_sources")
+    base["allowed_sources"] = [str(x).strip() for x in allowed if str(x).strip()] if isinstance(allowed, list) else []
+    return base
+
+
+def compute_project_decision(
+    repo_root: Path,
+    *,
+    capabilities: set[str] | None = None,
+    pending_inputs_count: int = 0,
+    allow_any_branch: bool = False,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Compute project-level operational decision following v0.3-product-baseline §5A priority order.
+
+    Priority order:
+      1. WRONG_BRANCH (when branch guard fails)
+      2. STOP_REVOKED (explicit_stop or authorization_revoked — overrides completed/halted wake)
+      3. WAIT_ACTIVE_LEASE (unexpired active lease held by a node)
+      4. RELEASE_OR_RECOVER (READY_TO_RELEASE or RECOVER_RELEASE)
+      5. EXECUTE_SLICE (active Goal has claimable task)
+      6. BLOCKED_GOAL (BLOCKED_ALL or SKIP_CAPABILITY)
+      7. RETRY_WRITEBACK (pending/failed external writeback when Goal is delivered/dormant)
+      8. ROLLOVER_ARCHIVE_AND_TRIAGE (Goal completed + bounded_continuous authorization active)
+      9. TRIAGE_AND_INIT_GOAL / WAIT_FOR_WORK (dormant halted + bounded_continuous authorization active)
+     10. STOP_GOAL_COMPLETED (single_goal delivered or no continuous authorization)
+    """
+    caps = capabilities or set()
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    policy = _load_project_policy(repo_root)
+    pstate = load_project_state(repo_root)
+
+    if not allow_any_branch:
+        br_ok, cur_br, exp_br = check_integration_branch(repo_root)
+        if not br_ok:
+            reason_br = f"Current branch {cur_br!r} != configured integration_branch {exp_br!r}."
+            return {
+                "project_action": "WRONG_BRANCH",
+                "mode": policy["mode"],
+                "authorization_ref": policy["authorization_ref"],
+                "reason": reason_br,
+                "next": {
+                    "decision": "WRONG_BRANCH",
+                    "current_branch": cur_br,
+                    "expected_branch": exp_br,
+                    "reason": reason_br,
+                },
+            }
+
+    # 1. Explicit stop or authorization revocation ALWAYS wins (even over completed/halted wake)
+    if policy["explicit_stop"] or policy["authorization_revoked"]:
+        why = "explicit_stop" if policy["explicit_stop"] else "authorization_revoked"
+        return {
+            "project_action": "STOP_REVOKED",
+            "mode": policy["mode"],
+            "authorization_ref": policy["authorization_ref"],
+            "reason": f"Project operation stopped ({why}); no claim, init-goal, release, or external writeback permitted.",
+            "next": None,
+        }
+
+    lock_path = repo_root / ".agents/lock.json"
+    lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.is_file() else {}
+    lock_status = str(lock.get("status", "unlocked"))
+    expire_dt = _parse_iso_utc(str(lock.get("expire_at", "")))
+    is_expired = expire_dt is None or now_utc >= expire_dt
+
+    # 2. Active unexpired lease
+    if lock_status == "locked" and not is_expired:
+        return {
+            "project_action": "WAIT_ACTIVE_LEASE",
+            "mode": policy["mode"],
+            "authorization_ref": policy["authorization_ref"],
+            "reason": f"Active lease held by {lock.get('owner', '')} on {lock.get('task_id', '')} until {lock.get('expire_at', '')}.",
+            "next": None,
+        }
+
+    nxt = compute_next(repo_root, capabilities=caps, now=now_utc, allow_any_branch=allow_any_branch)
+    dec = str(nxt.get("decision", "ERROR"))
+
+    # 3. Release or recovery
+    if dec in {"READY_TO_RELEASE", "RECOVER_RELEASE"}:
+        return {
+            "project_action": "RELEASE_OR_RECOVER",
+            "mode": policy["mode"],
+            "authorization_ref": policy["authorization_ref"],
+            "reason": str(nxt.get("reason") or f"Goal requires {dec} handling."),
+            "next": nxt,
+        }
+
+    # 4. Active Goal executable work
+    if dec == "CLAIM":
+        return {
+            "project_action": "EXECUTE_SLICE",
+            "mode": policy["mode"],
+            "authorization_ref": policy["authorization_ref"],
+            "reason": f"Active Goal has claimable slice {nxt.get('task_id')} ({nxt.get('mode')}).",
+            "next": nxt,
+        }
+
+    # 5. Active Goal temporarily blocked
+    if dec in {"BLOCKED_ALL", "SKIP_CAPABILITY"}:
+        block_kind = "capability_blocked" if dec == "SKIP_CAPABILITY" else "defect_or_evidence_blocked"
+        return {
+            "project_action": "BLOCKED_GOAL",
+            "block_kind": block_kind,
+            "mode": policy["mode"],
+            "authorization_ref": policy["authorization_ref"],
+            "reason": str(nxt.get("reason") or f"Active Goal blocked ({dec})."),
+            "next": nxt,
+        }
+
+    # 6. Pending external writeback retry (idempotent, without re-developing or re-releasing)
+    pending_wbs = [
+        wb for wb in pstate.get("pending_writebacks", [])
+        if isinstance(wb, dict) and wb.get("status") in {"pending", "failed"}
+    ]
+    if pending_wbs and lock_status in {"completed", "halted"}:
+        return {
+            "project_action": "RETRY_WRITEBACK",
+            "mode": policy["mode"],
+            "authorization_ref": policy["authorization_ref"],
+            "pending_writebacks": [wb.get("id") for wb in pending_wbs],
+            "reason": f"{len(pending_wbs)} external writeback(s) pending/failed; retry writeback idempotently without re-developing.",
+            "next": nxt,
+        }
+
+    continuous_active = (
+        policy["mode"] == "bounded_continuous" and bool(policy["authorization_ref"])
+    )
+
+    # 7. Goal delivered & continuous authorization active -> archive and triage next Goal
+    if lock_status == "completed" and continuous_active:
+        return {
+            "project_action": "ROLLOVER_ARCHIVE_AND_TRIAGE",
+            "mode": policy["mode"],
+            "authorization_ref": policy["authorization_ref"],
+            "reason": "Current Goal delivered under active bounded_continuous authorization; archive and evaluate remaining inputs/objectives.",
+            "next": nxt,
+        }
+
+    # 8. Dormant / no active Goal & continuous authorization active
+    tasks_path = repo_root / ".agents/current/TASKS.yaml"
+    tasks_doc = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")) if tasks_path.is_file() else {"tasks": []}
+    has_active_tasks = bool(tasks_doc.get("tasks"))
+    if continuous_active and (lock_status == "halted" or not has_active_tasks):
+        queued_sources = [
+            sid for sid, rec in pstate.get("sources", {}).items()
+            if isinstance(rec, dict) and rec.get("disposition") == "queued_next"
+        ]
+        if queued_sources or pending_inputs_count > 0:
+            return {
+                "project_action": "TRIAGE_AND_INIT_GOAL",
+                "mode": policy["mode"],
+                "authorization_ref": policy["authorization_ref"],
+                "queued_sources": sorted(queued_sources),
+                "pending_inputs_count": pending_inputs_count,
+                "reason": "Bounded continuous authorization active with actionable queued/pending inputs; triage and initialize next Goal.",
+                "next": nxt,
+            }
+        return {
+            "project_action": "WAIT_FOR_WORK",
+            "mode": policy["mode"],
+            "authorization_ref": policy["authorization_ref"],
+            "reason": "No active Goal and no actionable inputs; idle exit awaiting next authorized wake.",
+            "next": nxt,
+        }
+
+    # 9. Single-Goal delivered or no continuous authorization
+    return {
+        "project_action": "STOP_GOAL_COMPLETED",
+        "mode": policy["mode"],
+        "authorization_ref": policy["authorization_ref"],
+        "reason": str(nxt.get("reason") or "Single-Goal completed or continuous authorization not granted; awaiting new user authorization."),
+        "next": nxt,
+    }
+
+
+def cmd_triage_input(
+    repo_root: Path,
+    *,
+    source_id: str,
+    source_type: str,
+    revision: str,
+    disposition: str,
+    source_ref: str = "",
+    candidate: str = "",
+    goal_id: str = "",
+    rationale: str = "",
+    as_json: bool = False,
+    now: datetime | None = None,
+) -> int:
+    policy = _load_project_policy(repo_root)
+    if policy["explicit_stop"] or policy["authorization_revoked"]:
+        print("[proto] FAIL: Cannot triage inputs while project is explicitly stopped or authorization is revoked.")
+        return 1
+    if disposition not in VALID_SOURCE_DISPOSITIONS:
+        print(f"[proto] FAIL: Invalid disposition {disposition!r}; expected one of {sorted(VALID_SOURCE_DISPOSITIONS)}.")
+        return 1
+    if (
+        policy["allowed_sources"]
+        and source_type not in policy["allowed_sources"]
+        and disposition not in {"out_of_scope", "rejected_invalid"}
+    ):
+        print(
+            f"[proto] FAIL: Source type {source_type!r} is not in allowed_sources {policy['allowed_sources']}; "
+            "only out_of_scope or rejected_invalid dispositions are permitted."
+        )
+        return 1
+
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    pstate = load_project_state(repo_root)
+    pstate["authorization_ref"] = policy["authorization_ref"] or pstate.get("authorization_ref", "")
+    existing = pstate["sources"].get(source_id)
+    deduplicated = False
+    reopened = False
+
+    if isinstance(existing, dict):
+        if existing.get("revision") == revision and existing.get("disposition") == disposition:
+            deduplicated = True
+        elif existing.get("revision") != revision:
+            reopened = True
+
+    if not deduplicated:
+        pstate["sources"][source_id] = {
+            "source_type": source_type,
+            "revision": revision,
+            "source_ref": source_ref,
+            "candidate": candidate,
+            "disposition": disposition,
+            "goal_id": goal_id,
+            "rationale": rationale,
+            "updated_at": _format_iso_utc(now_utc),
+        }
+        save_project_state(repo_root, pstate)
+
+    result = {
+        "source_id": source_id,
+        "revision": revision,
+        "disposition": disposition,
+        "deduplicated": deduplicated,
+        "reopened_by_new_revision": reopened,
+    }
+    if as_json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] triage-input {source_id}@{revision} -> {disposition} "
+            f"(deduplicated={deduplicated}, reopened={reopened})"
+        )
+    return 0
+
+
+def cmd_record_writeback(
+    repo_root: Path,
+    *,
+    wb_id: str,
+    source_id: str,
+    goal_id: str,
+    candidate: str,
+    delivery_state: str,
+    status: str,
+    source_ref: str = "",
+    error: str = "",
+    as_json: bool = False,
+    now: datetime | None = None,
+) -> int:
+    if delivery_state not in VALID_DELIVERY_STATES:
+        print(f"[proto] FAIL: Invalid delivery_state {delivery_state!r}; expected {sorted(VALID_DELIVERY_STATES)}.")
+        return 1
+    if status not in VALID_WRITEBACK_STATES:
+        print(f"[proto] FAIL: Invalid writeback status {status!r}; expected {sorted(VALID_WRITEBACK_STATES)}.")
+        return 1
+
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    pstate = load_project_state(repo_root)
+    items: list[dict[str, Any]] = pstate["pending_writebacks"]
+    existing = next((item for item in items if isinstance(item, dict) and item.get("id") == wb_id), None)
+    if existing is None:
+        record = {
+            "id": wb_id,
+            "source_id": source_id,
+            "source_ref": source_ref,
+            "goal_id": goal_id,
+            "candidate": candidate,
+            "delivery_state": delivery_state,
+            "status": status,
+            "attempts": 1 if status in {"completed", "failed"} else 0,
+            "last_error": error,
+            "updated_at": _format_iso_utc(now_utc),
+        }
+        items.append(record)
+    else:
+        if status in {"completed", "failed"}:
+            existing["attempts"] = int(existing.get("attempts", 0)) + 1
+        existing["source_id"] = source_id
+        existing["source_ref"] = source_ref or existing.get("source_ref", "")
+        existing["goal_id"] = goal_id
+        existing["candidate"] = candidate
+        existing["delivery_state"] = delivery_state
+        existing["status"] = status
+        existing["last_error"] = error
+        existing["updated_at"] = _format_iso_utc(now_utc)
+        record = existing
+
+    save_project_state(repo_root, pstate)
+    if as_json:
+        print(json.dumps(record, ensure_ascii=False, indent=2))
+    else:
+        print(f"[proto] record-writeback {wb_id} ({delivery_state}) -> {status} (attempts={record['attempts']})")
+    return 0
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
@@ -2718,6 +3193,37 @@ def main(argv: list[str] | None = None) -> int:
     p_init.add_argument("--unlock", action="store_true", help="Set lock.json to unlocked (default stays halted for review)")
     p_init.add_argument("--write-commit-msg", default=None, help="Optional path to write commit message for `git commit -F`")
     p_init.add_argument("--dry-run", action="store_true", help="Validate spec without modifying files")
+
+    p_pdecide = sub.add_parser("project-decide", help="Compute project-level operational decision (v0.3 §5A)")
+    p_pdecide.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
+    p_pdecide.add_argument("--pending-inputs-count", type=int, default=0, help="Count of newly observed actionable external inputs")
+    p_pdecide.add_argument("--allow-any-branch", action="store_true", help="Bypass integration_branch guard (read-only)")
+    p_pdecide.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_pstate = sub.add_parser("project-state", help="Show minimal project-state.json index and active project_policy")
+    p_pstate.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_triage = sub.add_parser("triage-input", help="Record deduplicated/revision-tracked triage disposition for an external input")
+    p_triage.add_argument("--source-id", required=True)
+    p_triage.add_argument("--source-type", required=True)
+    p_triage.add_argument("--revision", required=True)
+    p_triage.add_argument("--disposition", required=True)
+    p_triage.add_argument("--source-ref", default="")
+    p_triage.add_argument("--candidate", default="")
+    p_triage.add_argument("--goal-id", default="")
+    p_triage.add_argument("--rationale", default="")
+    p_triage.add_argument("--json", action="store_true", dest="as_json")
+
+    p_wb = sub.add_parser("record-writeback", help="Record or update an idempotent external writeback intent/result")
+    p_wb.add_argument("--id", required=True, dest="wb_id")
+    p_wb.add_argument("--source-id", required=True)
+    p_wb.add_argument("--goal-id", required=True)
+    p_wb.add_argument("--candidate", required=True)
+    p_wb.add_argument("--delivery-state", required=True)
+    p_wb.add_argument("--status", required=True)
+    p_wb.add_argument("--source-ref", default="")
+    p_wb.add_argument("--error", default="")
+    p_wb.add_argument("--json", action="store_true", dest="as_json")
 
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
@@ -2827,6 +3333,55 @@ def main(argv: list[str] | None = None) -> int:
             unlock=args.unlock,
             write_commit_msg=Path(args.write_commit_msg) if args.write_commit_msg else None,
             dry_run=args.dry_run,
+        )
+
+    if args.cmd == "project-decide":
+        res = compute_project_decision(
+            repo_root,
+            capabilities=_parse_capabilities(args.capabilities),
+            pending_inputs_count=args.pending_inputs_count,
+            allow_any_branch=args.allow_any_branch,
+        )
+        if args.as_json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+        else:
+            print(f"[proto] project_action={res['project_action']} mode={res['mode']} {res.get('reason', '')}")
+        return 1 if res["project_action"] == "WRONG_BRANCH" else 0
+
+    if args.cmd == "project-state":
+        payload = {"project_policy": _load_project_policy(repo_root), "project_state": load_project_state(repo_root)}
+        if args.as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print(f"[proto] mode={payload['project_policy']['mode']} sources={len(payload['project_state']['sources'])} writebacks={len(payload['project_state']['pending_writebacks'])}")
+        return 0
+
+    if args.cmd == "triage-input":
+        return cmd_triage_input(
+            repo_root,
+            source_id=args.source_id,
+            source_type=args.source_type,
+            revision=args.revision,
+            disposition=args.disposition,
+            source_ref=args.source_ref,
+            candidate=args.candidate,
+            goal_id=args.goal_id,
+            rationale=args.rationale,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "record-writeback":
+        return cmd_record_writeback(
+            repo_root,
+            wb_id=args.wb_id,
+            source_id=args.source_id,
+            goal_id=args.goal_id,
+            candidate=args.candidate,
+            delivery_state=args.delivery_state,
+            status=args.status,
+            source_ref=args.source_ref,
+            error=args.error,
+            as_json=args.as_json,
         )
 
     return 1
