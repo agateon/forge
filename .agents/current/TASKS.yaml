@@ -186,7 +186,7 @@ tasks:
   - id: T406
     milestone: M1
     title: "Close AUTO controlled-commit/remote-CAS loop, harden verify-progress, and add forge-loop.sh --once"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - F4-C2
       - F4-C6

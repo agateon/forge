@@ -4345,11 +4345,11 @@ def snapshot_state(repo_root: Path) -> dict[str, Any]:
     )
 
 
-def verify_progress(repo_root: Path, *, before_json: str) -> dict[str, Any]:
+def verify_progress(repo_root: Path, *, before_json: str, require_remote: bool = False) -> dict[str, Any]:
     """Verify whether repository/protocol state advanced relative to a prior snapshot or SHA."""
     before = auto_exec.parse_before_snapshot(before_json)
     after = snapshot_state(repo_root)
-    return auto_exec.compare_snapshots(before, after)
+    return auto_exec.compare_snapshots(before, after, require_remote=require_remote)
 
 
 def cmd_snapshot_state(repo_root: Path, *, as_json: bool = False) -> int:
@@ -4364,9 +4364,15 @@ def cmd_snapshot_state(repo_root: Path, *, as_json: bool = False) -> int:
     return 0
 
 
-def cmd_verify_progress(repo_root: Path, *, before_json: str, as_json: bool = False) -> int:
+def cmd_verify_progress(
+    repo_root: Path,
+    *,
+    before_json: str,
+    require_remote: bool = False,
+    as_json: bool = False,
+) -> int:
     try:
-        res = verify_progress(repo_root, before_json=before_json)
+        res = verify_progress(repo_root, before_json=before_json, require_remote=require_remote)
     except ValueError as exc:
         if as_json:
             print(json.dumps({"state_advanced": False, "reason": "INVALID_BEFORE_SNAPSHOT", "error": str(exc)}, ensure_ascii=False, indent=2))
@@ -4392,6 +4398,7 @@ def cmd_run_auto(
     allow_any_branch: bool = False,
     dry_run: bool = False,
     apply: bool = False,
+    push: bool = False,
     as_json: bool = False,
 ) -> int:
     effective_apply = bool(apply) and not bool(dry_run)
@@ -4402,6 +4409,7 @@ def cmd_run_auto(
         fetch_github=fetch_github,
         allow_any_branch=allow_any_branch,
         apply=effective_apply,
+        push=push,
         compute_project_decision_fn=compute_project_decision,
         detect_pre_claim_anomaly_fn=detect_pre_claim_anomaly,
         check_invariants_fn=check_invariants,
@@ -4762,6 +4770,7 @@ def main(argv: list[str] | None = None) -> int:
     p_auto.add_argument("--allow-any-branch", action="store_true", help="Bypass integration_branch guard")
     p_auto.add_argument("--dry-run", action="store_true", help="Report deterministic action without mutating state")
     p_auto.add_argument("--apply", action="store_true", help="Apply deterministic AUTO action")
+    p_auto.add_argument("--push", action="store_true", help="Commit and non-force push sealed AUTO state with remote CAS check")
     p_auto.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_snap = sub.add_parser("snapshot-state", help="Emit deterministic snapshot of Git + protocol state")
@@ -4769,6 +4778,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_vprog = sub.add_parser("verify-progress", help="Verify Git/protocol state advanced since --before-json snapshot")
     p_vprog.add_argument("--before-json", required=True, help="Prior snapshot JSON string, file path, or Git SHA")
+    p_vprog.add_argument("--require-remote", action="store_true", help="Require remote_head_sha advancement in addition to head_sha")
     p_vprog.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_cfg = sub.add_parser("configure", help="Validate and atomically update .agents/config.json project_policy")
@@ -5014,6 +5024,7 @@ def main(argv: list[str] | None = None) -> int:
             allow_any_branch=args.allow_any_branch,
             dry_run=args.dry_run,
             apply=args.apply,
+            push=args.push,
             as_json=args.as_json,
         )
 
@@ -5021,7 +5032,12 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_snapshot_state(repo_root, as_json=args.as_json)
 
     if args.cmd == "verify-progress":
-        return cmd_verify_progress(repo_root, before_json=args.before_json, as_json=args.as_json)
+        return cmd_verify_progress(
+            repo_root,
+            before_json=args.before_json,
+            require_remote=args.require_remote,
+            as_json=args.as_json,
+        )
 
     if args.cmd == "configure":
         return cmd_configure(

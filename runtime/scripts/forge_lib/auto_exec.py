@@ -86,17 +86,46 @@ def classify_execution_mode(
     return "STOP", []
 
 
-def _git_head_sha(repo_root: Path) -> str:
-    proc = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
+def _git_cmd(repo_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
         cwd=repo_root,
         capture_output=True,
         text=True,
         check=False,
     )
-    if proc.returncode != 0:
-        return ""
-    return proc.stdout.strip()
+
+
+def _git_head_sha(repo_root: Path) -> str:
+    proc = _git_cmd(repo_root, "rev-parse", "HEAD")
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def _git_current_branch(repo_root: Path) -> str:
+    proc = _git_cmd(repo_root, "symbolic-ref", "--short", "HEAD")
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def _git_remote_head_sha(repo_root: Path) -> str:
+    proc = _git_cmd(repo_root, "rev-parse", "@{u}")
+    if proc.returncode == 0 and proc.stdout.strip():
+        return proc.stdout.strip()
+    branch = _git_current_branch(repo_root)
+    if branch:
+        proc2 = _git_cmd(repo_root, "rev-parse", f"origin/{branch}")
+        if proc2.returncode == 0 and proc2.stdout.strip():
+            return proc2.stdout.strip()
+    return ""
+
+
+def _git_has_origin(repo_root: Path) -> bool:
+    proc = _git_cmd(repo_root, "remote", "get-url", "origin")
+    return proc.returncode == 0 and bool(proc.stdout.strip())
+
+
+def _git_working_tree_dirty(repo_root: Path) -> bool:
+    proc = _git_cmd(repo_root, "status", "--porcelain")
+    return proc.returncode == 0 and bool(proc.stdout.strip())
 
 
 def snapshot_state(
@@ -108,6 +137,8 @@ def snapshot_state(
 ) -> dict[str, Any]:
     """Capture a compact deterministic snapshot of authoritative Git + protocol state."""
     head_sha = _git_head_sha(repo_root)
+    remote_head_sha = _git_remote_head_sha(repo_root)
+    working_tree_dirty = _git_working_tree_dirty(repo_root)
 
     lock_path = repo_root / ".agents/lock.json"
     lock_data: dict[str, Any] = {}
@@ -134,6 +165,7 @@ def snapshot_state(
         except Exception:
             task_statuses = {}
     task_statuses = dict(sorted(task_statuses.items()))
+    tasks_done_or_review = sum(1 for st in task_statuses.values() if st in {"DONE", "IN_REVIEW"})
 
     progress_path = repo_root / ".agents/current/PROGRESS.jsonl"
     progress_count = 0
@@ -152,6 +184,7 @@ def snapshot_state(
                 writeback_statuses[str(wb["id"])] = str(wb.get("status", ""))
     writeback_statuses = dict(sorted(writeback_statuses.items()))
     writeback_count = len(writeback_statuses)
+    completed_writebacks_count = sum(1 for st in writeback_statuses.values() if st == "completed")
 
     archive_dir = repo_root / ".agents/archive"
     archived_goals_count = (
@@ -160,12 +193,16 @@ def snapshot_state(
 
     return {
         "head_sha": head_sha,
+        "remote_head_sha": remote_head_sha,
+        "working_tree_dirty": working_tree_dirty,
         "fencing_token": fencing_token,
         "lock_status": lock_status,
         "lock_owner": lock_owner,
         "task_statuses": task_statuses,
+        "tasks_done_or_review": tasks_done_or_review,
         "progress_count": progress_count,
         "writeback_count": writeback_count,
+        "completed_writebacks_count": completed_writebacks_count,
         "writeback_statuses": writeback_statuses,
         "archived_goals_count": archived_goals_count,
     }
@@ -194,24 +231,48 @@ def parse_before_snapshot(raw: str) -> dict[str, Any]:
     )
 
 
-def compare_snapshots(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
-    """Compare before/after state snapshots and flag zero-progress transitions."""
+def compare_snapshots(
+    before: dict[str, Any],
+    after: dict[str, Any],
+    *,
+    require_remote: bool = False,
+) -> dict[str, Any]:
+    """Compare before/after state snapshots and flag zero-progress transitions.
+
+    Rejects local-only uncommitted edits, local PROGRESS.jsonl appends, or bare
+    lock claims without authoritative committed/pushed state advancement.
+    """
     if before.get("_sha_only"):
         b_sha = str(before.get("head_sha", ""))
         a_sha = str(after.get("head_sha", ""))
         changed = ["head_sha"] if (b_sha != a_sha) else []
     else:
-        tracked_fields = (
-            "head_sha",
-            "fencing_token",
-            "lock_status",
-            "task_statuses",
-            "progress_count",
-            "writeback_count",
-            "writeback_statuses",
-            "archived_goals_count",
-        )
-        changed = [f for f in tracked_fields if before.get(f) != after.get(f)]
+        changed = []
+        head_changed = str(before.get("head_sha", "")) != str(after.get("head_sha", ""))
+        remote_before = str(before.get("remote_head_sha", ""))
+        remote_after = str(after.get("remote_head_sha", ""))
+        remote_changed = bool(remote_after) and (remote_before != remote_after)
+
+        if require_remote:
+            if head_changed and remote_changed:
+                changed.extend(["head_sha", "remote_head_sha"])
+        else:
+            if head_changed:
+                changed.append("head_sha")
+            if remote_changed:
+                changed.append("remote_head_sha")
+
+            # Allow authoritative completed transitions when committed (head_changed) or working tree is clean
+            if head_changed or not after.get("working_tree_dirty", False):
+                for fld in ("archived_goals_count", "completed_writebacks_count", "tasks_done_or_review"):
+                    if int(after.get(fld, 0) or 0) > int(before.get(fld, 0) or 0):
+                        changed.append(fld)
+                if (
+                    after.get("writeback_statuses") != before.get("writeback_statuses")
+                    and int(after.get("completed_writebacks_count", 0) or 0)
+                    > int(before.get("completed_writebacks_count", 0) or 0)
+                ):
+                    changed.append("writeback_statuses")
 
     advanced = bool(changed)
     return {
@@ -230,6 +291,85 @@ def _call_quiet(fn: Callable[..., int], *args: Any, **kwargs: Any) -> tuple[int,
     return rc, buf.getvalue().strip()
 
 
+def _seal_auto_commit_and_push(
+    repo_root: Path,
+    *,
+    action_name: str,
+    owner: str,
+    push: bool,
+) -> dict[str, Any]:
+    """Commit authoritative AUTO state changes and optionally push non-force with CAS check."""
+    import tempfile
+
+    stage_candidates = [
+        ".agents/current",
+        ".agents/archive",
+        ".agents/project-state.json",
+        ".agents/lock.json",
+    ]
+    existing_paths = [p for p in stage_candidates if (repo_root / p).exists()]
+    committed = False
+    commit_sha = ""
+    pushed = False
+    cas_conflict = False
+    error = ""
+
+    if existing_paths:
+        _git_cmd(repo_root, "add", "--", *existing_paths)
+        diff_chk = _git_cmd(repo_root, "diff", "--cached", "--quiet")
+        if diff_chk.returncode == 1:
+            msg = f"chore(auto): {action_name} by {owner}\n"
+            with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as tf:
+                tf.write(msg)
+                msg_path = Path(tf.name)
+            try:
+                c_res = _git_cmd(repo_root, "commit", "-F", str(msg_path))
+                if c_res.returncode != 0:
+                    return {
+                        "committed": False,
+                        "commit_sha": "",
+                        "pushed": False,
+                        "cas_conflict": False,
+                        "error": (c_res.stderr or c_res.stdout).strip(),
+                    }
+                committed = True
+                commit_sha = _git_head_sha(repo_root)
+            finally:
+                msg_path.unlink(missing_ok=True)
+
+    if push and _git_has_origin(repo_root):
+        branch = _git_current_branch(repo_root)
+        if not branch:
+            return {
+                "committed": committed,
+                "commit_sha": commit_sha,
+                "pushed": False,
+                "cas_conflict": False,
+                "error": "Detached HEAD; cannot push AUTO seal.",
+            }
+        p_res = _git_cmd(repo_root, "push", "origin", branch)
+        if p_res.returncode != 0:
+            cas_conflict = True
+            error = (p_res.stderr or p_res.stdout or "git push rejected").strip()
+        else:
+            local_sha = _git_head_sha(repo_root)
+            ls_res = _git_cmd(repo_root, "ls-remote", "origin", f"refs/heads/{branch}")
+            remote_sha = ls_res.stdout.split()[0].strip() if ls_res.returncode == 0 and ls_res.stdout.strip() else ""
+            if remote_sha and local_sha and remote_sha == local_sha:
+                pushed = True
+            else:
+                cas_conflict = True
+                error = f"Remote HEAD {remote_sha[:12]} != local HEAD {local_sha[:12]} after push."
+
+    return {
+        "committed": committed,
+        "commit_sha": commit_sha,
+        "pushed": pushed,
+        "cas_conflict": cas_conflict,
+        "error": error,
+    }
+
+
 def run_auto_action(
     repo_root: Path,
     *,
@@ -238,6 +378,7 @@ def run_auto_action(
     fetch_github: bool = False,
     allow_any_branch: bool = False,
     apply: bool = False,
+    push: bool = False,
     compute_project_decision_fn: Callable[..., dict[str, Any]],
     detect_pre_claim_anomaly_fn: Callable[[Path], dict[str, Any]],
     check_invariants_fn: Callable[[Path], list[str]],
@@ -292,7 +433,23 @@ def run_auto_action(
             rc = 1
             reason = f"{reason} (preflight check failed with {len(check_errs)} error(s))".strip()
     elif execution_mode == "AUTO":
-        if action_name == "recover_preclaim":
+        pre_cas_ok = True
+        if apply and push and action_name in {"execute_writeback", "archive"} and _git_has_origin(repo_root):
+            branch = _git_current_branch(repo_root)
+            if branch:
+                _git_cmd(repo_root, "fetch", "origin", branch)
+                rem = _git_cmd(repo_root, "rev-parse", f"origin/{branch}")
+                if rem.returncode == 0 and rem.stdout.strip():
+                    anc = _git_cmd(repo_root, "merge-base", "--is-ancestor", rem.stdout.strip(), "HEAD")
+                    if anc.returncode != 0:
+                        pre_cas_ok = False
+                        rc = 1
+                        details["cas_conflict"] = True
+                        details["pre_cas_conflict"] = True
+                        reason = f"Remote origin/{branch} diverged before AUTO execution; pull/reconcile first."
+        if not pre_cas_ok:
+            pass
+        elif action_name == "recover_preclaim":
             if apply:
                 rc, out = _call_quiet(cmd_recover_preclaim_fn, repo_root, as_json=False)
                 executed = True
@@ -359,22 +516,67 @@ def run_auto_action(
         else:
             reason = f"Preflight check passed; {project_action} requires AGENT execution."
 
+    cas_conflict = bool(details.get("pre_cas_conflict", False))
+    if execution_mode == "AUTO" and apply and rc == 0 and action_name in {"execute_writeback", "archive"}:
+        if push and _git_has_origin(repo_root):
+            branch = _git_current_branch(repo_root)
+            if branch:
+                _git_cmd(repo_root, "fetch", "origin", branch)
+                rem = _git_cmd(repo_root, "rev-parse", f"origin/{branch}")
+                if rem.returncode == 0 and rem.stdout.strip():
+                    anc = _git_cmd(repo_root, "merge-base", "--is-ancestor", rem.stdout.strip(), "HEAD")
+                    if anc.returncode != 0:
+                        rc = 1
+                        cas_conflict = True
+                        details["cas_conflict"] = True
+                        reason = f"Remote origin/{branch} diverged before AUTO seal; pull/reconcile first."
+        if rc == 0:
+            seal = _seal_auto_commit_and_push(
+                repo_root,
+                action_name=action_name,
+                owner=owner,
+                push=push,
+            )
+            details["seal"] = seal
+            if seal["cas_conflict"] or seal["error"]:
+                rc = 1
+                cas_conflict = bool(seal["cas_conflict"])
+                if cas_conflict:
+                    details["cas_conflict"] = True
+                reason = seal["error"] or "AUTO commit/push failed."
+
     after = snapshot_state(
         repo_root,
         parse_tasks_fn=parse_tasks_fn,
         progress_entries_fn=progress_entries_fn,
         load_project_state_fn=load_project_state_fn,
     )
-    progress = compare_snapshots(before, after)
+    progress = compare_snapshots(before, after, require_remote=bool(push and _git_has_origin(repo_root)))
+    state_advanced = progress["state_advanced"]
+    changes = list(progress["changes"])
+    if (
+        execution_mode == "AUTO"
+        and apply
+        and rc == 0
+        and action_name == "recover_preclaim"
+        and before.get("working_tree_dirty")
+        and not after.get("working_tree_dirty")
+    ):
+        state_advanced = True
+        changes.append("recovered_preclaim_lock")
+    if cas_conflict:
+        state_advanced = False
 
     payload = {
         "execution_mode": execution_mode,
         "project_action": project_action,
         "action": action_name,
         "applied": bool(apply),
+        "pushed": bool(push),
         "executed": executed,
-        "state_advanced": progress["state_advanced"],
-        "changes": progress["changes"],
+        "cas_conflict": cas_conflict,
+        "state_advanced": state_advanced,
+        "changes": changes,
         "before_snapshot": before,
         "after_snapshot": after,
         "details": details,
