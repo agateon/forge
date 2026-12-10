@@ -13,3 +13,7 @@
 - Owner: `forge-coord-e25-ready_to_release-release`
 - Candidate commit: `078113d6e4223f1aace224423bd265b52252d9ff` (all tasks `T000`–`T999` `DONE`, `proto.py check --require-release` = 0)
 - Action: Entering two-phase release (`status: releasing`) and opening release PR `feat/release-f1` -> `main`.
+
+## Release Completed (`completed`, epoch 25)
+- PR #34 (`feat/f1-forge-v0.3.0`) merged into `main` at `e347973b176dd98c9300b90985521da541af8e00` with `main` CI green (AutoPR run `48476696212`).
+- `.agents/lock.json` transitioned to `completed` (soft stop). Ready for Goal F1 archival & `v0.3.0` release tag.

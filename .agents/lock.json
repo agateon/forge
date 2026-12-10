@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "status": "releasing",
+  "status": "completed",
   "owner": "forge-coord-e25-ready_to_release-release",
   "task_id": "",
   "fencing_token": 25,
