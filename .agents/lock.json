@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 83,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "codex-f4-t410",
+  "task_id": "T410",
+  "fencing_token": 84,
+  "acquired_at": "2026-12-10T20:11:06Z",
+  "heartbeat_at": "2026-12-10T20:11:06Z",
+  "expire_at": "2026-12-10T20:56:06Z",
+  "base_sha": "07c5cf4f3da4767b76bb0d4ca2a6c217b09f3665"
 }
