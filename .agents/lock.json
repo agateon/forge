@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 42,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-coord-e43-implement-T301",
+  "task_id": "T301",
+  "fencing_token": 43,
+  "acquired_at": "2026-12-10T10:12:39Z",
+  "heartbeat_at": "2026-12-10T10:12:39Z",
+  "expire_at": "2026-12-10T10:57:39Z",
+  "base_sha": "a33d95b03187e955306715912177be291d56cfaf"
 }
