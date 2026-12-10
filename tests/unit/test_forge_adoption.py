@@ -95,7 +95,7 @@ def test_forge_loop_dry_run_and_custom_harness_blocks_unverified_release(tmp_pat
     )
     assert dry.returncode == 0
     assert "DRY_RUN prompt:" in dry.stdout
-    assert "CLAIM IMPLEMENT T000" in dry.stdout
+    assert "Decision: CLAIM | Mode: IMPLEMENT | Target: T000 | Expected epoch: 0 | Base SHA:" in dry.stdout
     assert not (target / ".tmp" / "forge-loop.pid").exists()
 
     # Consecutive failure circuit breaker stops after FORGE_MAX_CONSECUTIVE_FAILURES
@@ -715,14 +715,19 @@ def test_subagent_dispatch_distinct_worker_owners_and_child_process_delegation(t
     # Execute the emitted child_process_cmd for 1 slice via custom harness
     harness_script = tmp_path / "slice_worker.py"
     harness_script.write_text(
-        "import os, subprocess, sys\n"
+        "import json, os, subprocess, sys\n"
         "from pathlib import Path\n"
         "owner = os.environ['FORGE_OWNER']\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'lock', '--owner', owner], check=True)\n"
+        "subprocess.run(['git', 'add', '.agents/lock.json'], check=True)\n"
+        "subprocess.run(['git', 'commit', '-m', 'claim T000'], check=True)\n"
         "tp = Path('.agents/current/TASKS.yaml')\n"
         "tp.write_text(tp.read_text(encoding='utf-8').replace('status: TODO', 'status: IN_REVIEW', 1), encoding='utf-8')\n"
+        "lock = json.loads(Path('.agents/lock.json').read_text())\n"
+        "with Path('.agents/current/PROGRESS.jsonl').open('a') as progress:\n"
+        "    progress.write(json.dumps(dict(ts='2026-01-01T00:00:00Z', node=owner, epoch=lock['fencing_token'], task_id='T000', action='implement', commit='pending', verify_exit=0, summary='Implemented T000')) + '\\n')\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'unlock'], check=True)\n"
-        "subprocess.run(['git', 'add', '.agents/current/TASKS.yaml', '.agents/lock.json'], check=True)\n"
+        "subprocess.run(['git', 'add', '.agents/current/TASKS.yaml', '.agents/current/PROGRESS.jsonl', '.agents/lock.json'], check=True)\n"
         "subprocess.run(['git', 'commit', '-m', 'complete slice T000'], check=True)\n",
         encoding="utf-8",
     )
@@ -1121,7 +1126,8 @@ def test_progressive_disclosure_adapters_dispatch_and_loop_routing(tmp_path: Pat
     # 3. forge-loop.sh auto-maps opencode -> local-cli and omits full PROTOCOL.md
     fl_auto = subprocess.run(["sh", ".agents/scripts/forge-loop.sh", "--harness", "opencode", "--dry-run"], cwd=host, capture_output=True, text=True)
     assert fl_auto.returncode == 0, fl_auto.stderr
-    assert ".agents/skills/autodev-protocol/SKILL.md and .agents/adapters/local-cli.md" in fl_auto.stdout
+    assert ".agents/skills/autodev-protocol/SKILL.md" in fl_auto.stdout
+    assert ".agents/adapters/local-cli.md" in fl_auto.stdout
     assert ".agents/PROTOCOL.md" not in fl_auto.stdout
 
     # 4. forge-loop.sh --adapter explicitly overrides default mapping
@@ -1519,11 +1525,10 @@ def test_unified_dispatch_forgel_loop_skill_and_gemini_sandbox_lock_commit_push_
     assert "local_only" not in wp2
     assert "per_milestone" not in wp2
 
-    # 3. forge-loop.sh, SKILL.md, and gemini-task-sandbox.md align on the same contract
+    # The native loop uses the same staged commit and CAS instructions from dispatch.
     loop_txt = (REPO_ROOT / "runtime/scripts/forge-loop.sh").read_text(encoding="utf-8")
-    assert "only mutates local state: stage" in loop_txt
-    assert "proto.py unlock --write-commit-msg" in loop_txt
-    assert "non-force git push" in loop_txt
+    assert "proto.py dispatch --json" in loop_txt
+    assert '["worker_prompt"]' in loop_txt
 
     skill_txt = (REPO_ROOT / "runtime/skills/autodev-protocol/SKILL.md").read_text(encoding="utf-8")
     assert "only mutates local" in skill_txt

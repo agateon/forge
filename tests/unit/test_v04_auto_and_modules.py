@@ -513,6 +513,17 @@ def test_verify_progress_and_forge_loop_auto_first_and_no_progress_guard(tmp_pat
     assert "Stopping cleanly (WAIT_FOR_WORK" in loop_auto.stdout
     assert (host / "loop_wb.jsonl").is_file()
 
+    driver_log = tmp_path / "forge-driver.log"
+    driver_log.write_text(loop_auto.stdout, encoding="utf-8")
+    metrics = _host_proto(host, "metrics", "--driver-log", str(driver_log), "--json", check=True)
+    observed = json.loads(metrics.stdout)["driver"]
+    assert observed["status"] == "OBSERVED"
+    assert observed["harness_dispatches"] == 0 and observed["auto_invocations"] == 2
+    assert observed["idle_program_checks"] == 1 and observed["idle_harness_dispatches"] == 0
+    assert observed["provider_model_requests"] is None
+    unmeasured = _host_proto(host, "metrics", "--json", check=True)
+    assert json.loads(unmeasured.stdout)["driver"]["status"] == "UNAVAILABLE"
+
     # 4. forge-loop.sh catches AGENT worker exiting 0 with zero progress (NO_PROGRESS_EXIT_ZERO)
     lock_path.write_text(
         json.dumps({"schema_version": 2, "status": "unlocked", "owner": "", "task_id": "", "fencing_token": 6, "acquired_at": "", "heartbeat_at": "", "expire_at": ""}),
