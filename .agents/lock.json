@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 32,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-coord-e33-implement-T203",
+  "task_id": "T203",
+  "fencing_token": 33,
+  "acquired_at": "2026-12-10T06:14:08Z",
+  "heartbeat_at": "2026-12-10T06:14:08Z",
+  "expire_at": "2026-12-10T06:59:08Z",
+  "base_sha": "619d0afd16b4c671addfb389d8e1ddbfcb5d65f6"
 }
