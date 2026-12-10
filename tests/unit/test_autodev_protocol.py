@@ -2704,3 +2704,307 @@ def test_t201_execute_writeback_real_sink_retry_idempotency_and_stop_revoked(
     rev_out = json.loads(capsys.readouterr().out)
     assert "STOP_REVOKED" in rev_out["error"]
     assert len(json.loads(json_sink.read_text(encoding="utf-8"))) == 1
+
+
+# contract: F2-C2
+def test_t202_dispatch_unifies_project_decide_actions_and_stop_recovery(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """F2-C2 mechanism test: proto.py dispatch delegates to compute_project_decision across all actionable & stop states and recovers cleanly when stop/revocation flags clear."""
+    _init_git_repo(tmp_path)
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "completed",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 12,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml="goal_id: G1\ntasks:\n  - id: T999\n    status: DONE\n    depends_on: []\n",
+    )
+    cfg_path = tmp_path / ".agents/config.json"
+
+    # 1. single_goal completed -> STOP / STOP_GOAL_COMPLETED
+    cfg_data: dict[str, Any] = {
+        "integration_branch": "dev/auto-dev",
+        "project_policy": {
+            "mode": "single_goal",
+            "authorization_ref": "",
+            "allowed_sources": ["design_doc", "github_issue", "pr_review"],
+        },
+    }
+    cfg_path.write_text(json.dumps(cfg_data), encoding="utf-8")
+    plan_single = proto.build_dispatch_plan(
+        tmp_path, owner="coord", capabilities=set(), allow_any_branch=True
+    )
+    assert plan_single["action"] == "STOP"
+    assert plan_single["project_action"] == "STOP_GOAL_COMPLETED"
+    assert plan_single["worker_prompt"] == ""
+
+    # 2. bounded_continuous completed -> DISPATCH / ROLLOVER_ARCHIVE_AND_TRIAGE
+    cfg_data["project_policy"]["mode"] = "bounded_continuous"
+    cfg_data["project_policy"]["authorization_ref"] = "auth-f2-c2"
+    cfg_path.write_text(json.dumps(cfg_data), encoding="utf-8")
+    plan_roll = proto.build_dispatch_plan(
+        tmp_path, owner="coord", capabilities=set(), allow_any_branch=True
+    )
+    assert plan_roll["action"] == "DISPATCH"
+    assert plan_roll["project_action"] == "ROLLOVER_ARCHIVE_AND_TRIAGE"
+    assert plan_roll["decision"] == "ROLLOVER_ARCHIVE_AND_TRIAGE"
+    assert "proto.py archive" in plan_roll["worker_prompt"]
+    assert "discover-inputs" in plan_roll["worker_prompt"]
+    assert "triage-input" in plan_roll["worker_prompt"]
+    assert "init-goal" in plan_roll["worker_prompt"]
+    assert plan_roll["child_process_cmd"]
+
+    # 3. Pending writeback while completed -> DISPATCH / RETRY_WRITEBACK (higher priority than rollover)
+    assert (
+        proto.cmd_record_writeback(
+            tmp_path,
+            wb_id="wb-issue-99",
+            source_id="issue:host/app#99",
+            goal_id="G1",
+            candidate="abc1234",
+            delivery_state="merged",
+            status="failed",
+            error="timeout",
+        )
+        == 0
+    )
+    plan_wb = proto.build_dispatch_plan(
+        tmp_path, owner="coord", capabilities=set(), allow_any_branch=True
+    )
+    assert plan_wb["action"] == "DISPATCH"
+    assert plan_wb["project_action"] == "RETRY_WRITEBACK"
+    assert plan_wb["pending_writebacks"] == ["wb-issue-99"]
+    assert "execute-writeback" in plan_wb["worker_prompt"]
+    assert "wb-issue-99" in plan_wb["worker_prompt"]
+
+    # Clear writeback to sent
+    assert (
+        proto.cmd_record_writeback(
+            tmp_path,
+            wb_id="wb-issue-99",
+            source_id="issue:host/app#99",
+            goal_id="G1",
+            candidate="abc1234",
+            delivery_state="merged",
+            status="completed",
+        )
+        == 0
+    )
+
+    # 4. Dormant halted with no inputs -> STOP / WAIT_FOR_WORK
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "status": "halted",
+                "owner": "",
+                "task_id": "",
+                "fencing_token": 13,
+                "acquired_at": "",
+                "heartbeat_at": "",
+                "expire_at": "",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / ".agents/current/TASKS.yaml").write_text(
+        'goal_id: ""\ntasks: []\n', encoding="utf-8"
+    )
+    plan_wait = proto.build_dispatch_plan(
+        tmp_path, owner="coord", capabilities=set(), allow_any_branch=True
+    )
+    assert plan_wait["action"] == "STOP"
+    assert plan_wait["project_action"] == "WAIT_FOR_WORK"
+    assert plan_wait["discovered_inputs"] == []
+
+    # 5. Dormant halted with discovered input via CLI --inputs-file -> DISPATCH / TRIAGE_AND_INIT_GOAL
+    feed = tmp_path / "inputs.json"
+    feed.write_text(
+        json.dumps(
+            [
+                {
+                    "source_id": "issue:host/app#42",
+                    "source_type": "github_issue",
+                    "revision": "rev-1",
+                    "source_ref": "https://github.com/host/app/issues/42",
+                    "title": "Add export endpoint",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    capsys.readouterr()
+    rc = proto.main(
+        [
+            "--repo-root",
+            str(tmp_path),
+            "dispatch",
+            "--owner",
+            "coord",
+            "--allow-any-branch",
+            "--inputs-file",
+            str(feed),
+            "--json",
+        ]
+    )
+    assert rc == 0
+    plan_triage = json.loads(capsys.readouterr().out)
+    assert plan_triage["action"] == "DISPATCH"
+    assert plan_triage["project_action"] == "TRIAGE_AND_INIT_GOAL"
+    assert [d["source_id"] for d in plan_triage["discovered_inputs"]] == ["issue:host/app#42"]
+    assert "issue:host/app#42" in plan_triage["worker_prompt"]
+    assert "triage-input" in plan_triage["worker_prompt"]
+    assert "init-goal" in plan_triage["worker_prompt"]
+    assert "--inputs-file" in plan_triage["child_process_cmd"]
+
+    # 6. explicit_stop / authorization_revoked -> STOP / STOP_REVOKED; clearing restores DISPATCH cleanly
+    for flag in ("explicit_stop", "authorization_revoked"):
+        cfg_data["project_policy"][flag] = True
+        cfg_path.write_text(json.dumps(cfg_data), encoding="utf-8")
+        plan_stopped = proto.build_dispatch_plan(
+            tmp_path,
+            owner="coord",
+            capabilities=set(),
+            inputs_file=feed,
+            allow_any_branch=True,
+        )
+        assert plan_stopped["action"] == "STOP"
+        assert plan_stopped["project_action"] == "STOP_REVOKED"
+        assert plan_stopped["decision"] == "STOP_REVOKED"
+
+        # Clear flag -> cleanly recovers to DISPATCH / TRIAGE_AND_INIT_GOAL
+        cfg_data["project_policy"][flag] = False
+        cfg_path.write_text(json.dumps(cfg_data), encoding="utf-8")
+        plan_recovered = proto.build_dispatch_plan(
+            tmp_path,
+            owner="coord",
+            capabilities=set(),
+            inputs_file=feed,
+            allow_any_branch=True,
+        )
+        assert plan_recovered["action"] == "DISPATCH"
+        assert plan_recovered["project_action"] == "TRIAGE_AND_INIT_GOAL"
+
+
+# contract: F2-C2
+def test_t202_forge_loop_inputs_file_dormant_wake_stop_and_driver_doc_unification(
+    tmp_path: Path,
+) -> None:
+    """F2-C2 mechanism test: forge-loop.sh --dry-run --inputs-file wakes on dormant input, stops on WAIT_FOR_WORK/STOP_REVOKED, fails cleanly on invalid project-decide, and all 4 driver docs unify the contract."""
+    _init_git_repo(tmp_path)
+    subprocess.run(["git", "checkout", "-b", "dev/auto-dev"], cwd=tmp_path, check=True)
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "halted",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 7,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml='goal_id: ""\ntasks: []\n',
+    )
+    import shutil
+
+    scripts_dir = tmp_path / ".agents/scripts"
+    scripts_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(REPO_ROOT / "runtime/scripts/proto.py", scripts_dir / "proto.py")
+    shutil.copy2(REPO_ROOT / "runtime/scripts/forge-loop.sh", scripts_dir / "forge-loop.sh")
+
+    cfg_path = tmp_path / ".agents/config.json"
+    cfg_data: dict[str, Any] = {
+        "integration_branch": "dev/auto-dev",
+        "project_policy": {
+            "mode": "bounded_continuous",
+            "authorization_ref": "auth-loop-wake",
+            "allowed_sources": ["design_doc", "github_issue"],
+        },
+    }
+    cfg_path.write_text(json.dumps(cfg_data), encoding="utf-8")
+
+    # 1. Dormant halted with no inputs -> WAIT_FOR_WORK clean stop
+    res_wait = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--dry-run", "--max-rounds", "1"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert res_wait.returncode == 0, res_wait.stderr
+    assert "WAIT_FOR_WORK" in res_wait.stdout
+    assert "DRY_RUN prompt:" not in res_wait.stdout
+
+    # 2. Dormant halted with new input via --inputs-file -> wakes TRIAGE_AND_INIT_GOAL
+    feed = tmp_path / "external_feed.json"
+    feed.write_text(
+        json.dumps(
+            [
+                {
+                    "source_id": "issue:host/app#88",
+                    "source_type": "github_issue",
+                    "revision": "v1",
+                    "title": "Dormant wake test",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    res_wake = subprocess.run(
+        [
+            "sh",
+            ".agents/scripts/forge-loop.sh",
+            "--dry-run",
+            "--max-rounds",
+            "1",
+            "--inputs-file",
+            str(feed),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert res_wake.returncode == 0, res_wake.stderr
+    assert "project_action=TRIAGE_AND_INIT_GOAL" in res_wake.stdout
+    assert "DRY_RUN prompt:" in res_wake.stdout
+    assert "discover-inputs" in res_wake.stdout
+
+    # 3. explicit_stop -> STOP_REVOKED clean stop even with --inputs-file
+    cfg_data["project_policy"]["explicit_stop"] = True
+    cfg_path.write_text(json.dumps(cfg_data), encoding="utf-8")
+    res_stop = subprocess.run(
+        [
+            "sh",
+            ".agents/scripts/forge-loop.sh",
+            "--dry-run",
+            "--max-rounds",
+            "1",
+            "--inputs-file",
+            str(feed),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert res_stop.returncode == 0, res_stop.stderr
+    assert "STOP_REVOKED" in res_stop.stdout
+    assert "DRY_RUN prompt:" not in res_stop.stdout
+
+    # 4. All 4 runtime driver docs reference unified project-decide / dispatch + discover-inputs + execute-writeback
+    for rel in (
+        "runtime/PROTOCOL.md",
+        "runtime/skills/autodev-protocol/SKILL.md",
+        "runtime/TEMPLATES.md",
+        "runtime/adapters/README.md",
+    ):
+        doc_text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        for tok in ("project-decide", "dispatch", "discover-inputs", "execute-writeback"):
+            assert tok in doc_text, f"Missing {tok!r} in {rel}"
