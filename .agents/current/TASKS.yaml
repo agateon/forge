@@ -102,7 +102,7 @@ tasks:
   - id: T403
     milestone: M1
     title: "Implement P0-P3 structured review grading, §6.2 objective metrics, and early §5.6 environment probe"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F4-C5
       - F4-C3

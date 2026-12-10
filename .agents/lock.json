@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "verifier-gamma-e62-review-T403",
-  "task_id": "T403",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 62,
-  "acquired_at": "2026-12-10T13:03:45Z",
-  "heartbeat_at": "2026-12-10T13:03:45Z",
-  "expire_at": "2026-12-10T13:48:45Z",
-  "base_sha": "0a4b600c0e249d59c27fb2786e99afef67386776"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
