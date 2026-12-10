@@ -587,3 +587,186 @@ def compute_metrics(
         "pending_writebacks_count": pending_wbs,
         "completed_writebacks_count": completed_wbs,
     }
+
+
+VALID_FAILURE_CLASSES = ("transient", "environment", "conflict", "logic", "permission")
+
+
+def classify_failure(
+    message: str = "",
+    *,
+    exit_code: int = 1,
+    context: str = "",
+) -> dict[str, Any]:
+    """Classify a failure into Forge §5.3 taxonomy: transient | environment | conflict | logic | permission.
+
+    Returns structured classification with `failure_class`, `retryable`, `max_retries`,
+    `recommended_action`, and `matched_signals`.
+    """
+    combined = f"{context} {message}".lower()
+
+    permission_signals = [
+        sig
+        for sig in (
+            "stop_revoked",
+            "explicit_stop",
+            "authorization_revoked",
+            "permission denied",
+            "eacces",
+            "unauthorized",
+            "forbidden",
+            "401",
+            "403",
+            "protected branch",
+            "not authenticated",
+            "authentication failed",
+        )
+        if sig in combined
+    ]
+    if permission_signals:
+        return {
+            "failure_class": "permission",
+            "retryable": False,
+            "max_retries": 0,
+            "recommended_action": "STOP_AND_ESCALATE",
+            "exit_code": int(exit_code),
+            "matched_signals": permission_signals,
+        }
+
+    conflict_signals = [
+        sig
+        for sig in (
+            "stale_dispatch",
+            "fencing_token",
+            "non-fast-forward",
+            "failed to push some refs",
+            "cannot lock ref",
+            "lock conflict",
+            "cas mismatch",
+            "409 conflict",
+        )
+        if sig in combined
+    ]
+    if int(exit_code) == 3 or conflict_signals:
+        if int(exit_code) == 3 and "exit_code==3" not in conflict_signals:
+            conflict_signals.append("exit_code==3")
+        return {
+            "failure_class": "conflict",
+            "retryable": False,
+            "max_retries": 0,
+            "recommended_action": "DISCARD_AND_REDISPATCH",
+            "exit_code": int(exit_code),
+            "matched_signals": conflict_signals,
+        }
+
+    env_signals = [
+        sig
+        for sig in (
+            "not found in path",
+            "command not found",
+            "gh cli not available",
+            "no space left",
+            "read-only file system",
+            "noexec",
+            "missing_capabilities",
+            "modulenotfounderror",
+            "importerror",
+            "enoent",
+            "no writeback sink configured",
+        )
+        if sig in combined
+    ]
+    if env_signals:
+        return {
+            "failure_class": "environment",
+            "retryable": False,
+            "max_retries": 0,
+            "recommended_action": "BLOCK_OR_DOWNGRADE",
+            "exit_code": int(exit_code),
+            "matched_signals": env_signals,
+        }
+
+    transient_signals = [
+        sig
+        for sig in (
+            "writeback_precheck_unknown",
+            "timed out",
+            "timeout",
+            "rate limit",
+            "temporarily unavailable",
+            "connection reset",
+            "connection refused",
+            "econnreset",
+            "etimedout",
+            "http error 5",
+            "500",
+            "502",
+            "503",
+            "504",
+            "429",
+            "network",
+        )
+        if sig in combined
+    ]
+    if transient_signals:
+        return {
+            "failure_class": "transient",
+            "retryable": True,
+            "max_retries": 3,
+            "recommended_action": "BOUNDED_RETRY",
+            "exit_code": int(exit_code),
+            "matched_signals": transient_signals,
+        }
+
+    logic_signals = [
+        sig
+        for sig in (
+            "no_progress_exit_zero",
+            "assertionerror",
+            "review_reject",
+            "verify_cmd",
+            "write_scope violation",
+            "invariant",
+            "syntaxerror",
+        )
+        if sig in combined
+    ]
+    if int(exit_code) == 4 and "exit_code==4" not in logic_signals:
+        logic_signals.append("exit_code==4")
+    return {
+        "failure_class": "logic",
+        "retryable": True,
+        "max_retries": 2,
+        "recommended_action": "BOUNDED_REWORK",
+        "exit_code": int(exit_code),
+        "matched_signals": logic_signals,
+    }
+
+
+def build_recovery_context(
+    *,
+    workspace_mode: str = "same_workspace",
+    anomaly: dict[str, Any] | None = None,
+    remote_fencing_token: int | None = None,
+) -> dict[str, Any]:
+    """Describe §5.4 recovery model cleanly separating same-workspace vs cross-node CAS/fencing."""
+    mode = workspace_mode if workspace_mode in {"same_workspace", "cross_node"} else "same_workspace"
+    if mode == "cross_node":
+        return {
+            "recovery_scope": "cross_node",
+            "requires_isolated_workspace": True,
+            "requires_pid_liveness_proof": False,
+            "cas_mechanism": "remote_git_fetch_and_non_force_push",
+            "remote_fencing_token": remote_fencing_token,
+            "git_fencing_protects_external_api": False,
+            "external_side_effect_guard": "intent_first_and_remote_reconciliation",
+        }
+    return {
+        "recovery_scope": "same_workspace",
+        "requires_isolated_workspace": False,
+        "requires_pid_liveness_proof": True,
+        "safe_auto_recoverable": bool((anomaly or {}).get("safe_auto_recoverable", False)),
+        "cas_mechanism": "git_checkout_head_lock_only_when_product_clean",
+        "git_fencing_protects_external_api": False,
+        "external_side_effect_guard": "intent_first_and_remote_reconciliation",
+    }
