@@ -2676,34 +2676,76 @@ def cmd_recover_preclaim(
     *,
     workspace_mode: str = "same_workspace",
     as_json: bool = False,
+    now: datetime | None = None,
 ) -> int:
     """Safely restore uncommitted `.agents/lock.json` from HEAD iff no other dirty files exist (same_workspace),
-    or emit cross-node CAS/fencing recovery guidance using remote authoritative state (cross_node)."""
+    or fetch remote authoritative state and emit cross-node CAS/fencing & side-effect guard context (cross_node)."""
     anomaly = detect_pre_claim_anomaly(repo_root)
     if workspace_mode == "cross_node":
-        remote_token: int | None = None
-        lock_path = repo_root / ".agents/lock.json"
-        if lock_path.is_file():
-            try:
-                remote_token = int(json.loads(lock_path.read_text(encoding="utf-8")).get("fencing_token", 0) or 0)
-            except (OSError, ValueError):
-                remote_token = None
+        remote_state = auto_exec.fetch_remote_authoritative_state(repo_root, now=now)
+        if not remote_state.get("ok"):
+            fail_payload = {
+                "recovered": False,
+                "status": "remote_fetch_failed",
+                "dirty_files": anomaly["dirty_files"],
+                "pre_claim_anomaly": anomaly,
+                "remote_fetched": bool(remote_state.get("remote_fetched", False)),
+                "remote_ref": str(remote_state.get("remote_ref") or ""),
+                "failure_classification": remote_state.get("failure_classification"),
+                "reason": str(remote_state.get("error") or "Cross-node remote fetch failed."),
+            }
+            if as_json:
+                print(json.dumps(fail_payload, ensure_ascii=False, indent=2))
+            else:
+                print(f"[proto] FAIL: CROSS_NODE remote fetch failed: {fail_payload['reason']}")
+            return 1
+
         rec_model = auto_exec.build_recovery_context(
             workspace_mode="cross_node",
             anomaly=anomaly,
-            remote_fencing_token=remote_token,
+            remote_fencing_token=remote_state["remote_fencing_token"],
+            remote_ref=remote_state["remote_ref"],
+            remote_fetched=remote_state["remote_fetched"],
+            remote_lock_status=remote_state["remote_lock_status"],
+            remote_owner=remote_state["remote_owner"],
+            remote_task=remote_state["remote_task"],
+            remote_lease_expires_at=remote_state["remote_lease_expires_at"],
+            lease_expired=remote_state["lease_expired"],
+            can_attempt_cas_takeover=remote_state["can_attempt_cas_takeover"],
+            unconfirmed_writebacks=remote_state["unconfirmed_writebacks"],
+            side_effect_guard_blocked=remote_state["side_effect_guard_blocked"],
+            block_blind_repost=remote_state["block_blind_repost"],
         )
+        reason_parts = [
+            "Cross-node recovery does not assume PID liveness or mutate another node's dirty workspace;",
+            "use an isolated workspace, git fetch remote authoritative state, and compete via non-force CAS",
+            "(proto.py lock --expected-epoch <remote_fencing_token>). Git fencing does NOT protect external APIs.",
+        ]
+        if remote_state["side_effect_guard_blocked"]:
+            reason_parts.append(
+                f"SIDE_EFFECT_GUARD_BLOCKED: {len(remote_state['unconfirmed_writebacks'])} unconfirmed "
+                "writeback(s) found in remote .agents/project-state.json; blind external re-POST is forbidden "
+                "until remote dedup/reconciliation completes."
+            )
         payload = {
             "recovered": False,
             "status": "cross_node_cas_required",
             "dirty_files": anomaly["dirty_files"],
             "pre_claim_anomaly": anomaly,
+            "remote_fetched": remote_state["remote_fetched"],
+            "remote_ref": remote_state["remote_ref"],
+            "remote_lock_status": remote_state["remote_lock_status"],
+            "remote_fencing_token": remote_state["remote_fencing_token"],
+            "remote_owner": remote_state["remote_owner"],
+            "remote_task": remote_state["remote_task"],
+            "remote_lease_expires_at": remote_state["remote_lease_expires_at"],
+            "lease_expired": remote_state["lease_expired"],
+            "can_attempt_cas_takeover": remote_state["can_attempt_cas_takeover"],
+            "unconfirmed_writebacks": remote_state["unconfirmed_writebacks"],
+            "side_effect_guard_blocked": remote_state["side_effect_guard_blocked"],
+            "block_blind_repost": remote_state["block_blind_repost"],
             "recovery_model": rec_model,
-            "reason": (
-                "Cross-node recovery does not assume PID liveness or mutate another node's dirty workspace; "
-                "use an isolated workspace, git fetch remote authoritative state, and compete via non-force CAS "
-                "(proto.py lock --expected-epoch <remote_fencing_token>). Git fencing does NOT protect external APIs."
-            ),
+            "reason": " ".join(reason_parts),
         }
         if as_json:
             print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -4149,6 +4191,7 @@ def cmd_execute_writeback(
     goal_id: str = "",
     candidate: str = "",
     delivery_state: str = "",
+    persist_intent: bool = False,
     dry_run: bool = False,
     as_json: bool = False,
     now: datetime | None = None,
@@ -4278,7 +4321,53 @@ def cmd_execute_writeback(
     record["updated_at"] = written_at
     save_project_state(repo_root, pstate)
 
-    extra_meta: dict[str, Any] = {}
+    extra_meta: dict[str, Any] = {
+        "intent_persisted_in_git": False,
+        "intent_commit_sha": "",
+        "intent_pushed_remote": False,
+    }
+    if raw_sink == "github" or persist_intent:
+        git_intent = auto_exec.persist_writeback_intent_to_git(repo_root, wb_id=wb_id)
+        if not git_intent.get("ok"):
+            fclass = git_intent.get("failure_classification") or auto_exec.classify_failure(
+                str(git_intent.get("error") or "writeback intent git persistence failed"),
+                exit_code=1,
+                context="execute_writeback_intent_git",
+            )
+            record["status"] = "failed"
+            record["precheck_state"] = "FAILED"
+            record["retry_state"] = "RETRY_PENDING"
+            record["failure_class"] = fclass["failure_class"]
+            record["attempts"] = int(record.get("attempts", 0)) + 1
+            record["last_error"] = str(git_intent.get("error") or "writeback intent git persistence failed")
+            record["updated_at"] = written_at
+            save_project_state(repo_root, pstate)
+            abort_res = {
+                "wb_id": wb_id,
+                "status": "failed",
+                "aborted_before_side_effect": True,
+                "intent_persisted_in_git": False,
+                "intent_commit_sha": str(git_intent.get("intent_commit_sha") or ""),
+                "intent_pushed_remote": False,
+                "precheck_state": record["precheck_state"],
+                "retry_state": "RETRY_PENDING",
+                "failure_classification": fclass,
+                "skipped_already_completed": False,
+                "attempts": record["attempts"],
+                "last_error": record["last_error"],
+                "sink": raw_sink,
+            }
+            if as_json:
+                print(json.dumps(abort_res, ensure_ascii=False, indent=2))
+            else:
+                print(
+                    f"[proto] FAIL: execute-writeback {wb_id} aborted before external side effect: "
+                    f"{record['last_error']}"
+                )
+            return 1
+        extra_meta["intent_persisted_in_git"] = bool(git_intent.get("intent_persisted_in_git", False))
+        extra_meta["intent_commit_sha"] = str(git_intent.get("intent_commit_sha") or "")
+        extra_meta["intent_pushed_remote"] = bool(git_intent.get("intent_pushed_remote", False))
     try:
         if not raw_sink:
             raise OSError("No writeback sink configured (--sink or project_policy.input_sources.writeback_sink).")
@@ -4345,6 +4434,7 @@ def cmd_execute_writeback(
         fail_res = {
             "wb_id": wb_id,
             "status": "failed",
+            "aborted_before_side_effect": bool(is_precheck_unknown),
             "precheck_state": record["precheck_state"],
             "retry_state": "RETRY_PENDING",
             "failure_classification": fclass,
@@ -4352,6 +4442,7 @@ def cmd_execute_writeback(
             "attempts": record["attempts"],
             "last_error": record["last_error"],
             "sink": raw_sink,
+            **extra_meta,
         }
         if as_json:
             print(json.dumps(fail_res, ensure_ascii=False, indent=2))
@@ -4685,7 +4776,7 @@ def main(argv: list[str] | None = None) -> int:
         "recover-preclaim",
         help="Safely restore uncommitted .agents/lock.json from HEAD when no product files are dirty",
     )
-    p_recover.add_argument("--mode", choices=["same_workspace", "cross_node"], default="same_workspace", help="Recovery scope model")
+    p_recover.add_argument("--mode", "--workspace-mode", dest="mode", choices=["same_workspace", "cross_node"], default="same_workspace", help="Recovery scope model")
     p_recover.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_next = sub.add_parser("next", help="Compute lock status and next claimable task")
@@ -4812,6 +4903,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ewb.add_argument("--goal-id", default="")
     p_ewb.add_argument("--candidate", default="")
     p_ewb.add_argument("--delivery-state", default="")
+    p_ewb.add_argument("--persist-intent", action="store_true", help="Commit and non-force CAS push pending intent in Git before executing writeback")
     p_ewb.add_argument("--dry-run", action="store_true")
     p_ewb.add_argument("--json", action="store_true", dest="as_json")
 
@@ -5063,6 +5155,7 @@ def main(argv: list[str] | None = None) -> int:
             goal_id=args.goal_id,
             candidate=args.candidate,
             delivery_state=args.delivery_state,
+            persist_intent=args.persist_intent,
             dry_run=args.dry_run,
             as_json=args.as_json,
         )
