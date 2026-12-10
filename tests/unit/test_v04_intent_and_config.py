@@ -88,11 +88,12 @@ def test_readmes_replace_stale_v022_and_document_intent_commands() -> None:
     """README.md and README.zh-CN.md drop stale v0.2.2 examples and document versioned install + intent usage."""
     en = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     zh = (REPO_ROOT / "README.zh-CN.md").read_text(encoding="utf-8")
+    tag = "v" + (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
     for name, text in (("README.md", en), ("README.zh-CN.md", zh)):
         assert "v0.2.2" not in text, f"Stale v0.2.2 reference still present in {name}"
-        assert "v0.3.2" in text, f"Expected pinned v0.3.2 release example in {name}"
-        assert "--ref" in text and "FORGE_REF=" in text
+        assert f"/agateon/forge/{tag}/templates/install.sh" in text, f"Expected pinned {tag} install URL in {name}"
+        assert f"FORGE_REF={tag}" in text and f"--ref {tag}" in text
         assert "proto.py configure" in text
         assert "proto.py probe-capabilities" in text
         assert "<!-- FORGE:BEGIN -->" in text
