@@ -29,6 +29,8 @@ import shutil
 import subprocess
 import tempfile
 import sys
+import urllib.error
+import urllib.request
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -77,6 +79,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "explicit_stop": False,
         "authorization_ref": "",
         "allowed_sources": ["design_doc", "github_issue", "pr_review"],
+        "input_sources": {
+            "design_globs": [],
+            "external_feed": "",
+            "writeback_sink": "",
+        },
     },
 }
 
@@ -2785,9 +2792,13 @@ def save_project_state(repo_root: Path, state: dict[str, Any]) -> Path:
 def _load_project_policy(repo_root: Path) -> dict[str, Any]:
     cfg = load_config(repo_root)
     raw = cfg.get("project_policy") or {}
-    base = dict(DEFAULT_CONFIG["project_policy"])
+    base = json.loads(json.dumps(DEFAULT_CONFIG["project_policy"]))
     if isinstance(raw, dict):
-        base.update(raw)
+        for k, v in raw.items():
+            if k == "input_sources" and isinstance(v, dict) and isinstance(base.get("input_sources"), dict):
+                base["input_sources"].update(v)
+            else:
+                base[k] = v
     mode = str(base.get("mode", "single_goal")).strip()
     if mode not in VALID_PROJECT_MODES:
         mode = "single_goal"
@@ -2797,7 +2808,286 @@ def _load_project_policy(repo_root: Path) -> dict[str, Any]:
     base["authorization_ref"] = str(base.get("authorization_ref", "")).strip()
     allowed = base.get("allowed_sources")
     base["allowed_sources"] = [str(x).strip() for x in allowed if str(x).strip()] if isinstance(allowed, list) else []
+    raw_sources = base.get("input_sources")
+    merged_sources: dict[str, Any] = {
+        "design_globs": [],
+        "external_feed": "",
+        "writeback_sink": "",
+    }
+    if isinstance(raw_sources, dict):
+        merged_sources.update(raw_sources)
+    raw_globs = merged_sources.get("design_globs")
+    merged_sources["design_globs"] = (
+        [str(x).strip() for x in raw_globs if str(x).strip()]
+        if isinstance(raw_globs, list)
+        else []
+    )
+    merged_sources["external_feed"] = str(merged_sources.get("external_feed") or "").strip()
+    merged_sources["writeback_sink"] = str(merged_sources.get("writeback_sink") or "").strip()
+    base["input_sources"] = merged_sources
     return base
+
+
+_GITHUB_USER_AGENT = (
+    "Mozilla/5.0 (compatible; Google-Agent; "
+    "+https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)"
+)
+
+
+def _resolve_repo_path(repo_root: Path, raw_path: str | Path) -> Path:
+    p = Path(raw_path)
+    if p.is_absolute():
+        return p
+    candidate = repo_root / p
+    if candidate.exists():
+        return candidate
+    if p.exists():
+        return p
+    return candidate
+
+
+def _parse_github_origin_slug(repo_root: Path) -> str:
+    try:
+        proc = subprocess.run(
+            ["git", "remote", "get-url", "origin"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return ""
+    if proc.returncode != 0:
+        return ""
+    url = proc.stdout.strip()
+    m = re.search(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$", url)
+    return m.group(1) if m else ""
+
+
+def _fetch_github_inputs(repo_root: Path) -> tuple[list[dict[str, Any]], list[str]]:
+    errors: list[str] = []
+    slug = _parse_github_origin_slug(repo_root)
+    if not slug:
+        return [], ["github: unable to determine GitHub owner/repo from git origin remote"]
+
+    raw_items: list[Any] | None = None
+    if shutil.which("gh"):
+        try:
+            proc = subprocess.run(
+                ["gh", "api", f"repos/{slug}/issues?state=open&per_page=30"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                parsed = json.loads(proc.stdout)
+                if isinstance(parsed, list):
+                    raw_items = parsed
+            else:
+                err_txt = (proc.stderr or proc.stdout).strip()
+                if err_txt:
+                    errors.append(f"github(gh): {err_txt[:200]}")
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
+            errors.append(f"github(gh): {exc}")
+
+    if raw_items is None:
+        api_url = f"https://api.github.com/repos/{slug}/issues?state=open&per_page=30"
+        req = urllib.request.Request(
+            api_url,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": _GITHUB_USER_AGENT,
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                parsed = json.loads(resp.read().decode("utf-8", errors="replace"))
+                if isinstance(parsed, list):
+                    raw_items = parsed
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+            errors.append(f"github(http): {exc}")
+            return [], errors
+
+    discovered: list[dict[str, Any]] = []
+    for item in raw_items or []:
+        if not isinstance(item, dict) or "number" not in item:
+            continue
+        num = item["number"]
+        is_pr = "pull_request" in item
+        source_type = "pr_review" if is_pr else "github_issue"
+        prefix = "pr" if is_pr else "issue"
+        title = str(item.get("title") or "").strip()
+        body = str(item.get("body") or "").strip()
+        updated_at = str(item.get("updated_at") or "").strip()
+        rev_seed = f"{updated_at}\n{title}\n{body}".encode("utf-8")
+        discovered.append(
+            {
+                "source_id": f"{prefix}:{slug}#{num}",
+                "source_type": source_type,
+                "revision": hashlib.sha256(rev_seed).hexdigest()[:16],
+                "source_ref": str(item.get("html_url") or ""),
+                "title": title,
+                "body": body,
+                "updated_at": updated_at,
+            }
+        )
+    return discovered, errors
+
+
+def discover_inputs(
+    repo_root: Path,
+    inputs_file: str | Path | None = None,
+    fetch_github: bool = False,
+) -> dict[str, Any]:
+    """Discover multi-source inputs (in-repo design docs, external feed, optional live GitHub).
+
+    Compares each discovered item against `.agents/project-state.json["sources"]` to classify
+    `status` as `new`, `updated`, or `unchanged` and annotates `allowed` against `allowed_sources`.
+    """
+    policy = _load_project_policy(repo_root)
+    pstate = load_project_state(repo_root)
+    allowed_sources = set(policy.get("allowed_sources") or [])
+    input_sources = policy.get("input_sources") or {}
+    errors: list[str] = []
+    by_id: dict[str, dict[str, Any]] = {}
+
+    # 1. In-repo design / roadmap files matching design_globs
+    design_globs = input_sources.get("design_globs") or []
+    if design_globs:
+        matched_paths: list[Path] = []
+        for dirpath, dirnames, filenames in os.walk(repo_root):
+            dirnames[:] = sorted(d for d in dirnames if d not in {".git", ".agents", "__pycache__", ".tmp"})
+            base_dir = Path(dirpath)
+            for fname in sorted(filenames):
+                full_p = base_dir / fname
+                try:
+                    rel_posix = full_p.relative_to(repo_root).as_posix()
+                except ValueError:
+                    continue
+                if any(_matches_glob(rel_posix, g) for g in design_globs):
+                    matched_paths.append(full_p)
+        for full_p in sorted(matched_paths, key=lambda p: p.relative_to(repo_root).as_posix()):
+            rel_path = full_p.relative_to(repo_root).as_posix()
+            try:
+                raw_bytes = full_p.read_bytes()
+                mtime = _format_iso_utc(datetime.fromtimestamp(full_p.stat().st_mtime, tz=UTC))
+            except OSError as exc:
+                errors.append(f"design_doc({rel_path}): {exc}")
+                continue
+            text = raw_bytes.decode("utf-8", errors="replace")
+            title = full_p.name
+            for line in text.splitlines():
+                s = line.strip()
+                if s.startswith("#"):
+                    title = s.lstrip("#").strip() or title
+                    break
+            sid = f"doc:{rel_path}"
+            by_id[sid] = {
+                "source_id": sid,
+                "source_type": "design_doc",
+                "revision": hashlib.sha256(raw_bytes).hexdigest()[:16],
+                "source_ref": rel_path,
+                "title": title,
+                "body": "",
+                "updated_at": mtime,
+            }
+
+    # 2. External Issue / PR Review feed from --inputs-file or project_policy.input_sources.external_feed
+    raw_feed_ref = inputs_file if inputs_file is not None else (input_sources.get("external_feed") or None)
+    if raw_feed_ref:
+        feed_path = _resolve_repo_path(repo_root, raw_feed_ref)
+        if not feed_path.is_file():
+            errors.append(f"external_feed({feed_path}): file not found")
+        else:
+            try:
+                loaded = json.loads(feed_path.read_text(encoding="utf-8"))
+                raw_list = loaded.get("items") if isinstance(loaded, dict) else loaded
+                if not isinstance(raw_list, list):
+                    errors.append(f"external_feed({feed_path}): expected JSON list or {{'items': [...]}}")
+                else:
+                    for entry in raw_list:
+                        if not isinstance(entry, dict):
+                            continue
+                        sid = str(entry.get("source_id") or entry.get("id") or "").strip()
+                        if not sid:
+                            continue
+                        stype = str(entry.get("source_type") or "github_issue").strip()
+                        title = str(entry.get("title") or "").strip()
+                        body = str(entry.get("body") or "").strip()
+                        updated_at = str(entry.get("updated_at") or "").strip()
+                        rev = str(entry.get("revision") or "").strip()
+                        if not rev:
+                            seed = json.dumps(
+                                {"title": title, "body": body, "updated_at": updated_at},
+                                sort_keys=True,
+                                ensure_ascii=False,
+                            ).encode("utf-8")
+                            rev = hashlib.sha256(seed).hexdigest()[:16]
+                        sref = str(entry.get("source_ref") or entry.get("url") or "").strip()
+                        by_id[sid] = {
+                            "source_id": sid,
+                            "source_type": stype,
+                            "revision": rev,
+                            "source_ref": sref,
+                            "title": title,
+                            "body": body,
+                            "updated_at": updated_at,
+                        }
+            except (OSError, json.JSONDecodeError) as exc:
+                errors.append(f"external_feed({feed_path}): {exc}")
+
+    # 3. Optional live GitHub Issues / PR Reviews discovery
+    if fetch_github:
+        gh_items, gh_errors = _fetch_github_inputs(repo_root)
+        errors.extend(gh_errors)
+        for item in gh_items:
+            by_id[item["source_id"]] = item
+
+    known_sources = pstate.get("sources") or {}
+    items: list[dict[str, Any]] = []
+    counts = {
+        "total": 0,
+        "new": 0,
+        "updated": 0,
+        "unchanged": 0,
+        "actionable": 0,
+        "disallowed": 0,
+    }
+    for sid in sorted(by_id.keys()):
+        entry = dict(by_id[sid])
+        existing = known_sources.get(sid)
+        if isinstance(existing, dict) and str(existing.get("revision") or ""):
+            prev_rev = str(existing.get("revision") or "")
+            prev_disp = str(existing.get("disposition") or "")
+            status = "unchanged" if prev_rev == entry["revision"] else "updated"
+        else:
+            prev_rev = ""
+            prev_disp = ""
+            status = "new"
+        allowed = (not allowed_sources) or (entry["source_type"] in allowed_sources)
+        entry["status"] = status
+        entry["allowed"] = allowed
+        entry["previous_revision"] = prev_rev
+        entry["previous_disposition"] = prev_disp
+        items.append(entry)
+        counts["total"] += 1
+        counts[status] += 1
+        if not allowed:
+            counts["disallowed"] += 1
+        elif status in {"new", "updated"}:
+            counts["actionable"] += 1
+
+    actionable = [
+        item for item in items if item["status"] in {"new", "updated"} and item["allowed"]
+    ]
+    return {
+        "items": items,
+        "actionable": actionable,
+        "counts": counts,
+        "errors": errors,
+    }
 
 
 def compute_project_decision(
@@ -2805,6 +3095,8 @@ def compute_project_decision(
     *,
     capabilities: set[str] | None = None,
     pending_inputs_count: int = 0,
+    inputs_file: str | Path | None = None,
+    fetch_github: bool = False,
     allow_any_branch: bool = False,
     now: datetime | None = None,
 ) -> dict[str, Any]:
@@ -2944,20 +3236,28 @@ def compute_project_decision(
             sid for sid, rec in pstate.get("sources", {}).items()
             if isinstance(rec, dict) and rec.get("disposition") == "queued_next"
         ]
-        if queued_sources or pending_inputs_count > 0:
+        discovery = discover_inputs(
+            repo_root,
+            inputs_file=inputs_file,
+            fetch_github=fetch_github,
+        )
+        actionable_discovered = discovery["actionable"]
+        if queued_sources or pending_inputs_count > 0 or actionable_discovered:
             return {
                 "project_action": "TRIAGE_AND_INIT_GOAL",
                 "mode": policy["mode"],
                 "authorization_ref": policy["authorization_ref"],
                 "queued_sources": sorted(queued_sources),
                 "pending_inputs_count": pending_inputs_count,
-                "reason": "Bounded continuous authorization active with actionable queued/pending inputs; triage and initialize next Goal.",
+                "discovered_inputs": actionable_discovered,
+                "reason": "Bounded continuous authorization active with actionable queued/pending/discovered inputs; triage and initialize next Goal.",
                 "next": nxt,
             }
         return {
             "project_action": "WAIT_FOR_WORK",
             "mode": policy["mode"],
             "authorization_ref": policy["authorization_ref"],
+            "discovered_inputs": [],
             "reason": "No active Goal and no actionable inputs; idle exit awaiting next authorized wake.",
             "next": nxt,
         }
@@ -3106,6 +3406,242 @@ def cmd_record_writeback(
         print(f"[proto] record-writeback {wb_id} ({delivery_state}) -> {status} (attempts={record['attempts']})")
     return 0
 
+
+def _write_github_comment(repo_root: Path, delivery_record: dict[str, Any]) -> None:
+    if not shutil.which("gh"):
+        raise OSError("gh CLI not available for github writeback sink")
+    ref = str(delivery_record.get("source_ref") or "").strip()
+    sid = str(delivery_record.get("source_id") or "").strip()
+    slug = ""
+    num = ""
+    m_url = re.search(r"github\.com/([^/\s]+/[^/\s]+)/(?:issues|pull)/(\d+)", ref)
+    if m_url:
+        slug, num = m_url.group(1), m_url.group(2)
+    else:
+        m_id = re.match(r"^(?:issue|pr):([^/\s#]+/[^/\s#]+)#(\d+)$", sid)
+        if m_id:
+            slug, num = m_id.group(1), m_id.group(2)
+    if not slug or not num:
+        raise ValueError(f"Cannot resolve GitHub issue/PR target from source_ref={ref!r} source_id={sid!r}")
+    proc = subprocess.run(
+        ["gh", "issue", "comment", num, "--repo", slug, "--body", str(delivery_record["body"])],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise OSError((proc.stderr or proc.stdout or "gh issue comment failed").strip())
+
+
+def cmd_execute_writeback(
+    repo_root: Path,
+    *,
+    wb_id: str,
+    body: str,
+    sink: str | Path | None = None,
+    source_id: str = "",
+    source_ref: str = "",
+    goal_id: str = "",
+    candidate: str = "",
+    delivery_state: str = "",
+    dry_run: bool = False,
+    as_json: bool = False,
+    now: datetime | None = None,
+) -> int:
+    """Execute an idempotent external writeback against a configured sink and persist result."""
+    policy = _load_project_policy(repo_root)
+    if policy["explicit_stop"] or policy["authorization_revoked"]:
+        why = "explicit_stop" if policy["explicit_stop"] else "authorization_revoked"
+        payload = {
+            "wb_id": wb_id,
+            "status": "blocked",
+            "error": f"STOP_REVOKED ({why}): external writeback blocked.",
+        }
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print(f"[proto] FAIL: STOP_REVOKED ({why}) — cannot execute external writeback.")
+        return 1
+
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    written_at = _format_iso_utc(now_utc)
+    pstate = load_project_state(repo_root)
+    items: list[dict[str, Any]] = pstate["pending_writebacks"]
+    existing = next((item for item in items if isinstance(item, dict) and item.get("id") == wb_id), None)
+
+    if existing is not None and existing.get("status") == "completed":
+        result = {
+            "wb_id": wb_id,
+            "status": "completed",
+            "skipped_already_completed": True,
+            "attempts": int(existing.get("attempts", 0)),
+            "last_error": "",
+        }
+        if as_json:
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+        else:
+            print(f"[proto] execute-writeback {wb_id} skipped (already completed, attempts={result['attempts']})")
+        return 0
+
+    if existing is None:
+        if not (source_id and goal_id and candidate and delivery_state):
+            msg = (
+                f"Writeback {wb_id!r} not found in pending_writebacks; provide "
+                "--source-id, --goal-id, --candidate, and --delivery-state to register+execute atomically."
+            )
+            if as_json:
+                print(json.dumps({"wb_id": wb_id, "status": "error", "error": msg}, ensure_ascii=False, indent=2))
+            else:
+                print(f"[proto] FAIL: {msg}")
+            return 1
+        if delivery_state not in VALID_DELIVERY_STATES:
+            msg = f"Invalid delivery_state {delivery_state!r}; expected {sorted(VALID_DELIVERY_STATES)}."
+            if as_json:
+                print(json.dumps({"wb_id": wb_id, "status": "error", "error": msg}, ensure_ascii=False, indent=2))
+            else:
+                print(f"[proto] FAIL: {msg}")
+            return 1
+        record: dict[str, Any] = {
+            "id": wb_id,
+            "source_id": source_id,
+            "source_ref": source_ref,
+            "goal_id": goal_id,
+            "candidate": candidate,
+            "delivery_state": delivery_state,
+            "status": "pending",
+            "attempts": 0,
+            "last_error": "",
+            "updated_at": written_at,
+        }
+        if not dry_run:
+            items.append(record)
+    else:
+        if delivery_state and delivery_state not in VALID_DELIVERY_STATES:
+            msg = f"Invalid delivery_state {delivery_state!r}; expected {sorted(VALID_DELIVERY_STATES)}."
+            if as_json:
+                print(json.dumps({"wb_id": wb_id, "status": "error", "error": msg}, ensure_ascii=False, indent=2))
+            else:
+                print(f"[proto] FAIL: {msg}")
+            return 1
+        record = existing
+        if source_id:
+            record["source_id"] = source_id
+        if source_ref:
+            record["source_ref"] = source_ref
+        if goal_id:
+            record["goal_id"] = goal_id
+        if candidate:
+            record["candidate"] = candidate
+        if delivery_state:
+            record["delivery_state"] = delivery_state
+
+    raw_sink = str(sink).strip() if sink is not None and str(sink).strip() else str(
+        (policy.get("input_sources") or {}).get("writeback_sink") or ""
+    ).strip()
+
+    delivery_record = {
+        "wb_id": wb_id,
+        "source_id": record["source_id"],
+        "source_ref": record.get("source_ref", ""),
+        "goal_id": record["goal_id"],
+        "candidate": record["candidate"],
+        "delivery_state": record["delivery_state"],
+        "body": body,
+        "written_at": written_at,
+    }
+
+    if dry_run:
+        preview = {
+            "wb_id": wb_id,
+            "dry_run": True,
+            "skipped_already_completed": False,
+            "sink": raw_sink,
+            "record": delivery_record,
+        }
+        if as_json:
+            print(json.dumps(preview, ensure_ascii=False, indent=2))
+        else:
+            print(f"[proto] DRY-RUN execute-writeback {wb_id} -> {raw_sink or '<unconfigured>'}")
+        return 0
+
+    try:
+        if not raw_sink:
+            raise OSError("No writeback sink configured (--sink or project_policy.input_sources.writeback_sink).")
+        if raw_sink == "github":
+            _write_github_comment(repo_root, delivery_record)
+            sink_label = "github"
+        else:
+            sink_path = Path(raw_sink) if Path(raw_sink).is_absolute() else (repo_root / raw_sink)
+            if sink_path.exists() and sink_path.is_dir():
+                raise IsADirectoryError(f"Writeback sink path is a directory: {sink_path}")
+            sink_path.parent.mkdir(parents=True, exist_ok=True)
+            if sink_path.suffix.lower() == ".json":
+                existing_entries: list[Any] = []
+                if sink_path.is_file():
+                    raw_txt = sink_path.read_text(encoding="utf-8").strip()
+                    if raw_txt:
+                        loaded = json.loads(raw_txt)
+                        if not isinstance(loaded, list):
+                            raise ValueError(f"JSON writeback sink must contain a list: {sink_path}")
+                        existing_entries = loaded
+                existing_entries.append(delivery_record)
+                sink_path.write_text(
+                    json.dumps(existing_entries, ensure_ascii=False, indent=2) + "\n",
+                    encoding="utf-8",
+                )
+            else:
+                with sink_path.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(delivery_record, ensure_ascii=False) + "\n")
+            sink_label = str(sink_path)
+    except (OSError, ValueError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
+        record["status"] = "failed"
+        record["attempts"] = int(record.get("attempts", 0)) + 1
+        record["last_error"] = str(exc)
+        record["updated_at"] = written_at
+        save_project_state(repo_root, pstate)
+        fail_res = {
+            "wb_id": wb_id,
+            "status": "failed",
+            "skipped_already_completed": False,
+            "attempts": record["attempts"],
+            "last_error": record["last_error"],
+            "sink": raw_sink,
+        }
+        if as_json:
+            print(json.dumps(fail_res, ensure_ascii=False, indent=2))
+        else:
+            print(
+                f"[proto] FAIL: execute-writeback {wb_id} failed (attempts={record['attempts']}): "
+                f"{record['last_error']}"
+            )
+        return 1
+
+    record["status"] = "completed"
+    record["attempts"] = int(record.get("attempts", 0)) + 1
+    record["last_error"] = ""
+    record["updated_at"] = written_at
+    save_project_state(repo_root, pstate)
+    ok_res = {
+        "wb_id": wb_id,
+        "status": "completed",
+        "skipped_already_completed": False,
+        "attempts": record["attempts"],
+        "last_error": "",
+        "sink": sink_label,
+        "record": delivery_record,
+    }
+    if as_json:
+        print(json.dumps(ok_res, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] execute-writeback {wb_id} ({record['delivery_state']}) -> completed "
+            f"(attempts={record['attempts']}, sink={sink_label})"
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
     parser.add_argument(
@@ -3197,8 +3733,15 @@ def main(argv: list[str] | None = None) -> int:
     p_pdecide = sub.add_parser("project-decide", help="Compute project-level operational decision (v0.3 §5A)")
     p_pdecide.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
     p_pdecide.add_argument("--pending-inputs-count", type=int, default=0, help="Count of newly observed actionable external inputs")
+    p_pdecide.add_argument("--inputs-file", default=None, help="Optional JSON feed file of external Issue/PR Review inputs")
+    p_pdecide.add_argument("--fetch-github", action="store_true", help="Also query live GitHub Issues/PRs for origin repo")
     p_pdecide.add_argument("--allow-any-branch", action="store_true", help="Bypass integration_branch guard (read-only)")
     p_pdecide.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_discover = sub.add_parser("discover-inputs", help="Discover multi-source inputs and classify against project-state.json")
+    p_discover.add_argument("--inputs-file", default=None, help="Optional JSON feed file of external Issue/PR Review inputs")
+    p_discover.add_argument("--fetch-github", action="store_true", help="Also query live GitHub Issues/PRs for origin repo")
+    p_discover.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_pstate = sub.add_parser("project-state", help="Show minimal project-state.json index and active project_policy")
     p_pstate.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
@@ -3224,6 +3767,18 @@ def main(argv: list[str] | None = None) -> int:
     p_wb.add_argument("--source-ref", default="")
     p_wb.add_argument("--error", default="")
     p_wb.add_argument("--json", action="store_true", dest="as_json")
+
+    p_ewb = sub.add_parser("execute-writeback", help="Execute an idempotent external writeback to configured sink")
+    p_ewb.add_argument("--id", required=True, dest="wb_id")
+    p_ewb.add_argument("--body", required=True)
+    p_ewb.add_argument("--sink", default=None)
+    p_ewb.add_argument("--source-id", default="")
+    p_ewb.add_argument("--source-ref", default="")
+    p_ewb.add_argument("--goal-id", default="")
+    p_ewb.add_argument("--candidate", default="")
+    p_ewb.add_argument("--delivery-state", default="")
+    p_ewb.add_argument("--dry-run", action="store_true")
+    p_ewb.add_argument("--json", action="store_true", dest="as_json")
 
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
@@ -3340,6 +3895,8 @@ def main(argv: list[str] | None = None) -> int:
             repo_root,
             capabilities=_parse_capabilities(args.capabilities),
             pending_inputs_count=args.pending_inputs_count,
+            inputs_file=args.inputs_file,
+            fetch_github=args.fetch_github,
             allow_any_branch=args.allow_any_branch,
         )
         if args.as_json:
@@ -3347,6 +3904,22 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"[proto] project_action={res['project_action']} mode={res['mode']} {res.get('reason', '')}")
         return 1 if res["project_action"] == "WRONG_BRANCH" else 0
+
+    if args.cmd == "discover-inputs":
+        res = discover_inputs(
+            repo_root,
+            inputs_file=args.inputs_file,
+            fetch_github=args.fetch_github,
+        )
+        if args.as_json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+        else:
+            c = res["counts"]
+            print(
+                f"[proto] discover-inputs total={c['total']} actionable={c['actionable']} "
+                f"new={c['new']} updated={c['updated']} unchanged={c['unchanged']} disallowed={c['disallowed']}"
+            )
+        return 0
 
     if args.cmd == "project-state":
         payload = {"project_policy": _load_project_policy(repo_root), "project_state": load_project_state(repo_root)}
@@ -3381,6 +3954,21 @@ def main(argv: list[str] | None = None) -> int:
             status=args.status,
             source_ref=args.source_ref,
             error=args.error,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "execute-writeback":
+        return cmd_execute_writeback(
+            repo_root,
+            wb_id=args.wb_id,
+            body=args.body,
+            sink=args.sink,
+            source_id=args.source_id,
+            source_ref=args.source_ref,
+            goal_id=args.goal_id,
+            candidate=args.candidate,
+            delivery_state=args.delivery_state,
+            dry_run=args.dry_run,
             as_json=args.as_json,
         )
 
