@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "goal_id": "F4",
+  "obligations": {
+    "F4-C1": {
+      "criterion": "Intent-native usage and self-discovery (v0.4 §3 & §9 C1): a fresh Host Agent without prior Forge knowledge or field hints naturally discovers, configures, enables, adjusts, stops, and upgrades Forge from installed runtime assets alone. README.md and README.zh-CN.md replace stale v0.2.2 examples with current versioned install/use/configure/stop/upgrade guidance; runtime/skills/autodev-protocol/SKILL.md is self-contained for host discovery, intent routing, and the 4-tier trigger capability & honest degradation receipt; proto.py supports verifiable config transaction and capability probing with schema validation, backward-compatible defaults (without silently enabling continuous authorization), and a structured setup receipt; templates/install.sh performs non-destructive pointer merging into existing AGENTS.md/CLAUDE.md without overwriting user content or losing state on upgrade or failed trigger registration.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "docs/research/v0.4-product-architecture.md",
+      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F4-C1 in tests/unit/test_v04_intent_and_config.py, hygiene_check.py verification of runtime asset links/reachability, and isolated host fresh-install and v0.3.2 -> v0.4.0 upgrade verification confirming non-destructive AGENTS.md/CLAUDE.md merge, verifiable config receipt, and honest degradation when trigger registration fails.",
+      "target_environment": "Candidate runtime assets and templates/install.sh installed into an isolated host repository containing pre-existing AGENTS.md/CLAUDE.md and CI configuration (both fresh install and v0.3.2 -> v0.4.0 upgrade)."
+    },
+    "F4-C2": {
+      "criterion": "Deterministic-first execution (v0.4 §4, §5.3 & §9 C2): program-executable actions (AUTO: read-only preflight, standard archive, verified writeback, deterministic gates, lease/commit/push sealing) execute directly without waking an LLM; unified project decision distinguishes AUTO, AGENT, and WAIT/STOP/BLOCKED/ERROR and emits structured work packages for AGENT turns; forge-loop.sh executes AUTO actions directly without spawning a Harness LLM and verifies post-worker remote state advancement so worker exit-0 with zero progress is treated as a stalled/no-progress failure rather than success, while honestly reporting non-zero model wake cost on Agent-scheduled or interactive-only platforms.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "docs/research/v0.4-product-architecture.md",
+      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F4-C2 in tests/unit/test_v04_auto_and_modules.py plus isolated execution of candidate runtime/scripts/proto.py and runtime/scripts/forge-loop.sh confirming zero LLM invocations on stop/idle/duplicate/AUTO paths, structured work-package dispatch on valid AGENT work, and stalled-progress rejection on exit-0 without state advancement.",
+      "target_environment": "Candidate runtime/scripts/proto.py and runtime/scripts/forge-loop.sh executed in an isolated git repository with a deterministic harness stub verifying AUTO bypass of LLM wakes and real remote-state advancement checks."
+    },
+    "F4-C3": {
+      "criterion": "Bounded continuous discovery and non-interactive trigger (v0.4 §5.1, §5.2, §5.5, §5.6 & §9 C3): GitHub discovery cleanly separates Issues, PRs, PR Reviews (bound to commit_id), issue comments, and inline PR review comments using semantic revision hashes rather than raw updated_at noise; enforces full Link-header pagination with a safe resumable cursor (advanced only after durable persistence) and overlap reconciliation; excludes own writebacks only when trusted publisher, target, and recorded writeback identity/marker all match; treats source-read errors and partial results as explicit ERROR/partial distinct from EMPTY; prevents unrelated new inputs from hijacking an active Goal and honors stop/revocation/resume authorization boundaries; and probes at least one real physical non-interactive trigger chain early (§5.6) with honest environment reporting.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "docs/research/v0.4-product-architecture.md",
+      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F4-C3 in tests/unit/test_v04_github_discovery.py covering semantic revision, PR review commit_id binding, full pagination/cursor safety, trusted-publisher own-writeback exclusion, and error-vs-EMPTY separation, PLUS real-environment §5.6 probe and live GitHub Issue/Review -> Goal -> delivery -> writeback verification on an accessible non-interactive trigger carrier (or explicit BLOCKED/UNKNOWN reporting per honest_degradation if the execution environment lacks real non-interactive trigger or live GitHub/Harness access).",
+      "target_environment": "Real physical non-interactive trigger chain per §5.6 (preferred: native cron/systemd timer + authorized CLI Harness + live GitHub test repository, or equivalent real programmatic entry) paired with candidate runtime/scripts/proto.py; mechanism tests may use deterministic API harnesses, but real-environment obligation verification requires live target access.",
+      "honest_degradation": "Per v0.4 §5.6 and §9, mechanism tests using mocked/stubbed GitHub APIs or simulated timers prove discovery/dedup mechanics only and MUST NOT be reported as real-environment OBSERVED/PASS for F4-C3. If the verification environment lacks a real non-interactive programmatic trigger, authorized CLI Harness, or live GitHub read/write access, the probe and release record MUST honestly report BLOCKED or UNKNOWN with exact missing capabilities rather than mocking PASS or fabricating background operation."
+    },
+    "F4-C4": {
+      "criterion": "Reliable recovery and external side-effect safety (v0.4 §5.4 & §9 C4): failure classification distinguishes transient, environment/capability, conflict/stale, logic/defect, and permission errors with bounded retry and explicit escalation without infinite loops or silent acceptance lowering; recovery cleanly separates same-workspace pre-claim recovery (never reverting product files before the old worker exits or is isolated) from cross-node isolated-workspace CAS/fencing recovery (re-reading authoritative head and claiming a new epoch via non-force CAS, while explicitly recognizing Git fencing protects controlled Git writes rather than direct external API side effects); external writeback enforces intent-first recording in authoritative Git, full paginated remote comment scanning matching trusted publisher and recorded identity/content before posting, and hard stop (no blind post) when pre-check queries fail, return unknown state, or lack permission.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "docs/research/v0.4-product-architecture.md",
+      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F4-C4 in tests/unit/test_v04_reliability_and_writeback.py exercising failure taxonomy, bounded retry/escalation, same-workspace vs. cross-node CAS/fencing recovery, intent-first writeback, full paginated remote pre-check, and hard-stop on query failure/unknown state, plus isolated git worktree interruption and retry verification.",
+      "target_environment": "Candidate runtime/scripts/proto.py and runtime/scripts/forge-loop.sh executed in isolated single-workspace and multi-workspace git topologies with reproducible pre-claim/post-claim interruptions and deterministic external writeback failure/timeout/pagination scenarios."
+    },
+    "F4-C5": {
+      "criterion": "Engineering effectiveness and economics (v0.4 §6, §6.1, §6.2 & §9 C5): structured P0/P1/P2/P3 review severity grading is recorded in proto.py and PROGRESS.jsonl (bound to obligation, candidate, evidence, impact, and blocking rationale) with semantic enforcement that any confirmed REQUIRED obligation failure or trusted gate failure ALWAYS blocks regardless of assigned severity label, review rounds, or budget; frozen §6.2 objective effectiveness metrics collector/report (proto.py metrics) accurately computes AGENT calls (actual model wakes / independent reviews), AUTO actions and outcomes, idle checks vs. idle model wakes, no-progress/retry counts, blocked/unknown states, and honestly marks unobservable cost/telemetry metrics as unavailable, demonstrating reduced idle model wakes on programmatic entry without quality regression.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "docs/research/v0.4-product-architecture.md",
+      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F4-C5 in tests/unit/test_v04_review_and_metrics.py verifying P0-P3 severity recording, mandatory blocking on REQUIRED obligation failures regardless of P2/P3 label, and §6.2 metrics extraction from PROGRESS.jsonl and project-state.json, plus comparative metrics report against v0.3.2 baseline records demonstrating zero idle model wakes on programmatic entry and intact obligation quality.",
+      "target_environment": "Candidate runtime/scripts/proto.py executed against real Goal F4 and baseline v0.3.2 PROGRESS.jsonl/project-state.json records to verify P0-P3 blocking semantics and frozen §6.2 effectiveness metrics."
+    },
+    "F4-C6": {
+      "criterion": "Reusable self-hosting and incremental modularization (v0.4 §9 C6 & §10.1-§10.3): cohesive internal modules under runtime/scripts/forge_lib/ are extracted incrementally from runtime/scripts/proto.py using Python stdlib only with 100% CLI and import compatibility; all new and existing runtime files are registered in runtime/manifest.json with SHA-256 provenance verification; templates/install.sh fresh-install and v0.3.2 -> v0.4.0 upgrade/rollback preserve existing state and verify installed assets; stable v0.3.2 .agents/ controller integrity is preserved untouched throughout Goal F4, CI history/archive/post-release sync checks pass, and released artifacts match tested candidate assets.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "docs/research/v0.4-product-architecture.md",
+      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F4-C6 in tests/unit/test_v04_auto_and_modules.py and tests/unit/test_autodev_protocol.py, isolated templates/install.sh fresh-install and v0.3.2 -> v0.4.0 upgrade/rollback verification with --require-sha, controller-version.json v0.3.2 hash audit, and proto.py verify-history + hygiene_check.py --strict-contracts.",
+      "target_environment": "Candidate runtime/scripts/proto.py, runtime/scripts/forge_lib/, runtime/manifest.json, and templates/install.sh installed and upgraded in an isolated host repository while governed by the untouched stable v0.3.2 .agents/ controller."
+    }
+  }
+}
