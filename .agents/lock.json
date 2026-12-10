@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "forge-coord-e34-review-T203",
-  "task_id": "T203",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 34,
-  "acquired_at": "2026-12-10T06:18:39Z",
-  "heartbeat_at": "2026-12-10T06:18:39Z",
-  "expire_at": "2026-12-10T07:03:39Z",
-  "base_sha": "37be13d4a8c371e9c78449ae18d52184b75804a7"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
