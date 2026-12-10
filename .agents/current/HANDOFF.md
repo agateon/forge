@@ -1,8 +1,12 @@
 # Handoff
 
-- **Last Action**: `T104` independent `REVIEW` PASSED (epoch 15, `forge-coord-e15-review-T104`, reviewed commit `a41c4fa`); `T104` marked `DONE`.
-- **Verified**:
-  1. `templates/install.sh` (`sh -n` pass): manifest-driven (`runtime/manifest.json`) staged atomic install/upgrade on target filesystem (`os.replace`), pre-swap completeness/non-empty/Python-syntax/SHA-256 validation, backup + automatic rollback on mid-swap failure with zero leftover `.forge-install-stage-*` directories, immutable 40-char SHA resolution (`git ls-remote` peeling annotated tags / local `HEAD` + `--require-sha` + local `--ref` mismatch guard), and `.agents/forge-install.json` identity tracking.
-  2. Host asset boundary & state preservation: `runtime/manifest.json` accurately maps all 14 `runtime/` files and declares `preserved_host_paths`; zero Forge internal docs/tests/controller/state files leak; `.agents/current/`, `.agents/archive/`, `.agents/project-state.json`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and `.agents/lock.json` are preserved intact across upgrades.
-  3. Tests & hygiene: `pytest -q tests/unit/test_forge_adoption.py tests/unit/test_bootstrap_trust_boundary.py` (21/21 passed); `.agents/scripts/hygiene_check.py` and `runtime/scripts/hygiene_check.py` both pass (42 Markdown files, 0 broken links, 10/12 Goal clauses mapped including `F1-C6`/`F3-C6`); `git diff --stat fc23f36..a41c4fa` confirmed zero modifications to root `.agents/` controller files or `.github/workflows/**`.
-- **Next Entry Point**: `IMPLEMENT` `T105` (Build and execute isolated-host end-to-end product acceptance suite covering all six v0.3.0 obligations `F1-C1..F1-C6`).
+- **Last Action**: `T105` `IMPLEMENT` completed (epoch 16, `forge-coord-e16-implement-T105`); `T105` marked `IN_REVIEW`.
+- **Delivered**:
+  - Added isolated-host end-to-end product acceptance suite `tests/unit/test_v03_product_acceptance.py` (6 E2E tests installing Forge via `templates/install.sh` into temporary Git repos and executing installed `.agents/scripts/proto.py`, `forge-loop.sh`, `hygiene_check.py`, and `init.sh` with zero mocked protocol state transitions):
+    1. Two-Goal continuous rollover (`G1 -> verified release -> archive -> WAIT_FOR_WORK idle wait -> triage -> G2`) under one bounded authorization (`F1-C1`/`F3-C1`, `F1-C5`/`F3-C5`).
+    2. Bounded autonomy revocation precedence (`explicit_stop`/`authorization_revoked` blocking `project-decide`, `lock`, `init-goal`, `dispatch`, `forge-loop.sh`) and `project_policy`/`project-state.json` tamper protection (`F1-C2`/`F3-C2`, `F1-C5`/`F3-C5`).
+    3. Multi-source external feedback ingestion (`triage-input`), untrusted source rejection, same-revision deduplication, new-revision reopen, and idempotent `record-writeback` retry semantics (`F1-C3`/`F3-C3`, `F1-C4`/`F3-C4`).
+    4. Independent review defect blocking release/archival, `REWORK` remediation loop, and `RELEASE.json` independent verification (`producer != verifier`, SHA-256 artifact binding) (`F1-C3`/`F3-C3`, `F1-C4`/`F3-C4`).
+    5. Holistic cognition recovery & context-switch intent retention across installed runtime docs, fresh worker `dispatch` packets, and protected `GOAL.md` anti-hijack (`F1-C1`/`F3-C1`, `F1-C2`/`F3-C2`, `F1-C5`/`F3-C5`).
+    6. Clean host install from `runtime/` (zero internal leakage + `.agents/forge-install.json`), `v0.2.2` -> `v0.3.0` upgrade preserving host state, and mid-swap staged failure rollback (`F1-C6`/`F3-C6`).
+- **Next Entry Point**: Independent `REVIEW` of `T105`.

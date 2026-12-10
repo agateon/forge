@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "forge-coord-e16-implement-T105",
-  "task_id": "T105",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 16,
-  "acquired_at": "2026-12-10T04:21:41Z",
-  "heartbeat_at": "2026-12-10T04:21:41Z",
-  "expire_at": "2026-12-10T05:06:41Z",
-  "base_sha": "9070891ef8e6eb6383fdd74bb2d310e9b312791e"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }

@@ -144,7 +144,7 @@ tasks:
   - id: T105
     milestone: F1-Acceptance
     title: Build and execute isolated-host end-to-end product acceptance suite covering all six v0.3.0 obligations (F1-C1..F1-C6)
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - F1-C1
       - F1-C2
