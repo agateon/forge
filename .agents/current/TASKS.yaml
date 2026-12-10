@@ -36,7 +36,7 @@ tasks:
   - id: T301
     milestone: F3
     title: Fix post-release sync continuation in verify-history and enforce T998 -> T999 ordering
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F3-C1
       - F3-C4
@@ -52,7 +52,7 @@ tasks:
       - "Contract tests tagged # contract: F3-C1 and # contract: F3-C4 pass"
     depends_on: [T001]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: pytest -q tests/unit/test_autodev_protocol.py
   - id: T302
     milestone: F3

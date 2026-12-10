@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "forge-coord-e44-review-T301",
-  "task_id": "T301",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 44,
-  "acquired_at": "2026-12-10T10:19:03Z",
-  "heartbeat_at": "2026-12-10T10:19:03Z",
-  "expire_at": "2026-12-10T11:04:03Z",
-  "base_sha": "5665b2b89d953d776405f46779f5e5826a332b90"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
