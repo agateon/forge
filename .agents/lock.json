@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 57,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "reviewer-beta-e58-review-T401",
+  "task_id": "T401",
+  "fencing_token": 58,
+  "acquired_at": "2026-12-10T12:34:23Z",
+  "heartbeat_at": "2026-12-10T12:34:23Z",
+  "expire_at": "2026-12-10T13:19:23Z",
+  "base_sha": "1e0442df4d9cab87668c3de4251d2ecf7d641180"
 }
