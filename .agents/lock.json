@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "codex-f4-t998",
-  "task_id": "T998",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 89,
-  "acquired_at": "2026-12-10T20:32:23Z",
-  "heartbeat_at": "2026-12-10T20:32:23Z",
-  "expire_at": "2026-12-10T21:17:23Z",
-  "base_sha": "805620890514a11120548ec097ad48711da02c30"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
