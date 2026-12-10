@@ -1,0 +1,107 @@
+goal_id: F2
+tasks:
+  - id: T000
+    milestone: F2
+    title: Verify F2 baseline environment health under promoted v0.3.0 controller
+    status: DONE
+    context_files:
+      - .agents/controller-version.json
+      - .agents/config.json
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: sh .agents/scripts/init.sh
+  - id: T001
+    milestone: F2
+    title: Establish F2 release acceptance baseline (.agents/current/ACCEPTANCE.json) distinguishing mechanism tests from real-Harness acceptance
+    status: DONE
+    context_files:
+      - .agents/current/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+      - docs/research/v0.3-product-baseline.md
+    write_scope:
+      - .agents/current/ACCEPTANCE.json
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T201
+    milestone: F2
+    title: "Implement multi-source input discovery, dormant-state new-input wake, and real external writeback execution in runtime/scripts/proto.py"
+    status: DONE
+    context_files:
+      - docs/research/v0.3-product-baseline.md
+      - runtime/scripts/proto.py
+      - tests/unit/test_autodev_protocol.py
+    write_scope:
+      - runtime/scripts/proto.py
+      - tests/unit/test_autodev_protocol.py
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: pytest -q tests/unit/test_autodev_protocol.py
+  - id: T202
+    milestone: F2
+    title: "Unify project-decide across proto.py dispatch, forge-loop.sh, and all four runtime driver docs/skills/adapters"
+    status: DONE
+    context_files:
+      - docs/research/v0.3-product-baseline.md
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - runtime/PROTOCOL.md
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/TEMPLATES.md
+      - runtime/adapters/README.md
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - runtime/PROTOCOL.md
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/TEMPLATES.md
+      - runtime/adapters/**
+      - tests/unit/test_autodev_protocol.py
+    depends_on: [T201]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_autodev_protocol.py && python3 .agents/scripts/hygiene_check.py
+  - id: T203
+    milestone: F2
+    title: Clarify mechanism-test vs. real-acceptance boundary and verify runtime/manifest.json + install.sh alignment
+    status: DONE
+    context_files:
+      - tests/unit/test_v03_product_acceptance.py
+      - runtime/manifest.json
+      - templates/install.sh
+      - docs/ADOPTION-GUIDE.md
+    write_scope:
+      - tests/unit/test_v03_product_acceptance.py
+      - runtime/manifest.json
+      - docs/ADOPTION-GUIDE.md
+    depends_on: [T202]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v03_product_acceptance.py tests/unit/test_forge_adoption.py tests/unit/test_bootstrap_trust_boundary.py
+  - id: T998
+    milestone: F2
+    title: "Goal F2 convergence audit, full regression suite, strict contract hygiene, and trusted v0.3.0 controller verification"
+    status: DONE
+    context_files:
+      - .agents/current/GOAL.md
+      - .agents/current/ACCEPTANCE.json
+      - docs/research/v0.3-product-baseline.md
+    depends_on: [T203]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: pytest -q tests/unit && python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 runtime/scripts/hygiene_check.py --strict-contracts
+  - id: T999
+    milestone: F2
+    title: Execute real-Harness (independent SubAgent) two-Goal product acceptance in an isolated host installed from candidate runtime/ and record evidence in RELEASE.json
+    status: DONE
+    context_files:
+      - .agents/current/GOAL.md
+      - .agents/current/ACCEPTANCE.json
+      - .agents/RELEASE-ACCEPTANCE.md
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release

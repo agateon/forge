@@ -1,0 +1,32 @@
+$ pytest -q tests/unit --basetemp=/working_dir/c_93bc16fa9b44adf0/.pytest_tmp_f2_t999
+exit_code: 0
+........................................................................ [ 94%]
+....                                                                     [100%]
+=============================== warnings summary ===============================
+../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14
+  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+76 passed, 1 warning in 35.88s
+
+$ sh -n runtime/scripts/forge-loop.sh
+exit_code: 0
+
+$ sh -n templates/install.sh
+exit_code: 0
+
+$ python3 .agents/scripts/hygiene_check.py
+exit_code: 0
+[hygiene] Goal contract clauses: 3/4 mapped to contract tests
+[hygiene] INFO: Unmapped Goal clauses: F2-C4
+[hygiene] OK (45 Markdown files checked, 0 broken links, 0 stale claims).
+
+$ python3 runtime/scripts/hygiene_check.py
+exit_code: 0
+[hygiene] Goal contract clauses: 3/4 mapped to contract tests
+[hygiene] INFO: Unmapped Goal clauses: F2-C4
+[hygiene] OK (45 Markdown files checked, 0 broken links, 0 stale claims).

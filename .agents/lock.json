@@ -4,7 +4,7 @@
   "owner": "forge-coord-e39-ready_to_release-release",
   "task_id": "",
   "fencing_token": 39,
-  "acquired_at": "2026-12-10T09:14:10Z",
-  "heartbeat_at": "2026-12-10T09:14:10Z",
-  "expire_at": "2026-12-10T09:44:10Z"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }

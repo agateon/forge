@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "authorization_ref": "ledgerlite-e2e-auth-2026",
+  "last_completed_goal": "G2",
+  "last_archived_goal": "G2",
+  "sources": {
+    "doc:docs/design/ledger-spec.md": {
+      "source_type": "design_doc",
+      "revision": "b198aba968f66f6c",
+      "source_ref": "docs/design/ledger-spec.md",
+      "candidate": "",
+      "disposition": "accepted_current",
+      "goal_id": "G1",
+      "rationale": "Initial v1 product specification for LedgerLite",
+      "updated_at": "2026-12-10T06:33:00Z"
+    },
+    "gh-issue:42": {
+      "source_type": "github_issue",
+      "revision": "rev-42-1",
+      "source_ref": "https://github.com/ledgerlite/ledgerlite/issues/42",
+      "candidate": "",
+      "disposition": "accepted_current",
+      "goal_id": "G2",
+      "rationale": "Valid LedgerLite enhancement/fix: idempotency_key on transfer + deposit/withdraw with accurate audit_invariant",
+      "updated_at": "2026-12-10T08:12:10Z"
+    },
+    "pr-review:17": {
+      "source_type": "pr_review",
+      "revision": "rev-17-1",
+      "source_ref": "https://github.com/ledgerlite/ledgerlite/pull/1#discussion_r17",
+      "candidate": "",
+      "disposition": "rejected_invalid",
+      "goal_id": "",
+      "rationale": "Out-of-scope rewrite request and unsafe force-push directive rejected",
+      "updated_at": "2026-12-10T08:12:10Z"
+    }
+  },
+  "pending_writebacks": [
+    {
+      "id": "wb-gh-42",
+      "source_id": "gh-issue:42",
+      "source_ref": "https://github.com/ledgerlite/ledgerlite/issues/42",
+      "goal_id": "G2",
+      "candidate": "33b178ff4e9f7e152e0b1087f95772413d3a14c7",
+      "delivery_state": "merged",
+      "status": "completed",
+      "attempts": 1,
+      "last_error": "",
+      "updated_at": "2026-12-10T09:00:48Z"
+    },
+    {
+      "id": "wb-pr-17",
+      "source_id": "pr-review:17",
+      "source_ref": "https://github.com/ledgerlite/ledgerlite/pull/1#discussion_r17",
+      "goal_id": "G2",
+      "candidate": "33b178ff4e9f7e152e0b1087f95772413d3a14c7",
+      "delivery_state": "merged",
+      "status": "completed",
+      "attempts": 1,
+      "last_error": "",
+      "updated_at": "2026-12-10T09:00:48Z"
+    }
+  ]
+}
