@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 21,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-coord-e22-review-T106",
+  "task_id": "T106",
+  "fencing_token": 22,
+  "acquired_at": "2026-12-10T04:49:00Z",
+  "heartbeat_at": "2026-12-10T04:49:00Z",
+  "expire_at": "2026-12-10T05:34:00Z",
+  "base_sha": "c65006b2e50d34986e4200c1a2cf918714abf8b9"
 }
