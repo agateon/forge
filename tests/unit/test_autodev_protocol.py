@@ -3605,3 +3605,205 @@ def test_execute_writeback_jsonl_sink_crash_reconciliation_contract(
     reconciled_state = proto.load_project_state(tmp_path)
     wb_rec = next(x for x in reconciled_state["pending_writebacks"] if x["id"] == "wb-jsonl-88")
     assert wb_rec["status"] == "completed"
+
+
+# contract: F3-C3
+def test_detect_pre_claim_anomaly_surfaces_in_dispatch_and_status_contract(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """F3-C3 contract: detect_pre_claim_anomaly, build_dispatch_plan, and cmd_status surface uncommitted .agents/lock.json pre-claim anomalies."""
+    _init_git_repo(tmp_path)
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "unlocked",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 7,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml=(
+            "goal_id: F3\n"
+            "tasks:\n"
+            "  - id: T101\n"
+            "    milestone: F3\n"
+            "    title: Implement feature\n"
+            "    status: TODO\n"
+            "    depends_on: []\n"
+            "    fail_count: 0\n"
+            "    review_rounds: 0\n"
+        ),
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=tmp_path, check=True)
+
+    # 1. Clean repo -> no anomaly
+    clean = proto.detect_pre_claim_anomaly(tmp_path)
+    assert clean == {
+        "lock_dirty": False,
+        "product_dirty": False,
+        "dirty_files": [],
+        "has_anomaly": False,
+        "safe_auto_recoverable": False,
+    }
+
+    # 2. Mutate .agents/lock.json (simulating a pre-claim crash before commit/push)
+    lock_file = tmp_path / ".agents/lock.json"
+    dirty_lock = json.loads(lock_file.read_text(encoding="utf-8"))
+    dirty_lock["status"] = "locked"
+    dirty_lock["owner"] = "crashed-subagent"
+    dirty_lock["task_id"] = "T101"
+    dirty_lock["fencing_token"] = 8
+    lock_file.write_text(json.dumps(dirty_lock, indent=2) + "\n", encoding="utf-8")
+
+    anomaly = proto.detect_pre_claim_anomaly(tmp_path)
+    assert anomaly["lock_dirty"] is True
+    assert anomaly["product_dirty"] is False
+    assert anomaly["dirty_files"] == [".agents/lock.json"]
+    assert anomaly["has_anomaly"] is True
+    assert anomaly["safe_auto_recoverable"] is True
+
+    # 3. build_dispatch_plan surfaces pre_claim_anomaly
+    plan = proto.build_dispatch_plan(
+        tmp_path, owner="coord", capabilities=set(), allow_any_branch=True
+    )
+    assert plan["pre_claim_anomaly"] == anomaly
+
+    # 4. cmd_status surfaces pre_claim_anomaly in both JSON and text diagnostic output
+    assert proto.main(["--repo-root", str(tmp_path), "status", "--json"]) == 0
+    status_json = json.loads(capsys.readouterr().out)
+    assert status_json["pre_claim_anomaly"] == anomaly
+
+    assert proto.main(["--repo-root", str(tmp_path), "status"]) == 0
+    status_text = capsys.readouterr().out
+    assert "pre_claim_anomaly=true" in status_text
+    assert "recover-preclaim" in status_text
+
+
+# contract: F3-C3
+def test_recover_preclaim_restores_lock_only_when_clean_of_product_edits_contract(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """F3-C3 contract: proto.py recover-preclaim returns recovered=False when clean, and safely restores unstaged or staged .agents/lock.json when no product files are dirty."""
+    _init_git_repo(tmp_path)
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "unlocked",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 10,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml="goal_id: F3\ntasks:\n  - id: T101\n    status: TODO\n",
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=tmp_path, check=True)
+
+    lock_file = tmp_path / ".agents/lock.json"
+    original_lock_text = lock_file.read_text(encoding="utf-8")
+
+    # 1. Clean worktree -> exit 0, recovered=False
+    rc_clean = proto.main(["--repo-root", str(tmp_path), "recover-preclaim", "--json"])
+    assert rc_clean == 0
+    out_clean = json.loads(capsys.readouterr().out)
+    assert out_clean["recovered"] is False
+    assert out_clean["status"] == "clean"
+
+    # 2. Unstaged dirty .agents/lock.json -> exit 0, recovered=True, restored to HEAD
+    lock_file.write_text('{"status": "locked", "fencing_token": 11}\n', encoding="utf-8")
+    rc_rec1 = proto.main(["--repo-root", str(tmp_path), "recover-preclaim", "--json"])
+    assert rc_rec1 == 0
+    out_rec1 = json.loads(capsys.readouterr().out)
+    assert out_rec1["recovered"] is True
+    assert out_rec1["status"] == "recovered"
+    assert lock_file.read_text(encoding="utf-8") == original_lock_text
+    assert proto.detect_pre_claim_anomaly(tmp_path)["dirty_files"] == []
+
+    # 3. Staged dirty .agents/lock.json -> exit 0, recovered=True, both index and worktree clean
+    lock_file.write_text('{"status": "locked", "fencing_token": 12}\n', encoding="utf-8")
+    subprocess.run(["git", "add", ".agents/lock.json"], cwd=tmp_path, check=True)
+    rc_rec2 = proto.main(["--repo-root", str(tmp_path), "recover-preclaim", "--json"])
+    assert rc_rec2 == 0
+    out_rec2 = json.loads(capsys.readouterr().out)
+    assert out_rec2["recovered"] is True
+    assert lock_file.read_text(encoding="utf-8") == original_lock_text
+    assert proto.detect_pre_claim_anomaly(tmp_path)["dirty_files"] == []
+
+
+# contract: F3-C3
+def test_recover_preclaim_refuses_when_product_files_dirty_contract(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """F3-C3 contract: proto.py recover-preclaim refuses (exit 1) when an uncommitted product file exists alongside dirty .agents/lock.json, leaving the product file untouched."""
+    _init_git_repo(tmp_path)
+    _write_min_repo(
+        tmp_path,
+        lock_payload={
+            "schema_version": 2,
+            "status": "unlocked",
+            "owner": "",
+            "task_id": "",
+            "fencing_token": 20,
+            "acquired_at": "",
+            "heartbeat_at": "",
+            "expire_at": "",
+        },
+        tasks_yaml="goal_id: F3\ntasks:\n  - id: T101\n    status: TODO\n",
+    )
+    app_file = tmp_path / "src/app.py"
+    app_file.parent.mkdir(parents=True, exist_ok=True)
+    app_file.write_text("VALUE = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=tmp_path, check=True)
+
+    # Dirty both .agents/lock.json and tracked product file + untracked file
+    lock_file = tmp_path / ".agents/lock.json"
+    dirty_lock_text = '{"status": "locked", "fencing_token": 21}\n'
+    lock_file.write_text(dirty_lock_text, encoding="utf-8")
+    app_file.write_text("VALUE = 2  # uncommitted work\n", encoding="utf-8")
+    untracked_file = tmp_path / "src/new_helper.py"
+    untracked_file.write_text("def helper(): return 42\n", encoding="utf-8")
+
+    anomaly = proto.detect_pre_claim_anomaly(tmp_path)
+    assert anomaly["lock_dirty"] is True
+    assert anomaly["product_dirty"] is True
+    assert anomaly["has_anomaly"] is True
+    assert anomaly["safe_auto_recoverable"] is False
+    assert ".agents/lock.json" in anomaly["dirty_files"]
+    assert "src/app.py" in anomaly["dirty_files"]
+
+    rc = proto.main(["--repo-root", str(tmp_path), "recover-preclaim", "--json"])
+    assert rc == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["recovered"] is False
+    assert out["status"] == "refused"
+    assert "src/app.py" in out["dirty_files"]
+    assert ".agents/lock.json" in out["dirty_files"]
+
+    # Zero uncommitted product edits discarded, and lock also untouched on refusal
+    assert app_file.read_text(encoding="utf-8") == "VALUE = 2  # uncommitted work\n"
+    assert untracked_file.read_text(encoding="utf-8") == "def helper(): return 42\n"
+    assert lock_file.read_text(encoding="utf-8") == dirty_lock_text
+
+
+# contract: F3-C3
+def test_runtime_docs_codify_preclaim_recovery_staged_persistence_and_sync_merge_contract() -> None:
+    """F3-C3 contract: runtime docs codify pre_claim_anomaly / recover-preclaim, staged persistence, legal post-release sync merge, and T998 -> T999 ordering."""
+    for rel in (
+        "runtime/skills/autodev-protocol/SKILL.md",
+        "runtime/PROTOCOL.md",
+        "runtime/TEMPLATES.md",
+        "runtime/adapters/gemini-task-sandbox.md",
+    ):
+        text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        assert "pre_claim_anomaly" in text, f"Missing pre_claim_anomaly in {rel}"
+        assert "recover-preclaim" in text, f"Missing recover-preclaim in {rel}"
+        assert "T998" in text and "T999" in text, f"Missing T998/T999 ordering in {rel}"
+        assert "halted" in text, f"Missing halted sync guidance in {rel}"

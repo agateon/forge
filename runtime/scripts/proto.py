@@ -2653,6 +2653,137 @@ def cmd_init_goal(
     return 0
 
 
+def detect_pre_claim_anomaly(repo_root: Path) -> dict[str, Any]:
+    """Inspect `git status --porcelain=v1` (non-mutating) for uncommitted `.agents/lock.json` pre-claim anomalies."""
+    try:
+        proc = subprocess.run(
+            ["git", "status", "--porcelain=v1"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return {
+            "lock_dirty": False,
+            "product_dirty": False,
+            "dirty_files": [],
+            "has_anomaly": False,
+            "safe_auto_recoverable": False,
+        }
+    if proc.returncode != 0:
+        return {
+            "lock_dirty": False,
+            "product_dirty": False,
+            "dirty_files": [],
+            "has_anomaly": False,
+            "safe_auto_recoverable": False,
+        }
+
+    dirty_files: list[str] = []
+    seen: set[str] = set()
+    for raw_line in proc.stdout.splitlines():
+        if not raw_line or len(raw_line) < 4:
+            continue
+        path_part = raw_line[3:].strip()
+        if not path_part:
+            continue
+        candidates = path_part.split(" -> ") if " -> " in path_part else [path_part]
+        for cand in candidates:
+            cleaned = cand.strip()
+            if len(cleaned) >= 2 and cleaned[0] == '"' and cleaned[-1] == '"':
+                cleaned = cleaned[1:-1]
+            cleaned = cleaned.replace("\\", "/")
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                dirty_files.append(cleaned)
+
+    lock_dirty = ".agents/lock.json" in seen
+    product_dirty = any(p != ".agents/lock.json" for p in dirty_files)
+    return {
+        "lock_dirty": lock_dirty,
+        "product_dirty": product_dirty,
+        "dirty_files": dirty_files,
+        "has_anomaly": lock_dirty,
+        "safe_auto_recoverable": lock_dirty and not product_dirty,
+    }
+
+
+def cmd_recover_preclaim(repo_root: Path, *, as_json: bool = False) -> int:
+    """Safely restore uncommitted `.agents/lock.json` from HEAD iff no other dirty files exist."""
+    anomaly = detect_pre_claim_anomaly(repo_root)
+    if not anomaly["lock_dirty"]:
+        payload = {
+            "recovered": False,
+            "status": "clean",
+            "dirty_files": anomaly["dirty_files"],
+            "pre_claim_anomaly": anomaly,
+            "reason": "No uncommitted .agents/lock.json pre-claim anomaly detected.",
+        }
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print("[proto] OK: No uncommitted .agents/lock.json pre-claim anomaly to recover.")
+        return 0
+
+    if anomaly["product_dirty"]:
+        payload = {
+            "recovered": False,
+            "status": "refused",
+            "dirty_files": anomaly["dirty_files"],
+            "pre_claim_anomaly": anomaly,
+            "reason": (
+                "Uncommitted product/other files present alongside .agents/lock.json; "
+                "refusing auto-recovery to avoid discarding uncommitted edits."
+            ),
+        }
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print(
+                "[proto] REFUSED: Pre-claim recovery blocked because non-lock files are dirty: "
+                + ", ".join(anomaly["dirty_files"])
+            )
+        return 1
+
+    proc = subprocess.run(
+        ["git", "checkout", "HEAD", "--", ".agents/lock.json"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "git checkout HEAD -- .agents/lock.json failed").strip()
+        payload = {
+            "recovered": False,
+            "status": "error",
+            "dirty_files": anomaly["dirty_files"],
+            "pre_claim_anomaly": anomaly,
+            "reason": err,
+        }
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print(f"[proto] FAIL: Could not restore .agents/lock.json from HEAD: {err}")
+        return 1
+
+    after = detect_pre_claim_anomaly(repo_root)
+    payload = {
+        "recovered": True,
+        "status": "recovered",
+        "restored_file": ".agents/lock.json",
+        "dirty_files": after["dirty_files"],
+        "pre_claim_anomaly": after,
+        "reason": "Restored uncommitted .agents/lock.json from HEAD.",
+    }
+    if as_json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print("[proto] OK: Restored uncommitted .agents/lock.json from HEAD (pre-claim anomaly recovered).")
+    return 0
+
+
 def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int:
     ok_branch, cur_branch, exp_branch = check_integration_branch(repo_root)
     lock_path = repo_root / ".agents/lock.json"
@@ -2665,6 +2796,7 @@ def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int
         counts[st] = counts.get(st, 0) + 1
     nxt = compute_next(repo_root, capabilities=capabilities)
     loop_running = _is_local_loop_running(repo_root)
+    anomaly = detect_pre_claim_anomaly(repo_root)
 
     payload = {
         "branch": {
@@ -2683,6 +2815,7 @@ def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int
         "tasks": counts,
         "next": nxt,
         "local_loop_running": loop_running,
+        "pre_claim_anomaly": anomaly,
     }
     if as_json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -2695,6 +2828,17 @@ def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int
         )
         print(f"[forge:status] tasks={counts} | local_loop={'running' if loop_running else 'stopped'}")
         print(f"[forge:status] next={nxt['decision']} task={nxt.get('task_id', '-')} {nxt.get('reason', '')}")
+        if anomaly["has_anomaly"]:
+            if anomaly["safe_auto_recoverable"]:
+                print(
+                    "[forge:status] pre_claim_anomaly=true safe_auto_recoverable=true "
+                    "(uncommitted .agents/lock.json only; run: python3 .agents/scripts/proto.py recover-preclaim)"
+                )
+            else:
+                print(
+                    "[forge:status] pre_claim_anomaly=true safe_auto_recoverable=false "
+                    f"dirty_files={anomaly['dirty_files']}"
+                )
     return 0 if ok_branch else 1
 
 
@@ -2716,6 +2860,7 @@ def build_dispatch_plan(
     allow_any_branch: bool = False,
 ) -> dict[str, Any]:
     """Compute a deterministic SubAgent / child-process dispatch packet unified over compute_project_decision."""
+    anomaly = detect_pre_claim_anomaly(repo_root)
     base_owner = _slug_token(owner)
     resolved_adapter = (adapter or os.environ.get("FORGE_ADAPTER", "")).strip()
     adapter_path = ""
@@ -2747,6 +2892,7 @@ def build_dispatch_plan(
                 "pending_writebacks": [],
                 "worker_prompt": "",
                 "child_process_cmd": "",
+                "pre_claim_anomaly": anomaly,
                 "reason": f"Unknown runtime adapter {resolved_adapter!r}; available: {avail}",
             }
         adapter_path = f".agents/adapters/{resolved_adapter}.md"
@@ -2995,6 +3141,7 @@ def build_dispatch_plan(
         "pending_writebacks": pending_writebacks,
         "worker_prompt": worker_prompt,
         "child_process_cmd": child_process_cmd,
+        "pre_claim_anomaly": anomaly,
         "reason": reason,
     }
 
@@ -4045,6 +4192,12 @@ def main(argv: list[str] | None = None) -> int:
     p_status.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
     p_status.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
+    p_recover = sub.add_parser(
+        "recover-preclaim",
+        help="Safely restore uncommitted .agents/lock.json from HEAD when no product files are dirty",
+    )
+    p_recover.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
     p_next = sub.add_parser("next", help="Compute lock status and next claimable task")
     p_next.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
     p_next.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
@@ -4177,6 +4330,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "status":
         return cmd_status(repo_root, capabilities=_parse_capabilities(args.capabilities), as_json=args.as_json)
+
+    if args.cmd == "recover-preclaim":
+        return cmd_recover_preclaim(repo_root, as_json=args.as_json)
 
     if args.cmd == "next":
         res = compute_next(
