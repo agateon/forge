@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "forge-coord-e18-implement-T998",
-  "task_id": "T998",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 18,
-  "acquired_at": "2026-12-10T04:32:03Z",
-  "heartbeat_at": "2026-12-10T04:32:03Z",
-  "expire_at": "2026-12-10T05:17:03Z",
-  "base_sha": "785c480899adc71528e4b995eeaf598828bb1264"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
