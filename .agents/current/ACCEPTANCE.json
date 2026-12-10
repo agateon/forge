@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "goal_id": "F1",
+  "obligations": {
+    "F1-C1": {
+      "criterion": "In an isolated host installed from candidate runtime/, context switching and distracting external inputs cannot silently hijack original Goal obligations; minimal cognitive recovery and non-authoritative HANDOFF rules are codified and verified.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F1-C2": {
+      "criterion": "Risk-adapted professional engineering activities and local/vertical/horizontal/global impact verification are codified in runtime/ docs/skills and observed on real multi-file candidate changes without relying on checkbox completion.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F1-C3": {
+      "criterion": "Candidate/environment/obligation traceability, direct-skip cross-Goal closure, unified force-incomplete archival audit, external review feedback ingestion/remediation blocking release, and idempotent writeback retry are verified with real evidence.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F1-C4": {
+      "criterion": "Multi-source input triage (design/roadmap + Issue/PR feedback) verifies, deduplicates, prioritizes, and re-evaluates new revisions under explicit authorization without 1-to-1 ticket-to-Goal spam.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F1-C5": {
+      "criterion": "Under one bounded continuous authorization in an isolated host, candidate completes two-Goal continuous rollover (G1 -> delivery -> archive -> G2), handles READY_TO_RELEASE/RECOVER_RELEASE cleanly, waits without busy-polling when idle, and enforces explicit stop/revocation precedence over completed/halted wake.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "F1-C6": {
+      "criterion": "Minimal host install from runtime/ via templates/install.sh stages and atomically upgrades/rolls back, writes .agents/forge-install.json without leaking Forge private state, preserves v0.2.2 host history on upgrade, and stable v0.2.2 controller blocks root .agents/ & CI tampering during candidate turns.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    }
+  }
+}
