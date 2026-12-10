@@ -87,7 +87,7 @@ tasks:
   - id: T103
     milestone: F1-Cognition
     title: "Codify holistic cognition recovery, risk-adapted local/vertical/horizontal/global impact checks, and external feedback/continuous wake contracts in runtime docs & skills"
-    status: IN_REVIEW
+    status: TODO
     clauses:
       - F1-C1
       - F1-C2
@@ -113,7 +113,7 @@ tasks:
       - Zero project-specific leaks and zero broken Markdown links
     depends_on: [T102]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 .agents/scripts/hygiene_check.py && pytest -q tests/unit/test_autodev_protocol.py
   - id: T104
     milestone: F1-Distribution
