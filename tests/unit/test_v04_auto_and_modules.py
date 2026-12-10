@@ -431,9 +431,17 @@ def test_verify_progress_and_forge_loop_auto_first_and_no_progress_guard(tmp_pat
     lock.update(status="unlocked", owner="", task_id="")
     lock_path.write_text(json.dumps(lock), encoding="utf-8")
     assert _host_proto(host, "verify-progress", "--before-json", claimed, "--task-id", "T001").returncode == 1
+    with (host / ".agents/current/PROGRESS.jsonl").open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps({
+            "ts":"2026-12-10T00:00:00Z", "node":"w", "epoch":2, "task_id":"T001",
+            "action":"implement", "commit":"pending", "verify_exit":0, "summary":"implemented",
+        }) + "\n")
     _git(host, "add", ".agents")
     _git(host, "commit", "-m", "chore: seal implementation")
     assert _host_proto(host, "verify-progress", "--before-json", claimed, "--task-id", "T002").returncode == 1
+    assert _host_proto(
+        host, "verify-progress", "--before-json", claimed, "--task-id", "T001", "--owner", "stale"
+    ).returncode == 1
     vp_adv = _host_proto(host, "verify-progress", "--before-json", claimed, "--task-id", "T001", "--json")
     assert vp_adv.returncode == 0, vp_adv.stdout + vp_adv.stderr
     assert json.loads(vp_adv.stdout)["changes"] == ["task_statuses", "head_sha"]

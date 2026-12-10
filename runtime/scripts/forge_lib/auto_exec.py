@@ -167,9 +167,9 @@ def snapshot_state(
     tasks_done_or_review = sum(st in {"DONE", "IN_REVIEW"} for st in task_statuses.values())
 
     try:
-        progress_count = len(progress_entries_fn(read(".agents/current/PROGRESS.jsonl")))
+        progress_entries = progress_entries_fn(read(".agents/current/PROGRESS.jsonl"))
     except (OSError, ValueError):
-        progress_count = 0
+        progress_entries = []
 
     pstate = json.loads(read(".agents/project-state.json") or "{}") if ref else load_project_state_fn(repo_root)
     raw_wbs = pstate.get("pending_writebacks", [])
@@ -203,9 +203,11 @@ def snapshot_state(
         "fencing_token": int(lock_data.get("fencing_token", 0) or 0),
         "lock_status": str(lock_data.get("status", "unlocked")),
         "lock_owner": str(lock_data.get("owner", "")),
+        "_lock": lock_data,
         "task_statuses": task_statuses,
         "tasks_done_or_review": tasks_done_or_review,
-        "progress_count": progress_count,
+        "progress_count": len(progress_entries),
+        "_progress_entries": progress_entries if ref else [],
         "writeback_count": writeback_count,
         "completed_writebacks_count": completed_writebacks_count,
         "writeback_statuses": writeback_statuses,
@@ -238,6 +240,57 @@ def parse_before_snapshot(raw: str) -> dict[str, Any]:
     )
 
 
+def _task_turn_completed(
+    repo_root: Path, before: dict[str, Any], after: dict[str, Any], task_id: str, owner: str,
+) -> bool:
+    old = before["task_statuses"].get(task_id)
+    new = after["task_statuses"].get(task_id)
+    actions = {
+        ("TODO", "IN_REVIEW"): {"implement", "review_fix"},
+        ("IN_PROGRESS", "IN_REVIEW"): {"implement", "review_fix"},
+        ("TODO", "DONE"): {"implement"},
+        ("IN_PROGRESS", "DONE"): {"implement"},
+        ("IN_REVIEW", "DONE"): {"review_pass"},
+        ("IN_REVIEW", "TODO"): {"review_reject"},
+    }.get((old, new), {"blocked"} if old in {"TODO", "IN_PROGRESS", "IN_REVIEW"} and new == "BLOCKED" else set())
+    if not actions or after["lock_status"] != "unlocked" or old == new:
+        return False
+
+    before_entries = before["_progress_entries"]
+    after_entries = after["_progress_entries"]
+    if after_entries[:len(before_entries)] != before_entries:
+        return False
+    epoch = after["fencing_token"]
+    prior_lock = before["_lock"]
+    claimed_owner = ""
+    if before["lock_status"] == "locked" and epoch == before["fencing_token"] and prior_lock.get("task_id") == task_id:
+        claimed_owner = before["lock_owner"]
+    elif epoch == before["fencing_token"] + 1:
+        base = before["head_sha"]
+        head = after["head_sha"]
+        commits = _git_cmd(repo_root, "rev-list", "--first-parent", f"{base}..{head}", "--", ".agents/lock.json")
+        for revision in commits.stdout.splitlines():
+            lock = _read_json_from_git_ref(repo_root, revision, ".agents/lock.json")
+            if (
+                lock.get("status") == "locked" and lock.get("task_id") == task_id
+                and lock.get("fencing_token") == epoch and lock.get("base_sha") == base
+            ):
+                claimed_owner = str(lock.get("owner") or "")
+                break
+
+    if not claimed_owner or (owner and claimed_owner != owner):
+        return False
+    return any(
+        entry.get("task_id") == task_id and entry.get("node") == claimed_owner and entry.get("epoch") == epoch
+        and entry.get("action") in actions and (new == "BLOCKED" or entry.get("verify_exit") == 0)
+        for entry in after_entries[len(before_entries):]
+    )
+
+
+def public_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in snapshot.items() if not key.startswith("_")}
+
+
 def compare_snapshots(
     repo_root: Path,
     before: dict[str, Any],
@@ -245,6 +298,7 @@ def compare_snapshots(
     *,
     require_remote: bool = False,
     task_id: str = "",
+    owner: str = "",
 ) -> dict[str, Any]:
     """Count committed protocol outcomes, with optional task and live remote binding."""
     changes = []
@@ -265,14 +319,10 @@ def compare_snapshots(
         before_tasks = before["task_statuses"]
         after_tasks = after["task_statuses"]
         candidates = [task_id] if task_id else before_tasks
-        if before["goal_id"] == after["goal_id"] and after["lock_status"] not in {"locked", "releasing"}:
-            if any(
-                ident in before_tasks and after_tasks.get(ident) in {"IN_REVIEW", "DONE", "BLOCKED", "TODO"}
-                and after_tasks[ident] != before_tasks[ident]
-                and (after_tasks[ident] != "TODO" or before_tasks[ident] == "IN_REVIEW")
-                for ident in candidates
-            ):
-                changes.append("task_statuses")
+        if before["goal_id"] == after["goal_id"] and any(
+            _task_turn_completed(repo_root, before, after, ident, owner) for ident in candidates
+        ):
+            changes.append("task_statuses")
         if not task_id:
             old_goal, new_goal = before["goal_id"], after["goal_id"]
             if not old_goal and new_goal and after_tasks and after["lock_status"] == "unlocked":
@@ -301,8 +351,8 @@ def compare_snapshots(
         "state_advanced": bool(changes),
         "changes": changes,
         "reason": "STATE_ADVANCED" if changes else "NO_PROGRESS_EXIT_ZERO",
-        "before": before,
-        "after": after,
+        "before": public_snapshot(before),
+        "after": public_snapshot(after),
     }
 
 
@@ -602,8 +652,8 @@ def run_auto_action(
         "cas_conflict": cas_conflict,
         "state_advanced": state_advanced,
         "changes": changes,
-        "before_snapshot": before,
-        "after_snapshot": after,
+        "before_snapshot": public_snapshot(before),
+        "after_snapshot": public_snapshot(after),
         "details": details,
         "reason": reason,
     }
