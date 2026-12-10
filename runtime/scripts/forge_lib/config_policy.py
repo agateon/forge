@@ -640,11 +640,7 @@ def probe_capabilities(
     }
 
 
-DEFAULT_TRUSTED_PUBLISHERS: set[str] = {
-    "github-actions[bot]",
-    "forge-bot",
-    "forge[bot]",
-}
+
 WRITEBACK_MARKER_RE = re.compile(r"<!--\s*forge-writeback-id:\s*([^\s>]+)\s*-->")
 LINK_NEXT_RE = re.compile(r'<([^>]+)>\s*;\s*rel="next"')
 
@@ -748,43 +744,71 @@ def compute_semantic_revision(source_type: str, payload: dict[str, Any]) -> str:
     return hashlib.sha256(raw).hexdigest()[:16]
 
 
+def github_writeback_target(source_id: str, source_ref: str = "") -> str:
+    """Return the canonical GitHub issue-comments target for an existing source."""
+    source = re.fullmatch(
+        r"(?P<kind>issue|pr|pr_review):(?P<slug>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<number>[1-9][0-9]*)(?P<review>:[0-9]+)?",
+        source_id,
+    )
+    if not source or bool(source["review"]) != (source["kind"] == "pr_review"):
+        raise ValueError("GitHub writeback source must identify a specific Issue, PR, or PR review.")
+    target = f"{source['slug'].lower()}#{source['number']}"
+    if source_ref:
+        ref = re.fullmatch(
+            r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/(issues|pull)/([1-9][0-9]*)(?:#[^\s]+)?",
+            source_ref,
+            flags=re.IGNORECASE,
+        )
+        kind = "issues" if source["kind"] == "issue" else "pull"
+        if not ref or f"{ref[1].lower()}#{ref[3]}" != target or ref[2].lower() != kind:
+            raise ValueError("GitHub writeback source ID and URL point to different targets.")
+    return target
+
+
+def github_publisher_login(user: Any) -> str:
+    return str(user.get("login") or "").strip().lower() if isinstance(user, dict) else ""
+
+
+def trusted_github_publishers(policy: dict[str, Any]) -> set[str]:
+    publishers = policy.get("trusted_publishers")
+    return {p.lower().strip() for p in publishers if isinstance(p, str) and p.strip()} if isinstance(publishers, list) else set()
+
+
+def github_comment_matches_intent(
+    comment: dict[str, Any], record: dict[str, Any], *, target: str, trusted_publishers: set[str],
+) -> bool:
+    user = comment.get("user")
+    author = github_publisher_login(user)
+    comment_id = comment.get("id")
+    slug, number = target.rsplit("#", 1)
+    issue_url = f"https://api.github.com/repos/{slug}/issues/{number}"
+    return (
+        bool(author) and author in trusted_publishers and author == record.get("publisher")
+        and isinstance(user, dict) and str(user.get("id") or "") == str(record.get("publisher_id") or "")
+        and bool(record.get("publisher_id"))
+        and isinstance(comment_id, int) and comment_id > 0
+        and record.get("writeback_target") == target
+        and str(comment.get("issue_url") or "").lower() == issue_url
+        and comment.get("body") == record.get("writeback_marked_body")
+    )
+
+
 def is_trusted_own_writeback(
-    comment: dict[str, Any],
-    *,
-    pstate: dict[str, Any],
-    trusted_publishers: set[str] | None = None,
+    comment: dict[str, Any], *, pstate: dict[str, Any], target: str, trusted_publishers: set[str],
 ) -> tuple[bool, str]:
-    """Verify BOTH recorded writeback_id AND trusted publisher before excluding a comment.
-
-    Prevents external users from spoofing `<!-- forge-writeback-id: ... -->` to silence discovery.
-    """
-    body = str(comment.get("body") or "")
-    m = WRITEBACK_MARKER_RE.search(body)
-    if not m:
+    """Suppress only the verified identity, target and content of a completed writeback."""
+    marker = WRITEBACK_MARKER_RE.search(str(comment.get("body") or ""))
+    if not marker:
         return False, "no_marker"
-    wb_id = m.group(1).strip()
-
-    recorded_by_id: dict[str, dict[str, Any]] = {}
-    for wb in pstate.get("pending_writebacks", []):
-        if isinstance(wb, dict) and wb.get("id"):
-            recorded_by_id[str(wb["id"]).strip()] = wb
-
-    record = recorded_by_id.get(wb_id)
-    if record is None:
-        return False, "unrecorded_writeback_id"
-
-    user = comment.get("user") if isinstance(comment.get("user"), dict) else {}
-    author = str(user.get("login") or "").strip().lower()
-    allowed_authors = {p.strip().lower() for p in DEFAULT_TRUSTED_PUBLISHERS if p.strip()}
-    if trusted_publishers:
-        allowed_authors |= {p.strip().lower() for p in trusted_publishers if p.strip()}
-    if record.get("publisher"):
-        allowed_authors.add(str(record["publisher"]).strip().lower())
-
-    if not author or author not in allowed_authors:
-        return False, f"untrusted_publisher:{author or 'unknown'}"
-
-    return True, f"trusted_own_writeback:{wb_id}"
+    wb_id = marker.group(1).strip()
+    for record in pstate.get("pending_writebacks", []):
+        if (
+            isinstance(record, dict) and record.get("id") == wb_id and record.get("writeback_id") == wb_id
+            and record.get("status") == "completed" and record.get("remote_comment_id") == comment.get("id")
+            and github_comment_matches_intent(comment, record, target=target, trusted_publishers=trusted_publishers)
+        ):
+            return True, f"trusted_own_writeback:{wb_id}"
+    return False, "unverified_writeback"
 
 
 def fetch_github_paginated(

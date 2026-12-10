@@ -32,6 +32,7 @@ import tempfile
 import sys
 import urllib.error
 import urllib.request
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -3304,7 +3305,7 @@ def _github_api_get_page(
     if shutil.which("gh"):
         try:
             proc = subprocess.run(
-                ["gh", "api", "-i", clean_endpoint],
+                ["gh", "api", "--hostname", "github.com", "-i", clean_endpoint],
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
@@ -3391,8 +3392,7 @@ def _fetch_github_inputs(
         return [], [
             "github: unable to determine GitHub owner/repo from project_policy.input_sources.github_repo or git origin remote"
         ]
-    cfg_trusted = set(str(x).strip() for x in (policy.get("trusted_publishers") or []) if str(x).strip())
-    all_trusted = (trusted_publishers or set()) | cfg_trusted
+    all_trusted = (trusted_publishers or set()) | config_policy.trusted_github_publishers(policy)
     cursors = pstate.get("github_cursors") if isinstance(pstate.get("github_cursors"), dict) else {}
 
     discovered: list[dict[str, Any]] = []
@@ -3494,11 +3494,6 @@ def _fetch_github_inputs(
                     for rcomment in raw_rc:
                         if not isinstance(rcomment, dict) or "id" not in rcomment:
                             continue
-                        is_own, _why = config_policy.is_trusted_own_writeback(
-                            rcomment, pstate=pstate, trusted_publishers=all_trusted
-                        )
-                        if is_own:
-                            continue
                         cid = rcomment["id"]
                         cbody = str(rcomment.get("body") or "").strip()
                         cpath = str(rcomment.get("path") or "").strip()
@@ -3527,15 +3522,16 @@ def _fetch_github_inputs(
             for ic in raw_ic:
                 if not isinstance(ic, dict) or "id" not in ic:
                     continue
-                is_own, _why = config_policy.is_trusted_own_writeback(
-                    ic, pstate=pstate, trusted_publishers=all_trusted
-                )
-                if is_own:
-                    continue
                 cid = ic["id"]
                 issue_url = str(ic.get("issue_url") or "")
-                m_num = re.search(r"/issues/(\d+)$", issue_url)
-                inum = m_num.group(1) if m_num else "0"
+                m_num = re.fullmatch(r"https://api\.github\.com/repos/([^/]+/[^/]+)/issues/([1-9][0-9]*)", issue_url)
+                inum = m_num[2] if m_num else "0"
+                if m_num and m_num[1].lower() == slug.lower():
+                    is_own, _why = config_policy.is_trusted_own_writeback(
+                        ic, pstate=pstate, target=f"{slug.lower()}#{inum}", trusted_publishers=all_trusted
+                    )
+                    if is_own:
+                        continue
                 discovered.append(
                     {
                         "source_id": f"issue_comment:{slug}#{inum}:{cid}",
@@ -4081,6 +4077,9 @@ def cmd_record_writeback(
     pstate = load_project_state(repo_root)
     items: list[dict[str, Any]] = pstate["pending_writebacks"]
     existing = next((item for item in items if isinstance(item, dict) and item.get("id") == wb_id), None)
+    if existing and existing.get("writeback_target"):
+        print("[proto] FAIL: A prepared GitHub writeback intent cannot be overwritten.")
+        return 1
     if existing is None:
         record = {
             "id": wb_id,
@@ -4124,72 +4123,135 @@ def _writeback_marker(wb_id: str) -> str:
     return f"<!-- forge-writeback-id: {wb_id} -->"
 
 
-def _write_github_comment(repo_root: Path, delivery_record: dict[str, Any]) -> dict[str, Any]:
-    ref = str(delivery_record.get("source_ref") or "").strip()
-    sid = str(delivery_record.get("source_id") or "").strip()
-    slug = ""
-    num = ""
-    m_url = re.search(r"github\.com/([^/\s]+/[^/\s]+)/(?:issues|pull)/(\d+)", ref)
-    if m_url:
-        slug, num = m_url.group(1), m_url.group(2)
-    else:
-        m_id = re.match(r"^(?:issue|pr):([^/\s#]+/[^/\s#]+)#(\d+)$", sid)
-        if m_id:
-            slug, num = m_id.group(1), m_id.group(2)
-        else:
-            m_rev = re.match(r"^pr_review:([^/\s#]+/[^/\s#]+)#(\d+):([^\s]+)$", sid)
-            if m_rev:
-                slug, num = m_rev.group(1), m_rev.group(2)
-    if not slug or not num:
-        raise ValueError(f"Cannot resolve GitHub issue/PR target from source_ref={ref!r} source_id={sid!r}")
-
-    wb_id = str(delivery_record.get("wb_id") or "").strip()
-    marker = _writeback_marker(wb_id)
-    raw_body = str(delivery_record.get("body") or "")
-    if marker in raw_body:
-        marked_body = raw_body
-    elif raw_body.strip():
-        marked_body = f"{raw_body.rstrip()}\n\n{marker}"
-    else:
-        marked_body = marker
-
-    existing_comments, scan_meta, scan_errors = _github_api_get_paginated(
-        repo_root,
-        f"repos/{slug}/issues/{num}/comments?per_page=100",
-    )
-    if scan_errors or scan_meta.get("truncated") or not isinstance(existing_comments, list):
-        err_detail = "; ".join(scan_errors) if scan_errors else "truncated or invalid comment list"
-        raise WritebackPrecheckError(
-            f"WRITEBACK_PRECHECK_UNKNOWN: Remote comment pre-check failed ({err_detail}); "
-            "halting without posting to prevent duplicate writeback."
-        )
-    for comment in existing_comments:
-        if not isinstance(comment, dict):
-            continue
-        if marker in str(comment.get("body") or ""):
-            res: dict[str, Any] = {
-                "reconciled_from_remote": True,
-                "scanned_pages": int(scan_meta.get("pages_fetched", 1)),
-            }
-            if comment.get("id") is not None:
-                res["remote_comment_id"] = comment["id"]
-            if comment.get("html_url"):
-                res["remote_comment_url"] = str(comment["html_url"])
-            return res
-
-    if not shutil.which("gh"):
-        raise OSError("gh CLI not available for github writeback sink")
+def _github_authenticated_json(repo_root: Path, *args: str) -> dict[str, Any]:
     proc = subprocess.run(
-        ["gh", "issue", "comment", num, "--repo", slug, "--body", marked_body],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        timeout=15,
-        check=False,
+        ["gh", "api", "--hostname", "github.com", *args],
+        cwd=repo_root, capture_output=True, text=True, timeout=15, check=False,
     )
     if proc.returncode != 0:
-        raise OSError((proc.stderr or proc.stdout or "gh issue comment failed").strip())
-    return {"reconciled_from_remote": False}
+        raise OSError((proc.stderr or "Authenticated GitHub API request failed.").strip())
+    data = json.loads(proc.stdout)
+    if not isinstance(data, dict):
+        raise ValueError("Expected a GitHub API object.")
+    return data
+
+
+def _github_writeback_head(repo_root: Path, expected: str = "") -> str:
+    """Require the integration checkout to match the live, named authority."""
+    branch = auto_exec._git_current_branch(repo_root)
+    configured_branch = str(config_policy.load_config(repo_root).get("integration_branch") or "")
+    head = auto_exec._git_head_sha(repo_root)
+    if not head or not branch or branch != configured_branch or (expected and head != expected):
+        raise WritebackPrecheckError("WRITEBACK_AUTHORITY_CONFLICT: expected the current integration HEAD.")
+    remote = auto_exec._git_cmd(repo_root, "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}")
+    if remote.returncode or remote.stdout.split()[:1] != [head]:
+        raise WritebackPrecheckError("WRITEBACK_AUTHORITY_CONFLICT: live integration HEAD differs or is unavailable.")
+    return head
+
+
+def _prepare_github_writeback(
+    repo_root: Path, intent: dict[str, Any], body: str, policy: dict[str, Any],
+) -> tuple[str, set[str]]:
+    inputs = policy["input_sources"]
+    if not policy["authorization_ref"] or inputs["writeback_sink"] != "github" or not inputs["github_repo"]:
+        raise WritebackPrecheckError("GitHub writeback requires committed authorization, a repository and a GitHub sink.")
+    head = _github_writeback_head(repo_root)
+    for path in (".agents/config.json", ".agents/lock.json"):
+        committed = auto_exec._git_cmd(repo_root, "show", f"{head}:{path}")
+        if committed.returncode or committed.stdout != (repo_root / path).read_text(encoding="utf-8"):
+            raise WritebackPrecheckError(f"GitHub writeback requires committed {path}.")
+    lock = json.loads((repo_root / ".agents/lock.json").read_text(encoding="utf-8"))
+    if lock.get("status") not in {"completed", "halted"}:
+        raise WritebackPrecheckError("GitHub writeback requires a closed delivery lease.")
+    committed_state = auto_exec._git_cmd(repo_root, "show", f"{head}:.agents/project-state.json")
+    state_path = repo_root / ".agents/project-state.json"
+    if committed_state.returncode or committed_state.stdout != state_path.read_text(encoding="utf-8"):
+        raise WritebackPrecheckError("GitHub writeback requires a delivery record already committed to origin.")
+    durable = next(
+        (item for item in json.loads(committed_state.stdout).get("pending_writebacks", []) if item.get("id") == intent["id"]),
+        None,
+    )
+    if durable != intent:
+        raise WritebackPrecheckError("GitHub writeback must execute the authoritative pending delivery record.")
+    candidate = str(intent["candidate"])
+    if not re.fullmatch(r"[0-9a-f]{40}", candidate) or auto_exec._git_cmd(
+        repo_root, "merge-base", "--is-ancestor", candidate, head
+    ).returncode != 0:
+        raise WritebackPrecheckError("GitHub writeback candidate must be a committed ancestor of integration HEAD.")
+    target = config_policy.github_writeback_target(intent["source_id"], intent.get("source_ref", ""))
+    if target.rsplit("#", 1)[0] != str(inputs["github_repo"]).lower():
+        raise WritebackPrecheckError("GitHub writeback target is outside the authorized repository.")
+    wb_id = str(intent["id"])
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]+", wb_id) or config_policy.WRITEBACK_MARKER_RE.search(body):
+        raise ValueError("Invalid GitHub writeback identity or body already containing a writeback marker.")
+    publishers = config_policy.trusted_github_publishers(policy)
+    publisher = _github_authenticated_json(repo_root, "user")
+    login = config_policy.github_publisher_login(publisher)
+    user_id = publisher.get("id")
+    if login not in publishers or not isinstance(user_id, int) or user_id < 1:
+        raise WritebackPrecheckError("Authenticated GitHub identity is not an authorized writeback publisher.")
+    marker = _writeback_marker(wb_id)
+    canonical_body = body.replace("\r\n", "\n").rstrip()
+    bindings = {
+        "publisher": login,
+        "publisher_id": user_id,
+        "writeback_target": target,
+        "writeback_body": canonical_body,
+        "writeback_marked_body": f"{canonical_body}\n\n{marker}" if canonical_body else marker,
+        "writeback_authorization": policy["authorization_ref"],
+        "writeback_epoch": lock.get("fencing_token"),
+    }
+    for key, value in bindings.items():
+        if key in intent and intent[key] != value:
+            raise WritebackPrecheckError(f"Writeback intent changed {key}; reconcile the original intent before retrying.")
+    intent.update(bindings)
+    return head, publishers
+
+
+def _write_github_comment(
+    repo_root: Path, intent: dict[str, Any], *, expected_head: str, trusted_publishers: set[str],
+    project_state: dict[str, Any],
+) -> dict[str, Any]:
+    target = intent["writeback_target"]
+    slug, number = target.rsplit("#", 1)
+    endpoint = f"repos/{slug}/issues/{number}/comments"
+    comments, scan, errors = _github_api_get_paginated(repo_root, f"{endpoint}?per_page=100")
+    if errors or scan.get("truncated") or scan.get("source_error") or not isinstance(comments, list):
+        raise WritebackPrecheckError("WRITEBACK_PRECHECK_UNKNOWN: GitHub comment scan failed or was incomplete.")
+    matches = [
+        comment for comment in comments
+        if isinstance(comment, dict)
+        and config_policy.github_comment_matches_intent(
+            comment, intent, target=target, trusted_publishers=trusted_publishers
+        )
+    ]
+    if len(matches) > 1:
+        raise WritebackPrecheckError("WRITEBACK_PRECHECK_UNKNOWN: multiple comments match the durable intent.")
+    _github_writeback_head(repo_root, expected_head)
+    receipt_head = expected_head
+    if matches:
+        comment = matches[0]
+    else:
+        if intent.get("post_attempt_id"):
+            raise WritebackPrecheckError("WRITEBACK_PRECHECK_UNKNOWN: prior POST may have succeeded; reconcile without reposting.")
+        intent["post_attempt_id"] = uuid.uuid4().hex
+        save_project_state(repo_root, project_state)
+        claim = auto_exec.persist_writeback_intent_to_git(repo_root, wb_id=intent["id"], expected_head=expected_head)
+        if not claim.get("intent_pushed_remote"):
+            raise WritebackPrecheckError(f"WRITEBACK_AUTHORITY_CONFLICT: {claim.get('error') or 'POST reservation was not pushed'}")
+        receipt_head = _github_writeback_head(repo_root, claim["intent_commit_sha"])
+        comment = _github_authenticated_json(
+            repo_root, "--method", "POST", endpoint, "-f", f"body={intent['writeback_marked_body']}"
+        )
+        if not config_policy.github_comment_matches_intent(
+            comment, intent, target=target, trusted_publishers=trusted_publishers
+        ):
+            raise OSError("GitHub POST response could not verify the writeback identity and content.")
+    return {
+        "reconciled_from_remote": bool(matches), "scanned_pages": scan["pages_fetched"],
+        "writeback_head": receipt_head,
+        "remote_comment_id": comment["id"], "remote_comment_url": str(comment.get("html_url") or ""),
+    }
 
 
 def cmd_execute_writeback(
@@ -4228,6 +4290,23 @@ def cmd_execute_writeback(
     pstate = load_project_state(repo_root)
     items: list[dict[str, Any]] = pstate["pending_writebacks"]
     existing = next((item for item in items if isinstance(item, dict) and item.get("id") == wb_id), None)
+
+    raw_sink = str(sink).strip() if sink is not None and str(sink).strip() else str(
+        policy["input_sources"].get("writeback_sink") or ""
+    ).strip()
+    if existing and (raw_sink == "github" or existing.get("writeback_target")):
+        supplied = {
+            "source_id": source_id, "source_ref": source_ref, "goal_id": goal_id,
+            "candidate": candidate, "delivery_state": delivery_state,
+        }
+        changed_body = "writeback_body" in existing and body.replace("\r\n", "\n").rstrip() != existing["writeback_body"]
+        if (
+            (existing.get("writeback_target") and raw_sink != "github") or changed_body
+            or any(value and value != existing.get(key, "") for key, value in supplied.items())
+        ):
+            msg = "GitHub writeback identity, target and delivery are immutable for a retry."
+            print(json.dumps({"wb_id": wb_id, "status": "failed", "last_error": msg}) if as_json else msg)
+            return 1
 
     if existing is not None and existing.get("status") == "completed":
         result = {
@@ -4295,10 +4374,6 @@ def cmd_execute_writeback(
         if delivery_state:
             record["delivery_state"] = delivery_state
 
-    raw_sink = str(sink).strip() if sink is not None and str(sink).strip() else str(
-        (policy.get("input_sources") or {}).get("writeback_sink") or ""
-    ).strip()
-
     delivery_record = {
         "wb_id": wb_id,
         "source_id": record["source_id"],
@@ -4324,6 +4399,21 @@ def cmd_execute_writeback(
             print(f"[proto] DRY-RUN execute-writeback {wb_id} -> {raw_sink or '<unconfigured>'}")
         return 0
 
+    trusted_publishers: set[str] = set()
+    verified_head = ""
+    if raw_sink == "github":
+        try:
+            verified_head, trusted_publishers = _prepare_github_writeback(repo_root, record, body, policy)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            failure = {
+                "wb_id": wb_id, "status": "failed", "aborted_before_side_effect": True,
+                "intent_persisted_in_git": False, "intent_pushed_remote": False,
+                "failure_classification": auto_exec.classify_failure(str(exc), exit_code=1, context="execute_writeback"),
+                "last_error": str(exc),
+            }
+            print(json.dumps(failure, ensure_ascii=False, indent=2) if as_json else f"[proto] FAIL: {exc}")
+            return 1
+
     # Intent-first persistence: record pending writeback intent in project-state.json BEFORE external side effects
     record["writeback_id"] = wb_id
     if not record.get("intent_recorded_at"):
@@ -4339,7 +4429,7 @@ def cmd_execute_writeback(
         "intent_pushed_remote": False,
     }
     if raw_sink == "github" or persist_intent:
-        git_intent = auto_exec.persist_writeback_intent_to_git(repo_root, wb_id=wb_id)
+        git_intent = auto_exec.persist_writeback_intent_to_git(repo_root, wb_id=wb_id, expected_head=verified_head)
         if not git_intent.get("ok"):
             fclass = git_intent.get("failure_classification") or auto_exec.classify_failure(
                 str(git_intent.get("error") or "writeback intent git persistence failed"),
@@ -4384,9 +4474,12 @@ def cmd_execute_writeback(
         if not raw_sink:
             raise OSError("No writeback sink configured (--sink or project_policy.input_sources.writeback_sink).")
         if raw_sink == "github":
-            gh_meta = _write_github_comment(repo_root, delivery_record)
-            if isinstance(gh_meta, dict):
-                extra_meta.update(gh_meta)
+            gh_meta = _write_github_comment(
+                repo_root, record, expected_head=extra_meta["intent_commit_sha"],
+                trusted_publishers=trusted_publishers, project_state=pstate,
+            )
+            record["remote_comment_id"] = gh_meta["remote_comment_id"]
+            extra_meta.update(gh_meta)
             sink_label = "github"
         else:
             sink_path = Path(raw_sink) if Path(raw_sink).is_absolute() else (repo_root / raw_sink)
@@ -4442,7 +4535,8 @@ def cmd_execute_writeback(
         record["attempts"] = int(record.get("attempts", 0)) + 1
         record["last_error"] = str(exc)
         record["updated_at"] = written_at
-        save_project_state(repo_root, pstate)
+        if raw_sink != "github":
+            save_project_state(repo_root, pstate)
         fail_res = {
             "wb_id": wb_id,
             "status": "failed",
@@ -4470,6 +4564,13 @@ def cmd_execute_writeback(
     record["last_error"] = ""
     record["updated_at"] = written_at
     save_project_state(repo_root, pstate)
+    if raw_sink == "github":
+        receipt = auto_exec.persist_writeback_intent_to_git(repo_root, wb_id=wb_id, expected_head=gh_meta["writeback_head"])
+        if not receipt.get("intent_pushed_remote"):
+            msg = receipt.get("error") or "GitHub writeback receipt was not pushed."
+            failure = {"wb_id": wb_id, "status": "failed", "last_error": msg, **extra_meta}
+            print(json.dumps(failure, ensure_ascii=False, indent=2) if as_json else f"[proto] FAIL: {msg}")
+            return 1
     ok_res = {
         "wb_id": wb_id,
         "status": "completed",
@@ -4490,21 +4591,30 @@ def cmd_execute_writeback(
     return 0
 
 
-def snapshot_state(repo_root: Path) -> dict[str, Any]:
+def snapshot_state(repo_root: Path, *, ref: str = "") -> dict[str, Any]:
     """Capture deterministic snapshot of Git + protocol state for progress verification."""
     return auto_exec.snapshot_state(
         repo_root,
         parse_tasks_fn=parse_tasks_yaml,
         progress_entries_fn=_progress_entries,
         load_project_state_fn=load_project_state,
+        ref=ref,
     )
 
 
-def verify_progress(repo_root: Path, *, before_json: str, require_remote: bool = False) -> dict[str, Any]:
-    """Verify whether repository/protocol state advanced relative to a prior snapshot or SHA."""
+def verify_progress(
+    repo_root: Path, *, before_json: str, require_remote: bool = False, task_id: str = "",
+) -> dict[str, Any]:
+    """Verify committed protocol outcomes against the prior Git tree."""
     before = auto_exec.parse_before_snapshot(before_json)
-    after = snapshot_state(repo_root)
-    return auto_exec.compare_snapshots(before, after, require_remote=require_remote)
+    base = str(before.get("head_sha", ""))
+    if not auto_exec.HEX_SHA_RE.fullmatch(base):
+        raise ValueError("Before snapshot must name an existing Git commit.")
+    head = snapshot_state(repo_root)["head_sha"]
+    return auto_exec.compare_snapshots(
+        repo_root, snapshot_state(repo_root, ref=base), snapshot_state(repo_root, ref=head),
+        require_remote=require_remote, task_id=task_id,
+    )
 
 
 def cmd_snapshot_state(repo_root: Path, *, as_json: bool = False) -> int:
@@ -4524,10 +4634,11 @@ def cmd_verify_progress(
     *,
     before_json: str,
     require_remote: bool = False,
+    task_id: str = "",
     as_json: bool = False,
 ) -> int:
     try:
-        res = verify_progress(repo_root, before_json=before_json, require_remote=require_remote)
+        res = verify_progress(repo_root, before_json=before_json, require_remote=require_remote, task_id=task_id)
     except ValueError as exc:
         if as_json:
             print(json.dumps({"state_advanced": False, "reason": "INVALID_BEFORE_SNAPSHOT", "error": str(exc)}, ensure_ascii=False, indent=2))
@@ -4934,7 +5045,8 @@ def main(argv: list[str] | None = None) -> int:
 
     p_vprog = sub.add_parser("verify-progress", help="Verify Git/protocol state advanced since --before-json snapshot")
     p_vprog.add_argument("--before-json", required=True, help="Prior snapshot JSON string, file path, or Git SHA")
-    p_vprog.add_argument("--require-remote", action="store_true", help="Require remote_head_sha advancement in addition to head_sha")
+    p_vprog.add_argument("--require-remote", action="store_true", help="Require the live origin branch to match the local outcome")
+    p_vprog.add_argument("--task-id", default="", help="Require an outcome for this task")
     p_vprog.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_cfg = sub.add_parser("configure", help="Validate and atomically update .agents/config.json project_policy")
@@ -5193,6 +5305,7 @@ def main(argv: list[str] | None = None) -> int:
             repo_root,
             before_json=args.before_json,
             require_remote=args.require_remote,
+            task_id=args.task_id,
             as_json=args.as_json,
         )
 

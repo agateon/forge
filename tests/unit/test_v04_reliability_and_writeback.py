@@ -149,111 +149,9 @@ def test_same_workspace_vs_cross_node_recovery_and_api_boundary(tmp_path: Path) 
     assert ok_json["recovered"] is True
 
 
-# contract: F4-C4
-def test_writeback_intent_first_paginated_dedup_and_hard_stop_on_precheck_error(
-    tmp_path: Path, monkeypatch: Any
-) -> None:
-    """execute-writeback persists intent first, scans all comment pages via Link rel=next, and hard-stops (0 POSTs) on pre-check error."""
-    host = _init_host(tmp_path, "host-wb-safety")
-    (host / ".agents/config.json").write_text(
-        json.dumps(
-            {
-                "integration_branch": "dev/auto-dev",
-                "project_policy": {
-                    "mode": "bounded_continuous",
-                    "authorization_ref": "auth-wb",
-                    "input_sources": {"writeback_sink": "github"},
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
-    _git(host, "add", "-A")
-    _git(host, "commit", "-m", "chore: seed github writeback config")
-
-    marker = proto._writeback_marker("wb-gh-200")
-    posted_calls: list[Any] = []
-
-    real_subprocess_run = subprocess.run
-
-    def _fake_subprocess_run(cmd: list[str], *args: Any, **kwargs: Any):
-        if cmd and cmd[0] == "git":
-            return real_subprocess_run(cmd, *args, **kwargs)
-        posted_calls.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-
-    monkeypatch.setattr(proto.shutil, "which", lambda name: "/usr/bin/gh" if name == "gh" else None)
-    monkeypatch.setattr(proto.subprocess, "run", _fake_subprocess_run)
-
-    # Case A: Pre-check GET fails -> HARD STOP (zero POSTs), intent persisted first, precheck_state == UNKNOWN
-    def _fail_get_page(_repo_root: Path, endpoint: str):
-        return None, None, [f"503 Service Unavailable on {endpoint}"]
-
-    monkeypatch.setattr(proto, "_github_api_get_page", _fail_get_page)
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        rc_fail = proto.cmd_execute_writeback(
-            host,
-            wb_id="wb-gh-200",
-            body="Goal G1 released",
-            sink="github",
-            source_id="issue:org/repo#200",
-            source_ref="https://github.com/org/repo/issues/200",
-            goal_id="G1",
-            candidate="a" * 40,
-            delivery_state="released",
-            as_json=True,
-        )
-    assert rc_fail == 1
-    assert posted_calls == [], "gh issue comment MUST NOT be called when pre-check GET fails!"
-    fail_out = json.loads(buf.getvalue())
-    assert fail_out["precheck_state"] == "UNKNOWN"
-    assert fail_out["retry_state"] == "RETRY_PENDING"
-    assert fail_out["failure_classification"]["failure_class"] == "transient"
-
-    # Verify intent was persisted in .agents/project-state.json before external attempt
-    pstate = json.loads((host / ".agents/project-state.json").read_text(encoding="utf-8"))
-    rec = pstate["pending_writebacks"][0]
-    assert rec["writeback_id"] == "wb-gh-200"
-    assert rec["intent_recorded_at"]
-    assert rec["precheck_state"] == "UNKNOWN"
-
-    # Case B: Marker exists on page 2 -> paginated scan finds it across pages and reconciles with ZERO POSTs
-    def _paginated_get_page(_repo_root: Path, endpoint: str):
-        if "page=2" in endpoint:
-            return (
-                [{"id": 902, "html_url": "https://github.com/org/repo/issues/200#issuecomment-902", "body": f"Done\n\n{marker}"}],
-                None,
-                [],
-            )
-        return (
-            [{"id": 901, "body": "Unrelated comment on page 1"}],
-            "repos/org/repo/issues/200/comments?per_page=100&page=2",
-            [],
-        )
-
-    monkeypatch.setattr(proto, "_github_api_get_page", _paginated_get_page)
-    buf2 = io.StringIO()
-    with redirect_stdout(buf2):
-        rc_ok = proto.cmd_execute_writeback(
-            host,
-            wb_id="wb-gh-200",
-            body="Goal G1 released",
-            sink="github",
-            as_json=True,
-        )
-    assert rc_ok == 0
-    assert posted_calls == [], "Paginated remote scan found marker on page 2; must NOT post duplicate!"
-    ok_out = json.loads(buf2.getvalue())
-    assert ok_out["status"] == "completed"
-    assert ok_out["reconciled_from_remote"] is True
-    assert ok_out["scanned_pages"] == 2
-    assert ok_out["remote_comment_id"] == 902
-
-
 def _init_host_with_bare_remote(tmp_path: Path, name: str) -> tuple[Path, Path]:
     bare = tmp_path / f"{name}-origin.git"
-    bare.mkdir(parents=True, exist_ok=True)
+    bare.mkdir()
     _git(bare, "init", "--bare")
     host = _init_host(tmp_path, name)
     _git(host, "remote", "add", "origin", str(bare))
@@ -261,131 +159,164 @@ def _init_host_with_bare_remote(tmp_path: Path, name: str) -> tuple[Path, Path]:
     return host, bare
 
 
-# contract: F4-C4
-def test_writeback_github_persists_pending_intent_to_bare_remote_before_post(
-    tmp_path: Path, monkeypatch: Any
-) -> None:
-    """execute-writeback --sink github commits & CAS-pushes pending intent to bare origin BEFORE calling _write_github_comment."""
-    host, bare = _init_host_with_bare_remote(tmp_path, "host-wb-remote-ok")
+def _github_writeback_fixture(tmp_path: Path, name: str) -> tuple[Path, Path]:
+    host, bare = _init_host_with_bare_remote(tmp_path, name)
     (host / ".agents/config.json").write_text(
-        json.dumps(
-            {
-                "integration_branch": "dev/auto-dev",
-                "project_policy": {
-                    "mode": "bounded_continuous",
-                    "authorization_ref": "auth-wb-remote",
-                    "input_sources": {"writeback_sink": "github"},
-                },
-            }
-        ),
+        json.dumps({
+            "integration_branch": "dev/auto-dev",
+            "project_policy": {
+                "mode": "bounded_continuous",
+                "authorization_ref": "auth-wb",
+                "trusted_publishers": ["forge-publisher"],
+                "input_sources": {"writeback_sink": "github", "github_repo": "org/repo"},
+            },
+        }),
         encoding="utf-8",
     )
-    _git(host, "add", ".agents/config.json")
-    _git(host, "commit", "-m", "chore: configure github writeback")
+    lock_path = host / ".agents/lock.json"
+    lock = json.loads(lock_path.read_text())
+    lock.update(status="completed", fencing_token=6)
+    lock_path.write_text(json.dumps(lock), encoding="utf-8")
+    with redirect_stdout(io.StringIO()):
+        assert proto.cmd_record_writeback(
+            host, wb_id="wb-gh-200", source_id="issue:org/repo#200",
+            source_ref="https://github.com/org/repo/issues/200", goal_id="G1",
+            candidate=_git(host, "rev-parse", "HEAD").stdout.strip(),
+            delivery_state="released", status="pending",
+        ) == 0
+    _git(host, "add", ".agents")
+    _git(host, "commit", "-m", "configure github and record pending delivery")
     _git(host, "push", "origin", "dev/auto-dev")
+    return host, bare
 
-    observed_remote_before_post: list[dict[str, Any]] = []
 
-    def _spy_write_github_comment(_repo_root: Path, delivery_record: dict[str, Any]) -> dict[str, Any]:
-        show = _git(bare, "show", "dev/auto-dev:.agents/project-state.json")
-        remote_pstate = json.loads(show.stdout)
-        observed_remote_before_post.append(remote_pstate)
-        return {"reconciled_from_remote": False, "posted_wb_id": delivery_record["wb_id"]}
-
-    monkeypatch.setattr(proto, "_write_github_comment", _spy_write_github_comment)
-
+def _run_github_writeback(host: Path, **overrides: Any) -> tuple[int, dict[str, Any]]:
+    arguments = dict(wb_id="wb-gh-200", body="Goal G1 released", sink="github", as_json=True)
+    arguments.update(overrides)
     buf = io.StringIO()
     with redirect_stdout(buf):
-        rc = proto.cmd_execute_writeback(
-            host,
-            wb_id="wb-gh-remote-1",
-            body="Goal G4 released",
-            sink="github",
-            source_id="issue:org/repo#301",
-            source_ref="https://github.com/org/repo/issues/301",
-            goal_id="G4",
-            candidate="b" * 40,
-            delivery_state="released",
-            as_json=True,
-        )
-    assert rc == 0
-    assert len(observed_remote_before_post) == 1
-    remote_wbs = observed_remote_before_post[0]["pending_writebacks"]
-    assert len(remote_wbs) == 1
-    assert remote_wbs[0]["writeback_id"] == "wb-gh-remote-1"
-    assert remote_wbs[0]["status"] == "pending"
-    assert remote_wbs[0]["intent_recorded_at"]
+        result = proto.cmd_execute_writeback(host, **arguments)
+    return result, json.loads(buf.getvalue())
 
-    out = json.loads(buf.getvalue())
-    assert out["status"] == "completed"
-    assert out["intent_persisted_in_git"] is True
-    assert out["intent_pushed_remote"] is True
-    assert len(out["intent_commit_sha"]) == 40
+
+def _remote_writeback(bare: Path) -> dict[str, Any]:
+    state = _git(bare, "show", "dev/auto-dev:.agents/project-state.json").stdout
+    return json.loads(state)["pending_writebacks"][0]
 
 
 # contract: F4-C4
-def test_writeback_github_aborts_before_post_when_remote_cas_push_rejected(
-    tmp_path: Path, monkeypatch: Any
+def test_writeback_intent_first_paginated_dedup_and_hard_stop_on_precheck_error(
+    tmp_path: Path, monkeypatch: Any,
 ) -> None:
-    """Concurrent push on bare origin causing non-fast-forward rejection aborts execute-writeback BEFORE _write_github_comment (0 POSTs)."""
-    host, bare = _init_host_with_bare_remote(tmp_path, "host-wb-cas-reject")
-    (host / ".agents/config.json").write_text(
-        json.dumps(
-            {
-                "integration_branch": "dev/auto-dev",
-                "project_policy": {
-                    "mode": "bounded_continuous",
-                    "authorization_ref": "auth-wb-cas",
-                    "input_sources": {"writeback_sink": "github"},
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
-    _git(host, "add", ".agents/config.json")
-    _git(host, "commit", "-m", "chore: configure github writeback")
-    _git(host, "push", "origin", "dev/auto-dev")
+    host, bare = _github_writeback_fixture(tmp_path, "host-wb-safety")
+    publisher = {"login": "forge-publisher", "id": 71}
+    posts = []
 
-    # Second node clones bare remote and pushes a competing commit to origin/dev/auto-dev
+    def auth(_root: Path, *args: str) -> dict[str, Any]:
+        if args == ("user",):
+            return publisher
+        posts.append(args)
+        raise AssertionError("The test must not POST")
+
+    monkeypatch.setattr(proto, "_github_authenticated_json", auth)
+    monkeypatch.setattr(proto, "_github_api_get_page", lambda *_: (None, None, ["503 Unavailable"]))
+    rc, failed = _run_github_writeback(host)
+    assert rc == 1 and failed["precheck_state"] == "UNKNOWN"
+    assert failed["intent_pushed_remote"] is True
+    intent = _remote_writeback(bare)
+    assert intent["writeback_id"] == "wb-gh-200" and intent["intent_recorded_at"]
+    assert "post_attempt_id" not in intent
+
+    def paginated(_root: Path, endpoint: str) -> tuple[list[dict[str, Any]], str | None, list[str]]:
+        good = {"id": 902, "body": intent["writeback_marked_body"], "user": publisher,
+                "issue_url": "https://api.github.com/repos/org/repo/issues/200"}
+        if "page=2" in endpoint:
+            return [good], None, []
+        return [
+            dict(good, id=901, user={"login": "attacker", "id": 72}),
+            dict(good, id=903, body="Changed " + good["body"]),
+        ], "repos/org/repo/issues/200/comments?per_page=100&page=2", []
+
+    monkeypatch.setattr(proto, "_github_api_get_page", paginated)
+    rc, result = _run_github_writeback(host)
+    assert rc == 0 and result["reconciled_from_remote"]
+    assert result["scanned_pages"] == 2 and result["remote_comment_id"] == 902
+    assert _remote_writeback(bare)["remote_comment_id"] == 902
+    assert posts == []
+
+
+# contract: F4-C4
+def test_writeback_github_preserves_post_reservation_and_reconciles_lost_response(
+    tmp_path: Path, monkeypatch: Any,
+) -> None:
+    host, bare = _github_writeback_fixture(tmp_path, "host-wb-remote-ok")
+    publisher = {"login": "forge-publisher", "id": 71}
+    posts = []
+
+    def auth(_root: Path, *args: str) -> dict[str, Any]:
+        if args == ("user",):
+            return publisher
+        intent = _remote_writeback(bare)
+        assert intent["status"] == "pending" and intent["post_attempt_id"]
+        assert args[:3] == ("--method", "POST", "repos/org/repo/issues/200/comments")
+        posts.append({
+            "id": 902, "body": args[-1].removeprefix("body="), "user": publisher,
+            "issue_url": "https://api.github.com/repos/org/repo/issues/200",
+        })
+        raise OSError("transport lost after POST")
+
+    monkeypatch.setattr(proto, "_github_authenticated_json", auth)
+    monkeypatch.setattr(proto, "_github_api_get_page", lambda *_: ([], None, []))
+    assert _run_github_writeback(host)[0] == 1
+    assert len(posts) == 1
+    assert _run_github_writeback(host)[1]["precheck_state"] == "UNKNOWN"
+    assert _run_github_writeback(host, body="different content")[0] == 1
+    assert _run_github_writeback(host, source_id="issue:org/repo#201")[0] == 1
+    assert len(posts) == 1
+
+    monkeypatch.setattr(proto, "_github_api_get_page", lambda *_: (posts[:], None, []))
+    rc, receipt = _run_github_writeback(host)
+    assert rc == 0 and receipt["reconciled_from_remote"]
+    assert _remote_writeback(bare)["status"] == "completed" and len(posts) == 1
+
+
+# contract: F4-C4
+def test_writeback_github_rechecks_authority_after_scan_and_rejects_stale_worker(
+    tmp_path: Path, monkeypatch: Any,
+) -> None:
+    host, bare = _github_writeback_fixture(tmp_path, "host-wb-cas-reject")
     other = tmp_path / "other-node"
     _git(tmp_path, "clone", "--branch", "dev/auto-dev", str(bare), str(other))
     _git(other, "config", "user.email", "other@example.com")
     _git(other, "config", "user.name", "Other Node")
-    (other / "competing.txt").write_text("concurrent update\n", encoding="utf-8")
-    _git(other, "add", "competing.txt")
-    _git(other, "commit", "-m", "chore: competing remote commit")
-    _git(other, "push", "origin", "dev/auto-dev")
+    calls = []
 
-    post_calls: list[dict[str, Any]] = []
+    def auth(_root: Path, *args: str) -> dict[str, Any]:
+        calls.append(args)
+        assert args == ("user",)
+        return {"login": "forge-publisher", "id": 71}
 
-    def _spy_write_github_comment(_repo_root: Path, delivery_record: dict[str, Any]) -> dict[str, Any]:
-        post_calls.append(delivery_record)
-        return {"reconciled_from_remote": False}
+    def revoke_after_scan(*_: Any) -> tuple[list[Any], None, list[str]]:
+        _git(other, "pull", "--ff-only")
+        cfg = other / ".agents/config.json"
+        policy = json.loads(cfg.read_text())
+        policy["project_policy"]["authorization_revoked"] = True
+        cfg.write_text(json.dumps(policy), encoding="utf-8")
+        _git(other, "add", ".agents/config.json")
+        _git(other, "commit", "-m", "revoke authorization during comment scan")
+        _git(other, "push", "origin", "dev/auto-dev")
+        return [], None, []
 
-    monkeypatch.setattr(proto, "_write_github_comment", _spy_write_github_comment)
-
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        rc = proto.cmd_execute_writeback(
-            host,
-            wb_id="wb-gh-cas-reject-1",
-            body="Goal G4 released",
-            sink="github",
-            source_id="issue:org/repo#302",
-            source_ref="https://github.com/org/repo/issues/302",
-            goal_id="G4",
-            candidate="c" * 40,
-            delivery_state="released",
-            as_json=True,
-        )
-    assert rc == 1
-    assert post_calls == [], "_write_github_comment MUST NOT be called when remote CAS push is rejected!"
-    out = json.loads(buf.getvalue())
-    assert out["status"] == "failed"
-    assert out["aborted_before_side_effect"] is True
-    assert out["intent_persisted_in_git"] is False
-    assert out["intent_pushed_remote"] is False
-    assert out["failure_classification"]["failure_class"] == "conflict"
+    monkeypatch.setattr(proto, "_github_authenticated_json", auth)
+    monkeypatch.setattr(proto, "_github_api_get_page", revoke_after_scan)
+    rc, result = _run_github_writeback(host)
+    assert rc == 1 and result["aborted_before_side_effect"]
+    assert "AUTHORITY_CONFLICT" in result["last_error"]
+    assert "post_attempt_id" not in _remote_writeback(bare)
+    assert _run_github_writeback(host)[0] == 1
+    _git(host, "pull", "--ff-only")
+    assert "STOP_REVOKED" in _run_github_writeback(host)[1]["error"]
+    assert calls == [("user",)]
 
 
 # contract: F4-C4

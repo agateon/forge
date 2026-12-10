@@ -309,9 +309,9 @@ except Exception:
       else
         PROG_RC=0
         if has_upstream; then
-          $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --require-remote --json >/dev/null 2>&1 || PROG_RC=$?
+          $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --task-id "$TASK_ID" --require-remote --json >/dev/null 2>&1 || PROG_RC=$?
         else
-          $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --json >/dev/null 2>&1 || PROG_RC=$?
+          $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --task-id "$TASK_ID" --json >/dev/null 2>&1 || PROG_RC=$?
         fi
         if [ "$PROG_RC" -ne 0 ]; then
           LAST_HARNESS_RC=4
