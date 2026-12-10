@@ -16,7 +16,7 @@ tasks:
   - id: T010
     milestone: G49
     title: Implement the sample health command
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - G49-C1
     context_files:
