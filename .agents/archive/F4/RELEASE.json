@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "goal_id": "F4",
+  "candidate": "fcb7770c71f96aaf37eb01ba99ab7d7d86bf0e58",
+  "results": {
+    "F4-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "isolated-host templates/install.sh --require-sha (fresh + real v0.3.2->v0.4.0 upgrade) + proto.py configure/project-decide",
+      "observation": "Fresh install into pre-existing host repo preserved AGENTS.md/CLAUDE.md and merged <!-- FORGE:BEGIN --> pointers with version=0.4.0 at exact candidate fcb7770c71f9 (17 assets); real v0.3.2->v0.4.0 upgrade installed forge_lib and preserved TASKS.yaml & project-state.json byte-for-byte; configure --mode bounded_continuous --enable-github --github-repo agateon/forge wired github_discovery_effective=true into project-decide.",
+      "producer": "codex-f4-t411",
+      "verifier": "gemini-f4-t999-verifier",
+      "artifact": ".agents/current/evidence/f4-c1-v040-target-install.txt",
+      "sha256": "14fa8e37dfbe0bc3d3ef443fd4cbafd3aebb36f3e524991b1db64b853f4b3aa9"
+    },
+    "F4-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "isolated-git+bare-origin sh .agents/scripts/forge-loop.sh --once (AUTO archive zero-LLM-wake + AGENT exit-0 NO_PROGRESS_EXIT_ZERO)",
+      "observation": "Scenario A (AUTO archive): forge-loop.sh --once exited 0 with 0 LLM wakes and pushed origin SHA advancement; Scenario B (AGENT exit-0 no-progress): forge-loop.sh --once exited 4 with explicit NO_PROGRESS_EXIT_ZERO.",
+      "producer": "codex-f4-t411",
+      "verifier": "gemini-f4-t999-verifier",
+      "artifact": ".agents/current/evidence/f4-c2-v040-target-auto-loop.txt",
+      "sha256": "218f1594410f86970ad6fd6fde50d52920189b04e3f558d2b0f22cc6cbe1cffb"
+    },
+    "F4-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Live GitHub Issue #49 -> PR #50 (d1943d55) -> writeback comment #7599740156 (byte-identical v0.4.0 manifest 4ff1b12f) + live discover-inputs --fetch-github own-writeback exclusion + real non-interactive timer -> forge-loop.sh --once -> live llama-server (qwen2.5-0.5b-instruct)",
+      "observation": "Verified full F4-C3 real closed loop on exact candidate runtime (4ff1b12f245a, 17/17 assets identical): (1) Live GitHub Issue #49 -> Goal G49 -> PR #50 merged at d1943d55 -> real authenticated GitHub writeback comment #7599740156 by randomgitsrc; (2) Live discover-inputs --fetch-github on agateon/forge cleanly separated Issues/PRs/Reviews/Comments and excluded own writeback #7599740156 (0 self-loops); (3) Real non-interactive programmatic trigger + forge-loop.sh --once executed 0 LLM calls on idle/halted and invoked live llama-server (qwen2.5-0.5b-instruct-q4_k_m.gguf) on AGENT work, advancing bare origin with verified remote progress.",
+      "producer": "codex-f4-t411",
+      "verifier": "gemini-f4-t999-verifier",
+      "artifact": ".agents/current/evidence/f4-c3-v040-target-closed-loop.txt",
+      "sha256": "82b7acf21d38cd1a59c871d97ef3795376a0659b51b15bb138515d0ab367a8c2"
+    },
+    "F4-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "isolated-git+bare-origin proto.py execute-writeback --persist-intent (success + competing CAS abort) + recover-preclaim --workspace-mode cross_node --json",
+      "observation": "execute-writeback --persist-intent persisted and pushed intent to bare origin (intent_persisted_in_git=true, intent_pushed_remote=true); competing peer push triggered CAS rejection (rc=1, aborted_before_side_effect=true, sink untouched); recover-preclaim --workspace-mode cross_node fetched remote state (remote_fetched=true) and engaged side_effect_guard_blocked=true & block_blind_repost=true.",
+      "producer": "codex-f4-t411",
+      "verifier": "gemini-f4-t999-verifier",
+      "artifact": ".agents/current/evidence/f4-c4-v040-target-recovery.txt",
+      "sha256": "87053d1738649901514a8413375a78aa1b62b3c636a6cdad65e78a36fb36f90b"
+    },
+    "F4-C5": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 runtime/scripts/proto.py metrics --json + isolated .agents/scripts/proto.py record-review --finding 'P2:minor naming suggestion' --required-obligations-failed --json",
+      "observation": "Candidate proto.py metrics --json extracted real Goal F4 §6.2 metrics (total_turns=41, review_rounds_total=16, review_pass_count=15, review_reject_count=1); isolated record-review forced verdict=REJECT and blocking=true (REQUIRED_OBLIGATION_FAILED) despite P2 severity.",
+      "artifact": ".agents/current/evidence/f4-c5-v040-target-metrics.txt",
+      "sha256": "6d365ca0e4d7b0d5a48882d6e7dd7ee702c04952ce5c7dafb6c193d8a7ee2dda",
+      "producer": "codex-f4-t411",
+      "verifier": "gemini-f4-t999-verifier"
+    },
+    "F4-C6": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/manifest.json + v0.3.2 controller SHA256 audit + bump_version.py check + hygiene_check.py --strict-contracts + proto.py verify-history origin/main..HEAD + pytest -q tests/unit",
+      "observation": "runtime/manifest.json 0/0 assets present; controller-version.json 14/14 v0.3.2 hashes untouched; VERSION=0.4.0 check OK; hygiene_check --strict-contracts OK (6/6 clauses); verify-history origin/main..fcb7770c71f9 OK; pytest tests/unit: 114 passed, 1 warning in 57.82s.",
+      "artifact": ".agents/current/evidence/f4-c6-v040-target-selfhost.txt",
+      "sha256": "044e0077acc86c56fb65583c3a4f7a7c0e868a47fa7a7ca452f174df7aa716a4",
+      "producer": "codex-f4-t411",
+      "verifier": "gemini-f4-t999-verifier"
+    }
+  },
+  "evidence_digests": {
+    ".agents/current/evidence/f4-c1-target-install.txt": "8b6237910bbd872dbb42e55c69cac069fc7bf5971cf534afa59289fc6accecd2",
+    ".agents/current/evidence/f4-c1-v040-target-install.txt": "14fa8e37dfbe0bc3d3ef443fd4cbafd3aebb36f3e524991b1db64b853f4b3aa9",
+    ".agents/current/evidence/f4-c2-target-auto-loop.txt": "52f8dfabc28bc0ebe42272579f30784a7cd9cfa2a6d503fea114767570668fbf",
+    ".agents/current/evidence/f4-c2-v040-target-auto-loop.txt": "218f1594410f86970ad6fd6fde50d52920189b04e3f558d2b0f22cc6cbe1cffb",
+    ".agents/current/evidence/f4-c3-target-probe.txt": "0c42646c1ec369c75810682060d57000b45535f93108cb64f2d2a388aadbdef2",
+    ".agents/current/evidence/f4-c3-v040-target-closed-loop.txt": "82b7acf21d38cd1a59c871d97ef3795376a0659b51b15bb138515d0ab367a8c2",
+    ".agents/current/evidence/f4-c4-target-recovery.txt": "fd0042f5ff37c4c828561d3d377c17df2254747675366b07697e90692da8da3c",
+    ".agents/current/evidence/f4-c4-v040-target-recovery.txt": "87053d1738649901514a8413375a78aa1b62b3c636a6cdad65e78a36fb36f90b",
+    ".agents/current/evidence/f4-c5-target-metrics.txt": "5e41dd629847c1a18df91e2ac7e95236615c424f600f2e62918ed84e8dba01a7",
+    ".agents/current/evidence/f4-c5-v040-target-metrics.txt": "6d365ca0e4d7b0d5a48882d6e7dd7ee702c04952ce5c7dafb6c193d8a7ee2dda",
+    ".agents/current/evidence/f4-c6-target-selfhost.txt": "90362ff4221cc80582e61ba8a8cf346852cf1bd12f3611f5171d8f93b1f0f8f2",
+    ".agents/current/evidence/f4-c6-v040-target-selfhost.txt": "044e0077acc86c56fb65583c3a4f7a7c0e868a47fa7a7ca452f174df7aa716a4",
+    ".agents/current/evidence/f4_isolated_host_verification.json": "3374c41c7cc79e620d4928d66b726e91bb3abbdd66aa325a9cdd84c75384d025",
+    ".agents/current/evidence/f4_unit_regression.txt": "f4a1b4897394182287b0f4dd274fba471bfba0de6524a56f2459dbbf91e9bbfc"
+  }
+}

@@ -1,0 +1,118 @@
+=== F4-C4 Target Environment Validation (candidate=fcb7770c71f96aaf37eb01ba99ab7d7d86bf0e58) ===
+[execute-writeback --persist-intent rc=0] {
+  "wb_id": "wb-c4-1",
+  "status": "completed",
+  "skipped_already_completed": false,
+  "attempts": 1,
+  "last_error": "",
+  "sink": "/tmp/forge_t999_wl0bn9o9/c4_sink.jsonl",
+  "record": {
+    "wb_id": "wb-c4-1",
+    "source_id": "issue:agateon/forge#49",
+    "source_ref": "https://github.com/agateon/forge/issues/49",
+    "goal_id": "G4",
+    "candidate": "fcb7770c71f96aaf37eb01ba99ab7d7d86bf0e58",
+    "delivery_state": "merged",
+    "body": "C4 target writeback test",
+    "written_at": "2026-12-10T21:24:21Z"
+  },
+  "intent_persisted_in_git": true,
+  "intent_commit_sha": "f73169e50c7d587a9c132cef73ed7cc91bc26c67",
+  "intent_pushed_remote": true,
+  "reconciled_from_sink": false
+}
+[execute-writeback CAS conflict rc=1] sink_lines 1->1
+{
+  "wb_id": "wb-c4-2",
+  "status": "failed",
+  "aborted_before_side_effect": true,
+  "intent_persisted_in_git": false,
+  "intent_commit_sha": "f886398011156d2dd89f9c21cc79b756886b0a6b",
+  "intent_pushed_remote": false,
+  "precheck_state": "FAILED",
+  "retry_state": "RETRY_PENDING",
+  "failure_classification": {
+    "failure_class": "conflict",
+    "retryable": false,
+    "max_retries": 0,
+    "recommended_action": "DISCARD_AND_REDISPATCH",
+    "exit_code": 1,
+    "matched_signals": [
+      "failed to push some refs"
+    ]
+  },
+  "skipped_already_completed": false,
+  "attempts": 1,
+  "last_error": "WRITEBACK_INTENT_CAS_FAILED: To /tmp/forge_t999_wl0bn9o9/c4_bare.git\n ! [rejected]        dev/auto-dev -> dev/auto-dev (fetch first)\nerror: failed to push some refs to '/tmp/forge_t999_wl0bn9o9/c4_bare.git'\nhint: Updates were rejected because the remote contains work that you do\nhint: not have locally. This is usually caused by another repository pushing\nhint: to the same ref. You may want to first integrate the remote changes\nhint: (e.g., 'git pull ...') before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details.",
+  "sink": "/tmp/forge_t999_wl0bn9o9/c4_sink.jsonl"
+}
+[recover-preclaim --workspace-mode cross_node rc=0] {
+  "recovered": false,
+  "status": "cross_node_cas_required",
+  "dirty_files": [
+    ".agents/project-state.json"
+  ],
+  "pre_claim_anomaly": {
+    "lock_dirty": false,
+    "product_dirty": true,
+    "dirty_files": [
+      ".agents/project-state.json"
+    ],
+    "has_anomaly": false,
+    "safe_auto_recoverable": false
+  },
+  "remote_fetched": true,
+  "remote_ref": "origin/dev/auto-dev",
+  "remote_lock_status": "locked",
+  "remote_fencing_token": 7,
+  "remote_owner": "old-peer-worker",
+  "remote_task": "T001",
+  "remote_lease_expires_at": "2026-12-10T01:45:00Z",
+  "lease_expired": true,
+  "can_attempt_cas_takeover": true,
+  "unconfirmed_writebacks": [
+    {
+      "id": "wb-c4-1",
+      "source_id": "issue:agateon/forge#49",
+      "source_ref": "https://github.com/agateon/forge/issues/49",
+      "status": "pending",
+      "precheck_state": "",
+      "intent_recorded_at": "2026-12-10T21:24:21Z",
+      "updated_at": "2026-12-10T21:24:21Z"
+    }
+  ],
+  "side_effect_guard_blocked": true,
+  "block_blind_repost": true,
+  "recovery_model": {
+    "recovery_scope": "cross_node",
+    "requires_isolated_workspace": true,
+    "requires_pid_liveness_proof": false,
+    "cas_mechanism": "remote_git_fetch_and_non_force_push",
+    "remote_fetched": true,
+    "remote_ref": "origin/dev/auto-dev",
+    "remote_lock_status": "locked",
+    "remote_fencing_token": 7,
+    "remote_owner": "old-peer-worker",
+    "remote_task": "T001",
+    "remote_lease_expires_at": "2026-12-10T01:45:00Z",
+    "lease_expired": true,
+    "can_attempt_cas_takeover": true,
+    "unconfirmed_writebacks": [
+      {
+        "id": "wb-c4-1",
+        "source_id": "issue:agateon/forge#49",
+        "source_ref": "https://github.com/agateon/forge/issues/49",
+        "status": "pending",
+        "precheck_state": "",
+        "intent_recorded_at": "2026-12-10T21:24:21Z",
+        "updated_at": "2026-12-10T21:24:21Z"
+      }
+    ],
+    "side_effect_guard_blocked": true,
+    "block_blind_repost": true,
+    "git_fencing_protects_external_api": false,
+    "external_side_effect_guard": "intent_first_and_remote_reconciliation",
+    "external_reconciliation_requirement": "Blind external re-POST is strictly forbidden. Any unconfirmed (pending/failed/UNKNOWN) writeback recorded in remote .agents/project-state.json must be reconciled against the external API via full paginated marker scan before any retry."
+  },
+  "reason": "Cross-node recovery does not assume PID liveness or mutate another node's dirty workspace; use an isolated workspace, git fetch remote authoritative state, and compete via non-force CAS (proto.py lock --expected-epoch <remote_fencing_token>). Git fencing does NOT protect external APIs. SIDE_EFFECT_GUARD_BLOCKED: 1 unconfirmed writeback(s) found in remote .agents/project-state.json; blind external re-POST is forbidden until remote dedup/reconciliation completes."
+}
