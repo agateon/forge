@@ -43,7 +43,7 @@ tasks:
   - id: T202
     milestone: F2
     title: "Unify project-decide across proto.py dispatch, forge-loop.sh, and all four runtime driver docs/skills/adapters"
-    status: IN_REVIEW
+    status: DONE
     context_files:
       - docs/research/v0.3-product-baseline.md
       - runtime/scripts/proto.py
