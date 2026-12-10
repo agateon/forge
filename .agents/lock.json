@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 36,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-coord-e37-implement-T999",
+  "task_id": "T999",
+  "fencing_token": 37,
+  "acquired_at": "2026-12-10T09:03:46Z",
+  "heartbeat_at": "2026-12-10T09:03:46Z",
+  "expire_at": "2026-12-10T09:48:46Z",
+  "base_sha": "326e165151299a903fd8af991a306a927c5e7a18"
 }
