@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 60,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "worker-alpha-e61-implement-T403",
+  "task_id": "T403",
+  "fencing_token": 61,
+  "acquired_at": "2026-12-10T12:58:11Z",
+  "heartbeat_at": "2026-12-10T12:58:11Z",
+  "expire_at": "2026-12-10T13:43:11Z",
+  "base_sha": "d0a772536fc0670cb5dc46d41bc57960e5c72af7"
 }
