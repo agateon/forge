@@ -202,7 +202,8 @@ tasks:
   - id: T999
     milestone: F4
     title: Validate the release candidate in the target environment
-    status: TODO
+    status: BLOCKED
+    blocked_reason: "F4-C3 real §5.6 non-interactive trigger & authenticated GitHub writeback BLOCKED in sandbox: missing gh CLI in PATH, missing local CLI harness (codex|claude|opencode) in PATH, and crontab unavailable (F4-C1, F4-C2, F4-C4, F4-C5, F4-C6 verified OBSERVED/PASS)."
     context_files:
       - .agents/current/GOAL.md
       - .agents/RELEASE-ACCEPTANCE.md
