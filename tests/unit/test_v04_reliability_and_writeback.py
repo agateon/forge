@@ -314,11 +314,20 @@ def test_writeback_refuses_to_post_with_another_executors_reservation(tmp_path: 
 
 
 # contract: F4-C4
-def test_harness_context_refuses_the_trusted_publisher(tmp_path: Path, monkeypatch: Any) -> None:
+def test_harness_context_requires_absence_of_github_api_credentials(tmp_path: Path, monkeypatch: Any) -> None:
     host, _bare = _github_writeback_fixture(tmp_path, "host-wb-harness-context")
-    monkeypatch.setattr(proto, "_github_authenticated_json", lambda *_: {"login": "forge-publisher", "id": 71})
+    for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GITHUB_TOKEN", "fixture-only-sentinel")
     assert proto.cmd_check_harness_context(host) == 1
-    monkeypatch.setattr(proto, "_github_authenticated_json", lambda *_: {"login": "forge-harness", "id": 72})
+    monkeypatch.delenv("GITHUB_TOKEN")
+    monkeypatch.setattr(proto.shutil, "which", lambda name: "/fixture/gh" if name == "gh" else None)
+    monkeypatch.setattr(proto.subprocess, "run", lambda *_, **__: subprocess.CompletedProcess([], 0, "", "cached login"))
+    assert proto.cmd_check_harness_context(host) == 1
+    monkeypatch.setattr(
+        proto.subprocess, "run",
+        lambda *_, **__: subprocess.CompletedProcess([], 1, "", "You are not logged into any GitHub hosts."),
+    )
     assert proto.cmd_check_harness_context(host) == 0
 
 
