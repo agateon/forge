@@ -14,7 +14,7 @@ tasks:
   - id: T001
     milestone: F2
     title: Establish F2 release acceptance baseline (.agents/current/ACCEPTANCE.json) distinguishing mechanism tests from real-Harness acceptance
-    status: IN_REVIEW
+    status: DONE
     context_files:
       - .agents/current/GOAL.md
       - .agents/RELEASE-ACCEPTANCE.md
@@ -23,7 +23,7 @@ tasks:
       - .agents/current/ACCEPTANCE.json
     depends_on: [T000]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 .agents/scripts/proto.py check
   - id: T201
     milestone: F2
