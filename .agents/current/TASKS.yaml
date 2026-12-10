@@ -241,7 +241,7 @@ tasks:
   - id: T408
     milestone: M2
     title: "Harden remote writeback Git-intent persistence, cross-node remote lock/state fetch, and side-effect guard"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - F4-C4
     context_files:

@@ -17,6 +17,7 @@ import io
 import json
 import re
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable
 
@@ -945,23 +946,327 @@ def classify_failure(
     }
 
 
+def _parse_iso_utc(raw: str) -> datetime | None:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
+def persist_writeback_intent_to_git(
+    repo_root: Path,
+    *,
+    wb_id: str,
+    project_state_rel: str = ".agents/project-state.json",
+) -> dict[str, Any]:
+    """Commit (and non-force CAS push when origin exists) pending writeback intent before external side effects."""
+    if not (repo_root / ".git").exists():
+        return {
+            "ok": True,
+            "git_repo": False,
+            "intent_persisted_in_git": False,
+            "intent_commit_sha": "",
+            "intent_pushed_remote": False,
+            "error": "",
+            "failure_classification": None,
+        }
+
+    add_proc = _git_cmd(repo_root, "add", project_state_rel)
+    if add_proc.returncode != 0:
+        err = (add_proc.stderr or add_proc.stdout or f"git add {project_state_rel} failed").strip()
+        return {
+            "ok": False,
+            "git_repo": True,
+            "intent_persisted_in_git": False,
+            "intent_commit_sha": _git_head_sha(repo_root),
+            "intent_pushed_remote": False,
+            "error": f"WRITEBACK_INTENT_GIT_ADD_FAILED: {err}",
+            "failure_classification": classify_failure(err, exit_code=add_proc.returncode, context="writeback_intent_add"),
+        }
+
+    diff_proc = _git_cmd(repo_root, "diff", "--cached", "--quiet", "--", project_state_rel)
+    if diff_proc.returncode == 1:
+        commit_proc = _git_cmd(
+            repo_root,
+            "commit",
+            "-m",
+            f"chore(writeback): record pending intent {wb_id}",
+            "--",
+            project_state_rel,
+        )
+        if commit_proc.returncode != 0:
+            err = (commit_proc.stderr or commit_proc.stdout or "git commit writeback intent failed").strip()
+            return {
+                "ok": False,
+                "git_repo": True,
+                "intent_persisted_in_git": False,
+                "intent_commit_sha": _git_head_sha(repo_root),
+                "intent_pushed_remote": False,
+                "error": f"WRITEBACK_INTENT_GIT_COMMIT_FAILED: {err}",
+                "failure_classification": classify_failure(
+                    err, exit_code=commit_proc.returncode, context="writeback_intent_commit"
+                ),
+            }
+    elif diff_proc.returncode != 0:
+        err = (diff_proc.stderr or diff_proc.stdout or "git diff --cached check failed").strip()
+        return {
+            "ok": False,
+            "git_repo": True,
+            "intent_persisted_in_git": False,
+            "intent_commit_sha": _git_head_sha(repo_root),
+            "intent_pushed_remote": False,
+            "error": f"WRITEBACK_INTENT_GIT_DIFF_FAILED: {err}",
+            "failure_classification": classify_failure(err, exit_code=diff_proc.returncode, context="writeback_intent_diff"),
+        }
+
+    commit_sha = _git_head_sha(repo_root)
+    if _git_has_origin(repo_root):
+        branch = _git_current_branch(repo_root)
+        if not branch:
+            err = "Detached HEAD: cannot perform non-force remote CAS push for writeback intent."
+            return {
+                "ok": False,
+                "git_repo": True,
+                "intent_persisted_in_git": False,
+                "intent_commit_sha": commit_sha,
+                "intent_pushed_remote": False,
+                "error": f"WRITEBACK_INTENT_CAS_FAILED: {err}",
+                "failure_classification": classify_failure(err, exit_code=1, context="writeback_intent_push"),
+            }
+        push_proc = _git_cmd(repo_root, "push", "origin", branch)
+        if push_proc.returncode != 0:
+            err = (push_proc.stderr or push_proc.stdout or f"git push origin {branch} failed").strip()
+            return {
+                "ok": False,
+                "git_repo": True,
+                "intent_persisted_in_git": False,
+                "intent_commit_sha": commit_sha,
+                "intent_pushed_remote": False,
+                "error": f"WRITEBACK_INTENT_CAS_FAILED: {err}",
+                "failure_classification": classify_failure(
+                    err, exit_code=push_proc.returncode, context="writeback_intent_push"
+                ),
+            }
+        return {
+            "ok": True,
+            "git_repo": True,
+            "intent_persisted_in_git": True,
+            "intent_commit_sha": commit_sha,
+            "intent_pushed_remote": True,
+            "error": "",
+            "failure_classification": None,
+        }
+
+    return {
+        "ok": True,
+        "git_repo": True,
+        "intent_persisted_in_git": True,
+        "intent_commit_sha": commit_sha,
+        "intent_pushed_remote": False,
+        "error": "",
+        "failure_classification": None,
+    }
+
+
+def _resolve_authoritative_remote_ref(repo_root: Path) -> str:
+    up = _git_cmd(repo_root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    if up.returncode == 0 and up.stdout.strip():
+        cand = up.stdout.strip()
+        if _git_cmd(repo_root, "rev-parse", "--verify", cand).returncode == 0:
+            return cand
+    branch = _git_current_branch(repo_root)
+    if branch:
+        cand = f"origin/{branch}"
+        if _git_cmd(repo_root, "rev-parse", "--verify", cand).returncode == 0:
+            return cand
+    if _git_cmd(repo_root, "rev-parse", "--verify", "FETCH_HEAD").returncode == 0:
+        return "FETCH_HEAD"
+    return ""
+
+
+def _read_json_from_git_ref(repo_root: Path, ref: str, rel_path: str) -> dict[str, Any]:
+    proc = _git_cmd(repo_root, "show", f"{ref}:{rel_path}")
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return {}
+    try:
+        parsed = json.loads(proc.stdout)
+        return parsed if isinstance(parsed, dict) else {}
+    except ValueError:
+        return {}
+
+
+def fetch_remote_authoritative_state(
+    repo_root: Path,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Fetch remote authoritative lock.json and project-state.json for cross-node recovery."""
+    has_origin = _git_has_origin(repo_root)
+    remote_fetched = False
+    remote_ref = ""
+    remote_lock: dict[str, Any] = {}
+    remote_pstate: dict[str, Any] = {}
+
+    if has_origin:
+        fetch_proc = _git_cmd(repo_root, "fetch", "origin")
+        if fetch_proc.returncode != 0:
+            err = (fetch_proc.stderr or fetch_proc.stdout or "git fetch origin failed").strip()
+            return {
+                "ok": False,
+                "status": "remote_fetch_failed",
+                "remote_fetched": False,
+                "remote_ref": "",
+                "error": f"Cross-node remote fetch failed: {err}",
+                "failure_classification": classify_failure(
+                    err, exit_code=fetch_proc.returncode, context="recover_preclaim_fetch"
+                ),
+            }
+        remote_fetched = True
+        remote_ref = _resolve_authoritative_remote_ref(repo_root)
+        if not remote_ref:
+            err = "git fetch origin succeeded, but no authoritative remote tracking ref could be resolved."
+            return {
+                "ok": False,
+                "status": "remote_fetch_failed",
+                "remote_fetched": True,
+                "remote_ref": "",
+                "error": err,
+                "failure_classification": classify_failure(err, exit_code=1, context="recover_preclaim_ref"),
+            }
+        remote_lock = _read_json_from_git_ref(repo_root, remote_ref, ".agents/lock.json")
+        remote_pstate = _read_json_from_git_ref(repo_root, remote_ref, ".agents/project-state.json")
+    else:
+        lock_path = repo_root / ".agents/lock.json"
+        if lock_path.is_file():
+            try:
+                loaded = json.loads(lock_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    remote_lock = loaded
+            except (OSError, ValueError):
+                remote_lock = {}
+        pstate_path = repo_root / ".agents/project-state.json"
+        if pstate_path.is_file():
+            try:
+                loaded = json.loads(pstate_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    remote_pstate = loaded
+            except (OSError, ValueError):
+                remote_pstate = {}
+
+    remote_lock_status = str(remote_lock.get("status") or "unknown")
+    remote_fencing_token: int | None = None
+    if remote_lock:
+        try:
+            remote_fencing_token = int(remote_lock.get("fencing_token", 0) or 0)
+        except (TypeError, ValueError):
+            remote_fencing_token = None
+    remote_owner = str(remote_lock.get("owner") or "")
+    remote_task = str(remote_lock.get("task_id") or "")
+    remote_lease_expires_at = str(remote_lock.get("expire_at") or "")
+
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    expire_dt = _parse_iso_utc(remote_lease_expires_at)
+    if remote_lock_status in {"locked", "releasing"}:
+        lease_expired = bool(expire_dt is not None and now_utc >= expire_dt)
+        can_attempt_cas_takeover = lease_expired
+    else:
+        lease_expired = False
+        can_attempt_cas_takeover = remote_lock_status == "unlocked"
+
+    unconfirmed_writebacks: list[dict[str, Any]] = []
+    raw_wbs = remote_pstate.get("pending_writebacks", [])
+    if isinstance(raw_wbs, list):
+        for wb in raw_wbs:
+            if not isinstance(wb, dict):
+                continue
+            wb_status = str(wb.get("status") or "")
+            wb_precheck = str(wb.get("precheck_state") or "")
+            if wb_status in {"pending", "failed"} or wb_precheck == "UNKNOWN":
+                unconfirmed_writebacks.append(
+                    {
+                        "id": str(wb.get("id") or wb.get("writeback_id") or ""),
+                        "source_id": str(wb.get("source_id") or ""),
+                        "source_ref": str(wb.get("source_ref") or ""),
+                        "status": wb_status,
+                        "precheck_state": wb_precheck,
+                        "intent_recorded_at": str(wb.get("intent_recorded_at") or ""),
+                        "updated_at": str(wb.get("updated_at") or ""),
+                    }
+                )
+
+    side_effect_guard_blocked = len(unconfirmed_writebacks) > 0
+    return {
+        "ok": True,
+        "status": "cross_node_cas_required",
+        "remote_fetched": remote_fetched,
+        "remote_ref": remote_ref,
+        "remote_lock_status": remote_lock_status,
+        "remote_fencing_token": remote_fencing_token,
+        "remote_owner": remote_owner,
+        "remote_task": remote_task,
+        "remote_lease_expires_at": remote_lease_expires_at,
+        "lease_expired": lease_expired,
+        "can_attempt_cas_takeover": can_attempt_cas_takeover,
+        "unconfirmed_writebacks": unconfirmed_writebacks,
+        "side_effect_guard_blocked": side_effect_guard_blocked,
+        "block_blind_repost": side_effect_guard_blocked,
+    }
+
+
 def build_recovery_context(
     *,
     workspace_mode: str = "same_workspace",
     anomaly: dict[str, Any] | None = None,
     remote_fencing_token: int | None = None,
+    remote_ref: str = "",
+    remote_fetched: bool = False,
+    remote_lock_status: str = "",
+    remote_owner: str = "",
+    remote_task: str = "",
+    remote_lease_expires_at: str = "",
+    lease_expired: bool = False,
+    can_attempt_cas_takeover: bool = False,
+    unconfirmed_writebacks: list[dict[str, Any]] | None = None,
+    side_effect_guard_blocked: bool = False,
+    block_blind_repost: bool = False,
 ) -> dict[str, Any]:
     """Describe §5.4 recovery model cleanly separating same-workspace vs cross-node CAS/fencing."""
     mode = workspace_mode if workspace_mode in {"same_workspace", "cross_node"} else "same_workspace"
     if mode == "cross_node":
+        unconfirmed = list(unconfirmed_writebacks or [])
+        guard_blocked = bool(side_effect_guard_blocked or len(unconfirmed) > 0)
         return {
             "recovery_scope": "cross_node",
             "requires_isolated_workspace": True,
             "requires_pid_liveness_proof": False,
             "cas_mechanism": "remote_git_fetch_and_non_force_push",
+            "remote_fetched": bool(remote_fetched),
+            "remote_ref": remote_ref,
+            "remote_lock_status": remote_lock_status,
             "remote_fencing_token": remote_fencing_token,
+            "remote_owner": remote_owner,
+            "remote_task": remote_task,
+            "remote_lease_expires_at": remote_lease_expires_at,
+            "lease_expired": bool(lease_expired),
+            "can_attempt_cas_takeover": bool(can_attempt_cas_takeover),
+            "unconfirmed_writebacks": unconfirmed,
+            "side_effect_guard_blocked": guard_blocked,
+            "block_blind_repost": bool(block_blind_repost or guard_blocked),
             "git_fencing_protects_external_api": False,
             "external_side_effect_guard": "intent_first_and_remote_reconciliation",
+            "external_reconciliation_requirement": (
+                "Blind external re-POST is strictly forbidden. Any unconfirmed (pending/failed/UNKNOWN) "
+                "writeback recorded in remote .agents/project-state.json must be reconciled against the "
+                "external API via full paginated marker scan before any retry."
+            ),
         }
     return {
         "recovery_scope": "same_workspace",
