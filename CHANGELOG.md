@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-10
+### Added
+- **Multi-Source Input Discovery & Dormant Wake (`F2-C1`)**: Added `discover_inputs` / `proto.py discover-inputs` (GitHub Issues/PR Reviews, local inbox/input files, and repository design/spec documents), dormant `halted` wake on new or updated external inputs in `compute_project_decision` / `project-decide`, and real idempotent external writeback execution (`cmd_execute_writeback` / `proto.py execute-writeback`) in `runtime/scripts/proto.py`.
+- **Real-Harness Two-Goal Isolated-Host Acceptance Evidence (`F2-C4`)**: Completed independent fresh-SubAgent two-Goal acceptance in an isolated host repository (`LedgerLite`) installed from candidate `runtime/` via `templates/install.sh --require-sha`, verifying auto-discovery, Goal G1 -> archive -> dormant `WAIT_FOR_WORK`, dormant wake on new GitHub Issue `#42` + anti-hijack rejection of unsafe PR Review `#17` -> Goal G2, genuine independent reviewer reject -> rework -> pass, idempotent writeback, and `explicit_stop` (`STOP_REVOKED`) -> clean recovery (`WAIT_FOR_WORK`). Archived full evidence and engineering retrospective under `.agents/archive/F2/evidence/`.
+
+### Changed
+- **Unified `project-decide` Across All 4 Driver Paths (`F2-C2`)**: Unified `build_dispatch_plan` / `proto.py dispatch`, `runtime/scripts/forge-loop.sh` (fixing silent `|| true` failure masking and adding `--inputs-file` / `--fetch-github`), and all 4 runtime driver docs (`runtime/PROTOCOL.md`, `runtime/skills/autodev-protocol/SKILL.md`, `runtime/TEMPLATES.md`, `runtime/adapters/README.md`) around `compute_project_decision`.
+- **Mechanism-Test vs. Real-Acceptance Boundary (`F2-C3`)**: Clarified deterministic mechanism tests vs. real-Harness Agent product acceptance in `tests/unit/test_v03_product_acceptance.py` and `docs/ADOPTION-GUIDE.md`, and verified 14/14 1-to-1 `runtime/manifest.json` + `templates/install.sh` alignment (76/76 unit tests passing).
+
 ## [0.3.0] - 2026-12-09
 ### Added
 - **Project-Level Bounded Continuous Autonomy (`F3-C5`)**: Added protected `project_policy` governance, minimal `.agents/project-state.json`, deterministic `proto.py project-decide` (§5A multi-Goal rollover, idle wait without busy-polling, and strict `paused`/`revoked` precedence over completed/halted wake across `lock`, `init-goal`, and `dispatch`), and continuous wake orchestration in `runtime/scripts/forge-loop.sh`.
@@ -66,7 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/agateon/forge/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/agateon/forge/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/agateon/forge/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/agateon/forge/compare/v0.2.0...v0.2.1
