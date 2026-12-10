@@ -1,0 +1,63 @@
+{
+  "fresh_install": {
+    "exit_code": 0,
+    "agents_md_preserved_user_content": true,
+    "agents_md_has_forge_pointer": true,
+    "claude_md_preserved_user_content": true,
+    "claude_md_has_forge_pointer": true,
+    "forge_lib_files": [
+      "__init__.py",
+      "auto_exec.py",
+      "config_policy.py"
+    ],
+    "manifest_present": true
+  },
+  "candidate_cli_in_host": {
+    "probe_capabilities_tier": "tier_3",
+    "probe_section_5_6_overall": "BLOCKED",
+    "probe_blockers": [
+      "gh_cli",
+      "cli_harness"
+    ],
+    "configure_ok": true,
+    "run_auto_keys": [
+      "action",
+      "after_snapshot",
+      "applied",
+      "before_snapshot",
+      "changes",
+      "details",
+      "executed",
+      "execution_mode",
+      "project_action",
+      "reason",
+      "state_advanced"
+    ],
+    "metrics_keys_count": 19,
+    "snapshot_state_keys": [
+      "archived_goals_count",
+      "fencing_token",
+      "head_sha",
+      "lock_owner",
+      "lock_status",
+      "progress_count",
+      "task_statuses",
+      "writeback_count",
+      "writeback_statuses"
+    ],
+    "verify_progress_stalled_exit": 1,
+    "forge_loop_once_exit": 2
+  },
+  "upgrade_and_rollback": {
+    "upgrade_exit_code": 0,
+    "v032_state_preserved": true,
+    "v032_tasks_preserved": true,
+    "failed_upgrade_exit_nonzero": true,
+    "proto_py_intact_after_failed_upgrade": true
+  },
+  "live_github_readonly_probe": {
+    "reachable": true,
+    "http_status": 200,
+    "open_issues_count": 0
+  }
+}

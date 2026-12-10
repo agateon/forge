@@ -1,0 +1,11 @@
+=== F4-C2 Target Auto-Loop Verification (candidate=230b1552042dc5f756743f60de0e116aef3dd01f) ===
+[Scenario A: AUTO forge-loop.sh --once rc=0]
+LLM wake count: 0 | origin SHA before=d979f2b6 after=37423e12
+[forge:loop] round=1 decision=SKIP mode= task= project_action=RETRY_WRITEBACK execution_mode=AUTO
+[forge:loop] AUTO action (RETRY_WRITEBACK) completed and advanced state without invoking LLM.
+[forge:loop] Reached max rounds (1).
+
+[Scenario B: AGENT exit-0 no-progress forge-loop.sh --once rc=4]
+[forge:loop] round=1 decision=CLAIM mode=IMPLEMENT task=T011 project_action=EXECUTE_SLICE execution_mode=AGENT
+STDERR: [forge:loop] WARN: NO_PROGRESS_EXIT_ZERO — Harness exited 0 without advancing Git or protocol state (1/3 consecutive failures).
+[forge:loop] ERROR: Single-slice delegated harness exited 0 with zero state advancement (NO_PROGRESS_EXIT_ZERO).

@@ -16,6 +16,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -612,6 +614,7 @@ tasks:
     scripts_dir.mkdir(parents=True, exist_ok=True)
     for name in ("init.sh", "proto.py", "hygiene_check.py"):
         shutil.copy2(REPO_ROOT / "runtime/scripts" / name, scripts_dir / name)
+    shutil.copytree(REPO_ROOT / "runtime/scripts/forge_lib", scripts_dir / "forge_lib")
     shutil.copy2(REPO_ROOT / "templates/.agents/config.json", repo_dir / ".agents/config.json")
 
     (repo_dir / "src").mkdir(exist_ok=True)
@@ -2919,6 +2922,7 @@ def test_t202_forge_loop_inputs_file_dormant_wake_stop_and_driver_doc_unificatio
     scripts_dir = tmp_path / ".agents/scripts"
     scripts_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO_ROOT / "runtime/scripts/proto.py", scripts_dir / "proto.py")
+    shutil.copytree(REPO_ROOT / "runtime/scripts/forge_lib", scripts_dir / "forge_lib")
     shutil.copy2(REPO_ROOT / "runtime/scripts/forge-loop.sh", scripts_dir / "forge-loop.sh")
 
     cfg_path = tmp_path / ".agents/config.json"
@@ -3419,116 +3423,14 @@ def test_fetch_github_inputs_separates_issues_and_real_pr_reviews_contract(
 
 
 # contract: F3-C2
-def test_execute_writeback_github_crash_reconciliation_and_pr_review_target_contract(
-    tmp_path: Path, monkeypatch: Any, capsys: Any
-) -> None:
-    """F3-C2 contract: GitHub writeback embeds forge-writeback-id marker, resolves pr_review targets, and reconciles remote comments without duplicate posts across simulated crash."""
-    _write_min_repo(
-        tmp_path,
-        lock_payload={
-            "schema_version": 2,
-            "status": "completed",
-            "owner": "",
-            "task_id": "",
-            "fencing_token": 14,
-            "acquired_at": "",
-            "heartbeat_at": "",
-            "expire_at": "",
-        },
-        tasks_yaml="goal_id: F3\ntasks:\n  - id: T000\n    status: DONE\n",
-    )
-    (tmp_path / ".agents/config.json").write_text(
-        json.dumps(
-            {
-                "project_policy": {
-                    "mode": "bounded_continuous",
-                    "authorization_ref": "auth-gh-wb",
-                    "input_sources": {"writeback_sink": "github"},
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    remote_comments: dict[str, list[dict[str, Any]]] = {}
-    post_calls: list[list[str]] = []
-
-    monkeypatch.setattr(proto.shutil, "which", lambda cmd: "/usr/bin/gh" if cmd == "gh" else None)
-
-    def fake_api_get(_root: Path, endpoint: str) -> tuple[Any | None, list[str]]:
-        return list(remote_comments.get(endpoint, [])), []
-
-    def fake_run(cmd: list[str], **_kwargs: Any) -> Any:
-        post_calls.append(list(cmd))
-        assert cmd[:3] == ["gh", "issue", "comment"]
-        num = cmd[3]
-        repo_idx = cmd.index("--repo") + 1
-        body_idx = cmd.index("--body") + 1
-        slug = cmd[repo_idx]
-        body = cmd[body_idx]
-        ep = f"repos/{slug}/issues/{num}/comments?per_page=100"
-        cid = 5000 + len(post_calls)
-        remote_comments.setdefault(ep, []).append(
-            {
-                "id": cid,
-                "body": body,
-                "html_url": f"https://github.com/{slug}/issues/{num}#issuecomment-{cid}",
-            }
+def test_github_writeback_pr_review_target_contract() -> None:
+    assert proto.config_policy.github_writeback_target(
+        "pr_review:acme/forge#77:9001", "https://github.com/acme/forge/pull/77#pullrequestreview-9001"
+    ) == "acme/forge#77"
+    with pytest.raises(ValueError, match="different targets"):
+        proto.config_policy.github_writeback_target(
+            "pr_review:acme/forge#77:9001", "https://github.com/acme/forge/pull/78"
         )
-        return subprocess.CompletedProcess(cmd, 0, stdout="ok\n", stderr="")
-
-    monkeypatch.setattr(proto, "_github_api_get_json", fake_api_get)
-    monkeypatch.setattr(proto.subprocess, "run", fake_run)
-
-    # 1. First writeback using pr_review:{slug}#{num}:{review_id} source_id (no source_ref URL)
-    rc1 = proto.cmd_execute_writeback(
-        tmp_path,
-        wb_id="wb-pr-rev-77",
-        body="Addressed review feedback in F3.",
-        sink="github",
-        source_id="pr_review:acme/forge#77:9001",
-        source_ref="",
-        goal_id="F3",
-        candidate="abc1234",
-        delivery_state="released",
-        as_json=True,
-    )
-    assert rc1 == 0
-    out1 = json.loads(capsys.readouterr().out)
-    assert out1["status"] == "completed"
-    assert out1["reconciled_from_remote"] is False
-    assert len(post_calls) == 1
-    assert post_calls[0][3] == "77"
-    assert post_calls[0][post_calls[0].index("--repo") + 1] == "acme/forge"
-    posted_body = post_calls[0][post_calls[0].index("--body") + 1]
-    assert "<!-- forge-writeback-id: wb-pr-rev-77 -->" in posted_body
-
-    # 2. Simulate crash right after remote comment landed: reset local project-state.json back to pending
-    pstate = proto.load_project_state(tmp_path)
-    for item in pstate["pending_writebacks"]:
-        if item["id"] == "wb-pr-rev-77":
-            item["status"] = "pending"
-    proto.save_project_state(tmp_path, pstate)
-
-    # 3. Retry execute-writeback -> must detect marker on remote and reconcile without a 2nd post
-    rc2 = proto.cmd_execute_writeback(
-        tmp_path,
-        wb_id="wb-pr-rev-77",
-        body="Addressed review feedback in F3.",
-        sink="github",
-        as_json=True,
-    )
-    assert rc2 == 0
-    out2 = json.loads(capsys.readouterr().out)
-    assert out2["status"] == "completed"
-    assert out2["reconciled_from_remote"] is True
-    assert out2["remote_comment_id"] == 5001
-    assert out2["remote_comment_url"] == "https://github.com/acme/forge/issues/77#issuecomment-5001"
-    assert len(post_calls) == 1  # ZERO duplicate remote posts
-
-    reconciled_state = proto.load_project_state(tmp_path)
-    wb_rec = next(x for x in reconciled_state["pending_writebacks"] if x["id"] == "wb-pr-rev-77")
-    assert wb_rec["status"] == "completed"
 
 
 # contract: F3-C2

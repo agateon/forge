@@ -1,2 +1,366 @@
-goal_id: ""
-tasks: []
+goal_id: F4
+tasks:
+  - id: T000
+    milestone: F4
+    title: Verify baseline environment and test suite
+    status: DONE
+    context_files:
+      - .agents/PLAYBOOK.md
+      - docs/research/v0.4-product-architecture.md
+      - docs/research/v0.3-product-baseline.md
+      - docs/ADOPTION-GUIDE.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: F4
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: DONE
+    context_files:
+      - .agents/current/GOAL.md
+      - .agents/current/TASKS.yaml
+      - docs/research/v0.4-product-architecture.md
+      - docs/research/v0.3-product-baseline.md
+      - docs/ADOPTION-GUIDE.md
+    write_scope:
+      - .agents/current/GOAL.md
+      - .agents/current/TASKS.yaml
+      - .agents/current/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T401
+    milestone: M1
+    title: Modularize proto.py internals and implement deterministic AUTO execution & progress verification
+    status: DONE
+    clauses:
+      - F4-C2
+      - F4-C6
+    context_files:
+      - docs/research/v0.4-product-architecture.md
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - runtime/manifest.json
+      - templates/install.sh
+      - tests/unit/test_autodev_protocol.py
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/**
+      - runtime/scripts/forge-loop.sh
+      - runtime/manifest.json
+      - templates/install.sh
+      - tests/unit/test_autodev_protocol.py
+      - tests/unit/test_v04_auto_and_modules.py
+    bdd_criteria:
+      - "Cohesive internal modules under runtime/scripts/forge_lib/ are extracted from runtime/scripts/proto.py (stdlib-only, CLI 100% backward-compatible) and registered in runtime/manifest.json so templates/install.sh installs, upgrades, and SHA-256 verifies them cleanly"
+      - "proto.py exposes deterministic AUTO action classification and execution (run-auto / unified project-decide execution_mode=AUTO|AGENT|STOP) for preflight, archive, verified writeback, and deterministic checks without invoking an LLM"
+      - forge-loop.sh runs AUTO actions directly without spawning a Harness LLM and verifies post-worker state advancement so worker exit-0 with zero progress is treated as a stalled/no-progress failure rather than success
+      - "Contract tests tagged # contract: F4-C2 and # contract: F4-C6 pass"
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_autodev_protocol.py tests/unit/test_v04_auto_and_modules.py
+  - id: T402
+    milestone: M1
+    title: "Deliver intent-native self-discovery, verifiable config transaction, and non-destructive host pointer merge"
+    status: DONE
+    clauses:
+      - F4-C1
+    context_files:
+      - docs/research/v0.4-product-architecture.md
+      - README.md
+      - README.zh-CN.md
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/**
+      - templates/install.sh
+      - templates/AGENTS.md
+      - templates/CLAUDE.md
+    write_scope:
+      - README.md
+      - README.zh-CN.md
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/**
+      - templates/install.sh
+      - tests/unit/test_v04_intent_and_config.py
+    bdd_criteria:
+      - README.md and README.zh-CN.md replace stale v0.2.2 examples with current versioned install/use/configure/stop/upgrade instructions
+      - "runtime/skills/autodev-protocol/SKILL.md is self-contained for host discovery, intent routing (enable/configure/adjust/stop/upgrade), and the 4-tier trigger capability & honest degradation table"
+      - "proto.py supports verifiable config transaction & capability probing (configure / probe-capabilities) with schema validation, sensible defaults, and structured setup receipt"
+      - "templates/install.sh performs non-destructive pointer section merge into existing AGENTS.md/CLAUDE.md without overwriting user content, verified by contract tests tagged # contract: F4-C1"
+    depends_on: [T401]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v04_intent_and_config.py && python3 .agents/scripts/hygiene_check.py
+  - id: T403
+    milestone: M1
+    title: "Implement P0-P3 structured review grading, §6.2 objective metrics, and early §5.6 environment probe"
+    status: DONE
+    clauses:
+      - F4-C5
+      - F4-C3
+    context_files:
+      - docs/research/v0.4-product-architecture.md
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/**
+      - runtime/PROTOCOL.md
+      - runtime/RELEASE-ACCEPTANCE.md
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/**
+      - runtime/PROTOCOL.md
+      - runtime/RELEASE-ACCEPTANCE.md
+      - tests/unit/test_v04_review_and_metrics.py
+    bdd_criteria:
+      - "Structured P0/P1/P2/P3 review severity grading is supported in proto.py and PROGRESS.jsonl, with semantic enforcement that any REQUIRED obligation failure blocks regardless of assigned severity label"
+      - "proto.py metrics computes frozen §6.2 objective effectiveness indicators (AUTO vs AGENT turn ratio, idle wakes avoided, review rounds, failure/recovery counts) from PROGRESS.jsonl and project-state.json"
+      - Early §5.6 real-environment trigger & GitHub capability probe is implemented in proto.py and honestly distinguishes available vs BLOCKED capabilities without mocking real-environment PASS
+      - "Contract tests tagged # contract: F4-C5 pass"
+    depends_on: [T402]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v04_review_and_metrics.py
+  - id: T404
+    milestone: M2
+    title: "Harden GitHub discovery with semantic revision, PR Review/comment separation, full pagination, and identity exclusion"
+    status: DONE
+    clauses:
+      - F4-C3
+    context_files:
+      - docs/research/v0.4-product-architecture.md
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/**
+      - tests/unit/test_autodev_protocol.py
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/**
+      - tests/unit/test_v04_github_discovery.py
+    bdd_criteria:
+      - "GitHub discovery separates Issue, PR, PR Review (bound to commit_id), issue comments, and inline PR review comments using semantic revision hashes rather than raw updated_at noise"
+      - Full Link-header pagination + safe resumable cursor + overlap reconciliation prevents missed items across pages
+      - Own-writeback exclusion verifies trusted publisher + recorded writeback identity/marker so forged user comments cannot spoof exclusion and Forge writebacks never trigger self-loops
+      - "Source-read errors return explicit error status rather than silent EMPTY, verified by contract tests tagged # contract: F4-C3"
+    depends_on: [T403]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v04_github_discovery.py
+  - id: T405
+    milestone: M2
+    title: "Harden failure taxonomy, cross-node CAS/fencing recovery, writeback pre-check safety, and runtime docs"
+    status: DONE
+    clauses:
+      - F4-C4
+      - F4-C3
+    context_files:
+      - docs/research/v0.4-product-architecture.md
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/**
+      - runtime/scripts/forge-loop.sh
+      - runtime/PROTOCOL.md
+      - runtime/TEMPLATES.md
+      - runtime/adapters/local-cli.md
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/**
+      - runtime/scripts/forge-loop.sh
+      - runtime/PROTOCOL.md
+      - runtime/TEMPLATES.md
+      - runtime/adapters/local-cli.md
+      - tests/unit/test_v04_reliability_and_writeback.py
+    bdd_criteria:
+      - Failure classification distinguishes transient/env/conflict/logic/permission errors with bounded retry and explicit escalation
+      - Recovery cleanly separates same-workspace pre-claim recovery from cross-node isolated-workspace CAS/fencing recovery without falsely claiming Git fencing protects external API side effects
+      - "External writeback enforces intent-first recording, full paginated remote comment scan before posting, and hard stop (no blind post) when pre-check query fails or returns unknown state"
+      - "Contract tests tagged # contract: F4-C4 pass and hygiene_check.py passes"
+    depends_on: [T404]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v04_reliability_and_writeback.py && python3 .agents/scripts/hygiene_check.py
+  - id: T406
+    milestone: M1
+    title: "Close AUTO controlled-commit/remote-CAS loop, harden verify-progress, and add forge-loop.sh --once"
+    status: DONE
+    clauses:
+      - F4-C2
+      - F4-C6
+    context_files:
+      - docs/research/v0.4-product-architecture.md
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - tests/unit/test_v04_auto_and_modules.py
+      - tests/unit/test_forge_adoption.py
+    write_scope:
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - tests/unit/test_v04_auto_and_modules.py
+      - tests/unit/test_forge_adoption.py
+    bdd_criteria:
+      - "run_auto_action supports controlled Git commit + remote CAS verification + non-force push (--push) and fails safely if CAS push is rejected"
+      - "compare_snapshots / verify-progress rejects local-only file edits, log appends, or lock claims without authoritative committed/pushed state advancement"
+      - "forge-loop.sh supports --once as alias for --max-rounds 1, invokes run-auto --apply --push when upstream exists, and exits 0 on verified AUTO state advancement with zero LLM wakes"
+      - "Contract tests tagged # contract: F4-C2 pass"
+    depends_on: [T405]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: pytest -q tests/unit/test_v04_auto_and_modules.py
+  - id: T407
+    milestone: M1
+    title: "Wire configure project_policy into project-decide/discover-inputs/forge-loop and 3-layer capability probe"
+    status: DONE
+    clauses:
+      - F4-C1
+      - F4-C3
+    context_files:
+      - docs/research/v0.4-product-architecture.md
+      - runtime/scripts/forge_lib/config_policy.py
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - tests/unit/test_v04_intent_and_config.py
+    write_scope:
+      - runtime/scripts/forge_lib/config_policy.py
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - tests/unit/test_v04_intent_and_config.py
+    bdd_criteria:
+      - "compute_project_decision, discover_inputs, and forge-loop.sh honor configured project_policy.input_sources.github_enabled and github_repo without requiring manual --fetch-github CLI override"
+      - "probe_capabilities distinguishes component_present, configured, and actually_usable for GitHub, scheduler, and Harness capabilities"
+      - "Contract tests tagged # contract: F4-C1 and # contract: F4-C3 pass"
+    depends_on: [T406]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v04_intent_and_config.py
+  - id: T408
+    milestone: M2
+    title: "Harden remote writeback Git-intent persistence, cross-node remote lock/state fetch, and side-effect guard"
+    status: DONE
+    clauses:
+      - F4-C4
+    context_files:
+      - docs/research/v0.4-product-architecture.md
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/PROTOCOL.md
+      - tests/unit/test_v04_reliability_and_writeback.py
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/PROTOCOL.md
+      - tests/unit/test_v04_reliability_and_writeback.py
+    bdd_criteria:
+      - "cmd_execute_writeback commits (and pushes CAS when origin exists) pending intent in .agents/project-state.json BEFORE executing external GitHub POST, aborting before POST if Git persistence/CAS fails"
+      - "cmd_recover_preclaim(workspace_mode='cross_node') fetches remote authoritative .agents/lock.json and .agents/project-state.json when origin exists, checks old worker lease expiry and unconfirmed pending/unknown writebacks, and blocks blind external re-posts"
+      - "Contract tests tagged # contract: F4-C4 pass"
+    depends_on: [T407]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: pytest -q tests/unit/test_v04_reliability_and_writeback.py
+  - id: T409
+    milestone: M2
+    title: "Unify dispatch, forge-loop, Skill, and Gemini Task Sandbox adapter lock/unlock stage-commit-push-CAS contract"
+    status: DONE
+    clauses:
+      - F4-C1
+      - F4-C2
+    context_files:
+      - docs/research/v0.4-product-architecture.md
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/adapters/gemini-task-sandbox.md
+      - tests/unit/test_forge_adoption.py
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/adapters/gemini-task-sandbox.md
+      - tests/unit/test_forge_adoption.py
+    bdd_criteria:
+      - "proto.py dispatch worker_prompt and forge-loop.sh explicitly specify lock/unlock local mutation -> stage -> file-based commit -> non-force git push -> remote CAS/fencing confirmation (eliminating push-without-commit ambiguity)"
+      - "When adapter=gemini-task-sandbox, worker_prompt aligns single-command and file-based commit discipline with runtime/adapters/gemini-task-sandbox.md while preserving remote CAS, Fencing, and acceptance gates (no local_only or arbitrary per_milestone switches)"
+      - "SKILL.md, gemini-task-sandbox.md, and tests/unit/test_forge_adoption.py verify unified dispatch/lock/unlock execution semantics"
+    depends_on: [T408]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: pytest -q tests/unit/test_forge_adoption.py
+  - id: T410
+    milestone: F4
+    title: "Bind deterministic progress and GitHub writeback to authoritative state"
+    status: DONE
+    context_files:
+      - .agents/current/GOAL.md
+      - docs/research/v0.4-product-architecture.md
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/config_policy.py
+      - runtime/scripts/proto.py
+    bdd_criteria:
+      - AUTO seals only action-owned paths and ignores unrelated commits and lease-only transitions as progress
+      - GitHub reconciliation binds trusted publisher, target, body and durable writeback identity
+      - Stale, unauthorized or uncertain executors cannot post through the controlled writeback path
+    clauses: [F4-C2, F4-C3, F4-C4]
+    write_scope:
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/config_policy.py
+      - runtime/scripts/forge-loop.sh
+      - runtime/scripts/proto.py
+      - tests/unit/test_v04_auto_and_modules.py
+      - tests/unit/test_v04_github_discovery.py
+      - tests/unit/test_v04_reliability_and_writeback.py
+      - tests/unit/test_autodev_protocol.py
+      - tests/unit/test_forge_adoption.py
+      - runtime/RELEASE-ACCEPTANCE.md
+    depends_on: [T409]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit
+  - id: T411
+    milestone: F4
+    title: Prepare the v0.4.0 version and installation references for final acceptance
+    status: DONE
+    clauses: [F4-C1, F4-C6]
+    context_files: [README.md, README.zh-CN.md, CHANGELOG.md, VERSION]
+    write_scope: [README.md, README.zh-CN.md, CHANGELOG.md, VERSION, tests/unit/test_v04_intent_and_config.py]
+    bdd_criteria:
+      - The candidate installer identifies itself as v0.4.0 at its exact SHA
+      - English and Chinese examples pin the matching release and the version gate passes
+    depends_on: [T410]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 scripts/bump_version.py check
+  - id: T998
+    milestone: F4
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: DONE
+    context_files:
+      - .agents/current/GOAL.md
+      - docs/research/v0.4-product-architecture.md
+      - docs/research/v0.3-product-baseline.md
+      - docs/ADOPTION-GUIDE.md
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T411]
+    fail_count: 0
+    review_rounds: 2
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
+  - id: T999
+    milestone: F4
+    title: Validate the release candidate in the target environment
+    status: DONE
+    context_files:
+      - .agents/current/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release

@@ -1,0 +1,18 @@
+=== F4-C6 Target Self-Hosting & Modularization Verification (candidate=230b1552042dc5f756743f60de0e116aef3dd01f) ===
+[manifest & controller] manifest_assets=17 missing=[] controller_sha=2991f96520fb95f6af012b7cdce622ccc0c746b2 checked=14 mismatches=[]
+[hygiene_check.py --strict-contracts rc=0]
+[hygiene] Goal contract clauses: 6/6 mapped to contract tests
+[hygiene] OK (54 Markdown files checked, 0 broken links, 0 stale claims).
+[pytest -q tests/unit rc=0]
+........................................................................ [ 64%]
+........................................                                 [100%]
+=============================== warnings summary ===============================
+../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14
+  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+112 passed, 1 warning in 57.47s

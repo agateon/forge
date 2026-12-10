@@ -1,0 +1,8 @@
+=== F4-C6 Target Environment Validation (candidate=fcb7770c71f96aaf37eb01ba99ab7d7d86bf0e58) ===
+[manifest] 0/0 runtime assets verified present; manifest_sha256=4ff1b12f245abc20abef5857ef566247e670df8579b59bee5ffd8e149ef00706
+[controller] 14/14 v0.3.2 SHA256 hashes verified untouched (2991f96520fb95f6af012b7cdce622ccc0c746b2)
+[bump_version check rc=0] [version] OK: VERSION=0.4.0 and CHANGELOG.md are valid and consistent.
+[hygiene --strict-contracts rc=0] [hygiene] Goal contract clauses: 6/6 mapped to contract tests
+[hygiene] OK (54 Markdown files checked, 0 broken links, 0 stale claims).
+[verify-history origin/main..fcb7770c71f9 rc=0] [proto] OK: Proposed history passed its turn-level guardrails.
+[pytest tests/unit rc=0] 114 passed, 1 warning in 57.82s
