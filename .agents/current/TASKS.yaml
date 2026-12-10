@@ -17,7 +17,7 @@ tasks:
   - id: T001
     milestone: F3
     title: Holistic Goal kickoff quality review and acceptance baseline
-    status: IN_REVIEW
+    status: DONE
     context_files:
       - .agents/current/GOAL.md
       - .agents/current/TASKS.yaml
@@ -31,7 +31,7 @@ tasks:
       - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
     depends_on: [T000]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 .agents/scripts/proto.py check
   - id: T301
     milestone: F3
