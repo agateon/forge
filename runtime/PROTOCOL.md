@@ -112,6 +112,7 @@
 3. **阻断式评审白名单与闭环退回**：
    - 仅当非状态区变更（排除 `.agents/lock.json` 与 `.agents/current/` 状态同步）100% 匹配 `.agents/config.json` 的 `doc_only_globs`（且不含 `protected_docs`）时允许同轮 `DONE`；凡触及业务代码、测试、脚本、CI 或 `protected_docs`，`proto.py verify-diff` 物理禁止直接置 `DONE`，一律置 `IN_REVIEW` 交下轮独立评审。
    - 独立 Reviewer 必查测试与校验 diff（及 `write_scope` 越界），严禁放过 `@skip`/`xfail`、弱化断言或 linter 绕过。
+   - **P0–P3 结构化评审分级（`proto.py record-review`）**：评审发现按 `P0`（安全/数据完整性/权威控制破坏，阻断）、`P1`（产品义务不满足/功能或契约阻断，阻断）、`P2`（非阻断改进建议）与 `P3`（偏好或微小表达建议）分级，并与 `required_obligations_passed` 一并记录于 `PROGRESS.jsonl`；**语义硬规则：只要任一 `REQUIRED` 义务失败（`required_obligations_passed=false`），即使所有发现均标为 `P2`/`P3` 或无发现，裁决仍强制阻断（`REJECT`），严禁仅凭严重度标签放行**。可用 `proto.py metrics --json` 汇总 `AUTO`/`AGENT` 回合比、空转避免数、评审轮次及故障/恢复计数。
    - **闭环状态机与纠偏后的评审熔断**：评审通过置 `DONE`（`review_pass`）；评审打回（`review_reject`）须退回 `TODO` 并仅在打回时 `review_rounds + 1`，下轮优先修补并重新置 `IN_REVIEW`（`review_fix` 不再重复计数）。**达到 `max_review_rounds` 软阈值（默认 2）时，严禁自动放行仍存在真实验收阻塞（缺失功能、失败或虚假测试、破坏硬不变量）的任务**：优先自主修复、重切任务边界/拆分（继承计数）或环境恢复；不为纯风格细枝末节无限打回；**仅当确认存在无法自主化解的真实阻塞时，才置 `BLOCKED` 升级人工**。
 
 #### 4. 两阶段收口、合流与优雅停机
