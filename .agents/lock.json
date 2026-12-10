@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "forge-coord-e48-review-T303",
-  "task_id": "T303",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 48,
-  "acquired_at": "2026-12-10T10:36:12Z",
-  "heartbeat_at": "2026-12-10T10:36:12Z",
-  "expire_at": "2026-12-10T11:21:12Z",
-  "base_sha": "d296e8dfd1a863801118acb49bb96352f39ae0fd"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
