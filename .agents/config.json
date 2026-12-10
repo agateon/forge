@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "project_name": "YourProject",
+  "default_branch": "forge/probe/f4-49-base",
+  "integration_branch": "forge/probe/f4-49-work",
+  "local_tmp_dir": ".tmp",
+  "protocol": {
+    "lease_minutes": 45,
+    "max_fail_count": 3,
+    "max_review_rounds": 2,
+    "max_decisions_lines": 80,
+    "doc_only_globs": [
+      "*.md",
+      "docs/**/*.md"
+    ],
+    "protected_docs": [
+      ".agents/current/GOAL.md",
+      ".agents/current/ACCEPTANCE.json",
+      ".agents/config.json",
+      ".agents/project-state.json"
+    ],
+    "state_files_prefix": ".agents/current/"
+  },
+  "hygiene": {
+    "stale_patterns": [],
+    "ignore_globs": [],
+    "standard_entrypoints": [
+      "README.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      ".agents/PROTOCOL.md",
+      ".agents/PLAYBOOK.md",
+      ".agents/skills/autodev-protocol/SKILL.md"
+    ]
+  },
+  "project_policy": {
+    "mode": "bounded_continuous",
+    "authorization_revoked": false,
+    "explicit_stop": false,
+    "authorization_ref": "authorized-f4-issue-49",
+    "allowed_sources": [
+      "design_doc",
+      "github_issue",
+      "pr_review"
+    ],
+    "input_sources": {
+      "design_globs": [],
+      "external_feed": "",
+      "writeback_sink": "",
+      "github_enabled": true,
+      "github_repo": "agateon/forge"
+    },
+    "max_goals": 1
+  }
+}

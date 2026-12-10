@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "version": "0.3.2",
+  "commit_sha": "29ace03dd124b332913e9f94467d438b14e5bb55",
+  "source_ref": "dev/auto-dev",
+  "source_origin": "local:/workspace/forge",
+  "source_dirty": false,
+  "installed_at": "2026-12-10T20:19:19Z",
+  "manifest_sha256": "4ff1b12f245abc20abef5857ef566247e670df8579b59bee5ffd8e149ef00706",
+  "assets": {
+    ".agents/PROTOCOL.md": "d36074be105419e8e994b055e0d84d59fee293839ff2de3bef5770c80d12ce78",
+    ".agents/RELEASE-ACCEPTANCE.md": "e17898bcac59ca21ac60b20bac46fbf60706cf071ccf23ce8621849e188b47dd",
+    ".agents/TEMPLATES.md": "338fb79c523f62b2bd04d8bd5298e5ea09deb9b2129cbd221e94fbcd1f5c407f",
+    ".agents/adapters/README.md": "5ef3363d52c7c4fe84e702ee40387fece6a604f3c8d69d13594a9e92594b76b3",
+    ".agents/adapters/gemini-task-sandbox.md": "069effffe2c6abd823dd6c97806d066de413aac3bb39dd567f5f2801e356f894",
+    ".agents/adapters/dsh.md": "6a9bb0a51d3547c8208476564d34e800dfa2b2bd94dce75257f52ecac9b8ac56",
+    ".agents/adapters/local-cli.md": "4248d7e748bf0c07e65bb3442d54a36b657813a15a9663bd4d3c15ae16eb26c1",
+    ".agents/adapters/connector-3d.md": "d3caa65f41bd270ebb58cfdf134c8de7d5b7dbdc09f5c8c67396db9cb175b9c8",
+    ".agents/skills/autodev-protocol/SKILL.md": "96882342a7e5e9f60c0400f8ca6b91aeb806f4a38ae4e11c31698d8ef49b1419",
+    ".agents/scripts/proto.py": "119c3702a564448ea23d163cfa5d05372c08f0fc0a17141f4399a616e715c0a8",
+    ".agents/scripts/connector_turn.py": "aaa7cefcf0849bc3c64a40605d9850ec7cf96bdb52a1c3a4cedb99ae5796c32c",
+    ".agents/scripts/hygiene_check.py": "fea9d82d7cff31741c45be436076068be68c45f19db606e20c99aa98e9ea043e",
+    ".agents/scripts/init.sh": "cfb1881490a6936de6a034ce2f0dc523900dcdb917a10359fa6667a92fefa6ba",
+    ".agents/scripts/forge-loop.sh": "8461acecc6ab95ced986375e493033e5c661cc2270da3fbc9feb76c5ceff9fba",
+    ".agents/scripts/forge_lib/__init__.py": "68137870b1fa1697e4d85e3a2fc56d571a9c47a47913cac7307452d3f9606108",
+    ".agents/scripts/forge_lib/config_policy.py": "4c58255e430f282ce896af1f17a701e0183d5c0c6784cdbe236559246ffb7bb5",
+    ".agents/scripts/forge_lib/auto_exec.py": "7bd93d5e7f4af33d21009c162677265c89b609998d66d354470672ab5dcea63f"
+  }
+}

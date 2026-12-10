@@ -1,0 +1,30 @@
+goal_id: G1
+tasks:
+  - id: T000
+    milestone: G1
+    title: Verify baseline environment and test suite
+    context_files:
+      - .agents/PLAYBOOK.md
+    bdd_criteria:
+      - Baseline tests pass
+    status: TODO
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T998
+    milestone: G1
+    title: Verify integrated product and architecture
+    status: TODO
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T999
+    milestone: G1
+    title: Validate the release candidate in the target environment
+    status: TODO
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
