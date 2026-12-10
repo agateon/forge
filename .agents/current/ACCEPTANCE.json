@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "goal_id": "F3",
+  "obligations": {
+    "F3-C1": {
+      "criterion": "Post-release integration sync (main -> dev/auto-dev) and verify-history support a legal, audited continuation path across release, archive, controller promotion, and integration branch sync without disabling any protocol gate (resolving CI #48517042922 failure mode). Verify-history legally accepts a clean post-release archive sync merge whose .agents/current/ and .agents/lock.json match the archived halted parent intact with preserved archive/<goal_id>/ and monotonic fencing_token, while rejecting tampered or half-synced commits.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F3-C1 in tests/unit/test_autodev_protocol.py plus isolated git repository merge-history verification using candidate runtime/scripts/proto.py confirming clean post-release archive sync acceptance and tampered/half-synced rejection.",
+      "target_environment": "Candidate runtime/scripts/proto.py executed in an isolated git repository replicating the Forge main -> dev/auto-dev post-release archive sync topology."
+    },
+    "F3-C2": {
+      "criterion": "GitHub input discovery (_fetch_github_inputs) distinguishes real GitHub Issues from real PR Reviews fetched from pulls/{num}/reviews rather than treating PR list items as reviews, and external writeback (cmd_execute_writeback / _write_github_comment) enforces cross-interruption idempotency via embedded deterministic forge-writeback-id markers and pre-post remote/sink reconciliation without posting duplicate comments or sink records across crash/interruption retries.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F3-C2 in tests/unit/test_autodev_protocol.py covering real PR review endpoint discovery and crash/retry writeback marker reconciliation against both local sink and GitHub API responses.",
+      "target_environment": "Candidate runtime/scripts/proto.py executed against a deterministic GitHub API and writeback-sink harness covering Issues, pulls/{num}/reviews, and interrupted writeback retry sequences."
+    },
+    "F3-C3": {
+      "criterion": "SubAgent silent-blocking resilience provides pre-claim anomaly awareness (proto.py status/dispatch surfacing uncommitted .agents/lock.json pre-claim anomalies), bounded safe recovery without discarding product changes, and staged remote persistence guidance codified across runtime docs (PROTOCOL.md, TEMPLATES.md, autodev-protocol/SKILL.md, gemini-task-sandbox.md) by reusing Harness-native capabilities without adding unnecessary scheduling infrastructure.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F3-C3 in tests/unit/test_autodev_protocol.py exercising pre-claim uncommitted lock detection and bounded recovery without product-change loss, plus python3 .agents/scripts/hygiene_check.py --strict-contracts verifying runtime documentation alignment.",
+      "target_environment": "Candidate runtime/scripts/proto.py and runtime documentation in an isolated git worktree simulating uncommitted lock anomalies alongside active product edits."
+    },
+    "F3-C4": {
+      "criterion": "Goal generation (init-goal) and protocol invariants (proto.py check / check_invariants) strictly enforce T998 -> T999 ordering whether T998/T999 are auto-generated or explicitly supplied, guaranteeing overall convergence audit always precedes final release acceptance.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F3-C4 in tests/unit/test_autodev_protocol.py verifying init-goal ordering generation and check_invariants rejection of inverted or unchained T998/T999 dependencies, plus proto.py check on Goal F3 TASKS.yaml.",
+      "target_environment": "Candidate runtime/scripts/proto.py executed via init-goal and check_invariants across auto-generated and custom task graphs."
+    }
+  }
+}
