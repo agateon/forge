@@ -294,7 +294,7 @@ tasks:
   - id: T998
     milestone: F4
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: IN_REVIEW
+    status: DONE
     context_files:
       - .agents/current/GOAL.md
       - docs/research/v0.4-product-architecture.md
@@ -305,7 +305,7 @@ tasks:
       - hygiene_check.py --strict-contracts passes
     depends_on: [T409]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
   - id: T999
     milestone: F4
