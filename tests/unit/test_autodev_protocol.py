@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -2117,8 +2118,16 @@ tasks:
     )
 
 
+# contract: F1-C1
+# contract: F1-C2
+# contract: F1-C3
+# contract: F1-C4
+# contract: F3-C1
+# contract: F3-C2
+# contract: F3-C3
+# contract: F3-C4
 def test_t103_runtime_docs_codify_cognition_impact_and_continuous_contract() -> None:
-    """Contract test [F1-C1][F3-C1][F1-C2][F3-C2]: runtime docs & skills codify cognitive recovery, 4-axis impact checks, and continuous/feedback contracts while staying 100% project-agnostic."""
+    """Contract test: runtime docs & skills codify cognitive recovery, 4-axis impact checks, exact project-decide actions, and feedback/writeback contracts while staying 100% project-agnostic."""
     protocol_text = (REPO_ROOT / "runtime/PROTOCOL.md").read_text(encoding="utf-8")
     skill_text = (REPO_ROOT / "runtime/skills/autodev-protocol/SKILL.md").read_text(encoding="utf-8")
     release_text = (REPO_ROOT / "runtime/RELEASE-ACCEPTANCE.md").read_text(encoding="utf-8")
@@ -2211,3 +2220,35 @@ def test_t103_runtime_docs_codify_cognition_impact_and_continuous_contract() -> 
     for rel, text in all_docs.items():
         for token in forbidden_tokens:
             assert token not in text, f"Forbidden project token {token!r} leaked into {rel}"
+
+    # 6. Exact project-decide project_action alignment with runtime/scripts/proto.py
+    real_actions = (
+        "WRONG_BRANCH",
+        "STOP_REVOKED",
+        "WAIT_ACTIVE_LEASE",
+        "RELEASE_OR_RECOVER",
+        "EXECUTE_SLICE",
+        "BLOCKED_GOAL",
+        "RETRY_WRITEBACK",
+        "ROLLOVER_ARCHIVE_AND_TRIAGE",
+        "TRIAGE_AND_INIT_GOAL",
+        "WAIT_FOR_WORK",
+        "STOP_GOAL_COMPLETED",
+    )
+    bogus_action_patterns = (
+        r"\bSTOP_SINGLE_GOAL\b",
+        r"\bACTIVE_LEASE\b",
+        r"\bROLLOVER_OR_TRIAGE\b",
+        r"\bTRIAGE_OR_WAIT\b",
+        r"\bACTIVE_GOAL_WORK\b",
+    )
+    for rel in (
+        "runtime/PROTOCOL.md",
+        "runtime/TEMPLATES.md",
+        "runtime/skills/autodev-protocol/SKILL.md",
+    ):
+        doc_text = all_docs[rel]
+        for action in real_actions:
+            assert action in doc_text, f"Missing exact project_action {action!r} in {rel}"
+        for pat in bogus_action_patterns:
+            assert re.search(pat, doc_text) is None, f"Stale/non-existent project_action {pat!r} found in {rel}"

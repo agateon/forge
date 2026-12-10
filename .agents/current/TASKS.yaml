@@ -87,7 +87,7 @@ tasks:
   - id: T103
     milestone: F1-Cognition
     title: "Codify holistic cognition recovery, risk-adapted local/vertical/horizontal/global impact checks, and external feedback/continuous wake contracts in runtime docs & skills"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - F1-C1
       - F1-C2
