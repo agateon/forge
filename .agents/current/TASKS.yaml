@@ -1,17 +1,2 @@
-goal_id: F0
-tasks:
-  - id: T000
-    milestone: F0
-    title: Bootstrap Agateon Forge standalone repository and verify protocol gates
-    context_files:
-      - .agents/PROTOCOL.md
-      - .agents/scripts/proto.py
-      - tests/unit/test_autodev_protocol.py
-    bdd_criteria:
-      - proto.py check and hygiene_check.py exit 0
-      - pytest tests/unit/test_autodev_protocol.py passes
-    status: DONE
-    depends_on: []
-    fail_count: 0
-    review_rounds: 0
-    verify_cmd: pytest -q tests/unit/test_autodev_protocol.py
+goal_id: ""
+tasks: []
