@@ -1,10 +1,10 @@
 {
   "schema_version": 2,
-  "status": "releasing",
-  "owner": "gemini-f4-e93-ready_to_release-release",
+  "status": "halted",
+  "owner": "",
   "task_id": "",
   "fencing_token": 93,
-  "acquired_at": "2026-12-10T21:31:35Z",
-  "heartbeat_at": "2026-12-10T21:31:35Z",
-  "expire_at": "2026-12-10T22:16:35Z"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
