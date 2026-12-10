@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 62,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "reviewer-beta-e63-implement-T404",
+  "task_id": "T404",
+  "fencing_token": 63,
+  "acquired_at": "2026-12-10T13:06:45Z",
+  "heartbeat_at": "2026-12-10T13:06:45Z",
+  "expire_at": "2026-12-10T13:51:45Z",
+  "base_sha": "3381ebaf405352d189eb7f15c486019ba95718da"
 }
