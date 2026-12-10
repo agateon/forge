@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "gemini-f4-t999-independent-reviewer",
-  "task_id": "T999",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 92,
-  "acquired_at": "2026-12-10T21:28:35Z",
-  "heartbeat_at": "2026-12-10T21:28:35Z",
-  "expire_at": "2026-12-10T22:13:35Z",
-  "base_sha": "a811dc98ceeb987a7341c6521a15b72ffbf4d0ad"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
