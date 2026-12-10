@@ -183,10 +183,88 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: pytest -q tests/unit/test_v04_reliability_and_writeback.py && python3 .agents/scripts/hygiene_check.py
+  - id: T406
+    milestone: M1
+    title: "Close AUTO controlled-commit/remote-CAS loop, harden verify-progress, and add forge-loop.sh --once"
+    status: TODO
+    clauses:
+      - F4-C2
+      - F4-C6
+    context_files:
+      - docs/research/v0.4-product-architecture.md
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - tests/unit/test_v04_auto_and_modules.py
+    write_scope:
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - tests/unit/test_v04_auto_and_modules.py
+    bdd_criteria:
+      - "run_auto_action supports controlled Git commit + remote CAS verification + non-force push (--push) and fails safely if CAS push is rejected"
+      - "compare_snapshots / verify-progress rejects local-only file edits, log appends, or lock claims without authoritative committed/pushed state advancement"
+      - "forge-loop.sh supports --once as alias for --max-rounds 1, invokes run-auto --apply --push when upstream exists, and exits 0 on verified AUTO state advancement with zero LLM wakes"
+      - "Contract tests tagged # contract: F4-C2 pass"
+    depends_on: [T405]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v04_auto_and_modules.py
+  - id: T407
+    milestone: M1
+    title: "Wire configure project_policy into project-decide/discover-inputs/forge-loop and 3-layer capability probe"
+    status: TODO
+    clauses:
+      - F4-C1
+      - F4-C3
+    context_files:
+      - docs/research/v0.4-product-architecture.md
+      - runtime/scripts/forge_lib/config_policy.py
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - tests/unit/test_v04_intent_and_config.py
+    write_scope:
+      - runtime/scripts/forge_lib/config_policy.py
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - tests/unit/test_v04_intent_and_config.py
+    bdd_criteria:
+      - "compute_project_decision, discover_inputs, and forge-loop.sh honor configured project_policy.input_sources.github_enabled and github_repo without requiring manual --fetch-github CLI override"
+      - "probe_capabilities distinguishes component_present, configured, and actually_usable for GitHub, scheduler, and Harness capabilities"
+      - "Contract tests tagged # contract: F4-C1 and # contract: F4-C3 pass"
+    depends_on: [T406]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v04_intent_and_config.py
+  - id: T408
+    milestone: M2
+    title: "Harden remote writeback Git-intent persistence, cross-node remote lock/state fetch, and side-effect guard"
+    status: TODO
+    clauses:
+      - F4-C4
+    context_files:
+      - docs/research/v0.4-product-architecture.md
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/PROTOCOL.md
+      - tests/unit/test_v04_reliability_and_writeback.py
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/PROTOCOL.md
+      - tests/unit/test_v04_reliability_and_writeback.py
+    bdd_criteria:
+      - "cmd_execute_writeback commits (and pushes CAS when origin exists) pending intent in .agents/project-state.json BEFORE executing external GitHub POST, aborting before POST if Git persistence/CAS fails"
+      - "cmd_recover_preclaim(workspace_mode='cross_node') fetches remote authoritative .agents/lock.json and .agents/project-state.json when origin exists, checks old worker lease expiry and unconfirmed pending/unknown writebacks, and blocks blind external re-posts"
+      - "Contract tests tagged # contract: F4-C4 pass"
+    depends_on: [T407]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v04_reliability_and_writeback.py
   - id: T998
     milestone: F4
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: DONE
+    status: TODO
     context_files:
       - .agents/current/GOAL.md
       - docs/research/v0.4-product-architecture.md
@@ -195,15 +273,14 @@ tasks:
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
-    depends_on: [T405]
+    depends_on: [T408]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
   - id: T999
     milestone: F4
     title: Validate the release candidate in the target environment
-    status: BLOCKED
-    blocked_reason: "F4-C3 real §5.6 non-interactive trigger & authenticated GitHub writeback BLOCKED in sandbox: missing gh CLI in PATH, missing local CLI harness (codex|claude|opencode) in PATH, and crontab unavailable (F4-C1, F4-C2, F4-C4, F4-C5, F4-C6 verified OBSERVED/PASS)."
+    status: TODO
     context_files:
       - .agents/current/GOAL.md
       - .agents/RELEASE-ACCEPTANCE.md
