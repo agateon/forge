@@ -3,7 +3,7 @@
   "status": "unlocked",
   "owner": "",
   "task_id": "",
-  "fencing_token": 64,
+  "fencing_token": 65,
   "acquired_at": "",
   "heartbeat_at": "",
   "expire_at": ""

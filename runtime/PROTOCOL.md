@@ -100,7 +100,10 @@
      - `EXECUTE_SLICE`（对应底层 `CLAIM`）：在运行 `init.sh` 或读业务代码前，立即执行 `python3 .agents/scripts/proto.py lock --owner <SLOT_ID>`（自动写入 `fencing_token+1`、已校验的目标 `task_id`、`base_sha` 与租约，且在过期接管时自动给原超时任务 `fail_count+1` 并在达阈值时置 `BLOCKED`；若接管后已无剩余可执行任务，脚本返回退出码 `2` 并释放过期锁，提交推送该 `BLOCKED` 状态后退出），提交并执行非强推 `git push`。
    - **Native Git 持锁判据是非强推 `git push` 返回 `0`；Connector 以 Adapter 3D 的精确提交 CAS 与远端回读为准**。返回非 `0` 时严禁 `pull`/`rebase`/`merge`/`--force` 或重提抢锁：冲突立刻 `SKIP`；断网不明先 `git fetch` 复核远端 `lock.json` 是否已落盘本轮 `owner + new_token`，未落盘一律 `SKIP`。
 3. **Fencing 终推防僵尸**：Native Git 终推解锁前必须先 `git fetch`，核对远端 `.agents/lock.json` 的 `owner` 与 `fencing_token` 仍为本轮持有值，并确认授权未被撤回；若已被接管则放弃推送且严禁改写 `lock.json`。正常解锁运行 `python3 .agents/scripts/proto.py unlock`。Connector 必须按 Adapter 3D 的候选校验、未过期租约回读和非强制 CAS 执行。
-4. **预认领异常感知、有界恢复与分段远端持久化**：主控协调器在 Harness 原生 SubAgent 静默卡住或未完成抢锁退出时，须结合 Harness 子代理状态与 `proto.py status` / `dispatch` 的 `pre_claim_anomaly` 排查；若仅 `.agents/lock.json` 脏（`safe_auto_recoverable=true`），可运行 `python3 .agents/scripts/proto.py recover-preclaim` 仅恢复锁文件（存在未提交产品改动时必须拒绝，绝不丢弃业务代码），并最多执行 **1 次有界重试**，仍失败则升级人工（不另建调度守护进程）。长程运行期间须**按切片/里程碑分段推送**已提交进度至远端，避免积压本地提交。
+4. **预认领异常感知、同机/跨节点恢复区分、失败分类与分段远端持久化**：
+   - **同工作区恢复（`pre_claim_anomaly` / `proto.py recover-preclaim --mode same_workspace`）**：仅当 `.agents/lock.json` 脏且无产品改动（`safe_auto_recoverable=true`）时恢复锁文件，存在未提交产品改动必须拒绝；未确认旧 Worker 退出前不回退其产品文件。
+   - **跨节点恢复（`proto.py recover-preclaim --mode cross_node`）**：不假设或要求证明旧节点 PID 死亡，在独立工作区 `git fetch` 远端权威状态并通过非强推 CAS 竞争新 `epoch`。**Git CAS / fencing 仅保护受控 Git 写入，不自动阻止旧节点调用外部 API**；外部副作用必须通过 `execute-writeback` 的意图先持久化、全量分页远端扫描及预检失败硬停止来防护。
+   - **失败分类与 `AUTO` 优先循环（`proto.py classify-failure` / `run-auto` / `verify-progress`）**：`forge-loop.sh` 对 `execution_mode=AUTO` 动作（如 `RETRY_WRITEBACK`、`ROLLOVER_ARCHIVE_AND_TRIAGE`、安全预认领恢复）直接调用 `proto.py run-auto --apply` 而不唤醒模型；对 `AGENT` 切片在前后校验 `verify-progress`（`exit 0` 无进展视为 `NO_PROGRESS_EXIT_ZERO`）；失败按 `transient`（有限重试）/ `environment`（阻断或降级）/ `conflict`（丢弃重派）/ `logic`（有限返工）/ `permission`（立即停机升级）处置。长程运行须**按切片/里程碑分段推送**已提交进度至远端。
 
 #### 3. 运行期执行、风险适配验证与横向审计（`T*98` / `T998`）
 1. **持锁后自举与最小认知恢复**：仅持锁成功后运行 `.agents/scripts/init.sh`（自动执行 `proto.py check`、`hygiene_check.py` 与项目基线测试），按 §2.3 恢复最小认知包并按影响边界决定是否扩大阅读范围。

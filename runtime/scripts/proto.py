@@ -2671,15 +2671,54 @@ def detect_pre_claim_anomaly(repo_root: Path) -> dict[str, Any]:
     }
 
 
-def cmd_recover_preclaim(repo_root: Path, *, as_json: bool = False) -> int:
-    """Safely restore uncommitted `.agents/lock.json` from HEAD iff no other dirty files exist."""
+def cmd_recover_preclaim(
+    repo_root: Path,
+    *,
+    workspace_mode: str = "same_workspace",
+    as_json: bool = False,
+) -> int:
+    """Safely restore uncommitted `.agents/lock.json` from HEAD iff no other dirty files exist (same_workspace),
+    or emit cross-node CAS/fencing recovery guidance using remote authoritative state (cross_node)."""
     anomaly = detect_pre_claim_anomaly(repo_root)
+    if workspace_mode == "cross_node":
+        remote_token: int | None = None
+        lock_path = repo_root / ".agents/lock.json"
+        if lock_path.is_file():
+            try:
+                remote_token = int(json.loads(lock_path.read_text(encoding="utf-8")).get("fencing_token", 0) or 0)
+            except (OSError, ValueError):
+                remote_token = None
+        rec_model = auto_exec.build_recovery_context(
+            workspace_mode="cross_node",
+            anomaly=anomaly,
+            remote_fencing_token=remote_token,
+        )
+        payload = {
+            "recovered": False,
+            "status": "cross_node_cas_required",
+            "dirty_files": anomaly["dirty_files"],
+            "pre_claim_anomaly": anomaly,
+            "recovery_model": rec_model,
+            "reason": (
+                "Cross-node recovery does not assume PID liveness or mutate another node's dirty workspace; "
+                "use an isolated workspace, git fetch remote authoritative state, and compete via non-force CAS "
+                "(proto.py lock --expected-epoch <remote_fencing_token>). Git fencing does NOT protect external APIs."
+            ),
+        }
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print(f"[proto] CROSS_NODE: {payload['reason']}")
+        return 0
+
+    rec_model = auto_exec.build_recovery_context(workspace_mode="same_workspace", anomaly=anomaly)
     if not anomaly["lock_dirty"]:
         payload = {
             "recovered": False,
             "status": "clean",
             "dirty_files": anomaly["dirty_files"],
             "pre_claim_anomaly": anomaly,
+            "recovery_model": rec_model,
             "reason": "No uncommitted .agents/lock.json pre-claim anomaly detected.",
         }
         if as_json:
@@ -2694,6 +2733,7 @@ def cmd_recover_preclaim(repo_root: Path, *, as_json: bool = False) -> int:
             "status": "refused",
             "dirty_files": anomaly["dirty_files"],
             "pre_claim_anomaly": anomaly,
+            "recovery_model": rec_model,
             "reason": (
                 "Uncommitted product/other files present alongside .agents/lock.json; "
                 "refusing auto-recovery to avoid discarding uncommitted edits."
@@ -2737,6 +2777,7 @@ def cmd_recover_preclaim(repo_root: Path, *, as_json: bool = False) -> int:
         "restored_file": ".agents/lock.json",
         "dirty_files": after["dirty_files"],
         "pre_claim_anomaly": after,
+        "recovery_model": rec_model,
         "reason": "Restored uncommitted .agents/lock.json from HEAD.",
     }
     if as_json:
@@ -3969,6 +4010,10 @@ def cmd_record_writeback(
     return 0
 
 
+class WritebackPrecheckError(OSError):
+    """Raised when remote writeback pre-check fails or returns unknown/truncated state."""
+
+
 def _writeback_marker(wb_id: str) -> str:
     return f"<!-- forge-writeback-id: {wb_id} -->"
 
@@ -4002,20 +4047,29 @@ def _write_github_comment(repo_root: Path, delivery_record: dict[str, Any]) -> d
     else:
         marked_body = marker
 
-    existing_comments, _scan_errors = _github_api_get_json(
-        repo_root, f"repos/{slug}/issues/{num}/comments?per_page=100"
+    existing_comments, scan_meta, scan_errors = _github_api_get_paginated(
+        repo_root,
+        f"repos/{slug}/issues/{num}/comments?per_page=100",
     )
-    if isinstance(existing_comments, list):
-        for comment in existing_comments:
-            if not isinstance(comment, dict):
-                continue
-            if marker in str(comment.get("body") or ""):
-                res: dict[str, Any] = {"reconciled_from_remote": True}
-                if comment.get("id") is not None:
-                    res["remote_comment_id"] = comment["id"]
-                if comment.get("html_url"):
-                    res["remote_comment_url"] = str(comment["html_url"])
-                return res
+    if scan_errors or scan_meta.get("truncated") or not isinstance(existing_comments, list):
+        err_detail = "; ".join(scan_errors) if scan_errors else "truncated or invalid comment list"
+        raise WritebackPrecheckError(
+            f"WRITEBACK_PRECHECK_UNKNOWN: Remote comment pre-check failed ({err_detail}); "
+            "halting without posting to prevent duplicate writeback."
+        )
+    for comment in existing_comments:
+        if not isinstance(comment, dict):
+            continue
+        if marker in str(comment.get("body") or ""):
+            res: dict[str, Any] = {
+                "reconciled_from_remote": True,
+                "scanned_pages": int(scan_meta.get("pages_fetched", 1)),
+            }
+            if comment.get("id") is not None:
+                res["remote_comment_id"] = comment["id"]
+            if comment.get("html_url"):
+                res["remote_comment_url"] = str(comment["html_url"])
+            return res
 
     if not shutil.which("gh"):
         raise OSError("gh CLI not available for github writeback sink")
@@ -4163,6 +4217,15 @@ def cmd_execute_writeback(
             print(f"[proto] DRY-RUN execute-writeback {wb_id} -> {raw_sink or '<unconfigured>'}")
         return 0
 
+    # Intent-first persistence: record pending writeback intent in project-state.json BEFORE external side effects
+    record["writeback_id"] = wb_id
+    if not record.get("intent_recorded_at"):
+        record["intent_recorded_at"] = written_at
+    if record.get("status") not in {"pending", "failed"}:
+        record["status"] = "pending"
+    record["updated_at"] = written_at
+    save_project_state(repo_root, pstate)
+
     extra_meta: dict[str, Any] = {}
     try:
         if not raw_sink:
@@ -4217,7 +4280,12 @@ def cmd_execute_writeback(
                 extra_meta["reconciled_from_sink"] = already_in_sink
             sink_label = str(sink_path)
     except (OSError, ValueError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
+        is_precheck_unknown = isinstance(exc, WritebackPrecheckError)
+        fclass = auto_exec.classify_failure(str(exc), exit_code=1, context="execute_writeback")
         record["status"] = "failed"
+        record["precheck_state"] = "UNKNOWN" if is_precheck_unknown else "FAILED"
+        record["retry_state"] = "RETRY_PENDING"
+        record["failure_class"] = fclass["failure_class"]
         record["attempts"] = int(record.get("attempts", 0)) + 1
         record["last_error"] = str(exc)
         record["updated_at"] = written_at
@@ -4225,6 +4293,9 @@ def cmd_execute_writeback(
         fail_res = {
             "wb_id": wb_id,
             "status": "failed",
+            "precheck_state": record["precheck_state"],
+            "retry_state": "RETRY_PENDING",
+            "failure_classification": fclass,
             "skipped_already_completed": False,
             "attempts": record["attempts"],
             "last_error": record["last_error"],
@@ -4492,6 +4563,24 @@ def cmd_record_review(
     return 0
 
 
+def cmd_classify_failure(
+    *,
+    message: str,
+    exit_code: int = 1,
+    context: str = "",
+    as_json: bool = False,
+) -> int:
+    res = auto_exec.classify_failure(message, exit_code=exit_code, context=context)
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] failure_class={res['failure_class']} retryable={res['retryable']} "
+            f"max_retries={res['max_retries']} action={res['recommended_action']}"
+        )
+    return 0
+
+
 def cmd_metrics(
     repo_root: Path,
     *,
@@ -4536,6 +4625,7 @@ def main(argv: list[str] | None = None) -> int:
         "recover-preclaim",
         help="Safely restore uncommitted .agents/lock.json from HEAD when no product files are dirty",
     )
+    p_recover.add_argument("--mode", choices=["same_workspace", "cross_node"], default="same_workspace", help="Recovery scope model")
     p_recover.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_next = sub.add_parser("next", help="Compute lock status and next claimable task")
@@ -4712,6 +4802,12 @@ def main(argv: list[str] | None = None) -> int:
     p_met.add_argument("--progress-file", default=None, help="Optional alternate PROGRESS.jsonl path")
     p_met.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
+    p_cf = sub.add_parser("classify-failure", help="Classify a failure into transient|environment|conflict|logic|permission")
+    p_cf.add_argument("--message", default="", help="Failure message or stderr")
+    p_cf.add_argument("--exit-code", type=int, default=1, help="Process exit code")
+    p_cf.add_argument("--context", default="", help="Optional operation context")
+    p_cf.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
 
@@ -4719,7 +4815,7 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_status(repo_root, capabilities=_parse_capabilities(args.capabilities), as_json=args.as_json)
 
     if args.cmd == "recover-preclaim":
-        return cmd_recover_preclaim(repo_root, as_json=args.as_json)
+        return cmd_recover_preclaim(repo_root, workspace_mode=args.mode, as_json=args.as_json)
 
     if args.cmd == "next":
         res = compute_next(
@@ -4961,6 +5057,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "metrics":
         return cmd_metrics(repo_root, progress_file=args.progress_file, as_json=args.as_json)
+
+    if args.cmd == "classify-failure":
+        return cmd_classify_failure(
+            message=args.message,
+            exit_code=args.exit_code,
+            context=args.context,
+            as_json=args.as_json,
+        )
 
     return 1
 

@@ -271,7 +271,8 @@ except Exception:
       if [ "$HARNESS_RC" -ne 0 ]; then
         LAST_HARNESS_RC="$HARNESS_RC"
         CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
-        echo "[forge:loop] WARN: Harness exited with code $HARNESS_RC ($CONSECUTIVE_FAILURES/$MAX_FAILURES consecutive failures)." >&2
+        FAIL_CLASS_LINE="$($PYTHON_BIN .agents/scripts/proto.py classify-failure --exit-code "$HARNESS_RC" --context "$PROJECT_ACTION" 2>/dev/null || echo "[proto] failure_class=logic")"
+        echo "[forge:loop] WARN: Harness exited with code $HARNESS_RC ($CONSECUTIVE_FAILURES/$MAX_FAILURES consecutive failures). $FAIL_CLASS_LINE" >&2
         if [ "$MAX_ROUNDS" -eq 1 ]; then
           echo "[forge:loop] ERROR: Single-slice delegated harness failed with code $HARNESS_RC." >&2
           exit "$HARNESS_RC"
