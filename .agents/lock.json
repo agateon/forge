@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "worker-clean-e72-rework-T406",
-  "task_id": "T406",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 72,
-  "acquired_at": "2026-12-10T14:59:02Z",
-  "heartbeat_at": "2026-12-10T14:59:02Z",
-  "expire_at": "2026-12-10T15:44:02Z",
-  "base_sha": "a5d2bbe6565f54d94bcbb238dc8af2d25bdee658"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
