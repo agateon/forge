@@ -186,7 +186,7 @@ tasks:
   - id: T406
     milestone: M1
     title: "Close AUTO controlled-commit/remote-CAS loop, harden verify-progress, and add forge-loop.sh --once"
-    status: IN_REVIEW
+    status: TODO
     clauses:
       - F4-C2
       - F4-C6
@@ -196,11 +196,13 @@ tasks:
       - runtime/scripts/proto.py
       - runtime/scripts/forge-loop.sh
       - tests/unit/test_v04_auto_and_modules.py
+      - tests/unit/test_forge_adoption.py
     write_scope:
       - runtime/scripts/forge_lib/auto_exec.py
       - runtime/scripts/proto.py
       - runtime/scripts/forge-loop.sh
       - tests/unit/test_v04_auto_and_modules.py
+      - tests/unit/test_forge_adoption.py
     bdd_criteria:
       - "run_auto_action supports controlled Git commit + remote CAS verification + non-force push (--push) and fails safely if CAS push is rejected"
       - "compare_snapshots / verify-progress rejects local-only file edits, log appends, or lock claims without authoritative committed/pushed state advancement"
@@ -208,7 +210,7 @@ tasks:
       - "Contract tests tagged # contract: F4-C2 pass"
     depends_on: [T405]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: pytest -q tests/unit/test_v04_auto_and_modules.py
   - id: T407
     milestone: M1
