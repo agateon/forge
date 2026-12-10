@@ -259,6 +259,10 @@ def test_trusted_publisher_and_recorded_identity_prevents_spoofed_exclusion(
 ) -> None:
     """F4-C3: Excludes own writebacks ONLY when BOTH recorded writeback_id AND trusted publisher match."""
     repo = _init_repo(tmp_path, "repo-wb-excl")
+    (repo / ".agents").mkdir(exist_ok=True)
+    (repo / ".agents/config.json").write_text(
+        json.dumps({"project_policy": {"trusted_publishers": ["forge-publisher"]}}), encoding="utf-8"
+    )
     proto.save_project_state(
         repo,
         {
@@ -268,6 +272,12 @@ def test_trusted_publisher_and_recorded_identity_prevents_spoofed_exclusion(
             "pending_writebacks": [
                 {
                     "id": "wb-recorded-1",
+                    "writeback_id": "wb-recorded-1",
+                    "writeback_target": "acme/forge#10",
+                    "writeback_marked_body": "Delivered!\n\n<!-- forge-writeback-id: wb-recorded-1 -->",
+                    "publisher": "forge-publisher",
+                    "publisher_id": 7,
+                    "remote_comment_id": 1001,
                     "source_id": "issue:acme/forge#10",
                     "goal_id": "G1",
                     "candidate": "a" * 40,
@@ -294,7 +304,7 @@ def test_trusted_publisher_and_recorded_identity_prevents_spoofed_exclusion(
                         "id": 1001,
                         "issue_url": "https://api.github.com/repos/acme/forge/issues/10",
                         "body": "Delivered!\n\n<!-- forge-writeback-id: wb-recorded-1 -->",
-                        "user": {"login": "github-actions[bot]"},
+                        "user": {"login": "forge-publisher", "id": 7},
                         "updated_at": "2026-12-10T01:05:00Z",
                     },
                     {
@@ -308,7 +318,7 @@ def test_trusted_publisher_and_recorded_identity_prevents_spoofed_exclusion(
                         "id": 1003,
                         "issue_url": "https://api.github.com/repos/acme/forge/issues/10",
                         "body": "Bot comment with unrecorded id <!-- forge-writeback-id: wb-unrecorded-999 -->",
-                        "user": {"login": "github-actions[bot]"},
+                        "user": {"login": "forge-publisher", "id": 7},
                         "updated_at": "2026-12-10T01:07:00Z",
                     },
                 ],
@@ -316,6 +326,26 @@ def test_trusted_publisher_and_recorded_identity_prevents_spoofed_exclusion(
                 [],
             )
         return None, None, [f"unexpected: {endpoint}"]
+
+    comment = {
+        "id": 1001,
+        "issue_url": "https://api.github.com/repos/acme/forge/issues/10",
+        "body": "Delivered!\n\n<!-- forge-writeback-id: wb-recorded-1 -->",
+        "user": {"login": "forge-publisher", "id": 7},
+    }
+    state = proto.load_project_state(repo)
+    assert proto.config_policy.is_trusted_own_writeback(
+        comment, pstate=state, target="acme/forge#10", trusted_publishers={"forge-publisher"}
+    )[0]
+    for altered, target in [
+        (dict(comment, id=1004), "acme/forge#10"),
+        (dict(comment, body="Altered " + comment["body"]), "acme/forge#10"),
+        (dict(comment, user={"login": "forge-publisher", "id": 8}), "acme/forge#10"),
+        (comment, "acme/forge#11"),
+    ]:
+        assert not proto.config_policy.is_trusted_own_writeback(
+            altered, pstate=state, target=target, trusted_publishers={"forge-publisher"}
+        )[0]
 
     monkeypatch.setattr(proto, "_github_api_get_page", fake_get_page)
     disc = proto.discover_inputs(repo, fetch_github=True)

@@ -135,48 +135,43 @@ def snapshot_state(
     parse_tasks_fn: Callable[[str], dict[str, Any]],
     progress_entries_fn: Callable[[str], list[dict[str, Any]]],
     load_project_state_fn: Callable[[Path], dict[str, Any]],
+    ref: str = "",
 ) -> dict[str, Any]:
     """Capture a compact deterministic snapshot of authoritative Git + protocol state."""
     head_sha = _git_head_sha(repo_root)
     remote_head_sha = _git_remote_head_sha(repo_root)
     working_tree_dirty = _git_working_tree_dirty(repo_root)
 
-    lock_path = repo_root / ".agents/lock.json"
-    lock_data: dict[str, Any] = {}
-    if lock_path.is_file():
-        try:
-            raw_lock = json.loads(lock_path.read_text(encoding="utf-8"))
-            if isinstance(raw_lock, dict):
-                lock_data = raw_lock
-        except (OSError, ValueError):
-            lock_data = {}
+    def read(path: str) -> str:
+        if ref:
+            proc = _git_cmd(repo_root, "show", f"{ref}:{path}")
+            return proc.stdout if proc.returncode == 0 else ""
+        file = repo_root / path
+        return file.read_text(encoding="utf-8") if file.is_file() else ""
 
-    fencing_token = int(lock_data.get("fencing_token", 0) or 0)
-    lock_status = str(lock_data.get("status", "unlocked"))
-    lock_owner = str(lock_data.get("owner", ""))
+    try:
+        lock_data = json.loads(read(".agents/lock.json") or "{}")
+    except (OSError, ValueError):
+        lock_data = {}
+    if not isinstance(lock_data, dict):
+        lock_data = {}
 
-    tasks_path = repo_root / ".agents/current/TASKS.yaml"
-    task_statuses: dict[str, str] = {}
-    if tasks_path.is_file():
-        try:
-            doc = parse_tasks_fn(tasks_path.read_text(encoding="utf-8"))
-            for t in doc.get("tasks", []):
-                if isinstance(t, dict) and t.get("id"):
-                    task_statuses[str(t["id"])] = str(t.get("status", ""))
-        except Exception:
-            task_statuses = {}
-    task_statuses = dict(sorted(task_statuses.items()))
-    tasks_done_or_review = sum(1 for st in task_statuses.values() if st in {"DONE", "IN_REVIEW"})
+    try:
+        tasks = parse_tasks_fn(read(".agents/current/TASKS.yaml"))
+    except (OSError, ValueError):
+        tasks = {}
+    task_statuses = {
+        str(task["id"]): str(task.get("status", ""))
+        for task in tasks.get("tasks", []) if isinstance(task, dict) and task.get("id")
+    }
+    tasks_done_or_review = sum(st in {"DONE", "IN_REVIEW"} for st in task_statuses.values())
 
-    progress_path = repo_root / ".agents/current/PROGRESS.jsonl"
-    progress_count = 0
-    if progress_path.is_file():
-        try:
-            progress_count = len(progress_entries_fn(progress_path.read_text(encoding="utf-8")))
-        except Exception:
-            progress_count = 0
+    try:
+        progress_count = len(progress_entries_fn(read(".agents/current/PROGRESS.jsonl")))
+    except (OSError, ValueError):
+        progress_count = 0
 
-    pstate = load_project_state_fn(repo_root)
+    pstate = json.loads(read(".agents/project-state.json") or "{}") if ref else load_project_state_fn(repo_root)
     raw_wbs = pstate.get("pending_writebacks", [])
     writeback_statuses: dict[str, str] = {}
     if isinstance(raw_wbs, list):
@@ -187,25 +182,36 @@ def snapshot_state(
     writeback_count = len(writeback_statuses)
     completed_writebacks_count = sum(1 for st in writeback_statuses.values() if st == "completed")
 
-    archive_dir = repo_root / ".agents/archive"
-    archived_goals_count = (
-        sum(1 for p in archive_dir.iterdir() if p.is_dir()) if archive_dir.is_dir() else 0
-    )
+    source_dispositions = {
+        ident: [item["revision"], item["disposition"]]
+        for ident, item in pstate.get("sources", {}).items()
+        if isinstance(item, dict) and item.get("revision") and item.get("disposition")
+    }
+
+    if ref:
+        tree = _git_cmd(repo_root, "ls-tree", "-d", "--name-only", f"{ref}:.agents/archive")
+        archived_goals = sorted(tree.stdout.splitlines()) if tree.returncode == 0 else []
+    else:
+        archive_dir = repo_root / ".agents/archive"
+        archived_goals = sorted(p.name for p in archive_dir.iterdir() if p.is_dir()) if archive_dir.is_dir() else []
 
     return {
-        "head_sha": head_sha,
+        "head_sha": ref or head_sha,
         "remote_head_sha": remote_head_sha,
         "working_tree_dirty": working_tree_dirty,
-        "fencing_token": fencing_token,
-        "lock_status": lock_status,
-        "lock_owner": lock_owner,
+        "goal_id": str(tasks.get("goal_id", "")),
+        "fencing_token": int(lock_data.get("fencing_token", 0) or 0),
+        "lock_status": str(lock_data.get("status", "unlocked")),
+        "lock_owner": str(lock_data.get("owner", "")),
         "task_statuses": task_statuses,
         "tasks_done_or_review": tasks_done_or_review,
         "progress_count": progress_count,
         "writeback_count": writeback_count,
         "completed_writebacks_count": completed_writebacks_count,
         "writeback_statuses": writeback_statuses,
-        "archived_goals_count": archived_goals_count,
+        "source_dispositions": source_dispositions,
+        "archived_goals_count": len(archived_goals),
+        "archived_goals": archived_goals,
     }
 
 
@@ -233,54 +239,69 @@ def parse_before_snapshot(raw: str) -> dict[str, Any]:
 
 
 def compare_snapshots(
+    repo_root: Path,
     before: dict[str, Any],
     after: dict[str, Any],
     *,
     require_remote: bool = False,
+    task_id: str = "",
 ) -> dict[str, Any]:
-    """Compare before/after state snapshots and flag zero-progress transitions.
-
-    Rejects local-only uncommitted edits, local PROGRESS.jsonl appends, or bare
-    lock claims without authoritative committed/pushed state advancement.
-    """
-    if before.get("_sha_only"):
-        b_sha = str(before.get("head_sha", ""))
-        a_sha = str(after.get("head_sha", ""))
-        changed = ["head_sha"] if (b_sha != a_sha) else []
-    else:
-        changed = []
-        head_changed = str(before.get("head_sha", "")) != str(after.get("head_sha", ""))
-        remote_before = str(before.get("remote_head_sha", ""))
-        remote_after = str(after.get("remote_head_sha", ""))
-        remote_changed = bool(remote_after) and (remote_before != remote_after)
-
-        if require_remote:
-            if head_changed and remote_changed:
-                changed.extend(["head_sha", "remote_head_sha"])
-        else:
-            if head_changed:
-                changed.append("head_sha")
-            if remote_changed:
-                changed.append("remote_head_sha")
-
-            # Allow authoritative completed transitions when committed (head_changed) or working tree is clean
-            if head_changed or not after.get("working_tree_dirty", False):
-                for fld in ("archived_goals_count", "completed_writebacks_count", "tasks_done_or_review"):
-                    if int(after.get(fld, 0) or 0) > int(before.get(fld, 0) or 0):
-                        changed.append(fld)
-                if (
-                    after.get("writeback_statuses") != before.get("writeback_statuses")
-                    and int(after.get("completed_writebacks_count", 0) or 0)
-                    > int(before.get("completed_writebacks_count", 0) or 0)
-                ):
-                    changed.append("writeback_statuses")
-
-    advanced = bool(changed)
+    """Count committed protocol outcomes, with optional task and live remote binding."""
+    changes = []
+    base = str(before.get("head_sha", ""))
+    head = str(after.get("head_sha", ""))
+    remote = ""
+    if require_remote:
+        branch = _git_current_branch(repo_root)
+        if branch:
+            proc = _git_cmd(repo_root, "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}")
+            if proc.returncode == 0 and proc.stdout.strip():
+                remote = proc.stdout.split()[0]
+    if (
+        base and head and base != head
+        and (not require_remote or remote == head)
+        and _git_cmd(repo_root, "merge-base", "--is-ancestor", base, head).returncode == 0
+    ):
+        before_tasks = before["task_statuses"]
+        after_tasks = after["task_statuses"]
+        candidates = [task_id] if task_id else before_tasks
+        if before["goal_id"] == after["goal_id"] and after["lock_status"] not in {"locked", "releasing"}:
+            if any(
+                ident in before_tasks and after_tasks.get(ident) in {"IN_REVIEW", "DONE", "BLOCKED", "TODO"}
+                and after_tasks[ident] != before_tasks[ident]
+                and (after_tasks[ident] != "TODO" or before_tasks[ident] == "IN_REVIEW")
+                for ident in candidates
+            ):
+                changes.append("task_statuses")
+        if not task_id:
+            old_goal, new_goal = before["goal_id"], after["goal_id"]
+            if not old_goal and new_goal and after_tasks and after["lock_status"] == "unlocked":
+                changes.append("goal_id")
+            if old_goal and not new_goal and after["lock_status"] == "halted" and (
+                old_goal in after["archived_goals"] and old_goal not in before["archived_goals"]
+            ):
+                changes.append("archived_goals_count")
+            if old_goal and old_goal == new_goal and before["lock_status"] in {"unlocked", "releasing"} and (
+                after["lock_status"] == "completed"
+            ):
+                changes.append("lock_status")
+            if any(before["source_dispositions"].get(ident) != outcome
+                   for ident, outcome in after["source_dispositions"].items()):
+                changes.append("source_dispositions")
+            if any(
+                status == "completed" and before["writeback_statuses"].get(ident) in {"pending", "failed"}
+                for ident, status in after["writeback_statuses"].items()
+            ):
+                changes.append("writeback_statuses")
+        if changes:
+            changes.append("head_sha")
+            if require_remote:
+                changes.append("remote_head_sha")
     return {
-        "state_advanced": advanced,
-        "changes": changed,
-        "reason": "STATE_ADVANCED" if advanced else "NO_PROGRESS_EXIT_ZERO",
-        "before": {k: v for k, v in before.items() if not k.startswith("_")},
+        "state_advanced": bool(changes),
+        "changes": changes,
+        "reason": "STATE_ADVANCED" if changes else "NO_PROGRESS_EXIT_ZERO",
+        "before": before,
         "after": after,
     }
 
@@ -298,47 +319,31 @@ def _seal_auto_commit_and_push(
     action_name: str,
     owner: str,
     push: bool,
+    paths: list[str],
 ) -> dict[str, Any]:
     """Commit authoritative AUTO state changes and optionally push non-force with CAS check."""
-    import tempfile
-
-    stage_candidates = [
-        ".agents/current",
-        ".agents/archive",
-        ".agents/project-state.json",
-        ".agents/lock.json",
-    ]
-    existing_paths = [p for p in stage_candidates if (repo_root / p).exists()]
     committed = False
     commit_sha = ""
     pushed = False
     cas_conflict = False
     error = ""
 
-    if existing_paths:
-        _git_cmd(repo_root, "add", "--", *existing_paths)
-        diff_chk = _git_cmd(repo_root, "diff", "--cached", "--quiet")
-        if diff_chk.returncode == 1:
-            msg = f"chore(auto): {action_name} by {owner}\n"
-            with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as tf:
-                tf.write(msg)
-                msg_path = Path(tf.name)
-            try:
-                c_res = _git_cmd(repo_root, "commit", "-F", str(msg_path))
-                if c_res.returncode != 0:
-                    return {
-                        "committed": False,
-                        "commit_sha": "",
-                        "pushed": False,
-                        "cas_conflict": False,
-                        "error": (c_res.stderr or c_res.stdout).strip(),
-                    }
-                committed = True
-                commit_sha = _git_head_sha(repo_root)
-            finally:
-                msg_path.unlink(missing_ok=True)
+    staged = _git_cmd(repo_root, "add", "-A", "--", *paths)
+    diff = _git_cmd(repo_root, "diff", "--cached", "--quiet", "--", *paths)
+    if staged.returncode or diff.returncode not in {0, 1}:
+        failed = staged if staged.returncode else diff
+        error = (failed.stderr or failed.stdout).strip() or "Could not stage AUTO changes."
+    elif diff.returncode == 1:
+        commit = _git_cmd(
+            repo_root, "commit", "--only", "-m", f"chore(auto): {action_name} by {owner}", "--", *paths
+        )
+        if commit.returncode == 0:
+            committed = True
+            commit_sha = _git_head_sha(repo_root)
+        else:
+            error = (commit.stderr or commit.stdout).strip() or "Could not commit AUTO changes."
 
-    if push and _git_has_origin(repo_root):
+    if committed and not error and push and _git_has_origin(repo_root):
         branch = _git_current_branch(repo_root)
         if not branch:
             return {
@@ -391,13 +396,16 @@ def run_auto_action(
     load_project_state_fn: Callable[[Path], dict[str, Any]],
 ) -> tuple[int, dict[str, Any]]:
     """Execute deterministic program-only actions without invoking any LLM."""
-    before = snapshot_state(
-        repo_root,
-        parse_tasks_fn=parse_tasks_fn,
-        progress_entries_fn=progress_entries_fn,
-        load_project_state_fn=load_project_state_fn,
-    )
+    def snapshot(ref: str = "") -> dict[str, Any]:
+        return snapshot_state(
+            repo_root,
+            parse_tasks_fn=parse_tasks_fn,
+            progress_entries_fn=progress_entries_fn,
+            load_project_state_fn=load_project_state_fn,
+            ref=ref,
+        )
 
+    before = snapshot()
     decision = compute_project_decision_fn(
         repo_root,
         inputs_file=inputs_file,
@@ -434,20 +442,28 @@ def run_auto_action(
             rc = 1
             reason = f"{reason} (preflight check failed with {len(check_errs)} error(s))".strip()
     elif execution_mode == "AUTO":
+        paths = [".agents/project-state.json"]
+        if action_name == "archive":
+            goal = before["goal_id"] or "archived-goal"
+            if not re.fullmatch(r"[A-Za-z0-9._-]+", goal) or ".." in goal:
+                return 1, {"execution_mode": "AUTO", "action": action_name, "reason": "Invalid archive goal"}
+            paths.extend([".agents/current", ".agents/lock.json", f".agents/archive/{goal}"])
         pre_cas_ok = True
-        if apply and push and action_name in {"execute_writeback", "archive"} and _git_has_origin(repo_root):
+        if apply and action_name in {"execute_writeback", "archive"}:
+            scoped = _git_cmd(repo_root, "status", "--porcelain", "--untracked-files=all", "--", *paths)
+            if scoped.returncode != 0 or scoped.stdout.strip():
+                pre_cas_ok = False
+                rc = 1
+                reason = "Uncommitted changes in AUTO-owned paths; reconcile before execution."
+
+        if pre_cas_ok and apply and push and action_name in {"execute_writeback", "archive"} and _git_has_origin(repo_root):
             branch = _git_current_branch(repo_root)
-            if branch:
-                _git_cmd(repo_root, "fetch", "origin", branch)
-                rem = _git_cmd(repo_root, "rev-parse", f"origin/{branch}")
-                if rem.returncode == 0 and rem.stdout.strip():
-                    anc = _git_cmd(repo_root, "merge-base", "--is-ancestor", rem.stdout.strip(), "HEAD")
-                    if anc.returncode != 0:
-                        pre_cas_ok = False
-                        rc = 1
-                        details["cas_conflict"] = True
-                        details["pre_cas_conflict"] = True
-                        reason = f"Remote origin/{branch} diverged before AUTO execution; pull/reconcile first."
+            remote = _git_cmd(repo_root, "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}")
+            if remote.returncode or remote.stdout.split()[:1] != [before["head_sha"]]:
+                pre_cas_ok = False
+                rc = 1
+                details["pre_cas_conflict"] = True
+                reason = f"Remote origin/{branch} is unavailable or differs from local HEAD before AUTO execution."
         if not pre_cas_ok:
             pass
         elif action_name == "recover_preclaim":
@@ -478,7 +494,7 @@ def run_auto_action(
                         cmd_execute_writeback_fn,
                         repo_root,
                         wb_id=wb_id,
-                        body=body,
+                        body=str(wb.get("writeback_body", body)),
                         dry_run=False,
                         as_json=False,
                     )
@@ -537,6 +553,7 @@ def run_auto_action(
                 action_name=action_name,
                 owner=owner,
                 push=push,
+                paths=[path for path in paths if (repo_root / path).exists() or _git_cmd(repo_root, "ls-files", "--", path).stdout],
             )
             details["seal"] = seal
             if seal["cas_conflict"] or seal["error"]:
@@ -546,13 +563,13 @@ def run_auto_action(
                     details["cas_conflict"] = True
                 reason = seal["error"] or "AUTO commit/push failed."
 
-    after = snapshot_state(
+    after = snapshot()
+    progress = compare_snapshots(
         repo_root,
-        parse_tasks_fn=parse_tasks_fn,
-        progress_entries_fn=progress_entries_fn,
-        load_project_state_fn=load_project_state_fn,
+        snapshot(before["head_sha"]),
+        snapshot(after["head_sha"]),
+        require_remote=bool(push and _git_has_origin(repo_root)),
     )
-    progress = compare_snapshots(before, after, require_remote=bool(push and _git_has_origin(repo_root)))
     state_advanced = progress["state_advanced"]
     changes = list(progress["changes"])
     if (
@@ -565,6 +582,13 @@ def run_auto_action(
     ):
         state_advanced = True
         changes.append("recovered_preclaim_lock")
+    if execution_mode == "AUTO":
+        expected_change = {
+            "archive": "archived_goals_count",
+            "execute_writeback": "writeback_statuses",
+            "recover_preclaim": "recovered_preclaim_lock",
+        }.get(action_name)
+        state_advanced = rc == 0 and expected_change in changes
     if cas_conflict:
         state_advanced = False
 
@@ -846,6 +870,8 @@ def classify_failure(
             "cannot lock ref",
             "lock conflict",
             "cas mismatch",
+            "writeback_authority_conflict",
+            "writeback_intent_cas_failed",
             "409 conflict",
         )
         if sig in combined
@@ -966,6 +992,7 @@ def persist_writeback_intent_to_git(
     *,
     wb_id: str,
     project_state_rel: str = ".agents/project-state.json",
+    expected_head: str = "",
 ) -> dict[str, Any]:
     """Commit (and non-force CAS push when origin exists) pending writeback intent before external side effects."""
     if not (repo_root / ".git").exists():
@@ -978,6 +1005,19 @@ def persist_writeback_intent_to_git(
             "error": "",
             "failure_classification": None,
         }
+
+    if expected_head:
+        branch = _git_current_branch(repo_root)
+        remote = _git_cmd(repo_root, "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}")
+        if (
+            not branch or _git_head_sha(repo_root) != expected_head
+            or remote.returncode or remote.stdout.split()[:1] != [expected_head]
+        ):
+            err = "WRITEBACK_INTENT_CAS_FAILED: live authority changed before persisting writeback."
+            return {
+                "ok": False, "error": err,
+                "failure_classification": classify_failure(err, exit_code=1, context="writeback_intent_push"),
+            }
 
     add_proc = _git_cmd(repo_root, "add", project_state_rel)
     if add_proc.returncode != 0:

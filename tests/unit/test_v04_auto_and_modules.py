@@ -416,14 +416,27 @@ def test_verify_progress_and_forge_loop_auto_first_and_no_progress_guard(tmp_pat
     assert vp_dirty_lock.returncode == 1
     assert json.loads(vp_dirty_lock.stdout)["reason"] == "NO_PROGRESS_EXIT_ZERO"
 
-    # Authoritative commit -> state_advanced True
+    # Neither a committed claim nor an unrelated commit seals an engineering outcome.
     _git(host, "add", ".agents")
-    _git(host, "commit", "-m", "chore: authoritative task commit")
-    vp_adv = _host_proto(host, "verify-progress", "--before-json", snap1, "--json")
+    _git(host, "commit", "-m", "chore: claim task")
+    assert _host_proto(host, "verify-progress", "--before-json", snap1, "--json").returncode == 1
+    (host / "UNRELATED.txt").write_text("unrelated", encoding="utf-8")
+    _git(host, "add", "UNRELATED.txt")
+    _git(host, "commit", "-m", "unrelated change")
+    assert _host_proto(host, "verify-progress", "--before-json", snap1, "--json").returncode == 1
+
+    claimed = _host_proto(host, "snapshot-state", "--json", check=True).stdout
+    tasks_path.write_text(tasks_path.read_text().replace("status: TODO", "status: IN_REVIEW"), encoding="utf-8")
+    lock = json.loads(lock_path.read_text())
+    lock.update(status="unlocked", owner="", task_id="")
+    lock_path.write_text(json.dumps(lock), encoding="utf-8")
+    assert _host_proto(host, "verify-progress", "--before-json", claimed, "--task-id", "T001").returncode == 1
+    _git(host, "add", ".agents")
+    _git(host, "commit", "-m", "chore: seal implementation")
+    assert _host_proto(host, "verify-progress", "--before-json", claimed, "--task-id", "T002").returncode == 1
+    vp_adv = _host_proto(host, "verify-progress", "--before-json", claimed, "--task-id", "T001", "--json")
     assert vp_adv.returncode == 0, vp_adv.stdout + vp_adv.stderr
-    vp_adv_json = json.loads(vp_adv.stdout)
-    assert vp_adv_json["state_advanced"] is True
-    assert "head_sha" in vp_adv_json["changes"]
+    assert json.loads(vp_adv.stdout)["changes"] == ["task_statuses", "head_sha"]
 
     # 3. forge-loop.sh runs AUTO (writeback + archive) -> WAIT_FOR_WORK WITHOUT ever waking FORGE_HARNESS_CMD
     cfg_path.write_text(
@@ -579,6 +592,8 @@ def test_run_auto_push_bare_remote_and_cas_divergence(tmp_path: Path) -> None:
     _git(host, "commit", "-m", "chore: seed completed goal with pending writeback")
     _git(host, "push", "origin", "dev/auto-dev")
 
+    (host / "STAGED.txt").write_text("preserve my index", encoding="utf-8")
+    _git(host, "add", "STAGED.txt")
     res = _host_proto(host, "run-auto", "--apply", "--push", "--json")
     assert res.returncode == 0, res.stdout + res.stderr
     data = json.loads(res.stdout)
@@ -593,6 +608,9 @@ def test_run_auto_push_bare_remote_and_cas_divergence(tmp_path: Path) -> None:
     head_sha = _git(host, "rev-parse", "HEAD").stdout.strip()
     assert data["after_snapshot"]["head_sha"] == head_sha
     assert data["after_snapshot"]["remote_head_sha"] == head_sha
+
+    assert _git(host, "diff", "--cached", "--name-only").stdout.strip() == "STAGED.txt"
+    assert _git(host, "show", "HEAD:STAGED.txt", check=False).returncode != 0
 
     # Simulate remote divergence via a second clone pushing a competing commit
     other = tmp_path / "other-clone"
