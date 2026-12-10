@@ -33,7 +33,7 @@ tasks:
   - id: T998
     milestone: G49
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: TODO
+    status: IN_REVIEW
     context_files:
       - .agents/current/GOAL.md
       - README.md
