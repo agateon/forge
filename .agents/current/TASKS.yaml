@@ -291,10 +291,38 @@ tasks:
     fail_count: 0
     review_rounds: 1
     verify_cmd: pytest -q tests/unit/test_forge_adoption.py
+  - id: T410
+    milestone: F4
+    title: "Bind deterministic progress and GitHub writeback to authoritative state"
+    status: TODO
+    context_files:
+      - .agents/current/GOAL.md
+      - docs/research/v0.4-product-architecture.md
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/config_policy.py
+      - runtime/scripts/proto.py
+    bdd_criteria:
+      - AUTO seals only action-owned paths and ignores unrelated commits and lease-only transitions as progress
+      - GitHub reconciliation binds trusted publisher, target, body and durable writeback identity
+      - Stale, unauthorized or uncertain executors cannot post through the controlled writeback path
+    contract_refs: [F4-C2, F4-C3, F4-C4]
+    write_scope:
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/config_policy.py
+      - runtime/scripts/forge-loop.sh
+      - runtime/scripts/proto.py
+      - tests/unit/test_v04_auto_and_modules.py
+      - tests/unit/test_v04_github_discovery.py
+      - tests/unit/test_v04_reliability_and_writeback.py
+      - tests/unit/test_autodev_protocol.py
+    depends_on: [T409]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit
   - id: T998
     milestone: F4
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: DONE
+    status: TODO
     context_files:
       - .agents/current/GOAL.md
       - docs/research/v0.4-product-architecture.md
@@ -303,14 +331,14 @@ tasks:
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
-    depends_on: [T409]
+    depends_on: [T410]
     fail_count: 0
     review_rounds: 1
     verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
   - id: T999
     milestone: F4
     title: Validate the release candidate in the target environment
-    status: BLOCKED
+    status: TODO
     context_files:
       - .agents/current/GOAL.md
       - .agents/RELEASE-ACCEPTANCE.md
