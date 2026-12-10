@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 13,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-coord-e14-implement-T104",
+  "task_id": "T104",
+  "fencing_token": 14,
+  "acquired_at": "2026-12-10T04:10:49Z",
+  "heartbeat_at": "2026-12-10T04:10:49Z",
+  "expire_at": "2026-12-10T04:55:49Z",
+  "base_sha": "fc23f36af52c040a320d55ece03f9e53ad9b4778"
 }
