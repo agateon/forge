@@ -1,8 +1,8 @@
 # Handoff
 
 - Goal: `F3` — Forge v0.3.2 Runtime Reliability & Engineering Convergence
-- Completed: `T000` (baseline verified: `proto.py check`, `hygiene_check.py` 49 MD / 4/4 clauses, `bump_version.py check` 0.3.1, `pytest tests/unit` 76 passed), `T001` (independent review passed for `74166a9`; `GOAL.md`, `TASKS.yaml`, and `ACCEPTANCE.json` verified for schema validity, `F3-C1`..`F3-C4` coverage, bounded F3 scope, and `T998 -> T999` ordering)
-- In review: none
-- Verified clauses: none yet
+- Completed: `T000` (baseline verified), `T001` (independent review passed for `74166a9`)
+- In review: `T301` (implemented `F3-C1` post-release archive sync continuation in `verify_history` and `F3-C4` `T998 -> T999` ordering in `cmd_init_goal` / `check_invariants` in `runtime/scripts/proto.py`, plus contract tests `# contract: F3-C1` and `# contract: F3-C4` in `tests/unit/test_autodev_protocol.py`; 36/36 unit tests passing)
+- Verified clauses: none yet (pending independent review of `T301` for `F3-C1` and `F3-C4`)
 - Unverified clauses: F3-C1, F3-C2, F3-C3, F3-C4
-- Next step: start `T301` (`IMPLEMENT` fix for post-release sync continuation in `verify-history` and `T998 -> T999` ordering enforcement in `init-goal` / `check_invariants`).
+- Next step: independent `REVIEW` of `T301`, then `IMPLEMENT` `T302`.

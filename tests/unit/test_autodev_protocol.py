@@ -3008,3 +3008,303 @@ def test_t202_forge_loop_inputs_file_dormant_wake_stop_and_driver_doc_unificatio
         doc_text = (REPO_ROOT / rel).read_text(encoding="utf-8")
         for tok in ("project-decide", "dispatch", "discover-inputs", "execute-writeback"):
             assert tok in doc_text, f"Missing {tok!r} in {rel}"
+
+
+def test_verify_history_post_release_archive_sync_merge_contract(tmp_path: Path) -> None:
+    # contract: F3-C1
+    """Real-Git verify_history allows clean post-release archive sync merges and rejects tampered/half-synced ones."""
+    import hashlib
+
+    _init_git_repo(tmp_path)
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+
+    def commit(msg: str) -> str:
+        git("add", "-A")
+        git("commit", "-qm", msg)
+        return git("rev-parse", "HEAD")
+
+    done_tasks = """goal_id: G1
+tasks:
+  - id: T000
+    status: DONE
+    depends_on: []
+  - id: T998
+    status: DONE
+    depends_on: [T000]
+  - id: T999
+    status: DONE
+    depends_on: [T998]
+"""
+    _write_min_repo(
+        tmp_path,
+        lock_payload={"schema_version": 2, "status": "unlocked", "fencing_token": 9},
+        tasks_yaml=done_tasks,
+        goal_md="# Goal G1\n- G1-C1 [P1] ship cleanly\n",
+    )
+    (tmp_path / ".agents/current/ACCEPTANCE.json").write_text(
+        json.dumps({
+            "schema_version": 1,
+            "goal_id": "G1",
+            "obligations": {
+                "G1-C1": {"criterion": "ship cleanly", "applicability": "REQUIRED", "environment": "TARGET"}
+            },
+        }),
+        encoding="utf-8",
+    )
+    candidate_sha = commit("candidate G1")
+
+    evidence_bytes = b"OK\n"
+    artifact = tmp_path / ".agents/current/evidence/run.txt"
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    artifact.write_bytes(evidence_bytes)
+    release_payload = {
+        "schema_version": 1,
+        "goal_id": "G1",
+        "candidate": candidate_sha,
+        "results": {
+            "G1-C1": {
+                "execution": "OBSERVED",
+                "verdict": "PASS",
+                "environment": "TARGET",
+                "entrypoint": "echo OK",
+                "observation": "OK",
+                "verifier": "runtime-reviewer",
+                "artifact": ".agents/current/evidence/run.txt",
+                "sha256": hashlib.sha256(evidence_bytes).hexdigest(),
+            }
+        },
+    }
+    (tmp_path / ".agents/current/RELEASE.json").write_text(json.dumps(release_payload), encoding="utf-8")
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "completed", "fencing_token": 10}),
+        encoding="utf-8",
+    )
+    release_base_sha = commit("release verified G1")
+
+    # dev/auto-dev still holds releasing Goal state (fencing_token=10)
+    git("checkout", "-qb", "dev/auto-dev")
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({
+            "schema_version": 2,
+            "status": "releasing",
+            "owner": "release-bot",
+            "task_id": "T999",
+            "fencing_token": 10,
+            "expire_at": "2026-12-10T12:00:00Z",
+        }),
+        encoding="utf-8",
+    )
+    with (tmp_path / ".agents/current/PROGRESS.jsonl").open("a", encoding="utf-8") as stream:
+        stream.write(
+            json.dumps({
+                "ts": "2026-12-10T01:00:00Z",
+                "node": "release-bot",
+                "epoch": 10,
+                "task_id": "T999",
+                "action": "release",
+                "commit": release_base_sha,
+                "verify_exit": 0,
+                "summary": "release PR opened",
+            })
+            + "\n"
+        )
+    dev_release_sha = commit("dev/auto-dev releasing G1")
+
+    # Clean archived main branch via real proto.cmd_archive (halted, fencing_token=11)
+    git("checkout", "-qb", "archived-main", release_base_sha)
+    assert proto.cmd_archive(tmp_path) == 0
+    main_archived_sha = commit("archive G1 on main")
+
+    # Tampered branch 1: dormant halted WITHOUT archiving G1 under .agents/archive/G1/
+    git("checkout", "-qb", "unarchived-main", release_base_sha)
+    (tmp_path / ".agents/current/TASKS.yaml").write_text("goal_id: \"\"\ntasks: []\n", encoding="utf-8")
+    (tmp_path / ".agents/current/GOAL.md").write_text("# No Active Goal\n", encoding="utf-8")
+    (tmp_path / ".agents/current/PROGRESS.jsonl").write_text("", encoding="utf-8")
+    for leftover in ("ACCEPTANCE.json", "RELEASE.json"):
+        p = tmp_path / ".agents/current" / leftover
+        if p.exists():
+            p.unlink()
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "halted", "fencing_token": 11}),
+        encoding="utf-8",
+    )
+    unarchived_sha = commit("dormant without archive")
+
+    # Tampered branch 2: archived G1 cleanly, but fencing_token regressed (10 -> 5)
+    git("checkout", "-qb", "regressed-main", release_base_sha)
+    assert proto.cmd_archive(tmp_path) == 0
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "halted", "fencing_token": 5}),
+        encoding="utf-8",
+    )
+    regressed_sha = commit("archive with regressed fencing_token")
+
+    def perform_sync_merge(target_ref: str, *, leave_release_json: bool = False) -> str:
+        git("checkout", "-q", "dev/auto-dev")
+        git("reset", "--hard", dev_release_sha)
+        subprocess.run(["git", "merge", "--no-commit", "--no-ff", target_ref], cwd=tmp_path, capture_output=True)
+        # Clear current dir then restore target_ref's exact .agents/current and .agents/lock.json
+        for child in list((tmp_path / ".agents/current").rglob("*")):
+            if child.is_file():
+                child.unlink()
+        git("checkout", target_ref, "--", ".agents/current", ".agents/lock.json")
+        if leave_release_json:
+            (tmp_path / ".agents/current/RELEASE.json").write_text(json.dumps(release_payload), encoding="utf-8")
+        return commit(f"sync merge {target_ref}")
+
+    # 1. Clean post-release archive sync merge PASSES verify_history
+    clean_merge_sha = perform_sync_merge(main_archived_sha)
+    assert proto.verify_history(tmp_path, release_base_sha, clean_merge_sha, require_reviewed_baseline=False) == []
+
+    # 2. Half-synced merge leaving .agents/current/RELEASE.json behind is REJECTED
+    half_sync_sha = perform_sync_merge(main_archived_sha, leave_release_json=True)
+    errs_half = proto.verify_history(tmp_path, release_base_sha, half_sync_sha, require_reviewed_baseline=False)
+    assert f"{half_sync_sha[:12]}: history: resolve divergent Goal state in a separate audited turn" in errs_half, errs_half
+
+    # 3. Divergent merge where Goal was NOT archived under .agents/archive/<goal_id>/ is REJECTED
+    unarchived_merge_sha = perform_sync_merge(unarchived_sha)
+    errs_unarch = proto.verify_history(tmp_path, release_base_sha, unarchived_merge_sha, require_reviewed_baseline=False)
+    assert f"{unarchived_merge_sha[:12]}: history: resolve divergent Goal state in a separate audited turn" in errs_unarch, errs_unarch
+
+    # 4. Merge regressing fencing_token (10 -> 5) is REJECTED
+    regressed_merge_sha = perform_sync_merge(regressed_sha)
+    errs_reg = proto.verify_history(tmp_path, release_base_sha, regressed_merge_sha, require_reviewed_baseline=False)
+    assert f"{regressed_merge_sha[:12]}: history: resolve divergent Goal state in a separate audited turn" in errs_reg, errs_reg
+
+
+def test_init_goal_and_check_enforce_t998_before_t999_contract(tmp_path: Path) -> None:
+    # contract: F3-C4
+    """init-goal and check_invariants enforce T998 -> T999 ordering for auto-generated and explicit specs."""
+
+    def make_dormant_repo(name: str) -> Path:
+        repo = tmp_path / name
+        repo.mkdir(parents=True, exist_ok=True)
+        _write_min_repo(
+            repo,
+            lock_payload={"schema_version": 2, "status": "halted", "fencing_token": 1},
+            tasks_yaml="goal_id: \"\"\ntasks: []\n",
+            goal_md="# Dormant\n",
+        )
+        return repo
+
+    base_clauses = [{"id": "G9-C1", "text": "Ordering invariant enforced"}]
+
+    # 1. init-goal rejects explicit spec where T998 depends on T999 (direct)
+    repo_direct = make_dormant_repo("reject_direct")
+    spec_direct = repo_direct / "spec.json"
+    spec_direct.write_text(
+        json.dumps({
+            "goal_id": "G9",
+            "title": "Reject T998->T999",
+            "clauses": base_clauses,
+            "tasks": [
+                {"id": "T010", "title": "Work", "clauses": ["G9-C1"], "verify_cmd": "true"},
+                {"id": "T999", "title": "Release", "depends_on": ["T010"], "verify_cmd": "true"},
+                {"id": "T998", "title": "Audit", "depends_on": ["T999"], "verify_cmd": "true"},
+            ],
+        }),
+        encoding="utf-8",
+    )
+    assert proto.cmd_init_goal(repo_direct, from_json=spec_direct, acceptance_mode="bootstrap", unlock=True) == 1
+
+    # 1b. init-goal rejects explicit spec where T998 depends on T999 (transitively)
+    repo_trans = make_dormant_repo("reject_transitive")
+    spec_trans = repo_trans / "spec.json"
+    spec_trans.write_text(
+        json.dumps({
+            "goal_id": "G9",
+            "title": "Reject transitive T998->T999",
+            "clauses": base_clauses,
+            "tasks": [
+                {"id": "T010", "title": "Work", "clauses": ["G9-C1"], "verify_cmd": "true"},
+                {"id": "T999", "title": "Release", "depends_on": ["T010"], "verify_cmd": "true"},
+                {"id": "T020", "title": "Mid", "depends_on": ["T999"], "verify_cmd": "true"},
+                {"id": "T998", "title": "Audit", "depends_on": ["T020"], "verify_cmd": "true"},
+            ],
+        }),
+        encoding="utf-8",
+    )
+    assert proto.cmd_init_goal(repo_trans, from_json=spec_trans, acceptance_mode="bootstrap", unlock=True) == 1
+
+    # 2. init-goal auto-wires T998 into T999.depends_on when explicit T999 omits T998
+    repo_autowire = make_dormant_repo("autowire_t999")
+    spec_autowire = repo_autowire / "spec.json"
+    spec_autowire.write_text(
+        json.dumps({
+            "goal_id": "G9",
+            "title": "Autowire T998 -> T999",
+            "clauses": base_clauses,
+            "tasks": [
+                {"id": "T010", "title": "Work", "clauses": ["G9-C1"], "verify_cmd": "true"},
+                {"id": "T999", "title": "Custom Release", "depends_on": ["T010"], "verify_cmd": "true"},
+            ],
+        }),
+        encoding="utf-8",
+    )
+    assert proto.cmd_init_goal(repo_autowire, from_json=spec_autowire, acceptance_mode="bootstrap", unlock=True) == 0
+    parsed = proto.parse_tasks_yaml((repo_autowire / ".agents/current/TASKS.yaml").read_text(encoding="utf-8"))
+    by_id = {t["id"]: t for t in parsed["tasks"]}
+    assert "T998" in by_id and "T999" in by_id
+    assert by_id["T998"]["depends_on"] == ["T010"]
+    assert "T998" in by_id["T999"]["depends_on"]
+    assert proto.check_invariants(repo_autowire) == []
+
+    # 3. proto.py check rejects TASKS.yaml where T999 does not depend on T998 or T998 depends on T999
+    repo_check = make_dormant_repo("check_invariants_t998_t999")
+    (repo_check / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "unlocked", "fencing_token": 2}), encoding="utf-8"
+    )
+    (repo_check / ".agents/current/TASKS.yaml").write_text(
+        """goal_id: G9
+tasks:
+  - id: T010
+    status: TODO
+    depends_on: []
+  - id: T998
+    status: TODO
+    depends_on: [T010]
+  - id: T999
+    status: TODO
+    depends_on: [T010]
+""",
+        encoding="utf-8",
+    )
+    errs_missing = proto.check_invariants(repo_check)
+    assert any("T999 must depend on T998" in e for e in errs_missing), errs_missing
+
+    (repo_check / ".agents/current/TASKS.yaml").write_text(
+        """goal_id: G9
+tasks:
+  - id: T010
+    status: TODO
+    depends_on: []
+  - id: T999
+    status: TODO
+    depends_on: [T010]
+  - id: T998
+    status: TODO
+    depends_on: [T999]
+""",
+        encoding="utf-8",
+    )
+    errs_inverted = proto.check_invariants(repo_check)
+    assert any("T998 must not depend on T999" in e for e in errs_inverted), errs_inverted
+
+    (repo_check / ".agents/current/TASKS.yaml").write_text(
+        """goal_id: G9
+tasks:
+  - id: T010
+    status: TODO
+    depends_on: []
+  - id: T998
+    status: TODO
+    depends_on: [T010]
+  - id: T999
+    status: TODO
+    depends_on: [T998]
+""",
+        encoding="utf-8",
+    )
+    assert proto.check_invariants(repo_check) == []
