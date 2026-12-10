@@ -38,7 +38,7 @@ tasks:
   - id: T101
     milestone: F1-Kernel
     title: "Close direct-skip cross-Goal verify_diff gap, unify force-incomplete archival audit, and fix READY_TO_RELEASE/RECOVER_RELEASE dispatch handling"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F1-C3
       - F1-C5
