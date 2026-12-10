@@ -324,7 +324,7 @@ tasks:
   - id: T411
     milestone: F4
     title: Prepare the v0.4.0 version and installation references for final acceptance
-    status: IN_REVIEW
+    status: DONE
     clauses: [F4-C1, F4-C6]
     context_files: [README.md, README.zh-CN.md, CHANGELOG.md, VERSION]
     write_scope: [README.md, README.zh-CN.md, CHANGELOG.md, VERSION, tests/unit/test_v04_intent_and_config.py]
