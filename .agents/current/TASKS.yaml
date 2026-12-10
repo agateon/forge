@@ -38,7 +38,7 @@ tasks:
   - id: T401
     milestone: M1
     title: Modularize proto.py internals and implement deterministic AUTO execution & progress verification
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - F4-C2
       - F4-C6

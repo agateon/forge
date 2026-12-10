@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "worker-alpha-e57-implement-T401",
-  "task_id": "T401",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 57,
-  "acquired_at": "2026-12-10T12:23:04Z",
-  "heartbeat_at": "2026-12-10T12:23:04Z",
-  "expire_at": "2026-12-10T13:08:04Z",
-  "base_sha": "b86595891397a281cea9db41f019873720e48eda"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
