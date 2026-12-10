@@ -233,6 +233,9 @@ def test_writeback_intent_first_paginated_dedup_and_hard_stop_on_precheck_error(
     assert _run_github_writeback(host)[1]["precheck_state"] == "UNKNOWN"
     assert "post_attempt_id" not in _remote_writeback(bare)
 
+    monkeypatch.setattr(proto, "_github_api_get_page", lambda *_: ([{"message": "bad item"}], None, []))
+    assert _run_github_writeback(host)[1]["precheck_state"] == "UNKNOWN"
+
     def paginated(_root: Path, endpoint: str) -> tuple[list[dict[str, Any]], str | None, list[str]]:
         good = {"id": 902, "body": intent["writeback_marked_body"], "user": publisher,
                 "issue_url": "https://api.github.com/repos/org/repo/issues/200"}
