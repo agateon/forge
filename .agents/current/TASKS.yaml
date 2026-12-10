@@ -3,7 +3,7 @@ tasks:
   - id: T000
     milestone: G49
     title: Verify baseline environment and test suite
-    status: IN_REVIEW
+    status: DONE
     context_files:
       - .agents/PLAYBOOK.md
       - README.md
