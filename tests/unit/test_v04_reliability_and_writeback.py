@@ -227,6 +227,12 @@ def test_writeback_intent_first_paginated_dedup_and_hard_stop_on_precheck_error(
     assert intent["writeback_id"] == "wb-gh-200" and intent["intent_recorded_at"]
     assert "post_attempt_id" not in intent
 
+    monkeypatch.setattr(proto, "_github_api_get_page", lambda *_: ({"message": "not an array"}, None, []))
+    assert _run_github_writeback(host)[1]["precheck_state"] == "UNKNOWN"
+    monkeypatch.setattr(proto, "_github_api_get_page", lambda _root, endpoint: ([], endpoint, []))
+    assert _run_github_writeback(host)[1]["precheck_state"] == "UNKNOWN"
+    assert "post_attempt_id" not in _remote_writeback(bare)
+
     def paginated(_root: Path, endpoint: str) -> tuple[list[dict[str, Any]], str | None, list[str]]:
         good = {"id": 902, "body": intent["writeback_marked_body"], "user": publisher,
                 "issue_url": "https://api.github.com/repos/org/repo/issues/200"}
@@ -278,6 +284,42 @@ def test_writeback_github_preserves_post_reservation_and_reconciles_lost_respons
     rc, receipt = _run_github_writeback(host)
     assert rc == 0 and receipt["reconciled_from_remote"]
     assert _remote_writeback(bare)["status"] == "completed" and len(posts) == 1
+
+
+# contract: F4-C4
+def test_writeback_refuses_to_post_with_another_executors_reservation(tmp_path: Path, monkeypatch: Any) -> None:
+    host, bare = _github_writeback_fixture(tmp_path, "host-wb-overwritten-reservation")
+    calls = []
+    original = proto.auto_exec.persist_writeback_intent_to_git
+
+    def auth(_root: Path, *args: str) -> dict[str, Any]:
+        calls.append(args)
+        return {"login": "forge-publisher", "id": 71}
+
+    def replace_reservation(root: Path, **kwargs: Any) -> dict[str, Any]:
+        state = proto.load_project_state(root)
+        intent = state["pending_writebacks"][0]
+        if intent.get("post_attempt_id"):
+            intent["post_attempt_id"] = "competing-executor-reservation"
+            proto.save_project_state(root, state)
+        return original(root, **kwargs)
+
+    monkeypatch.setattr(proto, "_github_authenticated_json", auth)
+    monkeypatch.setattr(proto, "_github_api_get_page", lambda *_: ([], None, []))
+    monkeypatch.setattr(proto.auto_exec, "persist_writeback_intent_to_git", replace_reservation)
+    rc, result = _run_github_writeback(host)
+    assert rc == 1 and result["aborted_before_side_effect"]
+    assert _remote_writeback(bare)["post_attempt_id"] == "competing-executor-reservation"
+    assert calls == [("user",)]
+
+
+# contract: F4-C4
+def test_harness_context_refuses_the_trusted_publisher(tmp_path: Path, monkeypatch: Any) -> None:
+    host, _bare = _github_writeback_fixture(tmp_path, "host-wb-harness-context")
+    monkeypatch.setattr(proto, "_github_authenticated_json", lambda *_: {"login": "forge-publisher", "id": 71})
+    assert proto.cmd_check_harness_context(host) == 1
+    monkeypatch.setattr(proto, "_github_authenticated_json", lambda *_: {"login": "forge-harness", "id": 72})
+    assert proto.cmd_check_harness_context(host) == 0
 
 
 # contract: F4-C4

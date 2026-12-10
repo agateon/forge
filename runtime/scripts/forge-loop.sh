@@ -260,6 +260,11 @@ except Exception:
         exit 0
       fi
 
+      if ! "$PYTHON_BIN" .agents/scripts/proto.py check-harness-context; then
+        echo "[forge:loop] ERROR: AGENT dispatch blocked in this GitHub credential context." >&2
+        exit 1
+      fi
+
       BEFORE_SNAP="$($PYTHON_BIN .agents/scripts/proto.py snapshot-state --json)"
 
       HARNESS_RC=0
@@ -309,9 +314,9 @@ except Exception:
       else
         PROG_RC=0
         if has_upstream; then
-          $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --task-id "$TASK_ID" --require-remote --json >/dev/null 2>&1 || PROG_RC=$?
+          $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --task-id "$TASK_ID" --owner "$OWNER" --require-remote --json >/dev/null 2>&1 || PROG_RC=$?
         else
-          $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --task-id "$TASK_ID" --json >/dev/null 2>&1 || PROG_RC=$?
+          $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --task-id "$TASK_ID" --owner "$OWNER" --json >/dev/null 2>&1 || PROG_RC=$?
         fi
         if [ "$PROG_RC" -ne 0 ]; then
           LAST_HARNESS_RC=4

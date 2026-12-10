@@ -830,33 +830,29 @@ def fetch_github_paginated(
 
     while cur_endpoint and pages_fetched < max_pages:
         if cur_endpoint in seen_endpoints:
+            all_errors.append("GitHub pagination repeated an endpoint.")
+            truncated = True
             break
         seen_endpoints.add(cur_endpoint)
         data, next_ep, page_errors = fetch_page_fn(cur_endpoint)
         pages_fetched += 1
-        if page_errors:
-            all_errors.extend(page_errors)
-        if data is None:
-            meta = {
-                "pages_fetched": pages_fetched,
-                "truncated": False,
-                "last_cursor": cur_endpoint,
-                "source_error": True,
-            }
-            return (collected if any_ok else None), meta, all_errors
+        all_errors.extend(page_errors)
+        if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+            if not all_errors:
+                all_errors.append("GitHub pagination returned a malformed collection.")
+            return (collected if any_ok else None), {
+                "pages_fetched": pages_fetched, "truncated": True,
+                "last_cursor": cur_endpoint, "source_error": True,
+            }, all_errors
         any_ok = True
-        if isinstance(data, list):
-            for item in data:
-                if isinstance(item, dict):
-                    dedup_id = item.get("id") if item.get("id") is not None else item.get("number")
-                    if dedup_id is not None:
-                        key = f"{type(dedup_id).__name__}:{dedup_id}"
-                        if key in seen_keys:
-                            continue
-                        seen_keys.add(key)
-                collected.append(item)
-        else:
-            collected.append(data)
+        for item in data:
+            dedup_id = item.get("id", item.get("number"))
+            if dedup_id is not None:
+                key = f"{type(dedup_id).__name__}:{dedup_id}"
+                if key in seen_keys:
+                    continue
+                seen_keys.add(key)
+            collected.append(item)
         last_cursor = cur_endpoint
         cur_endpoint = next_ep.lstrip("/") if next_ep else None
 

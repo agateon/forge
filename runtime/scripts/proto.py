@@ -4136,6 +4136,26 @@ def _github_authenticated_json(repo_root: Path, *args: str) -> dict[str, Any]:
     return data
 
 
+def cmd_check_harness_context(repo_root: Path) -> int:
+    """Prevent an AGENT turn from starting in the trusted GitHub publisher context."""
+    policy = _load_project_policy(repo_root)
+    publishers = config_policy.trusted_github_publishers(policy)
+    if policy["input_sources"]["writeback_sink"] != "github" or not publishers:
+        return 0
+    try:
+        login = config_policy.github_publisher_login(_github_authenticated_json(repo_root, "user"))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        login = ""
+    if not login or login in publishers:
+        print(
+            "[proto] FAIL: GitHub publisher credential is active or the Harness identity cannot be verified. "
+            "Run AGENT turns in a separately credentialed environment with no direct comment permission.",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
 def _github_writeback_head(repo_root: Path, expected: str = "") -> str:
     """Require the integration checkout to match the live, named authority."""
     branch = auto_exec._git_current_branch(repo_root)
@@ -4147,6 +4167,14 @@ def _github_writeback_head(repo_root: Path, expected: str = "") -> str:
     if remote.returncode or remote.stdout.split()[:1] != [head]:
         raise WritebackPrecheckError("WRITEBACK_AUTHORITY_CONFLICT: live integration HEAD differs or is unavailable.")
     return head
+
+
+def _github_durable_writeback(repo_root: Path, head: str, wb_id: str) -> dict[str, Any] | None:
+    state = auto_exec._read_json_from_git_ref(repo_root, head, ".agents/project-state.json")
+    return next(
+        (item for item in state.get("pending_writebacks", []) if isinstance(item, dict) and item.get("id") == wb_id),
+        None,
+    )
 
 
 def _prepare_github_writeback(
@@ -4167,11 +4195,7 @@ def _prepare_github_writeback(
     state_path = repo_root / ".agents/project-state.json"
     if committed_state.returncode or committed_state.stdout != state_path.read_text(encoding="utf-8"):
         raise WritebackPrecheckError("GitHub writeback requires a delivery record already committed to origin.")
-    durable = next(
-        (item for item in json.loads(committed_state.stdout).get("pending_writebacks", []) if item.get("id") == intent["id"]),
-        None,
-    )
-    if durable != intent:
+    if _github_durable_writeback(repo_root, head, intent["id"]) != intent:
         raise WritebackPrecheckError("GitHub writeback must execute the authoritative pending delivery record.")
     candidate = str(intent["candidate"])
     if not re.fullmatch(r"[0-9a-f]{40}", candidate) or auto_exec._git_cmd(
@@ -4228,6 +4252,8 @@ def _write_github_comment(
     if len(matches) > 1:
         raise WritebackPrecheckError("WRITEBACK_PRECHECK_UNKNOWN: multiple comments match the durable intent.")
     _github_writeback_head(repo_root, expected_head)
+    if _github_durable_writeback(repo_root, expected_head, intent["id"]) != intent:
+        raise WritebackPrecheckError("WRITEBACK_AUTHORITY_CONFLICT: durable intent does not match this executor.")
     receipt_head = expected_head
     if matches:
         comment = matches[0]
@@ -4240,6 +4266,8 @@ def _write_github_comment(
         if not claim.get("intent_pushed_remote"):
             raise WritebackPrecheckError(f"WRITEBACK_AUTHORITY_CONFLICT: {claim.get('error') or 'POST reservation was not pushed'}")
         receipt_head = _github_writeback_head(repo_root, claim["intent_commit_sha"])
+        if _github_durable_writeback(repo_root, receipt_head, intent["id"]) != intent:
+            raise WritebackPrecheckError("WRITEBACK_AUTHORITY_CONFLICT: POST reservation belongs to a different executor.")
         comment = _github_authenticated_json(
             repo_root, "--method", "POST", endpoint, "-f", f"body={intent['writeback_marked_body']}"
         )
@@ -4603,7 +4631,7 @@ def snapshot_state(repo_root: Path, *, ref: str = "") -> dict[str, Any]:
 
 
 def verify_progress(
-    repo_root: Path, *, before_json: str, require_remote: bool = False, task_id: str = "",
+    repo_root: Path, *, before_json: str, require_remote: bool = False, task_id: str = "", owner: str = "",
 ) -> dict[str, Any]:
     """Verify committed protocol outcomes against the prior Git tree."""
     before = auto_exec.parse_before_snapshot(before_json)
@@ -4611,14 +4639,21 @@ def verify_progress(
     if not auto_exec.HEX_SHA_RE.fullmatch(base):
         raise ValueError("Before snapshot must name an existing Git commit.")
     head = snapshot_state(repo_root)["head_sha"]
-    return auto_exec.compare_snapshots(
+    result = auto_exec.compare_snapshots(
         repo_root, snapshot_state(repo_root, ref=base), snapshot_state(repo_root, ref=head),
-        require_remote=require_remote, task_id=task_id,
+        require_remote=require_remote, task_id=task_id, owner=owner,
     )
+    if not result["state_advanced"]:
+        return result
+    scope_errors = verify_diff(repo_root, base_ref=base, target_ref=head, task_id=task_id or None, strict_scope=bool(task_id))
+    history_errors = verify_history(repo_root, base, head, require_reviewed_baseline=False)
+    if scope_errors or history_errors:
+        result.update(state_advanced=False, changes=[], reason="INVALID_PROTOCOL_PROGRESS", errors=scope_errors + history_errors)
+    return result
 
 
 def cmd_snapshot_state(repo_root: Path, *, as_json: bool = False) -> int:
-    snap = snapshot_state(repo_root)
+    snap = auto_exec.public_snapshot(snapshot_state(repo_root))
     if as_json:
         print(json.dumps(snap, ensure_ascii=False, indent=2))
     else:
@@ -4635,10 +4670,11 @@ def cmd_verify_progress(
     before_json: str,
     require_remote: bool = False,
     task_id: str = "",
+    owner: str = "",
     as_json: bool = False,
 ) -> int:
     try:
-        res = verify_progress(repo_root, before_json=before_json, require_remote=require_remote, task_id=task_id)
+        res = verify_progress(repo_root, before_json=before_json, require_remote=require_remote, task_id=task_id, owner=owner)
     except ValueError as exc:
         if as_json:
             print(json.dumps({"state_advanced": False, "reason": "INVALID_BEFORE_SNAPSHOT", "error": str(exc)}, ensure_ascii=False, indent=2))
@@ -5043,10 +5079,13 @@ def main(argv: list[str] | None = None) -> int:
     p_snap = sub.add_parser("snapshot-state", help="Emit deterministic snapshot of Git + protocol state")
     p_snap.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
+    sub.add_parser("check-harness-context", help="Require a different GitHub identity from the trusted publisher")
+
     p_vprog = sub.add_parser("verify-progress", help="Verify Git/protocol state advanced since --before-json snapshot")
     p_vprog.add_argument("--before-json", required=True, help="Prior snapshot JSON string, file path, or Git SHA")
     p_vprog.add_argument("--require-remote", action="store_true", help="Require the live origin branch to match the local outcome")
     p_vprog.add_argument("--task-id", default="", help="Require an outcome for this task")
+    p_vprog.add_argument("--owner", default="", help="Require this lease owner to produce the task outcome")
     p_vprog.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_cfg = sub.add_parser("configure", help="Validate and atomically update .agents/config.json project_policy")
@@ -5300,12 +5339,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "snapshot-state":
         return cmd_snapshot_state(repo_root, as_json=args.as_json)
 
+    if args.cmd == "check-harness-context":
+        return cmd_check_harness_context(repo_root)
+
     if args.cmd == "verify-progress":
         return cmd_verify_progress(
             repo_root,
             before_json=args.before_json,
             require_remote=args.require_remote,
             task_id=args.task_id,
+            owner=args.owner,
             as_json=args.as_json,
         )
 
