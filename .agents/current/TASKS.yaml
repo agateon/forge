@@ -327,7 +327,7 @@ tasks:
     status: TODO
     clauses: [F4-C1, F4-C6]
     context_files: [README.md, README.zh-CN.md, CHANGELOG.md, VERSION]
-    write_scope: [README.md, README.zh-CN.md, CHANGELOG.md, VERSION]
+    write_scope: [README.md, README.zh-CN.md, CHANGELOG.md, VERSION, tests/unit/test_v04_intent_and_config.py]
     bdd_criteria:
       - The candidate installer identifies itself as v0.4.0 at its exact SHA
       - English and Chinese examples pin the matching release and the version gate passes
