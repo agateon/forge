@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "forge-coord-e30-review-T201",
-  "task_id": "T201",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 30,
-  "acquired_at": "2026-12-10T06:00:11Z",
-  "heartbeat_at": "2026-12-10T06:00:11Z",
-  "expire_at": "2026-12-10T06:45:11Z",
-  "base_sha": "24b43d077446d4540c05c621cfd6026bef5da4a0"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
