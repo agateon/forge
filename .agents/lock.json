@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 68,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "worker-alpha-e69-implement-T999",
+  "task_id": "T999",
+  "fencing_token": 69,
+  "acquired_at": "2026-12-10T13:33:00Z",
+  "heartbeat_at": "2026-12-10T13:33:00Z",
+  "expire_at": "2026-12-10T14:18:00Z",
+  "base_sha": "22e76543382331c616ae2faaa2aa4a8621737b15"
 }
