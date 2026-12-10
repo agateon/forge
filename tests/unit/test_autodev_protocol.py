@@ -2115,3 +2115,99 @@ tasks:
         ".agents/current/",
         protected,
     )
+
+
+def test_t103_runtime_docs_codify_cognition_impact_and_continuous_contract() -> None:
+    """Contract test [F1-C1][F3-C1][F1-C2][F3-C2]: runtime docs & skills codify cognitive recovery, 4-axis impact checks, and continuous/feedback contracts while staying 100% project-agnostic."""
+    protocol_text = (REPO_ROOT / "runtime/PROTOCOL.md").read_text(encoding="utf-8")
+    skill_text = (REPO_ROOT / "runtime/skills/autodev-protocol/SKILL.md").read_text(encoding="utf-8")
+    release_text = (REPO_ROOT / "runtime/RELEASE-ACCEPTANCE.md").read_text(encoding="utf-8")
+    templates_text = (REPO_ROOT / "runtime/TEMPLATES.md").read_text(encoding="utf-8")
+    adapter_texts = {
+        rel: (REPO_ROOT / rel).read_text(encoding="utf-8")
+        for rel in (
+            "runtime/adapters/gemini-task-sandbox.md",
+            "runtime/adapters/dsh.md",
+            "runtime/adapters/local-cli.md",
+        )
+    }
+
+    # 1. runtime/PROTOCOL.md: project-level contract + §5B holistic cognition & 4-axis impact
+    for token in (
+        "project_policy",
+        ".agents/project-state.json",
+        "project-decide",
+        "triage-input",
+        "record-writeback",
+        "explicit_stop",
+        "authorization_revoked",
+        "ARCHIVE_META.json",
+        "--force-incomplete",
+        "HANDOFF.md",
+        "不具权威性",
+        "局部",
+        "纵向",
+        "横向",
+        "全局",
+    ):
+        assert token in protocol_text, f"Missing {token!r} in runtime/PROTOCOL.md"
+
+    # 2. runtime/skills/autodev-protocol/SKILL.md: step-0 cognitive recovery, project-decide, 4-axis check
+    for token in (
+        "project-decide",
+        "STOP_REVOKED",
+        "HANDOFF.md",
+        "non-authoritative",
+        "READY_TO_RELEASE",
+        "RECOVER_RELEASE",
+        "local",
+        "vertical",
+        "horizontal",
+        "global",
+    ):
+        assert token in skill_text, f"Missing {token!r} in runtime/skills/autodev-protocol/SKILL.md"
+
+    # 3. runtime/RELEASE-ACCEPTANCE.md: external feedback, idempotent writeback, dedicated release/recovery flow
+    for token in (
+        "READY_TO_RELEASE",
+        "RECOVER_RELEASE",
+        "triage-input",
+        "record-writeback",
+        "merged",
+        "released",
+        "deployed",
+    ):
+        assert token in release_text, f"Missing {token!r} in runtime/RELEASE-ACCEPTANCE.md"
+
+    # 4. runtime/TEMPLATES.md & adapters: bounded_continuous wake + revocation precedence
+    for token in (
+        "bounded_continuous",
+        "project_policy",
+        "explicit_stop",
+        "authorization_revoked",
+        "project-decide",
+    ):
+        assert token in templates_text, f"Missing {token!r} in runtime/TEMPLATES.md"
+
+    for rel, text in adapter_texts.items():
+        for token in ("project-decide", "explicit_stop", "authorization_revoked"):
+            assert token in text, f"Missing {token!r} in {rel}"
+
+    # 5. Zero project-specific leaks across all updated runtime docs
+    forbidden_tokens = [
+        "agateon",
+        "Agateon",
+        "PRODUCT-BASELINE",
+        "9 个一等概念",
+        "DeterministicScriptHarness",
+    ]
+    all_docs = {
+        "runtime/PROTOCOL.md": protocol_text,
+        "runtime/skills/autodev-protocol/SKILL.md": skill_text,
+        "runtime/RELEASE-ACCEPTANCE.md": release_text,
+        "runtime/TEMPLATES.md": templates_text,
+        **adapter_texts,
+    }
+    for rel, text in all_docs.items():
+        for token in forbidden_tokens:
+            assert token not in text, f"Forbidden project token {token!r} leaked into {rel}"

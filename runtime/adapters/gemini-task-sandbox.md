@@ -4,7 +4,7 @@
 
 ## Pre-Clone（定时空沙箱克隆前）
 
-- 锁预检：公开库用无鉴权公开 `GET`；私有库用独立的 `git clone --depth 1 --filter=blob:none --no-checkout --branch <BRANCH> --single-branch <REPO_URL> <PRECHECK_DIR>` 与 `git show HEAD:.agents/lock.json`（交由原生 `git` 静默认证）。
+- 锁预检：公开库用无鉴权公开 `GET`；私有库用独立的 `git clone --depth 1 --filter=blob:none --no-checkout --branch <BRANCH> --single-branch <REPO_URL> <PRECHECK_DIR>` 与 `git show HEAD:.agents/lock.json`（交由原生 `git` 静默认证）。若为 `bounded_continuous` 模式且锁为 `completed`/`halted`，须同时核对 `.agents/config.json` `project_policy`（`explicit_stop`/`authorization_revoked` 永远停机）并在进仓后运行 `proto.py project-decide --json`。
 - 放行后单条独立执行 `git clone --branch <BRANCH> --single-branch <REPO_URL> "$WORK_ROOT/repo"`，严禁串联 `&&` 或 `cd && git`。
 
 ## In-Repo（进仓后全流程四要素）
