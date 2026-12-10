@@ -1,10 +1,17 @@
-"""Isolated-host end-to-end product acceptance suite for Forge v0.3.0.
+"""Isolated-host deterministic mechanism test suite for Forge v0.3.x.
 
-Exercises the six v0.3.0 product obligations (F1-C1..F1-C6 / F3-C1..F3-C6) inside
-fresh temporary Git repositories installed via `templates/install.sh` and driven
-through the installed `.agents/scripts/proto.py`, `.agents/scripts/forge-loop.sh`,
-`.agents/scripts/hygiene_check.py`, and `.agents/scripts/init.sh` with zero mocked
-protocol state transitions.
+Scope boundary (IMPORTANT):
+This file contains **deterministic mechanism tests** that exercise protocol state
+machines, staged atomic install/upgrade/rollback, input discovery/triage/writeback
+mechanics, and stop/revocation/recovery invariants inside fresh temporary Git
+repositories installed via `templates/install.sh` and driven through the installed
+`.agents/scripts/proto.py`, `.agents/scripts/forge-loop.sh`,
+`.agents/scripts/hygiene_check.py`, and `.agents/scripts/init.sh`.
+
+These deterministic mechanism tests MUST NOT be conflated with **real-Harness
+independent Agent product acceptance** (e.g., Goal F2-C4), which requires fresh,
+independent real Agent sessions in an isolated host with zero simulated Python
+state-writing workers.
 """
 
 from __future__ import annotations
@@ -142,7 +149,7 @@ def _write_release_receipt(
 # contract: F1-C5
 # contract: F3-C5
 def test_e2e_two_goal_continuous_rollover_and_idle_wait(tmp_path: Path) -> None:
-    """Two-Goal continuous rollover (G1 -> verified release -> archive -> idle wait -> triage -> G2) under one authorization."""
+    """Deterministic mechanism test: two-Goal continuous rollover (G1 -> verified release -> archive -> idle wait -> triage -> G2) under one authorization."""
     remote = tmp_path / "origin.git"
     host = tmp_path / "host-rollover"
     _install_host(
@@ -391,7 +398,7 @@ def test_e2e_two_goal_continuous_rollover_and_idle_wait(tmp_path: Path) -> None:
 # contract: F1-C5
 # contract: F3-C5
 def test_e2e_bounded_autonomy_revocation_precedence_and_policy_tamper_protection(tmp_path: Path) -> None:
-    """explicit_stop / authorization_revoked immediately stop project-decide, lock, init-goal, dispatch, and forge-loop; project_policy is tamper-protected."""
+    """Deterministic mechanism test: explicit_stop / authorization_revoked immediately stop project-decide, lock, init-goal, dispatch, and forge-loop; project_policy is tamper-protected."""
     host = tmp_path / "host-revocation"
     _install_host(
         host,
@@ -528,7 +535,7 @@ def test_e2e_bounded_autonomy_revocation_precedence_and_policy_tamper_protection
 # contract: F1-C4
 # contract: F3-C4
 def test_e2e_multi_source_feedback_triage_dedup_reopen_and_writeback_retry(tmp_path: Path) -> None:
-    """Multi-source feedback ingestion rejects untrusted sources, deduplicates same revisions, reopens new revisions, and retries writebacks idempotently."""
+    """Deterministic mechanism test: multi-source feedback ingestion rejects untrusted sources, deduplicates same revisions, reopens new revisions, and retries writebacks idempotently."""
     host = tmp_path / "host-feedback"
     _install_host(
         host,
@@ -701,7 +708,7 @@ def test_e2e_multi_source_feedback_triage_dedup_reopen_and_writeback_retry(tmp_p
 # contract: F1-C4
 # contract: F3-C4
 def test_e2e_independent_review_defect_blocking_rework_and_verified_release(tmp_path: Path) -> None:
-    """Independent review defect blocks release/completion, drives rework remediation, and enforces producer != verifier in RELEASE.json."""
+    """Deterministic mechanism test: independent review defect blocks release/completion, drives rework remediation, and enforces producer != verifier in RELEASE.json."""
     host = tmp_path / "host-review-release"
     _install_host(host)
 
@@ -873,7 +880,7 @@ tasks:
 # contract: F1-C5
 # contract: F3-C5
 def test_e2e_holistic_cognition_recovery_and_context_switch_intent_retention(tmp_path: Path) -> None:
-    """Installed runtime docs & dispatch packets preserve Project/Goal/Task orientation, 4-axis impact checks, and intent retention across worker switches."""
+    """Deterministic mechanism test: installed runtime docs & dispatch packets preserve Project/Goal/Task orientation, 4-axis impact checks, and intent retention across worker switches."""
     host = tmp_path / "host-cognition"
     _install_host(
         host,
@@ -1012,7 +1019,7 @@ tasks:
 # contract: F1-C6
 # contract: F3-C6
 def test_e2e_clean_host_install_v022_upgrade_and_staged_failure_rollback(tmp_path: Path) -> None:
-    """Clean host install (zero internal leakage + forge-install.json), v0.2.2 -> v0.3.0 upgrade preserving host state, and rollback on staged failure."""
+    """Deterministic mechanism test: clean host install (zero internal leakage + forge-install.json), v0.2.2 -> v0.3.0 upgrade preserving host state, and rollback on staged failure."""
     # Part A: Clean host install from runtime/
     clean_host = tmp_path / "clean-host"
     _install_host(clean_host, extra_args=["--require-sha"])
@@ -1127,3 +1134,220 @@ def test_e2e_clean_host_install_v022_upgrade_and_staged_failure_rollback(tmp_pat
     assert not (rollback_host / ".agents/adapters/connector-3d.md").exists()
     assert not list(rollback_host.glob(".forge-install-stage-*"))
     assert shutil.which("python3") is not None
+
+
+# contract: F2-C3
+def test_mechanism_installed_host_manifest_alignment_dormant_wake_writeback_and_stop_recovery(tmp_path: Path) -> None:
+    """Deterministic mechanism test (not real-Harness Agent acceptance): verify runtime/manifest.json 1-to-1 alignment, HEAD --require-sha install, dormant wake via dispatch --inputs-file, idempotent file-sink execute-writeback, and explicit_stop revocation + clean recovery."""
+    # 1. Verify exact 1-to-1 alignment between runtime/ files, templates/ files, and runtime/manifest.json
+    manifest = json.loads((REPO_ROOT / "runtime/manifest.json").read_text(encoding="utf-8"))
+    actual_runtime_files = {
+        path.relative_to(REPO_ROOT).as_posix()
+        for path in (REPO_ROOT / "runtime").rglob("*")
+        if path.is_file()
+        and path.name != "manifest.json"
+        and "__pycache__" not in path.parts
+        and path.suffix != ".pyc"
+    }
+    manifest_runtime_files = {item["src"] for item in manifest["runtime_assets"]}
+    assert manifest_runtime_files == actual_runtime_files, (
+        f"runtime/manifest.json mismatch: missing={sorted(actual_runtime_files - manifest_runtime_files)}, "
+        f"stale={sorted(manifest_runtime_files - actual_runtime_files)}"
+    )
+    for item in manifest.get("init_templates", []):
+        assert (REPO_ROOT / item["src"]).is_file(), f"Missing init_template source: {item['src']}"
+    for group in ("with_ci", "with_auto_pr"):
+        for item in manifest.get("optional_ci_templates", {}).get(group, []):
+            assert (REPO_ROOT / item["src"]).is_file(), f"Missing optional_ci_templates.{group} source: {item['src']}"
+
+    # 2. Install isolated host from candidate runtime/ via templates/install.sh --source-dir <repo> --ref HEAD --require-sha
+    host = tmp_path / "host-f2-c3"
+    _install_host(
+        host,
+        extra_args=["--ref", "HEAD", "--require-sha"],
+        policy={
+            "mode": "bounded_continuous",
+            "authorization_ref": "AUTH-F2-C3-01",
+            "allowed_sources": ["github_issue", "pr_review", "roadmap"],
+            "explicit_stop": False,
+            "authorization_revoked": False,
+        },
+    )
+
+    ident = json.loads((host / ".agents/forge-install.json").read_text(encoding="utf-8"))
+    head_sha = _git(REPO_ROOT, "rev-parse", "HEAD").stdout.strip().lower()
+    assert ident["commit_sha"] == head_sha
+    assert ident["source_ref"] == "HEAD"
+    assert set(ident["assets"].keys()) == {item["dst"] for item in manifest["runtime_assets"]}
+
+    # Enter dormant (halted) state with zero active tasks
+    (host / ".agents/current/TASKS.yaml").write_text('goal_id: ""\ntasks: []\n', encoding="utf-8")
+    (host / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "halted", "owner": "", "task_id": "", "fencing_token": 5, "expire_at": ""}) + "\n",
+        encoding="utf-8",
+    )
+    _git(host, "add", ".agents/current/TASKS.yaml", ".agents/lock.json")
+    _git(host, "commit", "-m", "chore: enter dormant state")
+
+    # Baseline dormant without unseen external inputs -> STOP / WAIT_FOR_WORK
+    dp_wait = json.loads(_proto(host, "dispatch", "--owner", "coord-f2", "--json", check=True).stdout)
+    assert dp_wait["action"] == "STOP"
+    assert dp_wait["project_action"] == "WAIT_FOR_WORK"
+
+    # 3. Dormant automatic wake via proto.py dispatch --inputs-file <feed> when new external Issue/PR Review arrives
+    feed_path = tmp_path / "external_feedback.json"
+    feed_path.write_text(
+        json.dumps(
+            [
+                {
+                    "source_id": "issue:host/app#203",
+                    "source_type": "github_issue",
+                    "revision": "rev-1",
+                    "source_ref": "https://github.com/host/app/issues/203",
+                    "title": "Add healthcheck endpoint",
+                },
+                {
+                    "source_id": "pr:host/app#44",
+                    "source_type": "pr_review",
+                    "revision": "rev-1",
+                    "source_ref": "https://github.com/host/app/pull/44",
+                    "title": "Tighten timeout handling",
+                },
+            ],
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    dp_wake = json.loads(
+        _proto(host, "dispatch", "--owner", "coord-f2", "--inputs-file", str(feed_path), "--json", check=True).stdout
+    )
+    assert dp_wake["action"] == "DISPATCH"
+    assert dp_wake["project_action"] == "TRIAGE_AND_INIT_GOAL"
+    assert dp_wake["mode"] == "TRIAGE_AND_INIT_GOAL"
+    assert "discover-inputs" in dp_wake["worker_prompt"]
+
+    # 4. Real idempotent file-sink writeback via proto.py execute-writeback
+    sink_file = tmp_path / "writeback_sink.jsonl"
+    cand_sha = _git(host, "rev-parse", "HEAD").stdout.strip()
+    wb1_res = _proto(
+        host,
+        "execute-writeback",
+        "--id",
+        "wb-f2-c3-203",
+        "--source-id",
+        "issue:host/app#203",
+        "--source-ref",
+        "https://github.com/host/app/issues/203",
+        "--goal-id",
+        "G1",
+        "--candidate",
+        cand_sha,
+        "--delivery-state",
+        "released",
+        "--sink",
+        str(sink_file),
+        "--body",
+        "Released candidate for issue #203",
+        "--json",
+    )
+    assert wb1_res.returncode == 0, wb1_res.stdout + wb1_res.stderr
+    wb1 = json.loads(wb1_res.stdout)
+    assert wb1["status"] == "completed"
+    assert wb1["skipped_already_completed"] is False
+    assert wb1["attempts"] == 1
+    sink_lines = [json.loads(line) for line in sink_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(sink_lines) == 1
+    assert sink_lines[0]["wb_id"] == "wb-f2-c3-203"
+    assert sink_lines[0]["candidate"] == cand_sha
+    assert sink_lines[0]["delivery_state"] == "released"
+
+    # Re-running execute-writeback with the same --id is idempotent (no duplicate sink entry)
+    wb2_res = _proto(
+        host,
+        "execute-writeback",
+        "--id",
+        "wb-f2-c3-203",
+        "--sink",
+        str(sink_file),
+        "--body",
+        "Duplicate retry attempt",
+        "--json",
+    )
+    assert wb2_res.returncode == 0, wb2_res.stdout + wb2_res.stderr
+    wb2 = json.loads(wb2_res.stdout)
+    assert wb2["status"] == "completed"
+    assert wb2["skipped_already_completed"] is True
+    assert wb2["attempts"] == 1
+    assert len([ln for ln in sink_file.read_text(encoding="utf-8").splitlines() if ln.strip()]) == 1
+
+    # 5. explicit_stop revocation (STOP_REVOKED) blocks dispatch & execute-writeback, and clearing it cleanly recovers
+    cfg_path = host / ".agents/config.json"
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg["project_policy"]["explicit_stop"] = True
+    cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+
+    dp_stopped = json.loads(
+        _proto(host, "dispatch", "--owner", "coord-f2", "--inputs-file", str(feed_path), "--json", check=True).stdout
+    )
+    assert dp_stopped["action"] == "STOP"
+    assert dp_stopped["decision"] == "STOP_REVOKED"
+    assert dp_stopped["project_action"] == "STOP_REVOKED"
+    assert "explicit_stop" in dp_stopped["reason"]
+
+    wb_stopped = _proto(
+        host,
+        "execute-writeback",
+        "--id",
+        "wb-f2-c3-44",
+        "--source-id",
+        "pr:host/app#44",
+        "--goal-id",
+        "G1",
+        "--candidate",
+        cand_sha,
+        "--delivery-state",
+        "released",
+        "--sink",
+        str(sink_file),
+        "--body",
+        "Must be blocked while explicit_stop is set",
+        "--json",
+    )
+    assert wb_stopped.returncode == 1
+    assert "STOP_REVOKED" in wb_stopped.stdout
+
+    # Clear explicit_stop -> clean recovery for both dispatch dormant wake and writeback execution
+    cfg["project_policy"]["explicit_stop"] = False
+    cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+
+    dp_recovered = json.loads(
+        _proto(host, "dispatch", "--owner", "coord-f2", "--inputs-file", str(feed_path), "--json", check=True).stdout
+    )
+    assert dp_recovered["action"] == "DISPATCH"
+    assert dp_recovered["project_action"] == "TRIAGE_AND_INIT_GOAL"
+
+    wb_recovered = _proto(
+        host,
+        "execute-writeback",
+        "--id",
+        "wb-f2-c3-44",
+        "--source-id",
+        "pr:host/app#44",
+        "--goal-id",
+        "G1",
+        "--candidate",
+        cand_sha,
+        "--delivery-state",
+        "released",
+        "--sink",
+        str(sink_file),
+        "--body",
+        "Recovered writeback for PR #44",
+        "--json",
+    )
+    assert wb_recovered.returncode == 0, wb_recovered.stdout + wb_recovered.stderr
+    wb_rec_json = json.loads(wb_recovered.stdout)
+    assert wb_rec_json["status"] == "completed"
+    assert wb_rec_json["attempts"] == 1
+    assert len([ln for ln in sink_file.read_text(encoding="utf-8").splitlines() if ln.strip()]) == 2
