@@ -67,7 +67,7 @@ tasks:
   - id: T203
     milestone: F2
     title: Clarify mechanism-test vs. real-acceptance boundary and verify runtime/manifest.json + install.sh alignment
-    status: IN_REVIEW
+    status: DONE
     context_files:
       - tests/unit/test_v03_product_acceptance.py
       - runtime/manifest.json
