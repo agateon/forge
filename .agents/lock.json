@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 41,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-coord-e42-review-T001",
+  "task_id": "T001",
+  "fencing_token": 42,
+  "acquired_at": "2026-12-10T10:09:10Z",
+  "heartbeat_at": "2026-12-10T10:09:10Z",
+  "expire_at": "2026-12-10T10:54:10Z",
+  "base_sha": "74166a973111b471c90e824cb5e6c11da193839a"
 }
