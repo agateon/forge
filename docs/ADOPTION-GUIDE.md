@@ -111,3 +111,28 @@ Use the [release acceptance records](../.agents/RELEASE-ACCEPTANCE.md) to define
 When enabling `auto-pr.yml`, protect exact-candidate merges against concurrent `default_branch` updates at two layers:
 1. **Workflow serialization (built-in)**: `auto-pr.yml` places the `merge` job in `concurrency: { group: auto-pr-merge-${{ needs.prepare.outputs.base }}, cancel-in-progress: false }` so concurrent Auto-PR runs never race each other between `CHECKED_BASE == CURRENT_BASE` and `gh pr merge`.
 2. **Repository rule (recommended for manual/external merges)**: Enable GitHub Branch Protection or a Repository Ruleset on `default_branch` with **Require branches to be up to date before merging** (`strict: true`) and required checks (`protocol-gate`, `project-tests`), or enable **GitHub Merge Queue** so the server atomically rejects merges if `default_branch` moves outside `auto-pr.yml`.
+
+## 5. Unified Decision Loop, Mechanism Tests vs. Real-Harness Acceptance, and Branch Sync
+
+### Unified `project-decide` / `dispatch` + `discover-inputs` + `execute-writeback` Flow
+
+All four Forge execution modes (`forge-loop.sh`, Coordinator `proto.py dispatch`, scheduled wake, and interactive drivers) delegate to the same project-level decision engine (`compute_project_decision`):
+
+1. **Dormant input discovery & wake**: Pass `--inputs-file <feed.json>` (or `--fetch-github`) to `proto.py project-decide`, `proto.py dispatch`, `proto.py discover-inputs`, or `forge-loop.sh`. When the repository is dormant (`halted`), unseen or updated revisions from allowed sources (`design_doc`, `roadmap`, `github_issue`, `pr_review`) wake `TRIAGE_AND_INIT_GOAL`; unchanged revisions stay cleanly at `WAIT_FOR_WORK` without busy-polling.
+2. **Real idempotent external writeback**: After release or triage closure, run `proto.py execute-writeback --id <wb_id> --sink <file-or-github> ...` to deliver the result to a real external sink and record completion in `.agents/project-state.json`. Re-running a completed `wb_id` skips duplicate writes idempotently; transient failures enter `RETRY_WRITEBACK` until retried.
+3. **Revocation precedence & clean recovery**: Setting `project_policy.explicit_stop: true` or `authorization_revoked: true` in `.agents/config.json` immediately halts `project-decide`, `dispatch`, `forge-loop.sh`, `lock`, `init-goal`, and `execute-writeback` with `STOP_REVOKED`. Clearing the flag restores normal dispatch and writeback execution without manual state repair.
+
+### Deterministic Mechanism Tests vs. Real-Harness Product Acceptance
+
+Keep these two verification layers explicitly separated when validating Forge or host upgrades:
+
+- **Deterministic mechanism tests** (such as `tests/unit/test_autodev_protocol.py` and `tests/unit/test_v03_product_acceptance.py`): Scripted CLI tests that verify protocol state machines, staged atomic install/rollback, `runtime/manifest.json` alignment, discovery/triage/writeback mechanics, and `STOP_REVOKED` recovery invariants deterministically.
+- **Real-Harness product acceptance**: Independent fresh Agent sessions running inside an isolated host repository installed from candidate `runtime/` via `templates/install.sh` (with zero simulated Python state-writing workers), verifying holistic Project/Goal/Task cognition, 4-axis quality review, independent `RELEASE.json` verification (`producer != verifier`), and end-to-end feedback closure. Mechanism tests must never be cited as a substitute for real-Harness product acceptance.
+
+### Legal `dev/auto-dev` Sync After Controlled Controller Promotion
+
+When `default_branch` (`main`) advances after a controlled controller promotion or release:
+
+1. **Preserve full Git history**: Sync `integration_branch` (`dev/auto-dev`) via fast-forward or a normal non-force merge (`git merge origin/main`)—never `git reset --hard`, `git push --force`, or history rewriting.
+2. **Preserve monotonic `fencing_token`**: Never regress `.agents/lock.json`'s `fencing_token` during merge conflict resolution; always keep the higher epoch (or the active `dev/auto-dev` token if higher than `main`).
+3. **Re-verify before resuming**: Run `python3 .agents/scripts/proto.py check` and `python3 .agents/scripts/hygiene_check.py` on `dev/auto-dev` before dispatching the next slice.
