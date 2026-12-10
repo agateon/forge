@@ -292,6 +292,34 @@ def _validate_manifest(manifest: dict) -> None:
                 raise ValueError(f"Host asset boundary violation: {group} src must start with templates/: {src}")
 
 
+FORGE_POINTER_BEGIN = "<!-- FORGE:BEGIN -->"
+FORGE_POINTER_END = "<!-- FORGE:END -->"
+POINTER_MERGE_TARGETS = {"AGENTS.md", "CLAUDE.md"}
+
+
+def _build_pointer_block(template_text: str) -> str:
+    body = template_text.strip()
+    return f"{FORGE_POINTER_BEGIN}\n{body}\n{FORGE_POINTER_END}\n"
+
+
+def _merge_forge_pointer_block(existing_text: str, template_text: str) -> str:
+    """Non-destructively merge or update the delimited Forge pointer block in AGENTS.md / CLAUDE.md."""
+    block = _build_pointer_block(template_text)
+    begin_idx = existing_text.find(FORGE_POINTER_BEGIN)
+    end_idx = existing_text.find(FORGE_POINTER_END)
+    if begin_idx != -1 and end_idx != -1 and begin_idx < end_idx:
+        after_end = end_idx + len(FORGE_POINTER_END)
+        if after_end < len(existing_text) and existing_text[after_end] == "\n":
+            after_end += 1
+        return existing_text[:begin_idx] + block + existing_text[after_end:]
+    if not existing_text.strip():
+        return block
+    sep = "\n\n" if not existing_text.endswith("\n\n") else ""
+    if existing_text.endswith("\n") and sep == "\n\n":
+        sep = "\n"
+    return existing_text + sep + block
+
+
 def _remove_empty_parents(path: Path, stop_at: Path) -> None:
     cur = path.parent
     while cur != stop_at and stop_at in cur.parents:
@@ -368,7 +396,24 @@ def main() -> int:
         for item in manifest.get("init_templates", []):
             src = _safe_rel(item["src"], "init_templates.src")
             dst = _safe_rel(item["dst"], "init_templates.dst")
-            if (target_dir / dst).exists():
+            target_path = target_dir / dst
+            if dst in POINTER_MERGE_TARGETS:
+                tpl_stage = stage_root / "pointer_templates" / dst
+                _fetch_file(src, tpl_stage, source_root, raw_base, fetch_ref)
+                tpl_text = tpl_stage.read_text(encoding="utf-8")
+                staged_dst = stage_files_dir / dst
+                staged_dst.parent.mkdir(parents=True, exist_ok=True)
+                if target_path.exists():
+                    existing_text = target_path.read_text(encoding="utf-8")
+                    merged_text = _merge_forge_pointer_block(existing_text, tpl_text)
+                    if merged_text != existing_text:
+                        staged_dst.write_text(merged_text, encoding="utf-8")
+                        planned.append((dst, True, False, False))
+                else:
+                    staged_dst.write_text(_build_pointer_block(tpl_text), encoding="utf-8")
+                    planned.append((dst, False, False, False))
+                continue
+            if target_path.exists():
                 continue
             _fetch_file(src, stage_files_dir / dst, source_root, raw_base, fetch_ref)
             planned.append((dst, False, False, False))

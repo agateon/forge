@@ -4,38 +4,42 @@
 
 **Agateon Forge** (short: **Forge**) is a project-agnostic autonomous software engineering protocol and deterministic tooling suite. It turns AI coding agents into disciplined, resumable, lease-coordinated collaborators driven by verifiable goals rather than ad-hoc chat prompts.
 
-## Short Commands (No Long Prompts to Memorize)
+## Natural-Language Intent Commands (No Long Prompts to Memorize)
 
-Branch switching, lock checks, scheduled/loop startup, and gate enforcement are encoded in `.agents/skills/autodev-protocol/SKILL.md`. You only need short plain commands:
+All discovery, configuration, branch switching, lock checks, trigger capability probing, and gate enforcement live inside the installed `.agents/skills/autodev-protocol/SKILL.md` and `.agents/scripts/proto.py`. Express your intent directly:
 
-| Scenario | Say to Your Agent |
+| User Intent | Say to Your Agent |
 | :--- | :--- |
-| **New repo setup** | `Set up https://github.com/agateon/forge and start working on: <your goal>` |
-| **Check real status** | `Check Forge status` |
-| **Start autonomous dev** | `Start Forge autonomous development` |
-| **Run one round** | `Advance one Forge round` |
-| **Archive & start next Goal** | `Archive the completed Goal and start a new Goal: <your next goal>` |
+| **Install / Adopt** | `Set up https://github.com/agateon/forge (pinned release v0.3.2) and verify readiness` |
+| **Enable & Configure** | `Configure Forge for continuous maintenance on <owner/repo> and probe trigger capabilities` |
+| **Adjust Policy / Goal** | `Adjust Forge policy (e.g. switch mode or add requirement X) without dropping existing obligations` |
+| **Check Real Status** | `Check Forge status` |
+| **Start Autonomous Dev** | `Start Forge autonomous development` |
+| **Run One Round** | `Advance one Forge round` |
+| **Pause / Resume / Stop** | `Pause Forge` / `Resume Forge` / `Stop and revoke Forge authorization` |
+| **Upgrade Forge** | `Upgrade Forge to <release-tag> while preserving current Goal and host files` |
+| **Archive & Next Goal** | `Archive the completed Goal and start a new Goal: <your next goal>` |
 
 ## End-to-End Workflow
 
-1. **Install & Configure (once per repo)**: Run `install.sh --with-ci` (or ask your agent to set up Forge), fill in `.agents/config.json`, `.agents/PLAYBOOK.md`, and real build/test commands in `.github/workflows/ci.yml` (`project-tests`), switch to your `integration_branch` (default `dev/auto-dev`), and verify baseline gates.
+1. **Install & Configure (once per repo)**: Run `install.sh --with-ci` (or ask your agent to set up Forge). Existing `AGENTS.md` and `CLAUDE.md` files receive a non-destructive `<!-- FORGE:BEGIN -->` ... `<!-- FORGE:END -->` pointer merge without overwriting your project rules. Run `python3 .agents/scripts/proto.py configure` and `python3 .agents/scripts/proto.py probe-capabilities --json` for a verifiable setup receipt, fill in `.agents/PLAYBOOK.md` and `.github/workflows/ci.yml` (`project-tests`), and switch to `integration_branch` (default `dev/auto-dev`).
 2. **Plan & Bootstrap a Goal (once per Goal)**: Author numbered acceptance clauses (`G1-C1..Cn`) and `Authority Refs` in `.agents/current/GOAL.md`, then materialize `TASKS.yaml` via `proto.py init-goal --from-json <spec.json>` (automatically inserts `T001` holistic kickoff review, `T998` convergence audit, and `T999` real-environment acceptance).
-3. **Autonomous Slice Loop**: Iterate on `integration_branch` via `next → lock → implement or independent review → local gates → unlock & push`. Code, test, CI, and protected-doc changes cannot skip fresh-context `IN_REVIEW`.
+3. **Deterministic-First Autonomous Loop**: Program-executable actions (`AUTO`: preflight, archive, verified writeback, pre-claim lock recovery) execute via `proto.py run-auto` without waking an LLM. Semantic slices (`AGENT`) iterate on `integration_branch` via `next → lock → implement or independent review → local gates → unlock & push`. Code, test, CI, and protected-doc changes cannot skip fresh-context `IN_REVIEW`.
 4. **Convergence & Release (`T998` → `T999`)**: Once functional tasks are `DONE`, `T998` audits Goal coverage and repo hygiene (appending remediation tasks if gaps exist); `T999` verifies `ACCEPTANCE.json` in the real target environment and writes `RELEASE.json`, followed by `releasing` → release PR to `main` → green `main` CI → `completed` soft halt.
 5. **Archive & Roll Over**: Merge `main` back into `integration_branch`, run `proto.py archive` to move `.agents/current/` read-only into `.agents/archive/<goal-id>/`, and run `init-goal` for the next milestone while keeping the repository root clean.
 
 ## Manual Install & Safe Upgrade
 
-Pin a stable release tag (e.g. `v0.2.2`) for reproducible installs. Re-running the same command in an already-adopted repository safely updates generic protocol docs and scripts **without overwriting** project-private `config.json`, `PLAYBOOK.md`, `AGENTS.md`, or existing directories:
+Pin a stable release tag (e.g. `v0.3.2`) with `--ref` / `FORGE_REF` (and optionally `--require-sha`) for reproducible installs. Re-running the same command in an already-adopted repository safely updates runtime assets and refreshes only the delimited Forge pointer block in `AGENTS.md`/`CLAUDE.md` **without overwriting** project-private `config.json`, `PLAYBOOK.md`, existing `AGENTS.md`/`CLAUDE.md` user content, or active Goal state:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.2.2/templates/install.sh | FORGE_REF=v0.2.2 bash -s -- . --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.3.2/templates/install.sh | FORGE_REF=v0.3.2 bash -s -- . --ref v0.3.2 --require-sha --with-ci
 ```
 
-*(Pass `--with-auto-pr` to also install `auto-pr.yml`, or omit `FORGE_REF` to install from `main`.)*
+*(Pass `--with-auto-pr` to also install `auto-pr.yml`, or omit `--ref` / `FORGE_REF` to install from `main`.)*
 
 **3-Step First-Run Checklist**:
-1. Fill in `.agents/config.json` (`project_name`, `integration_branch`) and `.agents/PLAYBOOK.md` (stack, build/test commands, invariants).
+1. Run `python3 .agents/scripts/proto.py configure --mode single_goal --json` (or `--mode continuous --github-repo <owner/repo> --enable-github --json`) and `python3 .agents/scripts/proto.py probe-capabilities --json` to verify policy defaults and honest trigger capabilities, then update `.agents/PLAYBOOK.md` (stack, build/test commands, invariants).
 2. Replace the `project-tests` placeholder in `.github/workflows/ci.yml` with your real build and test command.
 3. Switch to your integration branch (e.g. `git checkout -b dev/auto-dev`), run `python3 .agents/scripts/proto.py check` and `python3 .agents/scripts/hygiene_check.py`, and follow any actionable config hints (`hygiene.ignore_globs`, `standard_entrypoints`) for existing directories.
 
@@ -44,22 +48,22 @@ Full setup, reusable workflow wiring, and multi-harness rules: [docs/ADOPTION-GU
 ## Execution Drivers (Priority Order) and Git Transports
 
 1. **Continuous Self-Driving Mode** (external loop, preferred for unattended local runs):
-   Run `.agents/scripts/forge-loop.sh --harness codex` (supports `codex`, `claude`, `opencode`, `dsh`, or custom `FORGE_HARNESS_CMD`). Each task slice runs in a **fresh isolated process** until the Goal completes or blocks.
+   Run `.agents/scripts/forge-loop.sh --harness codex` (supports `codex`, `claude`, `opencode`, `dsh`, or custom `FORGE_HARNESS_CMD`). Executes deterministic `AUTO` actions without waking an LLM and spawns a **fresh isolated process** per `AGENT` slice with post-worker state-advancement checks.
 2. **Coordinator SubAgent / Child-Process Dispatch Mode** (preferred in interactive harnesses):
    The coordinator session stays lightweight (no bulky code reads) and loops serially via `python3 .agents/scripts/proto.py dispatch --owner <SLOT_ID> --json`, spawning **one fresh SubAgent per slice** with a unique `worker_owner` (or falling back to `child_process_cmd` via shell when native SubAgents are unavailable). Keeps context clean and enforces author/reviewer isolation automatically.
 3. **Scheduled Unattended Mode** (timer-driven):
-   Ideal for cloud sandboxes with native cron triggers (e.g., Gemini Task) or local `crontab` / GitHub Actions `schedule:` runners using Template B in [`.agents/TEMPLATES.md`](.agents/TEMPLATES.md).
+   Use native `cron` / `systemd` timers / GitHub Actions `schedule:` (zero idle model cost) or cloud Agent schedulers (honestly reporting platform wake cost) using Template B in [`.agents/TEMPLATES.md`](.agents/TEMPLATES.md).
 4. **Single-Session Interactive Fallback**:
-   Use only when neither external loop nor SubAgent/child-process delegation is available; hand off `IN_REVIEW` slices to a fresh session or another node rather than self-reviewing.
+   Use when no verified background trigger is available; hand off `IN_REVIEW` slices to a fresh session or another node rather than self-reviewing.
 
 Native Git and the [Connector adapter](.agents/adapters/connector-3d.md) are transport choices, independent of the driver. Connector-only agents use exact GitHub CI staging commits and non-force CAS; project adoption and real capability checks are required.
 
 ## Core Capabilities
 
+- **Intent-Native Self-Discovery**: Self-contained `.agents/skills/autodev-protocol/SKILL.md`, non-destructive `AGENTS.md`/`CLAUDE.md` pointer merging, verifiable `proto.py configure`, and honest 4-tier `proto.py probe-capabilities`.
 - **Goal-First Contracts**: Numbered acceptance clauses (`.agents/current/GOAL.md`) bound to language-agnostic project tests and real-environment evidence.
-- **Deterministic State Machine (`proto.py`)**: Zero-dependency Python 3.11+ CLI enforcing hard invariants (`status`, `next`, `dispatch`, `lock`, `unlock`, `check`, `verify-diff`, `verify-history`, `archive`, `init-goal`) while keeping empirical thresholds configurable or advisory.
+- **Deterministic State Machine (`proto.py`)**: Zero-dependency Python 3.11+ CLI (`status`, `next`, `dispatch`, `project-decide`, `run-auto`, `configure`, `probe-capabilities`, `lock`, `unlock`, `check`, `verify-diff`, `verify-history`, `archive`, `init-goal`) enforcing hard invariants while keeping empirical thresholds configurable or advisory.
 - **Hygiene & Contract Gates (`hygiene_check.py`)**: Repository-wide broken link detection, configurable stale-term scanning, orphan doc checks, tracked `.tmp/` blocking, oversized evidence warnings, and language-agnostic contract coverage checks.
-- **AAIF Skill Entrypoint**: `.agents/skills/autodev-protocol/SKILL.md` provides a concise 5-step progressive-disclosure wrapper loaded on demand by compatible harnesses.
 - **Cross-Session Memory & Recovery**: Append-only `DECISIONS.md` (recommended ~80-line soft cap), single-snapshot `HANDOFF.md`, `PROGRESS.jsonl`, and `archive/` history.
 
 ## Engineering Method Research
@@ -75,7 +79,7 @@ Native Git and the [Connector adapter](.agents/adapters/connector-3d.md) are tra
 | `.agents/RELEASE-ACCEPTANCE.md` | Release acceptance baseline & evidence record rules |
 | `.agents/scripts/` | `proto.py`, `hygiene_check.py`, `connector_turn.py`, `init.sh`, `forge-loop.sh` |
 | `.github/workflows/protocol-gate.yml` | Reusable GitHub Actions protocol gate (`workflow_call`) |
-| `.agents/skills/autodev-protocol/` | AAIF `SKILL.md` progressive-disclosure entrypoint |
+| `.agents/skills/autodev-protocol/` | AAIF `SKILL.md` self-contained progressive-disclosure entrypoint |
 | `templates/` | Starter `.agents/` files, `AGENTS.md`, `CLAUDE.md`, CI/Auto-PR workflows, and `install.sh` |
 | `docs/` | Adoption guide and engineering method research |
 | `VERSION` & `CHANGELOG.md` | SemVer release version & [Keep a Changelog](CHANGELOG.md) history |

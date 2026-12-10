@@ -4213,6 +4213,62 @@ def cmd_run_auto(
     return rc
 
 
+def cmd_configure(
+    repo_root: Path,
+    *,
+    mode: str | None = None,
+    github_repo: str | None = None,
+    enable_github: bool = False,
+    authorization_ref: str | None = None,
+    stop: bool = False,
+    resume: bool = False,
+    revoke: bool = False,
+    max_goals: int | None = None,
+    dry_run: bool = False,
+    as_json: bool = False,
+) -> int:
+    rc, receipt = config_policy.configure_project(
+        repo_root,
+        mode=mode,
+        github_repo=github_repo,
+        enable_github=enable_github,
+        authorization_ref=authorization_ref,
+        stop=stop,
+        resume=resume,
+        revoke=revoke,
+        max_goals=max_goals,
+        dry_run=dry_run,
+    )
+    if as_json:
+        print(json.dumps(receipt, ensure_ascii=False, indent=2))
+    else:
+        if rc != 0:
+            for err in receipt.get("errors", []):
+                print(f"[proto] FAIL: {err}")
+        else:
+            print(
+                f"[proto] configure status={receipt['status']} effective_mode={receipt['effective_mode']} "
+                f"config={receipt['config_path']} warnings={len(receipt.get('warnings', []))}"
+            )
+            for warn in receipt.get("warnings", []):
+                print(f"[proto] WARN: {warn}")
+    return rc
+
+
+def cmd_probe_capabilities(repo_root: Path, *, as_json: bool = False) -> int:
+    report = config_policy.probe_capabilities(repo_root)
+    if as_json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] capabilities tier={report['highest_supported_tier']} ({report['tier_label']}) "
+            f"zero_idle_model_cost={report['zero_idle_model_cost']} "
+            f"missing={','.join(report['missing_capabilities']) or 'none'}"
+        )
+        print(f"[proto] note: {report['degradation_reason']}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
     parser.add_argument(
@@ -4374,6 +4430,21 @@ def main(argv: list[str] | None = None) -> int:
     p_vprog = sub.add_parser("verify-progress", help="Verify Git/protocol state advanced since --before-json snapshot")
     p_vprog.add_argument("--before-json", required=True, help="Prior snapshot JSON string, file path, or Git SHA")
     p_vprog.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_cfg = sub.add_parser("configure", help="Validate and atomically update .agents/config.json project_policy")
+    p_cfg.add_argument("--mode", default=None, help="Policy mode: single_goal | continuous | bounded_continuous")
+    p_cfg.add_argument("--github-repo", default=None, help="Target GitHub repository in owner/repo format")
+    p_cfg.add_argument("--enable-github", action="store_true", help="Enable GitHub Issue and PR Review sources")
+    p_cfg.add_argument("--authorization-ref", default=None, help="Explicit user authorization reference string")
+    p_cfg.add_argument("--stop", action="store_true", help="Pause autonomous execution (explicit_stop=true)")
+    p_cfg.add_argument("--resume", action="store_true", help="Resume paused execution (requires --authorization-ref if revoked)")
+    p_cfg.add_argument("--revoke", action="store_true", help="Revoke authorization and stop execution")
+    p_cfg.add_argument("--max-goals", type=int, default=None, help="Optional maximum Goals budget (>= 1)")
+    p_cfg.add_argument("--dry-run", action="store_true", help="Validate and preview setup receipt without writing")
+    p_cfg.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_probe = sub.add_parser("probe-capabilities", help="Probe local host trigger & execution capabilities honestly")
+    p_probe.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
@@ -4589,6 +4660,24 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "verify-progress":
         return cmd_verify_progress(repo_root, before_json=args.before_json, as_json=args.as_json)
+
+    if args.cmd == "configure":
+        return cmd_configure(
+            repo_root,
+            mode=args.mode,
+            github_repo=args.github_repo,
+            enable_github=args.enable_github,
+            authorization_ref=args.authorization_ref,
+            stop=args.stop,
+            resume=args.resume,
+            revoke=args.revoke,
+            max_goals=args.max_goals,
+            dry_run=args.dry_run,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "probe-capabilities":
+        return cmd_probe_capabilities(repo_root, as_json=args.as_json)
 
     return 1
 
