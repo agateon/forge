@@ -226,3 +226,199 @@ def test_triage_input_dedup_revision_reopen_and_idempotent_writeback(tmp_path: P
     assert wb_rec["status"] == "completed"
     assert wb_rec["attempts"] == 2
     assert proto.compute_project_decision(tmp_path, allow_any_branch=True)["project_action"] == "TRIAGE_AND_INIT_GOAL"
+
+
+def test_project_decide_release_or_recover_and_blocked_goal_priority(tmp_path: Path) -> None:
+    """[F1-C5] Verify RELEASE_OR_RECOVER and BLOCKED_GOAL priority order in compute_project_decision."""
+    # 1. READY_TO_RELEASE (all tasks DONE, no T999/release gate) -> RELEASE_OR_RECOVER
+    done_tasks = """goal_id: G1
+tasks:
+  - id: T101
+    status: DONE
+    depends_on: []
+"""
+    _init_repo(
+        tmp_path,
+        policy={"mode": "bounded_continuous", "authorization_ref": "AUTH-3"},
+        lock={"schema_version": 2, "status": "unlocked", "owner": "", "task_id": "", "fencing_token": 2, "expire_at": ""},
+        tasks_yaml=done_tasks,
+    )
+    res_rel = proto.compute_project_decision(tmp_path, allow_any_branch=True)
+    assert res_rel["project_action"] == "RELEASE_OR_RECOVER"
+    assert res_rel["next"]["decision"] == "READY_TO_RELEASE"
+
+    # 2. RECOVER_RELEASE (expired releasing lock) -> RELEASE_OR_RECOVER
+    past = (datetime.now(UTC) - timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({
+            "schema_version": 2, "status": "releasing", "owner": "node-old", "task_id": "",
+            "fencing_token": 3, "acquired_at": past, "heartbeat_at": past, "expire_at": past,
+        }),
+        encoding="utf-8",
+    )
+    res_rec = proto.compute_project_decision(tmp_path, allow_any_branch=True)
+    assert res_rec["project_action"] == "RELEASE_OR_RECOVER"
+    assert res_rec["next"]["decision"] == "RECOVER_RELEASE"
+
+    # 3. BLOCKED_ALL -> BLOCKED_GOAL (defect_or_evidence_blocked)
+    blocked_tasks = """goal_id: G1
+tasks:
+  - id: T101
+    status: BLOCKED
+    depends_on: []
+"""
+    (tmp_path / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "unlocked", "owner": "", "task_id": "", "fencing_token": 4, "expire_at": ""}),
+        encoding="utf-8",
+    )
+    (tmp_path / ".agents/current/TASKS.yaml").write_text(blocked_tasks, encoding="utf-8")
+    res_blk = proto.compute_project_decision(tmp_path, allow_any_branch=True)
+    assert res_blk["project_action"] == "BLOCKED_GOAL"
+    assert res_blk["block_kind"] == "defect_or_evidence_blocked"
+
+    # 4. SKIP_CAPABILITY -> BLOCKED_GOAL (capability_blocked)
+    cap_tasks = """goal_id: G1
+tasks:
+  - id: T101
+    status: TODO
+    node_requirement: gpu_runner
+    depends_on: []
+"""
+    (tmp_path / ".agents/current/TASKS.yaml").write_text(cap_tasks, encoding="utf-8")
+    res_cap = proto.compute_project_decision(tmp_path, capabilities=set(), allow_any_branch=True)
+    assert res_cap["project_action"] == "BLOCKED_GOAL"
+    assert res_cap["block_kind"] == "capability_blocked"
+
+
+def test_archive_with_project_state_passes_verify_diff(tmp_path: Path) -> None:
+    """[F1-C5] cmd_archive updating .agents/project-state.json passes verify_diff cleanly."""
+    done_tasks = """goal_id: G1
+tasks:
+  - id: T101
+    status: DONE
+    depends_on: []
+"""
+    _init_repo(
+        tmp_path,
+        policy={"mode": "bounded_continuous", "authorization_ref": "AUTH-4"},
+        lock={"schema_version": 2, "status": "completed", "owner": "", "task_id": "", "fencing_token": 5, "expire_at": ""},
+        tasks_yaml=done_tasks,
+    )
+    proto.save_project_state(
+        tmp_path,
+        {
+            "schema_version": 1,
+            "authorization_ref": "AUTH-4",
+            "last_completed_goal": "",
+            "last_archived_goal": "",
+            "sources": {},
+            "pending_writebacks": [],
+        },
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "chore: baseline completed G1"], cwd=tmp_path, check=True)
+
+    rc = proto.cmd_archive(tmp_path)
+    assert rc == 0
+    ps = proto.load_project_state(tmp_path)
+    assert ps["last_archived_goal"] == "G1"
+    assert ps["last_completed_goal"] == "G1"
+
+    errs = proto.verify_diff(tmp_path, base_ref="HEAD")
+    assert errs == [], f"Unexpected verify_diff errors on archival with project-state.json: {errs}"
+
+
+def test_ordinary_task_cannot_modify_config_or_project_state(tmp_path: Path) -> None:
+    """[F1-C5] verify_diff --strict-scope blocks ordinary task turns from modifying .agents/config.json or .agents/project-state.json."""
+    tasks_yaml = """goal_id: G1
+tasks:
+  - id: T101
+    status: TODO
+    write_scope:
+      - src/**
+    depends_on: []
+"""
+    _init_repo(
+        tmp_path,
+        policy={"mode": "bounded_continuous", "authorization_ref": "AUTH-5"},
+        lock={"schema_version": 2, "status": "unlocked", "owner": "", "task_id": "", "fencing_token": 2, "expire_at": ""},
+        tasks_yaml=tasks_yaml,
+    )
+    proto.save_project_state(
+        tmp_path,
+        {
+            "schema_version": 1,
+            "authorization_ref": "AUTH-5",
+            "last_completed_goal": "",
+            "last_archived_goal": "",
+            "sources": {},
+            "pending_writebacks": [],
+        },
+    )
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "chore: baseline G1"], cwd=tmp_path, check=True)
+
+    # Modify .agents/config.json -> blocked by strict-scope
+    cfg_path = tmp_path / ".agents/config.json"
+    orig_cfg = cfg_path.read_text(encoding="utf-8")
+    cfg = json.loads(orig_cfg)
+    cfg["project_policy"]["explicit_stop"] = True
+    cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+    errs_cfg = proto.verify_diff(tmp_path, base_ref="HEAD", task_id="T101", strict_scope=True)
+    assert any(".agents/config.json" in e for e in errs_cfg), f"Expected config.json violation, got: {errs_cfg}"
+    cfg_path.write_text(orig_cfg, encoding="utf-8")
+
+    # Modify .agents/project-state.json -> blocked by strict-scope
+    ps_path = tmp_path / ".agents/project-state.json"
+    orig_ps = ps_path.read_text(encoding="utf-8")
+    ps = json.loads(orig_ps)
+    ps["last_completed_goal"] = "FAKE"
+    ps_path.write_text(json.dumps(ps, indent=2) + "\n", encoding="utf-8")
+    errs_ps = proto.verify_diff(tmp_path, base_ref="HEAD", task_id="T101", strict_scope=True)
+    assert any(".agents/project-state.json" in e for e in errs_ps), f"Expected project-state.json violation, got: {errs_ps}"
+    ps_path.write_text(orig_ps, encoding="utf-8")
+
+
+def test_revocation_blocks_lock_init_goal_and_dispatch(tmp_path: Path) -> None:
+    """[F1-C5] explicit_stop and authorization_revoked block cmd_lock, cmd_init_goal, and build_dispatch_plan."""
+    active_tasks = """goal_id: G1
+tasks:
+  - id: T101
+    status: TODO
+    depends_on: []
+"""
+    for flag in ("explicit_stop", "authorization_revoked"):
+        repo = tmp_path / flag
+        repo.mkdir()
+        _init_repo(
+            repo,
+            policy={"mode": "bounded_continuous", "authorization_ref": "AUTH-6", flag: True},
+            lock={"schema_version": 2, "status": "unlocked", "owner": "", "task_id": "", "fencing_token": 2, "expire_at": ""},
+            tasks_yaml=active_tasks,
+        )
+        # 1. cmd_lock refuses with exit 1
+        assert proto.cmd_lock(repo, owner="worker-1", task_id="T101", capabilities=set()) == 1
+
+        # 2. build_dispatch_plan returns STOP / STOP_REVOKED
+        plan = proto.build_dispatch_plan(repo, owner="coord", capabilities=set(), allow_any_branch=True)
+        assert plan["action"] == "STOP"
+        assert plan["decision"] == "STOP_REVOKED"
+        assert flag in plan["reason"]
+
+        # 3. cmd_init_goal refuses with exit 1 even when dormant
+        (repo / ".agents/current/TASKS.yaml").write_text('goal_id: ""\ntasks: []\n', encoding="utf-8")
+        (repo / ".agents/lock.json").write_text(
+            json.dumps({"schema_version": 2, "status": "halted", "owner": "", "task_id": "", "fencing_token": 2, "expire_at": ""}),
+            encoding="utf-8",
+        )
+        spec_file = repo / "goal_spec.json"
+        spec_file.write_text(
+            json.dumps({
+                "goal_id": "G2",
+                "title": "Next Goal",
+                "clauses": [{"id": "G2-C1", "text": "Do something"}],
+                "tasks": [{"id": "T101", "title": "Task 1", "clauses": ["G2-C1"]}],
+            }),
+            encoding="utf-8",
+        )
+        assert proto.cmd_init_goal(repo, from_json=spec_file) == 1

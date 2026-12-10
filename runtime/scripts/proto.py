@@ -63,7 +63,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "max_review_rounds": 2,
         "max_decisions_lines": 80,
         "doc_only_globs": ["*.md", "docs/**/*.md"],
-        "protected_docs": [".agents/current/GOAL.md"],
+        "protected_docs": [
+            ".agents/current/GOAL.md",
+            ".agents/current/ACCEPTANCE.json",
+            ".agents/config.json",
+            ".agents/project-state.json",
+        ],
         "state_files_prefix": ".agents/current/",
     },
     "project_policy": {
@@ -693,6 +698,14 @@ def cmd_lock(
 ) -> int:
     cfg = load_config(repo_root)["protocol"]
     now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    policy = _load_project_policy(repo_root)
+    if policy["explicit_stop"] or policy["authorization_revoked"]:
+        why = "explicit_stop" if policy["explicit_stop"] else "authorization_revoked"
+        print(
+            f"[proto] Cannot lock: STOP_REVOKED ({why}) — "
+            "project operation is stopped; clear explicit_stop/authorization_revoked before claiming tasks."
+        )
+        return 1
     if expected_epoch is not None:
         lock_file = repo_root / ".agents/lock.json"
         actual_epoch = (
@@ -1432,7 +1445,12 @@ def verify_diff(
     old_tasks = {t["id"]: t for t in old_parsed.get("tasks", [])}
     new_tasks = {t["id"]: t for t in new_parsed.get("tasks", [])}
 
-    protected_docs = [*cfg["protected_docs"], ".agents/current/ACCEPTANCE.json"]
+    protected_docs = list(dict.fromkeys([
+        *cfg["protected_docs"],
+        ".agents/current/ACCEPTANCE.json",
+        ".agents/config.json",
+        ".agents/project-state.json",
+    ]))
     doc_only_globs = list(cfg.get("doc_only_globs", DEFAULT_CONFIG["protocol"]["doc_only_globs"]))
     state_prefix = str(cfg["state_files_prefix"])
 
@@ -1536,7 +1554,7 @@ def verify_diff(
 
         bundled_non_doc = [
             f for f in changed_files
-            if f != ".agents/lock.json"
+            if f not in {".agents/lock.json", ".agents/project-state.json"}
             and not f.startswith((".agents/current/", ".agents/archive/"))
             and (_is_protected_doc(f, protected_docs) or not _is_doc_only_path(f, protected_docs, doc_only_globs))
         ]
@@ -1954,6 +1972,8 @@ def cmd_archive(
         return 0
 
     orig_lock_bytes = lock_path.read_bytes()
+    ps_path = repo_root / ".agents/project-state.json"
+    orig_ps_bytes = ps_path.read_bytes() if ps_path.is_file() else None
     archive_dir.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(current_dir), str(archive_dir))
     if force_incomplete:
@@ -2001,6 +2021,13 @@ def cmd_archive(
         }
         lock_path.write_text(json.dumps(halted_lock, indent=2) + "\n", encoding="utf-8")
 
+        if ps_path.is_file():
+            ps = load_project_state(repo_root)
+            ps["last_archived_goal"] = goal_id
+            if not force_incomplete:
+                ps["last_completed_goal"] = goal_id
+            save_project_state(repo_root, ps)
+
         post_errs = check_invariants(repo_root)
         if post_errs:
             raise RuntimeError("; ".join(post_errs))
@@ -2012,6 +2039,8 @@ def cmd_archive(
                 meta_file.unlink()
             shutil.move(str(archive_dir), str(current_dir))
         lock_path.write_bytes(orig_lock_bytes)
+        if orig_ps_bytes is not None:
+            ps_path.write_bytes(orig_ps_bytes)
         print(f"[proto] FAIL: Archive rolled back cleanly after error: {exc}")
         return 1
 
@@ -2021,16 +2050,6 @@ def cmd_archive(
             f"chore: archive {goal_id} to {target_name} epoch {token}\n",
             encoding="utf-8",
         )
-    ps_path = repo_root / ".agents/project-state.json"
-    if ps_path.is_file():
-        try:
-            ps = load_project_state(repo_root)
-            ps["last_archived_goal"] = goal_id
-            if not force_incomplete:
-                ps["last_completed_goal"] = goal_id
-            save_project_state(repo_root, ps)
-        except Exception:
-            pass
     print(
         f"[proto] Archived {goal_id} -> .agents/archive/{target_name}/; "
         f"reset .agents/current/ to halted dormant state (preserved fencing_token={token})."
@@ -2050,6 +2069,14 @@ def cmd_init_goal(
     now: datetime | None = None,
 ) -> int:
     now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    policy = _load_project_policy(repo_root)
+    if policy["explicit_stop"] or policy["authorization_revoked"]:
+        why = "explicit_stop" if policy["explicit_stop"] else "authorization_revoked"
+        print(
+            f"[proto] FAIL: Cannot initialize new Goal: STOP_REVOKED ({why}) — "
+            "project operation is stopped."
+        )
+        return 1
     lock_path = repo_root / ".agents/lock.json"
     current_dir = repo_root / ".agents/current"
     tasks_path = current_dir / "TASKS.yaml"
@@ -2559,6 +2586,13 @@ def build_dispatch_plan(
     mode = str(nxt.get("mode") or "")
     task_id = str(nxt.get("task_id") or "")
     reason = str(nxt.get("reason") or "")
+    policy = _load_project_policy(repo_root)
+    if decision != "WRONG_BRANCH" and (policy["explicit_stop"] or policy["authorization_revoked"]):
+        why = "explicit_stop" if policy["explicit_stop"] else "authorization_revoked"
+        decision = "STOP_REVOKED"
+        mode = ""
+        task_id = ""
+        reason = f"Project operation stopped ({why}); no claim, init-goal, release, or external writeback permitted."
 
     lock_path = repo_root / ".agents/lock.json"
     lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.is_file() else {}
