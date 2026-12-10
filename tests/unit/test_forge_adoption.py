@@ -721,7 +721,9 @@ def test_subagent_dispatch_distinct_worker_owners_and_child_process_delegation(t
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'lock', '--owner', owner], check=True)\n"
         "tp = Path('.agents/current/TASKS.yaml')\n"
         "tp.write_text(tp.read_text(encoding='utf-8').replace('status: TODO', 'status: IN_REVIEW', 1), encoding='utf-8')\n"
-        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'unlock'], check=True)\n",
+        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'unlock'], check=True)\n"
+        "subprocess.run(['git', 'add', '.agents/current/TASKS.yaml', '.agents/lock.json'], check=True)\n"
+        "subprocess.run(['git', 'commit', '-m', 'complete slice T000'], check=True)\n",
         encoding="utf-8",
     )
     env = {k: v for k, v in os.environ.items() if k != "BASH_ENV"}
