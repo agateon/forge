@@ -91,7 +91,7 @@ tasks:
   - id: T603
     milestone: F6
     title: Harden §4.4 controlled write-boundary negative counterexamples & §6.1 observable proxy metrics
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F6-C3
       - F6-C4
