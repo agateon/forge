@@ -1,2 +1,182 @@
-goal_id: ""
-tasks: []
+goal_id: F6
+tasks:
+  - id: T000
+    milestone: F6
+    title: Verify baseline environment and test suite
+    status: TODO
+    context_files:
+      - .agents/PLAYBOOK.md
+      - docs/research/v0.4.2-professional-engineering.md
+      - docs/research/v0.4x-engineering-cognition.md
+      - docs/research/v0.4-product-architecture.md
+      - docs/research/v0.4.0-post-release-verification.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: F6
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: TODO
+    context_files:
+      - .agents/current/GOAL.md
+      - .agents/current/TASKS.yaml
+      - docs/research/v0.4.2-professional-engineering.md
+      - docs/research/v0.4x-engineering-cognition.md
+      - docs/research/v0.4-product-architecture.md
+      - docs/research/v0.4.0-post-release-verification.md
+    write_scope:
+      - .agents/current/GOAL.md
+      - .agents/current/TASKS.yaml
+      - .agents/current/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T601
+    milestone: F6
+    title: Converge v0.4.1 research_evidence semantic hardcoding (unverified external data & non-exclusive sufficiency)
+    status: TODO
+    clauses:
+      - F6-C2
+    context_files:
+      - docs/research/v0.4.2-professional-engineering.md
+      - runtime/scripts/forge_lib/research_evidence.py
+      - runtime/scripts/proto.py
+      - tests/unit/test_v041_cognition_and_research.py
+    write_scope:
+      - runtime/scripts/forge_lib/research_evidence.py
+      - runtime/scripts/proto.py
+      - tests/unit/test_v041_cognition_and_research.py
+      - tests/unit/test_v042_capability_and_semantics.py
+    bdd_criteria:
+      - "validate_external_source() uses non-misleading unverified-data semantics (NO_PATTERN_MATCH_UNVERIFIED, unmatched_unverified_lines, verified_as_fact=false, safe_as_security_boundary=false) while preserving directive rejection and consumer safety"
+      - evaluate_research_need() uses non-exclusive advisory semantics (sufficiency_verdict=UNKNOWN / code_tests_sufficient=None for unknown/undeclared/complex artifacts) without expanding a static dictionary
+      - "Contract tests (# contract: F6-C2) verify false-fact, semantic-equivalent privilege-escalation, benign security-doc, unknown-artifact, and simple-edit control counterexamples"
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit/test_v041_cognition_and_research.py tests/unit/test_v042_capability_and_semantics.py
+  - id: T602
+    milestone: F6
+    title: "Add minimal-sufficient execution_contract, engineering quality obligations & structured quality review"
+    status: TODO
+    clauses:
+      - F6-C1
+      - F6-C3
+    context_files:
+      - docs/research/v0.4.2-professional-engineering.md
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/proto.py
+      - tests/unit/test_v041_asset_convergence.py
+      - tests/unit/test_v041_execution_cost_and_contract.py
+    write_scope:
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/proto.py
+      - tests/unit/test_v041_asset_convergence.py
+      - tests/unit/test_v042_quality_and_minimal_contract.py
+    bdd_criteria:
+      - "execution_contract separates minimal-sufficient authority_files (avoiding unconditional PROTOCOL.md load on routine slices) from explicit context_expansion_triggers, and surfaces Goal authority_refs, bdd_criteria, and role-specific quality_obligations"
+      - build_dispatch_plan() slims repetitive worker_prompt procedural boilerplate while preserving exact CAS/Fencing/adapter invariants and expanding cognitive context on complex/convergence/acceptance triggers
+      - "record-review supports optional structured engineering quality dimensions (design_boundaries, complexity_control, four_axis_impact, evidence_sufficiency) without turning aesthetic preferences into hard blockers"
+      - "Contract tests (# contract: F6-C1, # contract: F6-C3) verify minimal vs. expanded dispatch payloads, byte reduction, and structured quality review"
+    depends_on: [T601]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit/test_v041_asset_convergence.py tests/unit/test_v042_quality_and_minimal_contract.py
+  - id: T603
+    milestone: F6
+    title: Harden §4.4 controlled write-boundary negative counterexamples & §6.1 observable proxy metrics
+    status: TODO
+    clauses:
+      - F6-C3
+      - F6-C4
+    context_files:
+      - docs/research/v0.4.2-professional-engineering.md
+      - runtime/scripts/proto.py
+      - runtime/scripts/connector_turn.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - tests/unit/test_v041_execution_cost_and_contract.py
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/connector_turn.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - tests/unit/test_v042_gates_and_economics.py
+    bdd_criteria:
+      - All 6 §4.4 deterministic negative counterexamples are hard-rejected at real Native Git and Connector 3D controlled write boundaries without adding a second FSM
+      - "proto.py metrics --json reuses existing compute_metrics/compute_engineering_cost to report §6.1 observable proxy metrics (instruction_bytes static vs. observed, token_usage=UNKNOWN when hidden, ineffective_wakes, deduplicated rework, categorized manual_interventions, effective progress)"
+      - "Contract tests (# contract: F6-C3, # contract: F6-C4) verify all 6 negative counterexamples and observable §6.1 metrics"
+    depends_on: [T602]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit/test_v041_execution_cost_and_contract.py tests/unit/test_v042_gates_and_economics.py
+  - id: T604
+    milestone: F6
+    title: "Converge runtime docs, release metadata (v0.4.2) & upgrade/rollback compatibility"
+    status: TODO
+    clauses:
+      - F6-C1
+      - F6-C2
+      - F6-C3
+      - F6-C4
+    context_files:
+      - docs/research/v0.4.2-professional-engineering.md
+      - runtime/PROTOCOL.md
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/RELEASE-ACCEPTANCE.md
+      - runtime/TEMPLATES.md
+      - runtime/manifest.json
+      - VERSION
+      - CHANGELOG.md
+    write_scope:
+      - runtime/PROTOCOL.md
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/RELEASE-ACCEPTANCE.md
+      - runtime/TEMPLATES.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+      - VERSION
+      - CHANGELOG.md
+      - tests/unit/test_v042_gates_and_economics.py
+    bdd_criteria:
+      - "Runtime docs align with v0.4.2 minimal-sufficient instructions, §3/§3.1 quality obligations, §4.2 unverified-data & non-exclusive sufficiency semantics, and §4.4 negative counterexamples with zero broken links"
+      - VERSION bumped to 0.4.2 with matching CHANGELOG.md entry passing scripts/bump_version.py check
+      - Full unit test suite and v0.4.1 -> v0.4.2 isolated upgrade/rollback verification pass with root .agents/ controller untouched
+    depends_on: [T603]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit
+  - id: T998
+    milestone: F6
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: TODO
+    context_files:
+      - .agents/current/GOAL.md
+      - docs/research/v0.4.2-professional-engineering.md
+      - docs/research/v0.4x-engineering-cognition.md
+      - docs/research/v0.4-product-architecture.md
+      - docs/research/v0.4.0-post-release-verification.md
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T604]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
+  - id: T999
+    milestone: F6
+    title: Validate the release candidate in the target environment
+    status: TODO
+    context_files:
+      - .agents/current/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
