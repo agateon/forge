@@ -121,7 +121,7 @@
    - **闭环状态机与纠偏后的评审熔断**：评审通过置 `DONE`（`review_pass`）；评审打回（`review_reject`）须退回 `TODO` 并仅在打回时 `review_rounds + 1`，下轮优先修补并重新置 `IN_REVIEW`（`review_fix` 不再重复计数）。**达到 `max_review_rounds` 软阈值（默认 2）时，严禁自动放行仍存在真实验收阻塞（缺失功能、失败或虚假测试、破坏硬不变量）的任务**：优先自主修复、重切任务边界/拆分（继承计数）或环境恢复；不为纯风格细枝末节无限打回；**仅当确认存在无法自主化解的真实阻塞时，才置 `BLOCKED` 升级人工**。
 
 #### 4. 两阶段收口、合流与优雅停机
-单轮以租约基线运行 `verify-diff`。合流候选保留原始实施与复核提交，用 `verify-history --base-ref HEAD^1 --head-ref HEAD^2` 审计各轮，再对合流树执行 `check --require-release`（默认强制校验候选提交绑定的 `verify_cmd` 实跑凭证 `receipt_sha256`/`execution_source`/`product_tree_digest` 与 `RELEASE.json`，无绕过参数）。自动合流须在预合并 SHA 上通过指定协议和业务任务，合流后核对实际树、父提交及精确默认分支 SHA 的指定 CI 任务。
+单轮以租约基线运行 `verify-diff`。合流候选保留原始实施与复核提交，用 `verify-history --base-ref HEAD^1 --head-ref HEAD^2` 审计各轮，再对合流树执行 `check --require-release`（默认强制校验候选提交绑定的 `verify_cmd` 实跑凭证 `receipt_sha256`/`execution_source`/`product_tree_digest` 与 `RELEASE.json`，无绕过参数；本地 `proto.run-verify` 凭证用于完整性与候选绑定校验、防止省略参数或误报绕过，而非不可信本地环境的密码学执行证明，真实执行可信性继续由可信 CI 与独立验证保障，不新增签名体系）。自动合流须在预合并 SHA 上通过指定协议和业务任务，合流后核对实际树、父提交及精确默认分支 SHA 的指定 CI 任务。
 
 T999 须为 `DONE`，其余任务为 `DONE` 或经授权 `DEFERRED`，且 `proto.py check --require-release`、L3 和云端 CI 通过后执行两阶段收口。
 1. **合流态（`releasing`）**：将 `.agents/lock.json` 置为 `status: "releasing"`（+`lease_minutes` `expire_at`），推集成分支后切释放分支（如 `feat/release-<goal-id>`）触发自动 PR 合入默认分支。

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-12
+### Changed
+- **Maintenance Release Aligning Published Tag with Promoted Stable Controller**: Publishes the `F7` final-closure hardened `runtime/` implementation as `v0.4.3` so the released Git tag aligns 1-to-1 with the promoted root `.agents/` stable controller and pinned CI `TRUSTED_CONTROLLER_SHA`, while preserving all published version tags (`v0.4.0`, `v0.4.1`, `v0.4.2`) and `.agents/archive/` history intact.
+- **Explicit Local `verify_cmd` Receipt Trust Boundary**: Clarified across `runtime/PROTOCOL.md`, `runtime/RELEASE-ACCEPTANCE.md`, and `runtime/skills/autodev-protocol/SKILL.md` that local `verify-<ID>.json` receipts provide **integrity and candidate-binding verification** (blocking omitted flags, stale/subset runs, and accidental or self-reported bypasses) rather than cryptographic execution attestation on an untrusted local host; true execution trustworthiness continues to rely on **trusted CI** (`ci.trusted` / pinned controller gates) and **independent verification**, without adding a signing infrastructure or security subsystem.
+- **Documentation Version Alignment**: Updated pinned release install references in `README.md`, `README.zh-CN.md`, and `docs/ADOPTION-GUIDE.md` to `v0.4.3`.
+
+### Notes
+- **Deferred Real-Host Observations & Design Baseline**: Unproven `Q-C1`–`Q-C4` real-world capability gains and engineering economics observations are carried forward into continuous engineering practice on real host repositories (such as Agateon and Recteon) rather than repetitive self-bootstrap experiments. Future platform-neutral, collaborative engineering, and domain-adaptive design baselines remain preserved without premature implementation.
+
 ## [0.4.2] - 2026-12-11
 ### Added
 - **Minimal-Sufficient `execution_contract` & Structured Engineering Quality (`Q-C1` / `F6-C1`)**: Separated minimal-sufficient `authority_files` (omitting unconditional `PROTOCOL.md` load on routine slices) from explicit `context_expansion_triggers` in `runtime/scripts/forge_lib/auto_exec.py` and `runtime/scripts/proto.py`, surfaced Goal `authority_refs`, `bdd_criteria`, and role-tailored `quality_obligations`, slimmed repetitive `worker_prompt` procedural boilerplate with `instruction_bytes`, and added optional non-blocking `quality_dimensions` (`design_boundaries`, `complexity_control`, `four_axis_impact`, `evidence_sufficiency`) to `proto.py record-review`.
@@ -122,7 +131,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/agateon/forge/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/agateon/forge/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/agateon/forge/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/agateon/forge/compare/v0.3.2...v0.4.0
