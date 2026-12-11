@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "forge-v041-worker",
-  "task_id": "T998",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 106,
-  "acquired_at": "2026-12-11T10:27:55Z",
-  "heartbeat_at": "2026-12-11T10:27:55Z",
-  "expire_at": "2026-12-11T11:12:55Z",
-  "base_sha": "dd29cd1a6ac9bba4decd49b9504ed4a75e0fa317"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
