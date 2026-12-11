@@ -4,7 +4,7 @@ This guide explains how to adopt **Forge (AutoDev Protocol)** in any Git reposit
 
 ## 1. Quick Start (Install -> Ready State -> Init Goal)
 
-Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.4.2`):
+Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.4.3`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/agateon/forge/<FORGE_TAG>/templates/install.sh | sh -s -- . --ref <FORGE_TAG> --require-sha --with-auto-pr
@@ -22,7 +22,7 @@ sh /path/to/forge/templates/install.sh /path/to/your-repo --with-auto-pr
 - Generates `.agents/config.json` from the single authoritative `forge_lib/config_policy.py` `DEFAULT_CONFIG`.
 - Initializes a **genuine ready state** (`status: "halted"`, empty `TASKS.yaml`, no fake `G1` Goal, no fake `ACCEPTANCE.json`) that passes `python3 .agents/scripts/proto.py check` immediately.
 - Non-destructively merges delimited `<!-- FORGE:BEGIN -->`...`<!-- FORGE:END -->` pointers into `AGENTS.md` and `CLAUDE.md`.
-- On **upgrade** (e.g. `v0.4.1` -> `v0.4.2`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/current/*`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and `.agents/lock.json`.
+- On **upgrade** (e.g. `v0.4.2` -> `v0.4.3`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/current/*`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and `.agents/lock.json`.
 
 ## 2. Configure Your Repository
 
