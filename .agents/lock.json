@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "forge-f6-e95-implement-T001",
-  "task_id": "T001",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 95,
-  "acquired_at": "2026-12-11T12:09:35Z",
-  "heartbeat_at": "2026-12-11T12:09:35Z",
-  "expire_at": "2026-12-11T12:54:35Z",
-  "base_sha": "f26266a08c33e7c34afc77df9d5522053afca1a8"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
