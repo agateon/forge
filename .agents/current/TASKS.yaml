@@ -42,7 +42,7 @@ tasks:
   - id: T501
     milestone: M1
     title: "Implement engineering cognition, verifiable research evidence module, freshness/invalidation & evidence/authorization separation"
-    status: TODO
+    status: IN_PROGRESS
     clauses:
       - F5-C1
       - F5-C2
