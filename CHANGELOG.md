@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.4.4] - 2026-12-12
 ### Changed
-- **Dual-Job Parallel CI & Strict Contract Hygiene (`.github/workflows/ci.yml`, `.github/workflows/auto-pr.yml`)**: Split Forge CI into parallel `protocol-gate` (pure Python 3.11 stdlib, zero `pip install`, enforcing `hygiene_check.py --strict-contracts`) and `unit-tests` (isolated cached venv `~/.cache/forge-venv-ci` + `pytest -q -n auto --dist worksteal`), plus a gated `connector-seal` job depending on both; aligned `auto-pr.yml` `REQUIRED_JOBS` to `["protocol-gate","unit-tests"]`.
+- **Dual-Job Parallel CI & Strict Contract Hygiene (`.github/workflows/ci.yml`, `.github/workflows/auto-pr.yml`)**: Split Forge CI into parallel `protocol-gate` (pure Python 3.11 stdlib, zero `pip install`, enforcing `hygiene_check.py --strict-contracts`) and `unit-tests` (cached `pip` environment + `pytest -q -n auto --dist worksteal`), plus a gated `connector-seal` job depending on both; aligned `auto-pr.yml` `REQUIRED_JOBS` to `["protocol-gate","unit-tests"]`.
 - **Pytest Tiering & Reusable Host Template Fixtures (`pyproject.toml`, `tests/unit/conftest.py`)**: Added root `pyproject.toml` with `--strict-markers` and registered `fast`/`integration`/`contract` markers, plus `tests/unit/conftest.py` auto-classifying pure logic (`pytest -m fast`) vs. Git/install subprocess (`pytest -m integration`) tests and providing a session-cached `installed_host_template` / `clone_installed_host` fixture without dropping any existing test coverage.
 - **Documentation Version Alignment**: Updated pinned release install references in `README.md`, `README.zh-CN.md`, and `docs/ADOPTION-GUIDE.md` to `v0.4.4`.
 
