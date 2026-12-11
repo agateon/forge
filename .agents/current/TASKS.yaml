@@ -1,2 +1,198 @@
-goal_id: ""
-tasks: []
+goal_id: F5
+tasks:
+  - id: T000
+    milestone: M1
+    title: "Baseline environment health, v0.4.0 controller SHA-256 baseline & unit test suite check"
+    status: TODO
+    context_files:
+      - .agents/PLAYBOOK.md
+      - docs/research/v0.4x-engineering-cognition.md
+      - docs/research/v0.4.0-post-release-verification.md
+      - docs/research/v0.4-product-architecture.md
+      - docs/research/README.md
+    bdd_criteria:
+      - Baseline unit test suite passes cleanly
+      - "Version sync, protocol invariants, and repository hygiene checks pass"
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit
+  - id: T001
+    milestone: M1
+    title: Kickoff quality review — align v0.4x-engineering-cognition.md & docs/research/README.md with released v0.4.0 (ee58b27) and v0.4.0-post-release-verification.md and materialize ACCEPTANCE.json
+    status: TODO
+    context_files:
+      - .agents/current/GOAL.md
+      - .agents/current/TASKS.yaml
+      - docs/research/v0.4x-engineering-cognition.md
+      - docs/research/v0.4.0-post-release-verification.md
+      - docs/research/v0.4-product-architecture.md
+      - docs/research/README.md
+    write_scope:
+      - docs/research/v0.4x-engineering-cognition.md
+      - docs/research/README.md
+      - .agents/current/ACCEPTANCE.json
+    bdd_criteria:
+      - docs/research/v0.4x-engineering-cognition.md and docs/research/README.md are aligned with released v0.4.0 (ee58b27) and v0.4.0-post-release-verification.md without re-arguing design or dropping K-C1..C4 or prior review rulings
+      - .agents/current/ACCEPTANCE.json is materialized with F5-C1..F5-C4 obligations
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T501
+    milestone: M1
+    title: "Implement engineering cognition, verifiable research evidence module, freshness/invalidation & evidence/authorization separation"
+    status: TODO
+    clauses:
+      - F5-C1
+      - F5-C2
+    context_files:
+      - docs/research/v0.4x-engineering-cognition.md
+      - runtime/scripts/proto.py
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/PROTOCOL.md
+      - runtime/manifest.json
+    write_scope:
+      - runtime/scripts/forge_lib/research_evidence.py
+      - runtime/scripts/proto.py
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/PROTOCOL.md
+      - runtime/manifest.json
+      - tests/unit/test_v041_cognition_and_research.py
+    bdd_criteria:
+      - "runtime/scripts/forge_lib/research_evidence.py implements verifiable research evidence tracking, version/source/counterexample invalidation without arbitrary global TTL, honest offline degradation, and strict evidence/authorization separation"
+      - "runtime/scripts/proto.py, runtime/skills/autodev-protocol/SKILL.md, runtime/PROTOCOL.md, and runtime/manifest.json integrate cognitive sufficiency and research evidence contracts"
+      - "Contract tests tagged # contract: F5-C1 and # contract: F5-C2 in tests/unit/test_v041_cognition_and_research.py pass"
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v041_cognition_and_research.py
+  - id: T502
+    milestone: M1
+    title: "Authoritative asset convergence (install/init separation, single-source defaults/pointers, shrunk TEMPLATES.md, updated ADOPTION-GUIDE.md) and fix 2 v0.4.0 post-release defects"
+    status: TODO
+    clauses:
+      - F5-C3
+    context_files:
+      - docs/research/v0.4x-engineering-cognition.md
+      - docs/research/v0.4.0-post-release-verification.md
+      - templates/install.sh
+      - templates/AGENTS.md
+      - templates/CLAUDE.md
+      - runtime/TEMPLATES.md
+      - docs/ADOPTION-GUIDE.md
+      - runtime/scripts/proto.py
+    write_scope:
+      - templates/install.sh
+      - templates/AGENTS.md
+      - templates/CLAUDE.md
+      - runtime/TEMPLATES.md
+      - docs/ADOPTION-GUIDE.md
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/**
+      - runtime/manifest.json
+      - tests/unit/test_v041_asset_convergence.py
+    bdd_criteria:
+      - Fresh install starts halted/empty with no fake G1 Goal while upgrades preserve active Goals/history/config
+      - "Default config, AGENTS/CLAUDE pointers, docs/ADOPTION-GUIDE.md, and shrunk runtime/TEMPLATES.md converge to single authoritative definitions without drift"
+      - Both v0.4.0 post-release defects (init-goal --acceptance-mode none T999 invariant mismatch and metrics --progress-file archived sibling TASKS.yaml lookup) are fixed
+      - "Contract tests tagged # contract: F5-C3 in tests/unit/test_v041_asset_convergence.py pass"
+    depends_on: [T501]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v041_asset_convergence.py
+  - id: T503
+    milestone: M2
+    title: Single structured execution_contract across dispatch/forge-loop/SKILL/TEMPLATES/Adapters + engineering cost metrics & conditional single-coordinator vs remote CAS evaluation
+    status: TODO
+    clauses:
+      - F5-C3
+      - F5-C4
+    context_files:
+      - docs/research/v0.4x-engineering-cognition.md
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/TEMPLATES.md
+      - adapters/README.md
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/**
+      - runtime/scripts/forge-loop.sh
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/TEMPLATES.md
+      - adapters/**
+      - runtime/manifest.json
+      - docs/research/v0.4x-engineering-cognition.md
+      - tests/unit/test_v041_execution_cost_and_contract.py
+    bdd_criteria:
+      - "proto.py dispatch, forge-loop.sh, SKILL.md, TEMPLATES.md, and Adapters converge on a single structured execution_contract"
+      - "Engineering cost metrics measure comparable assets, duplicate authority points, research reuse, and runtime/manual touches without fabricated savings"
+      - Evidence-based evaluation of bounded single-coordinator exclusivity vs per-slice remote CAS preserves single lock semantics and v0.5 (P) unified lease compatibility
+      - "Contract tests tagged # contract: F5-C4 in tests/unit/test_v041_execution_cost_and_contract.py pass"
+    depends_on: [T502]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v041_execution_cost_and_contract.py
+  - id: T504
+    milestone: M2
+    title: "Bump version to 0.4.1, update CHANGELOG/READMEs, verify runtime/manifest.json (18/18) and v0.4.0 -> v0.4.1 upgrade/rollback compatibility"
+    status: TODO
+    clauses:
+      - F5-C3
+      - F5-C4
+    context_files:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - runtime/manifest.json
+      - scripts/bump_version.py
+      - templates/install.sh
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - runtime/manifest.json
+      - runtime/PROTOCOL.md
+      - runtime/skills/autodev-protocol/SKILL.md
+      - tests/unit/**
+    bdd_criteria:
+      - Version bumped to 0.4.1 and scripts/bump_version.py check passes
+      - "CHANGELOG.md, README.md, and README.zh-CN.md document v0.4.1 accurately"
+      - runtime/manifest.json integrity and v0.4.0 -> v0.4.1 upgrade/rollback compatibility tests pass
+    depends_on: [T503]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 scripts/bump_version.py check
+  - id: T998
+    milestone: F5
+    title: "Goal convergence audit, full regression & repository hygiene"
+    status: TODO
+    context_files:
+      - .agents/current/GOAL.md
+      - docs/research/v0.4x-engineering-cognition.md
+      - docs/research/v0.4.0-post-release-verification.md
+      - docs/research/v0.4-product-architecture.md
+      - docs/research/README.md
+    bdd_criteria:
+      - Zero uncovered Goal gaps against F5-C1..F5-C4
+      - Full unit regression suite and hygiene_check.py --strict-contracts pass
+    depends_on: [T504]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
+  - id: T999
+    milestone: F5
+    title: Target-environment acceptance validation of F5-C1..F5-C4 on the committed candidate
+    status: TODO
+    context_files:
+      - .agents/current/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations (F5-C1..F5-C4) have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
