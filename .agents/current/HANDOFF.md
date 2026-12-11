@@ -1,3 +1,6 @@
 # Handoff
 
-Archived previous Goal `F6` to `.agents/archive/F6-v0.4.2-initial/`. Lock is `halted` awaiting next Goal planning.
+- Goal: `F7` — Forge v0.4.2 Final Closure — verify_cmd Proof Hardening, Q-C1-C4 Evidence Audit & Stable Controller Promotion
+- Verified clauses: none yet
+- Unverified clauses: F7-C1, F7-C2
+- Next step: run `T000` baseline check.

@@ -1,2 +1,72 @@
-goal_id: ""
-tasks: []
+goal_id: F7
+tasks:
+  - id: T000
+    milestone: F7
+    title: Verify baseline environment and test suite
+    status: TODO
+    context_files:
+      - .agents/PLAYBOOK.md
+      - docs/research/v0.4.2-professional-engineering.md
+      - .agents/archive/F6-v0.4.2-initial/RELEASE.json
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T701
+    milestone: F7
+    title: "Harden verify_cmd receipt trustworthiness, Git-ref candidate binding, and default-on gates in runtime/ & unit tests"
+    status: TODO
+    clauses:
+      - F7-C1
+      - F7-C2
+    context_files:
+      - .agents/current/GOAL.md
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/proto.py
+      - tests/unit/test_v042_gates_and_economics.py
+    write_scope:
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/proto.py
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/PROTOCOL.md
+      - runtime/RELEASE-ACCEPTANCE.md
+      - runtime/manifest.json
+      - CHANGELOG.md
+      - tests/unit/test_v042_gates_and_economics.py
+      - tests/unit/test_v03_product_acceptance.py
+      - tests/unit/test_autodev_protocol.py
+      - tests/unit/test_v04_auto_and_modules.py
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit
+  - id: T998
+    milestone: F7
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: TODO
+    context_files:
+      - .agents/current/GOAL.md
+      - docs/research/v0.4.2-professional-engineering.md
+      - .agents/archive/F6-v0.4.2-initial/RELEASE.json
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T701]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
+  - id: T999
+    milestone: F7
+    title: Validate the release candidate in the target environment
+    status: TODO
+    context_files:
+      - .agents/current/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
