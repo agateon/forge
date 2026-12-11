@@ -1,18 +1,19 @@
 # Handoff
 
 - Goal: `F5` — Forge v0.4.1 — Engineering Cognition, Verifiable Research & Authoritative Asset Convergence
-- Active task status: `T503` -> `IN_REVIEW` (epoch 102, `forge-v041-worker`, awaiting independent review)
-- Verified clauses (unit/contract): `F5-C1`, `F5-C2`, `F5-C3`, `F5-C4` (4/4 mapped; `T503` awaiting independent review, `T999` pending target-env acceptance)
+- Active task status: `T503` -> `DONE` (epoch 103, `forge-v041-reviewer`)
+- Verified clauses (unit/contract + independent review): `F5-C1`, `F5-C2`, `F5-C3`, `F5-C4` (4/4 mapped and independently reviewed; pending `T504` release prep, `T998` convergence, and `T999` target-env acceptance)
+- Unverified clauses (target-env): `F5-C1`, `F5-C2`, `F5-C3`, `F5-C4` (for `T999`)
 
-## T503 Implementation Summary (`IN_REVIEW`, epoch 102)
+## T503 Implementation & Independent Review Summary (`DONE`, epoch 103)
 - **Single Structured `execution_contract` (`F5-C3`)**:
   - `runtime/scripts/forge_lib/auto_exec.py` & `runtime/scripts/proto.py`: Added `EXECUTION_CONTRACT_VERSION = 1`, `AUTHORITY_FILES`, and `build_execution_contract(...)` emitted by `proto.py dispatch --json` (preserving 100% of legacy top-level fields) covering `contract_version`, `action`, `project_action`, `execution_mode`, `role`, `task_id`, `goal_id`, `fencing_token`, `next_epoch`, `branch`, `worker_owner`, `adapter`, `adapter_path`, `authority_files`, `write_scope`, `verify_cmd`, `git_protocol` (`lock_mode: "per_slice_remote_cas"`, `require_clean_worktree: true`, `commit_and_push_on_lock_unlock: true`, `allow_force_push: false`), and `required_gates`.
-  - `runtime/scripts/forge-loop.sh` (`sh -n` clean), `runtime/skills/autodev-protocol/SKILL.md`, `runtime/TEMPLATES.md` (27 lines), and `runtime/adapters/README.md` all converged on the single canonical `execution_contract` (`FORGE_EXECUTION_CONTRACT` / `FORGE_LOCK_MODE`).
+  - `runtime/scripts/forge-loop.sh` (`sh -n` clean), `runtime/skills/autodev-protocol/SKILL.md`, `runtime/TEMPLATES.md` (27 lines), and `runtime/adapters/README.md` converged cleanly on the single canonical `execution_contract` (`FORGE_EXECUTION_CONTRACT` / `FORGE_LOCK_MODE`) without prose duplication.
 - **Comparable Engineering Cost Metrics (`F5-C4`)**:
-  - `runtime/scripts/forge_lib/auto_exec.py` (`compute_engineering_cost`) & `proto.py metrics --json`: Added observable `engineering_cost` (`runtime_asset_count`, `init_template_count`, `duplicate_authority_points`, `research_evidence`, `execution_overhead`) with zero fabricated savings percentages and 100% backward compatibility.
+  - `runtime/scripts/forge_lib/auto_exec.py` (`compute_engineering_cost`) & `proto.py metrics --json`: Observable `engineering_cost` (`runtime_asset_count`, `init_template_count`, `duplicate_authority_points`, `research_evidence`, `execution_overhead`) with zero fabricated savings percentages and 100% backward compatibility.
 - **Evidence-Based Conditional Lock/CAS Evaluation (`F5-C4`)**:
-  - Recorded `D-F5-01` in `.agents/current/DECISIONS.md` and concise §4.4 note in `docs/research/v0.4x-engineering-cognition.md`: retains `per_slice_remote_cas` as the sole lock state machine (no second lock state machine, no premature `v0.5` parallel scheduler, full `v0.5`/`P` unified lease compatibility).
-  - Verified all 6 required safety/recovery counterexamples via executable tests in `tests/unit/test_v041_execution_cost_and_contract.py` (`# contract: F5-C3`, `# contract: F5-C4`): **9/9** targeted tests PASS, **137/137** full unit test suite PASS.
+  - Recorded `D-F5-01` in `.agents/current/DECISIONS.md` and §4.4 note in `docs/research/v0.4x-engineering-cognition.md`: retains `per_slice_remote_cas` as the sole lock state machine (no second lock state machine, no premature `v0.5` parallel scheduler, full `v0.5`/`P` unified lease compatibility).
+- **Independent review (`forge-v041-reviewer`, epoch 103, candidate `54a8092`)**: **PASS** (`review_rounds: 1`, 0 P0/P1/P2/P3 findings). Independently verified `sh -n runtime/scripts/forge-loop.sh` OK, **9/9** contract tests (`test_v041_execution_cost_and_contract.py`, 3.71s — covering `execution_contract`, `engineering_cost`, and all 6 CAS/lock counterexamples), **137/137** full unit suite (66.80s), `proto.py check` OK, `proto.py verify-diff --base-ref auto --task-id T503` OK, `hygiene_check.py --strict-contracts` OK (`4/4` clauses mapped, 62 Markdown files, 0 broken links, 0 stale claims), and untouched `v0.4.0` root `.agents/` controller (`git diff --stat 4f13542` empty).
 
 ## Prior Completed Tasks
 - `T502` (`DONE`, epoch 101, `forge-v041-reviewer` PASS): Asset convergence + 2 v0.4.0 post-release defect fixes; 128/128 unit tests.
@@ -31,4 +32,4 @@
 - `.agents/scripts/forge_lib/config_policy.py`: `4c58255e430f282ce896af1f17a701e0183d5c0c6784cdbe236559246ffb7bb5`
 
 ## Next Step
-- Independent Reviewer audits `T503` (`IN_REVIEW`) against `F5-C3`/`F5-C4` (`execution_contract`, `engineering_cost` metrics, and all 6 CAS/lock counterexamples).
+- Proceed to `T504` (`Bump version to 0.4.1, update CHANGELOG/READMEs, verify runtime/manifest.json (18/18) and v0.4.0 -> v0.4.1 upgrade/rollback compatibility`).

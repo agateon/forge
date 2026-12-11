@@ -107,7 +107,7 @@ tasks:
   - id: T503
     milestone: M2
     title: Single structured execution_contract across dispatch/forge-loop/SKILL/TEMPLATES/Adapters + engineering cost metrics & conditional single-coordinator vs remote CAS evaluation
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F5-C3
       - F5-C4
@@ -135,7 +135,7 @@ tasks:
       - "Contract tests tagged # contract: F5-C4 in tests/unit/test_v041_execution_cost_and_contract.py pass"
     depends_on: [T502]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: pytest -q tests/unit/test_v041_execution_cost_and_contract.py
   - id: T504
     milestone: M2
