@@ -20,7 +20,7 @@ Read `.agents/skills/autodev-protocol/SKILL.md` and `.agents/PLAYBOOK.md`, then 
   </cold_start>
   <entry>
     1. Run `python3 .agents/scripts/proto.py project-decide --json` (honoring `project_policy`, `bounded_continuous`, `explicit_stop`, `authorization_revoked`, and `pre_claim_anomaly` via `recover-preclaim`, `discover-inputs`, and `execute-writeback`).
-    2. Route by exact `project_action` (`WRONG_BRANCH`, `STOP_REVOKED`, `WAIT_ACTIVE_LEASE`, `RELEASE_OR_RECOVER`, `EXECUTE_SLICE`, `BLOCKED_GOAL`, `RETRY_WRITEBACK`, `ROLLOVER_ARCHIVE_AND_TRIAGE`, `TRIAGE_AND_INIT_GOAL`, `WAIT_FOR_WORK`, `STOP_GOAL_COMPLETED`): exit cleanly on stop/wait actions, run `proto.py run-auto` on `AUTO`, or execute one bounded `AGENT` slice via `proto.py dispatch --owner <NODE_NAME> --json` per `SKILL.md` and `PROTOCOL.md`.
+    2. Route by exact `project_action` (`WRONG_BRANCH`, `STOP_REVOKED`, `WAIT_ACTIVE_LEASE`, `RELEASE_OR_RECOVER`, `EXECUTE_SLICE`, `BLOCKED_GOAL`, `RETRY_WRITEBACK`, `ROLLOVER_ARCHIVE_AND_TRIAGE`, `TRIAGE_AND_INIT_GOAL`, `WAIT_FOR_WORK`, `STOP_GOAL_COMPLETED`): exit cleanly on stop/wait actions, run `proto.py run-auto` on `AUTO`, or execute one bounded `AGENT` slice following the canonical `execution_contract` emitted by `proto.py dispatch --owner <NODE_NAME> --json` per `SKILL.md` and `PROTOCOL.md`.
   </entry>
 </forge_wake>
 ```

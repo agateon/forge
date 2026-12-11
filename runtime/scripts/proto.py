@@ -2941,6 +2941,22 @@ def build_dispatch_plan(
                 "worker_prompt": "",
                 "child_process_cmd": "",
                 "pre_claim_anomaly": anomaly,
+                "execution_contract": auto_exec.build_execution_contract(
+                    action="STOP",
+                    project_action="ERROR",
+                    execution_mode="STOP",
+                    mode="",
+                    task_id="",
+                    goal_id="",
+                    fencing_token=0,
+                    next_epoch=0,
+                    branch="",
+                    worker_owner="",
+                    write_scope=[],
+                    verify_cmd="",
+                    adapter=resolved_adapter,
+                    adapter_path="",
+                ),
                 "reason": f"Unknown runtime adapter {resolved_adapter!r}; available: {avail}",
             }
         adapter_path = f".agents/adapters/{resolved_adapter}.md"
@@ -3000,10 +3016,12 @@ def build_dispatch_plan(
     tasks_path = repo_root / ".agents/current/TASKS.yaml"
     tasks_doc = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")) if tasks_path.is_file() else {"tasks": []}
     task_obj = next((t for t in tasks_doc.get("tasks", []) if str(t.get("id", "")) == task_id), None)
+    goal_id = str(tasks_doc.get("goal_id", "") or "")
     task_title = str(task_obj.get("title", "")) if task_obj else ""
     context_files = [str(x) for x in (task_obj.get("context_files") or [])] if task_obj else []
     write_scope = [str(x) for x in (task_obj.get("write_scope") or [])] if task_obj else []
     clauses = [str(x) for x in (task_obj.get("clauses") or [])] if task_obj else []
+    verify_cmd = str(task_obj.get("verify_cmd", "") or "") if task_obj else ""
 
     actionable_project_actions = {
         "EXECUTE_SLICE",
@@ -3187,9 +3205,26 @@ def build_dispatch_plan(
         pre_claim_anomaly=anomaly,
         lock_status=str(lock.get("status", "unlocked")),
     )
+    execution_contract = auto_exec.build_execution_contract(
+        action=action,
+        project_action=project_action,
+        execution_mode=exec_mode,
+        mode=mode,
+        task_id=task_id,
+        goal_id=goal_id,
+        fencing_token=cur_epoch,
+        next_epoch=next_epoch,
+        branch=exp_branch,
+        worker_owner=worker_owner,
+        write_scope=write_scope,
+        verify_cmd=verify_cmd,
+        adapter=resolved_adapter,
+        adapter_path=adapter_path,
+    )
     return {
         "action": action,
         "execution_mode": exec_mode,
+        "execution_contract": execution_contract,
         "github_discovery_effective": bool(proj.get("github_discovery_effective")),
         "auto_actions": auto_actions,
         "project_action": project_action,

@@ -107,7 +107,7 @@ tasks:
   - id: T503
     milestone: M2
     title: Single structured execution_contract across dispatch/forge-loop/SKILL/TEMPLATES/Adapters + engineering cost metrics & conditional single-coordinator vs remote CAS evaluation
-    status: IN_PROGRESS
+    status: IN_REVIEW
     clauses:
       - F5-C3
       - F5-C4

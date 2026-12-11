@@ -786,6 +786,198 @@ def measure_driver_log(path: Path | None) -> dict[str, Any]:
     }
 
 
+EXECUTION_CONTRACT_VERSION = 1
+AUTHORITY_FILES: tuple[str, ...] = (
+    ".agents/skills/autodev-protocol/SKILL.md",
+    ".agents/PROTOCOL.md",
+    ".agents/PLAYBOOK.md",
+    ".agents/config.json",
+)
+
+
+def build_execution_contract(
+    *,
+    action: str,
+    project_action: str,
+    execution_mode: str,
+    mode: str,
+    task_id: str,
+    goal_id: str,
+    fencing_token: int,
+    next_epoch: int,
+    branch: str,
+    worker_owner: str,
+    write_scope: list[str],
+    verify_cmd: str,
+    adapter: str = "",
+    adapter_path: str = "",
+) -> dict[str, Any]:
+    """Build the single canonical structured execution_contract shared across dispatch, forge-loop, SKILL, TEMPLATES, and Adapters."""
+    mode_up = str(mode or "").strip().upper()
+    if mode_up == "REVIEW":
+        role = "reviewer"
+    elif mode_up in {"IMPLEMENT", "REWORK"}:
+        role = "implementer"
+    elif action == "DISPATCH":
+        role = "coordinator"
+    else:
+        role = "none"
+
+    gates: list[str] = []
+    if verify_cmd and str(verify_cmd).strip():
+        gates.append(str(verify_cmd).strip())
+    gates.append("python3 .agents/scripts/proto.py check")
+    if task_id and str(task_id).strip():
+        gates.append(
+            f"python3 .agents/scripts/proto.py verify-diff --base-ref auto --task-id {task_id} --strict-scope"
+        )
+
+    return {
+        "contract_version": EXECUTION_CONTRACT_VERSION,
+        "action": action,
+        "project_action": project_action,
+        "execution_mode": execution_mode,
+        "role": role,
+        "task_id": str(task_id or ""),
+        "goal_id": str(goal_id or ""),
+        "fencing_token": int(fencing_token or 0),
+        "next_epoch": int(next_epoch or 0),
+        "branch": str(branch or ""),
+        "worker_owner": str(worker_owner or ""),
+        "adapter": str(adapter or ""),
+        "adapter_path": str(adapter_path or ""),
+        "authority_files": list(AUTHORITY_FILES),
+        "write_scope": [str(x) for x in (write_scope or [])],
+        "verify_cmd": str(verify_cmd or ""),
+        "git_protocol": {
+            "lock_mode": "per_slice_remote_cas",
+            "require_clean_worktree": True,
+            "commit_and_push_on_lock_unlock": True,
+            "allow_force_push": False,
+        },
+        "required_gates": gates,
+    }
+
+
+def compute_engineering_cost(
+    repo_root: Path,
+    *,
+    entries: list[dict[str, Any]],
+    review_rounds_total: int,
+) -> dict[str, Any]:
+    """Compute observable, verifiable engineering cost indicators (zero fabricated savings percentages)."""
+    runtime_asset_count = 0
+    init_template_count = 0
+    manifest_config_dup = 0
+    manifest_path = repo_root / "runtime/manifest.json"
+    install_path = repo_root / ".agents/forge-install.json"
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            runtime_asset_count = len(manifest.get("runtime_assets") or [])
+            init_tpls = manifest.get("init_templates") or []
+            init_template_count = len(init_tpls)
+            if any(
+                isinstance(item, dict) and item.get("dst") == ".agents/config.json"
+                for item in init_tpls
+            ):
+                manifest_config_dup = 1
+        except (OSError, ValueError):
+            pass
+    elif install_path.is_file():
+        try:
+            install_meta = json.loads(install_path.read_text(encoding="utf-8"))
+            assets = install_meta.get("assets")
+            if isinstance(assets, dict):
+                runtime_asset_count = len(assets)
+        except (OSError, ValueError):
+            pass
+
+    agents_claude_diverged = 0
+    agents_tpl = repo_root / "templates/AGENTS.md"
+    claude_tpl = repo_root / "templates/CLAUDE.md"
+    if agents_tpl.is_file() and claude_tpl.is_file():
+        if agents_tpl.read_text(encoding="utf-8").strip() != claude_tpl.read_text(encoding="utf-8").strip():
+            agents_claude_diverged = 1
+
+    duplicate_authority_points = {
+        "total": manifest_config_dup + agents_claude_diverged,
+        "manifest_config_template_duplicate": manifest_config_dup,
+        "agents_claude_pointer_diverged": agents_claude_diverged,
+    }
+
+    ev_dir = repo_root / ".agents/current/evidence"
+    total_records = 0
+    fresh_count = 0
+    stale_count = 0
+    degraded_offline_count = 0
+    if ev_dir.is_dir():
+        for rec_file in sorted(ev_dir.glob("research-*.json")):
+            try:
+                rec = json.loads(rec_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(rec, dict):
+                continue
+            total_records += 1
+            if rec.get("offline_degraded") is True or str(rec.get("status", "")).upper() == "DEGRADED_OFFLINE":
+                degraded_offline_count += 1
+            elif str(rec.get("status", "")).upper() == "STALE":
+                stale_count += 1
+            else:
+                fresh_count += 1
+
+    reuse_events = sum(
+        1
+        for e in entries
+        if str(e.get("action") or "").strip() == "research_reuse" or e.get("research_reused") is True
+    )
+
+    total_slices = sum(
+        1
+        for e in entries
+        if str(e.get("action") or "").strip() in {"implement", "review_pass", "review_reject", "review_fix"}
+    )
+    manual_touches = sum(
+        1
+        for e in entries
+        if e.get("manual_touch") is True
+        or str(e.get("action") or "").strip() in {"manual_intervention", "human_intervention", "plan_update"}
+    )
+    rework_count = sum(
+        1
+        for e in entries
+        if str(e.get("action") or "").strip() in {"review_reject", "review_fix"}
+    )
+    epochs = [
+        int(e["epoch"])
+        for e in entries
+        if isinstance(e.get("epoch"), int) and int(e["epoch"]) > 0
+    ]
+    lock_epochs_consumed = (max(epochs) - min(epochs) + 1) if epochs else 0
+
+    return {
+        "runtime_asset_count": runtime_asset_count,
+        "init_template_count": init_template_count,
+        "duplicate_authority_points": duplicate_authority_points,
+        "research_evidence": {
+            "total_records": total_records,
+            "fresh_count": fresh_count,
+            "stale_count": stale_count,
+            "degraded_offline_count": degraded_offline_count,
+            "reuse_events": reuse_events,
+        },
+        "execution_overhead": {
+            "total_slices": total_slices,
+            "manual_touches": manual_touches,
+            "human_interventions": manual_touches,
+            "lock_epochs_consumed": lock_epochs_consumed,
+            "review_rounds_total": review_rounds_total,
+            "rework_count": rework_count,
+        },
+    }
+
+
 def compute_metrics(
     repo_root: Path,
     *,
@@ -901,6 +1093,11 @@ def compute_metrics(
         "tasks_total": tasks_total,
         "pending_writebacks_count": pending_wbs,
         "completed_writebacks_count": completed_wbs,
+        "engineering_cost": compute_engineering_cost(
+            repo_root,
+            entries=entries,
+            review_rounds_total=review_rounds_total,
+        ),
     }
 
 

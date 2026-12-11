@@ -1,22 +1,22 @@
 # Handoff
 
 - Goal: `F5` — Forge v0.4.1 — Engineering Cognition, Verifiable Research & Authoritative Asset Convergence
-- Active task status: `T502` -> `DONE` (epoch 101, `forge-v041-reviewer`)
-- Verified clauses (unit/contract + independent review): `F5-C1`, `F5-C2`, `F5-C3` (pending `T503` `execution_contract` convergence & `T999` target-env acceptance)
-- Unverified clauses: `F5-C4`
+- Active task status: `T503` -> `IN_REVIEW` (epoch 102, `forge-v041-worker`, awaiting independent review)
+- Verified clauses (unit/contract): `F5-C1`, `F5-C2`, `F5-C3`, `F5-C4` (4/4 mapped; `T503` awaiting independent review, `T999` pending target-env acceptance)
 
-## T502 Implementation & Independent Review Summary (`DONE`, epoch 101)
-- **v0.4.0 Post-Release Defect 1 (`runtime/scripts/proto.py`)**: `cmd_init_goal` now defaults `include_t999 = (acceptance_mode != "none")`, so `proto.py init-goal --acceptance-mode none` omits release-gated `T999` and passes `proto.py check` from init through completion without manual `TASKS.yaml` surgery. `--acceptance-mode task` and `--acceptance-mode bootstrap` remain 100% unchanged.
-- **v0.4.0 Post-Release Defect 2 (`runtime/scripts/forge_lib/auto_exec.py` & `runtime/scripts/proto.py`)**: `compute_metrics` and `proto.py metrics` now resolve sibling `TASKS.yaml` alongside `--progress-file` by default (e.g. `.agents/archive/<Goal>/TASKS.yaml`) and also accept explicit `--tasks-file <path>`.
-- **Install vs Goal Init Separation & Single-Source Default Config (`runtime/scripts/forge_lib/config_policy.py`, `templates/install.sh`, `runtime/manifest.json`)**:
-  - Enriched `config_policy.DEFAULT_CONFIG` as the single authoritative config source with `build_default_config()` / `render_default_config_json()`.
-  - Updated `templates/install.sh` to generate `.agents/config.json` directly from staged `config_policy.py` and initialize fresh hosts in a genuine `halted` + empty tasks ready state (`lock.json` `status: "halted"`, empty `TASKS.yaml`, no fake `G1` Goal, no fake `ACCEPTANCE.json`) that passes `proto.py check` and `hygiene_check.py` immediately. Upgrades preserve all existing host state untouched.
-  - Trimmed `runtime/manifest.json` `init_templates` to the 4 static host templates (`PLAYBOOK.md`, `DECISIONS.md`, `AGENTS.md`, `CLAUDE.md`).
-- **Single-Source Entry Pointers & Docs Convergence**: Unified `templates/AGENTS.md` and `templates/CLAUDE.md` (identical 9-line thin pointers), shrunk `runtime/TEMPLATES.md` (27 lines), updated `docs/ADOPTION-GUIDE.md` (zero `v0.2.2` drift).
-- **Independent review (`forge-v041-reviewer`, epoch 101, candidate `bfc2b19`)**: **PASS** (`review_rounds: 1`, 0 P0/P1/P2/P3 findings). Audited legacy test fixture updates (`test_connector_turn.py`, `test_forge_adoption.py`, `test_v03_product_acceptance.py` — fixture setup only, zero assertions weakened); independently verified `sh -n templates/install.sh` OK, **6/6** contract tests (`test_v041_asset_convergence.py`, 1.63s), **128/128** full unit suite (63.23s), `proto.py check` OK, `proto.py verify-diff --base-ref auto --task-id T502` OK, `hygiene_check.py` OK (3/4 clauses mapped, 62 Markdown files, 0 broken links, 0 stale claims), and untouched `v0.4.0` root `.agents/` controller (`git diff --stat 4f13542` empty).
+## T503 Implementation Summary (`IN_REVIEW`, epoch 102)
+- **Single Structured `execution_contract` (`F5-C3`)**:
+  - `runtime/scripts/forge_lib/auto_exec.py` & `runtime/scripts/proto.py`: Added `EXECUTION_CONTRACT_VERSION = 1`, `AUTHORITY_FILES`, and `build_execution_contract(...)` emitted by `proto.py dispatch --json` (preserving 100% of legacy top-level fields) covering `contract_version`, `action`, `project_action`, `execution_mode`, `role`, `task_id`, `goal_id`, `fencing_token`, `next_epoch`, `branch`, `worker_owner`, `adapter`, `adapter_path`, `authority_files`, `write_scope`, `verify_cmd`, `git_protocol` (`lock_mode: "per_slice_remote_cas"`, `require_clean_worktree: true`, `commit_and_push_on_lock_unlock: true`, `allow_force_push: false`), and `required_gates`.
+  - `runtime/scripts/forge-loop.sh` (`sh -n` clean), `runtime/skills/autodev-protocol/SKILL.md`, `runtime/TEMPLATES.md` (27 lines), and `runtime/adapters/README.md` all converged on the single canonical `execution_contract` (`FORGE_EXECUTION_CONTRACT` / `FORGE_LOCK_MODE`).
+- **Comparable Engineering Cost Metrics (`F5-C4`)**:
+  - `runtime/scripts/forge_lib/auto_exec.py` (`compute_engineering_cost`) & `proto.py metrics --json`: Added observable `engineering_cost` (`runtime_asset_count`, `init_template_count`, `duplicate_authority_points`, `research_evidence`, `execution_overhead`) with zero fabricated savings percentages and 100% backward compatibility.
+- **Evidence-Based Conditional Lock/CAS Evaluation (`F5-C4`)**:
+  - Recorded `D-F5-01` in `.agents/current/DECISIONS.md` and concise §4.4 note in `docs/research/v0.4x-engineering-cognition.md`: retains `per_slice_remote_cas` as the sole lock state machine (no second lock state machine, no premature `v0.5` parallel scheduler, full `v0.5`/`P` unified lease compatibility).
+  - Verified all 6 required safety/recovery counterexamples via executable tests in `tests/unit/test_v041_execution_cost_and_contract.py` (`# contract: F5-C3`, `# contract: F5-C4`): **9/9** targeted tests PASS, **137/137** full unit test suite PASS.
 
 ## Prior Completed Tasks
-- `T501` (`DONE`, epoch 99, `forge-v041-reviewer` PASS): `research_evidence.py`, `proto.py` research CLI, manifest 18/18, `SKILL.md` & `PROTOCOL.md`, 8/8 contract tests, 122/122 unit tests.
+- `T502` (`DONE`, epoch 101, `forge-v041-reviewer` PASS): Asset convergence + 2 v0.4.0 post-release defect fixes; 128/128 unit tests.
+- `T501` (`DONE`, epoch 99, `forge-v041-reviewer` PASS): `research_evidence.py`, `proto.py` research CLI, manifest 18/18, `SKILL.md` & `PROTOCOL.md`; 122/122 unit tests.
 - `T001` (`DONE`, epoch 97, `forge-v041-reviewer` PASS): Factual alignment of `v0.4x-engineering-cognition.md` & `docs/research/README.md` + materialized `.agents/current/ACCEPTANCE.json` (`F5-C1`–`F5-C4`).
 - `T000` (`DONE`, epoch 95, `forge-v041-reviewer` PASS): Baseline 114/114 unit tests & v0.4.0 controller SHA-256 baseline recorded.
 
@@ -31,4 +31,4 @@
 - `.agents/scripts/forge_lib/config_policy.py`: `4c58255e430f282ce896af1f17a701e0183d5c0c6784cdbe236559246ffb7bb5`
 
 ## Next Step
-- Proceed to `T503` (`F5-C3`/`F5-C4` single structured `execution_contract` across dispatch/forge-loop/SKILL/TEMPLATES/Adapters, engineering cost metrics, and evidence-based conditional single-coordinator vs remote CAS evaluation).
+- Independent Reviewer audits `T503` (`IN_REVIEW`) against `F5-C3`/`F5-C4` (`execution_contract`, `engineering_cost` metrics, and all 6 CAS/lock counterexamples).
