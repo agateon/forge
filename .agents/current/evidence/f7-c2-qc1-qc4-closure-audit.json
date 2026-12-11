@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "clause": "F7-C2",
+  "candidate": "7a707b95e6e0361596dd97848a1a1f6a88589b15",
+  "verified_at": "2026-12-11T15:35:27Z",
+  "verifier": "forge-f7-e117-implement-T999",
+  "archived_f6_evidence_reuse_audit": {
+    "archive_release_json": ".agents/archive/F6-v0.4.2-initial/RELEASE.json",
+    "f6_c1_sha256_verified": "fa1b56bebe8da35986bcfe72ae6a76d677977adbf52cbf8809c518a3462f6ba0",
+    "f6_c2_sha256_verified": "47cf13efc1203ecb8bb9698f8c38094e60fff20a26076d651236bad1d9812f7d",
+    "research_evidence_py_untouched_since_v042_tag": true
+  },
+  "upgrade_and_rollback_probe": {
+    "install_v041_exit": 0,
+    "upgrade_v042_exit": 0,
+    "manifest_assets_sha256_verified": 18,
+    "rollback_v041_exit": 0
+  },
+  "published_v042_tag_preserved": {
+    "tag": "v0.4.2",
+    "commit": "8439b1ceb243c0cc050f6b23eefd5926c2d9dc82"
+  },
+  "root_controller_untouched": {
+    "baseline_ref": "6a6b797",
+    "diff_stat_empty": true
+  },
+  "bump_version_check": {
+    "exit_code": 0,
+    "output": "[version] OK: VERSION=0.4.2 and CHANGELOG.md are valid and consistent."
+  },
+  "hygiene_strict_contracts": {
+    "exit_code": 0,
+    "output": "[hygiene] Goal contract clauses: 3/3 mapped to contract tests\n[hygiene] OK (69 Markdown files checked, 0 broken links, 0 stale claims)."
+  },
+  "full_unit_pytest": {
+    "command": "pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit",
+    "exit_code": 0,
+    "summary": "159 passed, 1 warning in 107.41s (0:01:47)"
+  },
+  "verdict": "PASS"
+}
