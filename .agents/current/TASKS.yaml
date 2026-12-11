@@ -3,7 +3,7 @@ tasks:
   - id: T000
     milestone: M1
     title: "Baseline environment health, v0.4.0 controller SHA-256 baseline & unit test suite check"
-    status: TODO
+    status: IN_REVIEW
     context_files:
       - .agents/PLAYBOOK.md
       - docs/research/v0.4x-engineering-cognition.md
