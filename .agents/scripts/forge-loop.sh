@@ -266,6 +266,8 @@ except Exception:
       ;;
     ROLLOVER_ARCHIVE_AND_TRIAGE|TRIAGE_AND_INIT_GOAL|RETRY_WRITEBACK|RELEASE_OR_RECOVER|EXECUTE_SLICE)
       PROMPT="$(printf '%s\n' "$PROJECT_JSON" | "$PYTHON_BIN" -c 'import json,sys; print(json.load(sys.stdin)["worker_prompt"])')"
+      EXECUTION_CONTRACT_JSON="$(printf '%s\n' "$PROJECT_JSON" | "$PYTHON_BIN" -c 'import json,sys; print(json.dumps(json.load(sys.stdin).get("execution_contract") or {}, separators=(",", ":")))')"
+      LOCK_MODE="$(printf '%s\n' "$PROJECT_JSON" | "$PYTHON_BIN" -c 'import json,sys; print(((json.load(sys.stdin).get("execution_contract") or {}).get("git_protocol") or {}).get("lock_mode", "per_slice_remote_cas"))')"
       if [ "$DRY_RUN" -eq 1 ]; then
         echo "[forge:loop] DRY_RUN prompt: $PROMPT"
         exit 0
@@ -298,6 +300,8 @@ except Exception:
         FORGE_EXPECTED_EPOCH="$DISPATCH_EPOCH" \
         FORGE_EXPECTED_BASE="$DISPATCH_BASE" \
         FORGE_EXPECTED_TASK_ID="$TASK_ID" \
+        FORGE_EXECUTION_CONTRACT="$EXECUTION_CONTRACT_JSON" \
+        FORGE_LOCK_MODE="$LOCK_MODE" \
         sh -c "$FORGE_HARNESS_CMD" || HARNESS_RC=$?
       else
         case "$HARNESS" in

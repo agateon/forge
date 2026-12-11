@@ -1,0 +1,44 @@
+{
+  "obligation": "F5-C3",
+  "candidate_sha": "e979ed8d0d76beade6a961b119cc9d9ef409f653",
+  "verified_at": "2026-12-11T10:46:49Z",
+  "verifier": "forge-v041-acceptance-verifier",
+  "verdict": "PASS",
+  "fresh_install": {
+    "lock_status": "halted",
+    "fencing_token": 0,
+    "empty_tasks_no_fake_g1": true,
+    "no_fake_acceptance_json": true,
+    "config_matches_default_config": true,
+    "agents_md_equals_claude_md": true,
+    "proto_check_rc": 0
+  },
+  "init_goal_acceptance_mode_none": {
+    "goal_id": "G20",
+    "t999_omitted": true,
+    "acceptance_json_absent": true,
+    "proto_check_rc": 0
+  },
+  "archived_metrics_sibling_tasks": {
+    "progress_file": ".agents/archive/F4/PROGRESS.jsonl",
+    "observed_tasks_total": 15,
+    "expected_f4_tasks_count": 15,
+    "review_rounds_total": 17
+  },
+  "dispatch_execution_contract": {
+    "contract_version": 1,
+    "action": "DISPATCH",
+    "role": "implementer",
+    "lock_mode": "per_slice_remote_cas",
+    "aligned_files": {
+      "runtime/scripts/forge-loop.sh": true,
+      "runtime/skills/autodev-protocol/SKILL.md": true,
+      "runtime/TEMPLATES.md": true,
+      "runtime/adapters/README.md": true
+    }
+  },
+  "pytest_f5_c3": {
+    "returncode": 0,
+    "summary": "6 passed, 1 warning in 1.75s"
+  }
+}

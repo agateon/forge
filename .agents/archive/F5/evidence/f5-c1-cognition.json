@@ -1,0 +1,55 @@
+{
+  "obligation": "F5-C1",
+  "candidate_sha": "e979ed8d0d76beade6a961b119cc9d9ef409f653",
+  "verified_at": "2026-12-11T10:46:44Z",
+  "verifier": "forge-v041-acceptance-verifier",
+  "verdict": "PASS",
+  "time_sensitive_route_revision": {
+    "needs_external_search": true,
+    "recommended_activity": "targeted_research_and_probe",
+    "initial_assumption": "Write custom TOML parser or add third-party toml package",
+    "revised_conclusion": "Reuse mature Python 3.11+ stdlib tomllib; verified live probe parses pyproject.toml with zero external dependencies",
+    "live_probe_result": {
+      "forge": {
+        "version": "0.4.1"
+      }
+    },
+    "evidence_path": ".agents/current/evidence/research-stdlib-tomllib-reuse.json",
+    "decision_appended": true
+  },
+  "simple_edit_control": {
+    "needs_external_search": false,
+    "recommended_activity": "skip_external_search",
+    "code_tests_sufficient": true,
+    "fresh_evidence_reuse_activity": "reuse_existing_evidence"
+  },
+  "composite_artifact_and_network_boundary": {
+    "artifact_types": [
+      "ui",
+      "document"
+    ],
+    "code_tests_sufficient": false,
+    "artifact_quality_attributes": [
+      "visual_hierarchy",
+      "layout_integrity",
+      "interactive_responsiveness",
+      "accessibility",
+      "structural_completeness",
+      "pagination_layout",
+      "link_and_citation_integrity"
+    ],
+    "required_observation_capabilities": [
+      "browser_render_screenshot",
+      "dom_interaction_probe",
+      "layout_overflow_check",
+      "rendered_document_page_inspection",
+      "schema_and_link_validation"
+    ],
+    "offline_activity": "offline_degraded_probe",
+    "offline_needs_external_search": false
+  },
+  "pytest_f5_c1": {
+    "returncode": 0,
+    "summary": "3 passed, 5 deselected, 1 warning in 0.05s"
+  }
+}
