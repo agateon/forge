@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "forge-f6-e103-implement-T604",
-  "task_id": "T604",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 103,
-  "acquired_at": "2026-12-11T13:12:39Z",
-  "heartbeat_at": "2026-12-11T13:12:39Z",
-  "expire_at": "2026-12-11T13:57:39Z",
-  "base_sha": "71f1bf731a85341dbd7b3c69fd7d383abeb071da"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }

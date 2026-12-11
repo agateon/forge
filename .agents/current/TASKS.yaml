@@ -141,6 +141,8 @@ tasks:
       - runtime/TEMPLATES.md
       - docs/ADOPTION-GUIDE.md
       - docs/research/README.md
+      - README.md
+      - README.zh-CN.md
       - VERSION
       - CHANGELOG.md
       - tests/unit/test_v042_gates_and_economics.py
