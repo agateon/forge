@@ -107,7 +107,7 @@ tasks:
   - id: T503
     milestone: M2
     title: Single structured execution_contract across dispatch/forge-loop/SKILL/TEMPLATES/Adapters + engineering cost metrics & conditional single-coordinator vs remote CAS evaluation
-    status: TODO
+    status: IN_PROGRESS
     clauses:
       - F5-C3
       - F5-C4
@@ -124,7 +124,7 @@ tasks:
       - runtime/scripts/forge-loop.sh
       - runtime/skills/autodev-protocol/SKILL.md
       - runtime/TEMPLATES.md
-      - adapters/**
+      - runtime/adapters/**
       - runtime/manifest.json
       - docs/research/v0.4x-engineering-cognition.md
       - tests/unit/test_v041_execution_cost_and_contract.py
