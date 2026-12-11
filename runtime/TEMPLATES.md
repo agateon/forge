@@ -1,6 +1,6 @@
 # Forge Prompt Templates (Thin Entry Pointers)
 
-These templates are thin cold-start entry pointers only. Do **not** duplicate lock, CAS, review, or writeback state-machine prose here; authoritative rules live in `.agents/skills/autodev-protocol/SKILL.md` and `.agents/PROTOCOL.md`, and platform constraints live in `.agents/adapters/`.
+These templates are thin cold-start entry pointers only. Do **not** duplicate lock, CAS, review, or writeback state-machine prose here; authoritative rules live in `.agents/skills/autodev-protocol/SKILL.md` (and `.agents/PROTOCOL.md` on expansion triggers), and platform constraints live in `.agents/adapters/`.
 
 ## Template A: Initial Setup & Goal Kickoff
 
@@ -15,12 +15,12 @@ Read `.agents/skills/autodev-protocol/SKILL.md` and `.agents/PLAYBOOK.md`, then 
 <forge_wake>
   <repo>git_url=<REPO_URL> | branch=<INTEGRATION_BRANCH> | owner=<NODE_NAME></repo>
   <cold_start>
-    Clone or fast-forward `<INTEGRATION_BRANCH>`. Read `.agents/skills/autodev-protocol/SKILL.md`, the active `.agents/adapters/<runtime>.md`, and `.agents/PLAYBOOK.md`.
+    Clone or fast-forward `<INTEGRATION_BRANCH>`. Read `.agents/skills/autodev-protocol/SKILL.md`, the active `.agents/adapters/<runtime>.md`, and `.agents/PLAYBOOK.md` (load `.agents/PROTOCOL.md` only when `context_expansion_triggers` fires).
     Treat `.agents/current/HANDOFF.md` as non-authoritative navigation; verify against `GOAL.md` (Authority Refs), `TASKS.yaml`, `lock.json`, and `config.json`.
   </cold_start>
   <entry>
     1. Run `python3 .agents/scripts/proto.py project-decide --json` (honoring `project_policy`, `bounded_continuous`, `explicit_stop`, `authorization_revoked`, and `pre_claim_anomaly` via `recover-preclaim`, `discover-inputs`, and `execute-writeback`).
-    2. Route by exact `project_action` (`WRONG_BRANCH`, `STOP_REVOKED`, `WAIT_ACTIVE_LEASE`, `RELEASE_OR_RECOVER`, `EXECUTE_SLICE`, `BLOCKED_GOAL`, `RETRY_WRITEBACK`, `ROLLOVER_ARCHIVE_AND_TRIAGE`, `TRIAGE_AND_INIT_GOAL`, `WAIT_FOR_WORK`, `STOP_GOAL_COMPLETED`): exit cleanly on stop/wait actions, run `proto.py run-auto` on `AUTO`, or execute one bounded `AGENT` slice following the canonical `execution_contract` emitted by `proto.py dispatch --owner <NODE_NAME> --json` per `SKILL.md` and `PROTOCOL.md`.
+    2. Route by exact `project_action` (`WRONG_BRANCH`, `STOP_REVOKED`, `WAIT_ACTIVE_LEASE`, `RELEASE_OR_RECOVER`, `EXECUTE_SLICE`, `BLOCKED_GOAL`, `RETRY_WRITEBACK`, `ROLLOVER_ARCHIVE_AND_TRIAGE`, `TRIAGE_AND_INIT_GOAL`, `WAIT_FOR_WORK`, `STOP_GOAL_COMPLETED`): exit cleanly on stop/wait actions, run `proto.py run-auto` on `AUTO`, or execute one bounded `AGENT` slice following the minimal-sufficient `execution_contract` emitted by `proto.py dispatch --owner <NODE_NAME> --json` (including full `verify_cmd` via `proto.py run-verify` and anti-exemption rules).
   </entry>
 </forge_wake>
 ```
