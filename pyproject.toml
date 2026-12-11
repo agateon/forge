@@ -1,0 +1,8 @@
+[tool.pytest.ini_options]
+testpaths = ["tests/unit"]
+addopts = "-q --strict-markers"
+markers = [
+    "fast: pure in-process logic and contract checks without git/subprocess setup",
+    "integration: tests invoking git repositories, install.sh, or subprocess CLIs",
+    "contract: contract-tagged verification cases",
+]

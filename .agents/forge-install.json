@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "version": "0.4.3",
-  "commit_sha": "6d440393d5d66c92f36f3bb8507fef6a2c0270c5",
-  "source_ref": "v0.4.3",
+  "version": "0.4.4",
+  "commit_sha": "66fe266dff9b39c0568f98a995b2b222d2542687",
+  "source_ref": "v0.4.4",
   "source_origin": "https://github.com/agateon/forge",
   "source_dirty": false,
-  "installed_at": "2026-12-11T22:33:08Z",
+  "installed_at": "2026-12-11T22:58:38Z",
   "manifest_sha256": "1a77f4f9367ae7a3f26923b6fc322106169ed406aee8c4df8dc3aa8502200f5b",
   "assets": {
     ".agents/PROTOCOL.md": "a9f287de587944eb144d92687a84354d51bee4c1e83d8ccbd8425a37def9aadd",

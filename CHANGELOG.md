@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-12
+### Changed
+- **Dual-Job Parallel CI & Strict Contract Hygiene (`.github/workflows/ci.yml`, `.github/workflows/auto-pr.yml`)**: Split Forge CI into parallel `protocol-gate` (pure Python 3.11 stdlib, zero `pip install`, enforcing `hygiene_check.py --strict-contracts`) and `unit-tests` (cached `pip` environment + `pytest -q -n auto --dist worksteal`), plus a gated `connector-seal` job depending on both; aligned `auto-pr.yml` `REQUIRED_JOBS` to `["protocol-gate","unit-tests"]`.
+- **Pytest Tiering & Reusable Host Template Fixtures (`pyproject.toml`, `tests/unit/conftest.py`)**: Added root `pyproject.toml` with `--strict-markers` and registered `fast`/`integration`/`contract` markers, plus `tests/unit/conftest.py` auto-classifying pure logic (`pytest -m fast`) vs. Git/install subprocess (`pytest -m integration`) tests and providing a session-cached `installed_host_template` / `clone_installed_host` fixture without dropping any existing test coverage.
+- **Documentation Version Alignment**: Updated pinned release install references in `README.md`, `README.zh-CN.md`, and `docs/ADOPTION-GUIDE.md` to `v0.4.4`.
+
 ## [0.4.3] - 2026-12-12
 ### Changed
 - **Maintenance Release Aligning Published Tag with Promoted Stable Controller**: Publishes the `F7` final-closure hardened `runtime/` implementation as `v0.4.3` so the released Git tag aligns 1-to-1 with the promoted root `.agents/` stable controller and pinned CI `TRUSTED_CONTROLLER_SHA`, while preserving all published version tags (`v0.4.0`, `v0.4.1`, `v0.4.2`) and `.agents/archive/` history intact.
@@ -131,7 +137,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/agateon/forge/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/agateon/forge/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/agateon/forge/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/agateon/forge/compare/v0.4.0...v0.4.1
