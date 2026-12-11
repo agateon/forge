@@ -25,10 +25,12 @@ tasks:
       - .agents/current/GOAL.md
       - runtime/scripts/forge_lib/auto_exec.py
       - runtime/scripts/proto.py
+      - runtime/scripts/connector_turn.py
       - tests/unit/test_v042_gates_and_economics.py
     write_scope:
       - runtime/scripts/forge_lib/auto_exec.py
       - runtime/scripts/proto.py
+      - runtime/scripts/connector_turn.py
       - runtime/skills/autodev-protocol/SKILL.md
       - runtime/PROTOCOL.md
       - runtime/RELEASE-ACCEPTANCE.md
@@ -38,6 +40,8 @@ tasks:
       - tests/unit/test_v03_product_acceptance.py
       - tests/unit/test_autodev_protocol.py
       - tests/unit/test_v04_auto_and_modules.py
+      - tests/unit/test_connector_turn.py
+      - tests/unit/test_forge_adoption.py
     depends_on: [T000]
     fail_count: 0
     review_rounds: 0
