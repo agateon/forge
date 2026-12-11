@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "controller_version": "0.4.3",
-  "controller_sha": "6d440393d5d66c92f36f3bb8507fef6a2c0270c5",
+  "controller_version": "0.4.4",
+  "controller_sha": "66fe266dff9b39c0568f98a995b2b222d2542687",
   "controller_source_prefix": "runtime/",
-  "notes": "Controlled post-release promotion to official Forge v0.4.3 (6d440393d5d66c92f36f3bb8507fef6a2c0270c5).",
+  "notes": "Controlled post-release promotion to official Forge v0.4.4 (66fe266dff9b39c0568f98a995b2b222d2542687).",
   "assets": {
     ".agents/PROTOCOL.md": "a9f287de587944eb144d92687a84354d51bee4c1e83d8ccbd8425a37def9aadd",
     ".agents/RELEASE-ACCEPTANCE.md": "0d43225cbdc890d7cf612f919bf145266ca1a1f538960f00698d662fce3f2f8f",
