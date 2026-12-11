@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 104,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-f6-e105-review-T604",
+  "task_id": "T604",
+  "fencing_token": 105,
+  "acquired_at": "2026-12-11T13:34:06Z",
+  "heartbeat_at": "2026-12-11T13:34:06Z",
+  "expire_at": "2026-12-11T14:19:06Z",
+  "base_sha": "4960692a0795a152977e927ff252463c0eb9a3ed"
 }
