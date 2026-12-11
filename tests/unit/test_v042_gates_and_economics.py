@@ -665,3 +665,143 @@ def test_section_6_1_observable_proxy_metrics_in_proto_metrics_json(tmp_path: Pa
     serialized = json.dumps(m2).lower()
     for forbidden in ("savings_pct", "savings_percent", "cost_reduction_pct", "estimated_savings"):
         assert forbidden not in serialized
+
+
+# ---------------------------------------------------------------------------
+# D. T604: Anti-exemption doc/dispatch alignment & v0.4.1 -> v0.4.2 upgrade/rollback
+# ---------------------------------------------------------------------------
+
+
+# contract: F6-C3
+def test_skill_md_and_dispatch_worker_prompt_enforce_anti_exemption_and_run_verify_proof(tmp_path: Path) -> None:
+    """T604 (F6-C3): SKILL.md, PROTOCOL.md, and build_dispatch_plan() worker_prompt enforce the anti-unverified-environment-exemption rule and run-verify proof."""
+    skill_text = (REPO_ROOT / "runtime/skills/autodev-protocol/SKILL.md").read_text(encoding="utf-8")
+    for required in (
+        "context_scope",
+        "context_expansion_triggers",
+        "quality_obligations",
+        "anti_exemption_rule",
+        "run-verify",
+        "sandbox/environment limit",
+        "full failure stack proof",
+        "NO_PATTERN_MATCH_UNVERIFIED",
+        "verified_as_fact: false",
+        "safe_as_security_boundary: false",
+    ):
+        assert required in skill_text, f"SKILL.md missing required v0.4.2 contract text: {required!r}"
+
+    protocol_text = (REPO_ROOT / "runtime/PROTOCOL.md").read_text(encoding="utf-8")
+    for required in ("run-verify", "quality_dimensions", "NO_PATTERN_MATCH_UNVERIFIED", "沙盒/环境限制"):
+        assert required in protocol_text, f"PROTOCOL.md missing required v0.4.2 text: {required!r}"
+
+    host = _init_host_repo(tmp_path, "dispatch-anti-exemption")
+    disp = json.loads(_proto(host, "dispatch", "--owner", "coord", "--json", check=True).stdout)
+    contract = disp["execution_contract"]
+    assert "sandbox/environment limit" in contract["anti_exemption_rule"]
+    assert "full failure stack proof" in contract["anti_exemption_rule"]
+    assert "sandbox/environment limit" in disp["worker_prompt"]
+    assert "Anti-exemption" in disp["worker_prompt"]
+
+
+# contract: F6-C4
+def test_v041_to_v042_upgrade_and_rollback_preserves_host_state(tmp_path: Path) -> None:
+    """T604 (F6-C4): templates/install.sh v0.4.1 -> v0.4.2 upgrade and failed-upgrade rollback preserve config.json, PLAYBOOK.md, .agents/current/, .agents/archive/, and lock.json."""
+    import shutil
+
+    host = tmp_path / "upgrade-v042-host"
+    host.mkdir(parents=True, exist_ok=True)
+    _git(host, "init", "-b", "main")
+    _git(host, "config", "user.name", "Forge Tester")
+    _git(host, "config", "user.email", "tester@example.com")
+    (host / "README.md").write_text("# Host App\n", encoding="utf-8")
+    _git(host, "add", "README.md")
+    _git(host, "commit", "-m", "init host")
+    _git(host, "checkout", "-b", "dev/auto-dev")
+
+    (host / ".agents/current").mkdir(parents=True)
+    (host / ".agents/archive/G5").mkdir(parents=True)
+    (host / ".agents/scripts").mkdir(parents=True)
+
+    preserved = {
+        ".agents/config.json": json.dumps(
+            {"schema_version": 1, "project_name": "HostApp", "integration_branch": "dev/auto-dev"},
+            indent=2,
+        )
+        + "\n",
+        ".agents/PLAYBOOK.md": "# HostApp Playbook\n- Always run unit suite.\n",
+        ".agents/lock.json": json.dumps(
+            {
+                "schema_version": 2,
+                "status": "unlocked",
+                "owner": "",
+                "task_id": "",
+                "fencing_token": 42,
+                "heartbeat_at": "",
+                "expire_at": "",
+            },
+            indent=2,
+        )
+        + "\n",
+        ".agents/current/GOAL.md": "# Goal G6\n- **G6-C1**: Preserve active state across upgrade\n",
+        ".agents/current/TASKS.yaml": (
+            "goal_id: G6\n"
+            "tasks:\n"
+            "  - id: T000\n"
+            "    milestone: G6\n"
+            "    title: Baseline\n"
+            "    status: DONE\n"
+            "    depends_on: []\n"
+            "    fail_count: 0\n"
+            "    review_rounds: 0\n"
+            "    verify_cmd: python3 --version\n"
+        ),
+        ".agents/current/HANDOFF.md": "# Handoff\nActive v0.4.1 host state.\n",
+        ".agents/current/PROGRESS.jsonl": '{"ts":"2026-12-11T00:00:00Z","node":"w1","epoch":42,"task_id":"T000","action":"implement","commit":"abc1234","verify_exit":0,"summary":"seeded"}\n',
+        ".agents/archive/G5/GOAL.md": "# Archived Goal G5\n",
+    }
+    for rel, content in preserved.items():
+        (host / rel).write_text(content, encoding="utf-8")
+    (host / ".agents/forge-install.json").write_text(
+        json.dumps({"schema_version": 1, "forge_version": "0.4.1", "ref": "v0.4.1"}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (host / ".agents/scripts/proto.py").write_text("# v0.4.1 stub\n", encoding="utf-8")
+
+    # 1. Upgrade v0.4.1 -> candidate runtime
+    up = subprocess.run(
+        ["sh", str(INSTALL_SH), str(host), "--source-dir", str(REPO_ROOT)],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert up.returncode == 0, up.stdout + up.stderr
+
+    for rel, expected in preserved.items():
+        assert (host / rel).read_text(encoding="utf-8") == expected, f"Upgrade modified {rel}"
+    expected_version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    install_meta = json.loads((host / ".agents/forge-install.json").read_text(encoding="utf-8"))
+    assert install_meta.get("forge_version") == expected_version or install_meta.get("version") == expected_version
+
+    # Upgraded runtime supports v0.4.2 observable_proxies
+    metrics_out = json.loads(_proto(host, "metrics", "--json", check=True).stdout)
+    assert "observable_proxies" in metrics_out
+
+    # 2. Failed upgrade triggers rollback and leaves host state + upgraded runtime intact
+    proto_before = (host / ".agents/scripts/proto.py").read_bytes()
+    broken_src = tmp_path / "broken-forge-src"
+    shutil.copytree(REPO_ROOT / "runtime", broken_src / "runtime")
+    shutil.copytree(REPO_ROOT / "templates", broken_src / "templates")
+    shutil.copy2(REPO_ROOT / "VERSION", broken_src / "VERSION")
+    (broken_src / "runtime/scripts/forge_lib/auto_exec.py").unlink()
+
+    failed_up = subprocess.run(
+        ["sh", str(INSTALL_SH), str(host), "--source-dir", str(broken_src)],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert failed_up.returncode != 0, "Expected broken source upgrade to fail and roll back"
+
+    for rel, expected in preserved.items():
+        assert (host / rel).read_text(encoding="utf-8") == expected, f"Rollback corrupted {rel}"
+    assert (host / ".agents/scripts/proto.py").read_bytes() == proto_before
