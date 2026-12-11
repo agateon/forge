@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "status": "completed",
-  "owner": "forge-f6-e109-ready_to_release-release",
+  "status": "halted",
+  "owner": "",
   "task_id": "",
   "fencing_token": 110,
   "acquired_at": "",
