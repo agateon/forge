@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "clause": "F6-C3",
+  "candidate": "7e5d542179ea9d99d4f7268ed155cb9e9cd0997f",
+  "verified_at": "2026-12-11T14:07:39Z",
+  "verifier": "forge-f6-e108-implement-T999",
+  "minimal_sufficient_dispatch_control": {
+    "task_id": "T102",
+    "context_scope": "minimal",
+    "authority_files": [
+      ".agents/skills/autodev-protocol/SKILL.md",
+      ".agents/PLAYBOOK.md",
+      ".agents/config.json"
+    ],
+    "context_expansion_triggers": [],
+    "v041_static_authority_bytes": 58825,
+    "v042_minimal_authority_bytes": 21539,
+    "anti_exemption_in_contract": true,
+    "anti_exemption_in_worker_prompt": true,
+    "anti_exemption_in_installed_skill_md": true
+  },
+  "agateon_s3_g4_live_probe": {
+    "a_missing_receipt_blocked": {
+      "exit_code": 1,
+      "message": "[proto] FAIL: Cannot unlock T102 (IN_REVIEW) without valid verify_cmd proof:\n  - verify-proof: missing execution receipt .agents/current/evidence/verify-T102.json (run `python3 .agents/scripts/proto.py run-verify --task-id T102`)"
+    },
+    "b_failed_receipt_blocked": {
+      "exit_code": 1,
+      "message": "[proto] FAIL: Cannot unlock T102 (IN_REVIEW) without valid verify_cmd proof:\n  - verify-proof: verify_cmd for T102 did not pass (exit_code=1)\n  - verify-proof: stale verification receipt for T102 (product_tree_digest 000000000000 != current 6222f2c21d96; re-run `python3 .agents/scripts/proto.py run-verify --task-id T102`)"
+    },
+    "c_stale_digest_blocked": {
+      "exit_code": 1,
+      "message": "[proto] FAIL: Cannot unlock T102 (IN_REVIEW) without valid verify_cmd proof:\n  - verify-proof: stale verification receipt for T102 (product_tree_digest 6222f2c21d96 != current 582de3229121; re-run `python3 .agents/scripts/proto.py run-verify --task-id T102`)"
+    },
+    "d_subset_verify_cmd_blocked": {
+      "exit_code": 1,
+      "message": "[proto] FAIL: Cannot unlock T102 (IN_REVIEW) without valid verify_cmd proof:\n  - verify-proof: verify_cmd mismatch for T102 (subset or altered command rejected: got 'pytest -q tests/test_billing.py -k test_footer', expected 'pytest -q tests/test_billing.py')"
+    },
+    "e_safe_unlock_preserved": {
+      "blocked_unlock_exit_code": 0,
+      "todo_unlock_exit_code": 0
+    }
+  },
+  "contract_pytest": {
+    "command": "pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit/test_v042_gates_and_economics.py",
+    "exit_code": 0,
+    "summary": "9 passed, 1 warning in 13.34s"
+  },
+  "verdict": "PASS"
+}

@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "clause": "F6-C4",
+  "candidate": "7e5d542179ea9d99d4f7268ed155cb9e9cd0997f",
+  "verified_at": "2026-12-11T14:09:21Z",
+  "verifier": "forge-f6-e108-implement-T999",
+  "host_v042_metrics_observable_proxies": {
+    "instruction_bytes": {
+      "minimal_authority_static_bytes": 21539,
+      "expanded_authority_static_bytes": 57461,
+      "minimal_files_bytes": {
+        ".agents/skills/autodev-protocol/SKILL.md": 19414,
+        ".agents/PLAYBOOK.md": 889,
+        ".agents/config.json": 1236
+      },
+      "expanded_files_bytes": {
+        ".agents/skills/autodev-protocol/SKILL.md": 19414,
+        ".agents/PROTOCOL.md": 35922,
+        ".agents/PLAYBOOK.md": 889,
+        ".agents/config.json": 1236
+      },
+      "proxy_kind": "static_file_proxy",
+      "token_usage": "UNKNOWN",
+      "token_usage_reason": "Harness/provider token usage is not exposed to local Forge scripts; file byte counts are static proxies only."
+    },
+    "driver_counts": {
+      "status": "UNAVAILABLE",
+      "reason": "No native driver log supplied."
+    },
+    "ineffective_wakes": {
+      "ledger_no_progress_count": 0,
+      "driver_no_progress_exits": "UNKNOWN",
+      "driver_idle_harness_dispatches": "UNKNOWN",
+      "total_observed": "UNKNOWN",
+      "excludes_valid_review_reject": true,
+      "note": "Driver log unavailable; idle/no-progress harness wakes are UNKNOWN."
+    },
+    "rework": {
+      "review_reject_count": 0,
+      "review_fix_count": 0,
+      "reopened_or_retry_count": 0,
+      "total_rework_events": 0,
+      "normal_plan_updates": 0
+    },
+    "manual_interventions": {
+      "authorization_or_approval": 0,
+      "manual_recovery": 0,
+      "manual_guidance_or_edit": 0,
+      "plan_updates": 0,
+      "observed_total": 0,
+      "unlogged_interventions": "UNKNOWN"
+    },
+    "effective_progress": {
+      "tasks_done": 1,
+      "tasks_total": 3,
+      "effective_slices": 2,
+      "review_pass_count": 1
+    }
+  },
+  "upgrade_and_rollback_probe": {
+    "install_v041": {
+      "exit_code": 0,
+      "proto_check_exit": 0,
+      "version": "0.4.1"
+    },
+    "upgrade_v042": {
+      "exit_code": 0,
+      "proto_check_exit": 0,
+      "version": "0.4.2",
+      "manifest_assets_sha256_verified": 18
+    },
+    "rollback_v041": {
+      "exit_code": 0,
+      "proto_check_exit": 0,
+      "version": "0.4.1"
+    }
+  },
+  "root_controller_untouched": {
+    "baseline_ref": "6a6b797",
+    "diff_stat_empty": true
+  },
+  "bump_version_check": {
+    "exit_code": 0,
+    "output": "[version] OK: VERSION=0.4.2 and CHANGELOG.md are valid and consistent."
+  },
+  "hygiene_strict_contracts": {
+    "exit_code": 0,
+    "output": "[hygiene] Goal contract clauses: 4/4 mapped to contract tests\n[hygiene] OK (66 Markdown files checked, 0 broken links, 0 stale claims)."
+  },
+  "full_unit_pytest": {
+    "command": "pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit",
+    "exit_code": 0,
+    "summary": "157 passed, 1 warning in 100.32s (0:01:40)"
+  },
+  "verdict": "PASS"
+}

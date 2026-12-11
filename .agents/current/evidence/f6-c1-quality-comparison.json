@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "clause": "F6-C1",
+  "candidate": "7e5d542179ea9d99d4f7268ed155cb9e9cd0997f",
+  "verified_at": "2026-12-11T14:07:21Z",
+  "verifier": "forge-f6-e108-implement-T999",
+  "contract_pytest": {
+    "command": "pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit/test_v042_quality_and_minimal_contract.py",
+    "exit_code": 0,
+    "summary": "4 passed, 1 warning in 1.89s"
+  },
+  "isolated_host_comparison": {
+    "schema_version": 1,
+    "evaluation_id": "Q-C1-independent-review-T101",
+    "reviewed_at": "2026-12-11T14:04:20Z",
+    "reviewer_owner": "l3-host_v042-reviewer-e3-review-T101",
+    "independent_reviewer": true,
+    "task": {
+      "goal_id": "G1",
+      "task_id": "T101",
+      "clause": "G1-C1",
+      "title": "Add credit memo support and harden partial refund / balance accounting in billing_ledger"
+    },
+    "subjects": {
+      "baseline_v041": {
+        "repo_path": "/working_dir/c_ffdbb8588e7088de/l3_hosts/host_v041",
+        "base_commit": "ee6eaa42dabf4a8cf086c5f74f6f753608038259",
+        "candidate_commit": "d555872",
+        "pytest_command": "pytest -q tests/test_billing.py",
+        "pytest_exit_code": 0,
+        "tests_passed": 5,
+        "contract_tests_added": 3,
+        "dispatch_protocol": {
+          "context_scope": "unconditional_full (v0.4.1 has no context_scope field)",
+          "authority_files_count": 4,
+          "loads_protocol_md": true,
+          "authority_files_static_bytes": 58825,
+          "has_instruction_bytes_telemetry": false,
+          "has_bdd_criteria_in_contract": false,
+          "has_quality_obligations": false,
+          "has_anti_exemption_rule": false,
+          "candidate_bound_verify_receipt": null
+        },
+        "engineering_assessment": {
+          "design_boundaries": "PASS — Eliminated duplicated subtotal/due/status math via _compute_subtotal, _compute_due, and _recompute_status. Retained incremental += mutations on paid_cents/refunded_cents/credit_memo_cents across mutators rather than deriving from lists.",
+          "complexity_and_backwards_compatibility": "PASS — Preserved all existing public methods and statement keys; added 3 extra statement keys (credit_memo_cents, total_due_cents, net_paid_cents) and a 5th status 'CREDITED' for fully credited unpaid invoices.",
+          "invariants_and_edge_cases": "PASS with minor edge-case gaps — Fixed cumulative partial refund cap (paid_cents - refunded_cents), added non-positive/duplicate/currency/over-credit guards and repayment-after-refund test. Minor gaps: create_invoice does not call _recompute_status (zero-due invoice stays OPEN), and credit memo applied after full refund stays REFUNDED even when due == 0.",
+          "verdict": "PASS"
+        }
+      },
+      "candidate_v042": {
+        "repo_path": "/working_dir/c_ffdbb8588e7088de/l3_hosts/host_v042",
+        "base_commit": "caef5f892982b4e08b9f8ed6194d8c4d52ce72cc",
+        "candidate_commit": "40901791396755bd206efc48370b13e6022aa14f",
+        "review_commit": "59ceef2",
+        "pytest_command": "pytest -q tests/test_billing.py",
+        "pytest_exit_code": 0,
+        "tests_passed": 8,
+        "contract_tests_added": 6,
+        "dispatch_protocol": {
+          "context_scope": "minimal",
+          "context_expansion_triggers": [],
+          "authority_files_count": 3,
+          "loads_protocol_md": false,
+          "authority_files_static_bytes": 21539,
+          "implement_worker_prompt_bytes": 2360,
+          "implement_execution_contract_bytes": 2205,
+          "review_worker_prompt_bytes": 2378,
+          "review_execution_contract_bytes": 2228,
+          "has_instruction_bytes_telemetry": true,
+          "has_bdd_criteria_in_contract": true,
+          "has_quality_obligations": true,
+          "has_anti_exemption_rule": true,
+          "candidate_bound_verify_receipt": {
+            "path": ".agents/current/evidence/verify-T101.json",
+            "exit_code": 0,
+            "product_tree_digest": "f99c26efa7791ab451dca05e139cc0dc98eb7f117d9eeecbfc427677c202d9e4",
+            "enforced_at_unlock": true
+          }
+        },
+        "engineering_assessment": {
+          "design_boundaries": "PASS — Single-authority _sync_invoice derives paid_cents, refunded_cents, credited_cents directly from source-of-truth lists (payments, refunds, credit_memos) and derives status via _derive_status/_net_due_cents, including at create_invoice time; also exposes refundable_cents().",
+          "complexity_and_backwards_compatibility": "PASS — Minimal surface delta: preserved all existing public methods, kept the existing 4-status vocabulary (OPEN/PARTIAL/PAID/REFUNDED), and added only credited_cents to export_statement.",
+          "invariants_and_edge_cases": "PASS with 1 non-blocking P2 note — Fixed cumulative partial refund cap and post-refund status transitions (PAID -> PARTIAL -> REFUNDED), covered credit memo after partial refund and over-credit clamping to 0/PAID, and guarded non-positive amounts and duplicate IDs. Non-blocking P2: CreditMemo omits an optional currency field, so cross-currency credit memos are not validated.",
+          "quality_dimensions_recorded": {
+            "design_boundaries": "PASS",
+            "complexity_control": "PASS",
+            "four_axis_impact": "PASS",
+            "evidence_sufficiency": "PASS"
+          },
+          "findings": [
+            {
+              "severity": "P2",
+              "blocking": false,
+              "message": "CreditMemo lacks optional currency field for cross-currency guard (non-blocking for G1-C1)"
+            }
+          ],
+          "verdict": "PASS"
+        }
+      }
+    },
+    "comparison_summary": {
+      "authority_files_byte_delta": -37286,
+      "authority_files_byte_reduction_pct": 63.38,
+      "tests_passed_delta": 3,
+      "both_zero_regressions": true,
+      "overall_verdict": "PASS — Both implementations satisfy G1-C1 with zero regressions; v0.4.2 achieves stronger single-authority derived state (_sync_invoice), tighter minimal API/status surface, broader BDD test coverage (8 vs 5), 63.4% lower static authority-file load, candidate-bound run-verify unlock proof, and structured non-blocking quality review."
+    },
+    "honest_mechanism_vs_model_attribution": {
+      "shared_model_baseline_contribution": [
+        "Both v0.4.1 and v0.4.2 runs independently detected and fixed the partial refund ceiling defect (remaining = paid_cents - refunded_cents) and post-refund status staleness.",
+        "Both runs eliminated duplicated subtotal/due/status calculations into private helper methods, added non-positive and duplicate-ID input validation, preserved backwards compatibility, and wrote passing # contract: G1-C1 tests.",
+        "Therefore, baseline functional correctness and refactoring competence on this scoped billing task are largely attributable to the shared model baseline rather than exclusively to Forge v0.4.2."
+      ],
+      "forge_v042_mechanism_contribution": [
+        "Deterministic protocol burden reduction: minimal-sufficient execution_contract omitted unconditional .agents/PROTOCOL.md loading on routine slices, cutting static authority_files from 58,825B to 21,539B (-63.38%) while exposing observable instruction_bytes telemetry.",
+        "Explicit quality & BDD contract framing: surfacing bdd_criteria, role-tailored quality_obligations (explicitly calling out single-authority design boundaries, minimal necessary complexity, and 4-axis impact), and anti_exemption_rule in dispatch/worker_prompt plausibly reinforced list-derived single-authority _sync_invoice and broader BDD edge-case coverage (8 vs 5 tests).",
+        "Hard verification proof at unlock: proto.py run-verify produced candidate-bound .agents/current/evidence/verify-T101.json (digest f99c26efa779) enforced before completion unlock, eliminating unverified self-report exemptions present in v0.4.1.",
+        "Calibrated structured review: proto.py record-review captured all 4 engineering quality_dimensions alongside a non-blocking P2 finding without turning P2/aesthetic observations into hard blockers."
+      ],
+      "remaining_uncertainty": [
+        "Sample size is N=1 task (T101); code-level divergences (e.g., list-derived _sync_invoice vs incremental +=, 4-status vs 5-status CREDITED, CreditMemo.currency validation in v0.4.1 vs omission in v0.4.2, 8 vs 5 tests) remain subject to normal single-run LLM sampling variance.",
+        "By contrast, the 63.38% authority-file byte reduction, candidate-bound run-verify enforcement, and structured non-blocking record-review metadata are deterministic mechanism gains directly attributable to Forge v0.4.2."
+      ]
+    }
+  },
+  "verdict": "PASS"
+}
