@@ -102,47 +102,23 @@
       "dst": ".agents/scripts/forge_lib/auto_exec.py",
       "overwrite": true,
       "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/research_evidence.py",
+      "dst": ".agents/scripts/forge_lib/research_evidence.py",
+      "overwrite": true,
+      "executable": false
     }
   ],
   "init_templates": [
-    {
-      "src": "templates/.agents/config.json",
-      "dst": ".agents/config.json",
-      "overwrite": false
-    },
     {
       "src": "templates/.agents/PLAYBOOK.md",
       "dst": ".agents/PLAYBOOK.md",
       "overwrite": false
     },
     {
-      "src": "templates/.agents/lock.json",
-      "dst": ".agents/lock.json",
-      "overwrite": false
-    },
-    {
-      "src": "templates/.agents/current/GOAL.md",
-      "dst": ".agents/current/GOAL.md",
-      "overwrite": false
-    },
-    {
-      "src": "templates/.agents/current/TASKS.yaml",
-      "dst": ".agents/current/TASKS.yaml",
-      "overwrite": false
-    },
-    {
       "src": "templates/.agents/current/DECISIONS.md",
       "dst": ".agents/current/DECISIONS.md",
-      "overwrite": false
-    },
-    {
-      "src": "templates/.agents/current/HANDOFF.md",
-      "dst": ".agents/current/HANDOFF.md",
-      "overwrite": false
-    },
-    {
-      "src": "templates/.agents/current/PROGRESS.jsonl",
-      "dst": ".agents/current/PROGRESS.jsonl",
       "overwrite": false
     },
     {

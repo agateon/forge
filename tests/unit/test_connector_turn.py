@@ -61,6 +61,7 @@ tasks:
     depends_on: [T100]
     verify_cmd: python3 .agents/scripts/proto.py check
 """)
+    put(tmp_path, ".agents/lock.json", json.dumps({"schema_version": 2, "status": "unlocked", "owner": "", "task_id": "", "fencing_token": 0, "heartbeat_at": "", "expire_at": ""}, indent=2) + "\n")
     return tmp_path, commit(tmp_path, "initial")
 
 

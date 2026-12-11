@@ -111,6 +111,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -417,6 +418,71 @@ def main() -> int:
                 continue
             _fetch_file(src, stage_files_dir / dst, source_root, raw_base, fetch_ref)
             planned.append((dst, False, False, False))
+
+        # Programmatic fresh-host initialization (install != Goal init; never overwrites existing host state)
+        staged_cfg_mod_path = stage_files_dir / ".agents/scripts/forge_lib/config_policy.py"
+        if not (target_dir / ".agents/config.json").exists() and not (stage_files_dir / ".agents/config.json").exists():
+            spec = importlib.util.spec_from_file_location("_forge_staged_config_policy", staged_cfg_mod_path)
+            if spec is None or spec.loader is None:
+                raise RuntimeError(f"Failed to load staged config_policy.py from {staged_cfg_mod_path}")
+            cfg_mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cfg_mod)
+            default_cfg_json = cfg_mod.render_default_config_json(project_name=target_dir.name or "YourProject")
+            staged_cfg = stage_files_dir / ".agents/config.json"
+            staged_cfg.parent.mkdir(parents=True, exist_ok=True)
+            staged_cfg.write_text(default_cfg_json, encoding="utf-8")
+            planned.append((".agents/config.json", False, False, False))
+
+        ready_state_files: list[tuple[str, str]] = [
+            (
+                ".agents/lock.json",
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "status": "halted",
+                        "owner": "",
+                        "task_id": "",
+                        "fencing_token": 0,
+                        "heartbeat_at": "",
+                        "expire_at": "",
+                        "summary": "Forge installed (ready — no active Goal; run proto.py init-goal when ready)",
+                    },
+                    indent=2,
+                )
+                + "\n",
+            ),
+            (
+                ".agents/current/TASKS.yaml",
+                'goal_id: ""\ntasks: []\n',
+            ),
+            (
+                ".agents/current/GOAL.md",
+                (
+                    "# No Active Goal\n\n"
+                    "Forge is installed and ready (`status: halted`).\n"
+                    "Initialize a real Goal via `python3 .agents/scripts/proto.py init-goal --from-json <spec.json>` "
+                    "or ask your agent to start a Goal from your request.\n"
+                ),
+            ),
+            (
+                ".agents/current/HANDOFF.md",
+                (
+                    "# Handoff\n\n"
+                    "No active Goal. Run `python3 .agents/scripts/proto.py init-goal` when ready.\n"
+                ),
+            ),
+            (
+                ".agents/current/PROGRESS.jsonl",
+                "",
+            ),
+        ]
+        for rel_dst, content in ready_state_files:
+            if (target_dir / rel_dst).exists() or (stage_files_dir / rel_dst).exists():
+                continue
+            staged_dst = stage_files_dir / rel_dst
+            staged_dst.parent.mkdir(parents=True, exist_ok=True)
+            staged_dst.write_text(content, encoding="utf-8")
+            planned.append((rel_dst, False, False, False))
 
         opt = manifest.get("optional_ci_templates", {})
         if with_ci:

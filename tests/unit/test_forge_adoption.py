@@ -75,6 +75,59 @@ def test_install_sh_with_ci_idempotent_and_non_python_repo(tmp_path: Path) -> No
     assert "CLAUDE.md" not in init_res.stdout
 
 
+def _seed_starter_goal(target: Path) -> None:
+    """Seed an active unlocked starter Goal (pre-v0.4.1 install.sh default) for legacy loop/CAS/dispatch tests."""
+    (target / ".agents/lock.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "status": "unlocked",
+                "owner": "",
+                "task_id": "",
+                "fencing_token": 0,
+                "heartbeat_at": "",
+                "expire_at": "",
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (target / ".agents/current/GOAL.md").write_text(
+        "# Goal G1: Starter\n\n- **G1-C1**: Baseline healthy\n",
+        encoding="utf-8",
+    )
+    (target / ".agents/current/TASKS.yaml").write_text(
+        "goal_id: G1\n"
+        "tasks:\n"
+        "  - id: T000\n"
+        "    milestone: M0\n"
+        "    title: Bootstrap baseline\n"
+        "    status: TODO\n"
+        "    depends_on: []\n"
+        "    fail_count: 0\n"
+        "    review_rounds: 0\n"
+        "    verify_cmd: python3 .agents/scripts/proto.py check\n"
+        "  - id: T001\n"
+        "    milestone: M1\n"
+        "    title: Implement feature\n"
+        "    status: TODO\n"
+        "    depends_on: [T000]\n"
+        "    fail_count: 0\n"
+        "    review_rounds: 0\n"
+        "    verify_cmd: python3 .agents/scripts/proto.py check\n"
+        "  - id: T999\n"
+        "    milestone: M1\n"
+        "    title: Verify release\n"
+        "    status: TODO\n"
+        "    depends_on: [T001]\n"
+        "    fail_count: 0\n"
+        "    review_rounds: 0\n"
+        "    verify_cmd: python3 .agents/scripts/proto.py check --require-release\n",
+        encoding="utf-8",
+    )
+
+
 def test_forge_loop_dry_run_and_custom_harness_blocks_unverified_release(tmp_path: Path) -> None:
     """The loop claims work, stops on repeated failures and refuses an unverified release."""
     target = tmp_path / "loop-app"
@@ -84,6 +137,7 @@ def test_forge_loop_dry_run_and_custom_harness_blocks_unverified_release(tmp_pat
     _git(target, "config", "user.email", "dev@example.com")
     (target / "README.md").write_text("# Loop App\n", encoding="utf-8")
     subprocess.run(["sh", str(REPO_ROOT / "templates" / "install.sh"), str(target)], check=True, capture_output=True)
+    _seed_starter_goal(target)
     _git(target, "add", ".")
     _git(target, "commit", "-m", "init")
 
@@ -157,6 +211,7 @@ def test_custom_integration_branch_and_6_harness_cas_race(tmp_path: Path) -> Non
     _git(seed, "config", "user.email", "seed@example.com")
     (seed / "README.md").write_text("# Custom Branch Repo\n", encoding="utf-8")
     subprocess.run(["sh", str(REPO_ROOT / "templates" / "install.sh"), str(seed)], check=True, capture_output=True)
+    _seed_starter_goal(seed)
 
     cfg_path = seed / ".agents" / "config.json"
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
@@ -221,6 +276,7 @@ def test_wrong_branch_guard_and_status_command(tmp_path: Path) -> None:
     _git(target, "config", "user.email", "dev@example.com")
     (target / "README.md").write_text("# Guard App\n", encoding="utf-8")
     subprocess.run(["sh", str(REPO_ROOT / "templates" / "install.sh"), str(target)], check=True, capture_output=True)
+    _seed_starter_goal(target)
     _git(target, "add", ".")
     _git(target, "commit", "-m", "init")
     _git(target, "branch", "dev/auto-dev")
@@ -675,6 +731,7 @@ def test_subagent_dispatch_distinct_worker_owners_and_child_process_delegation(t
     _git(target, "config", "user.email", "dev@example.com")
     (target / "README.md").write_text("# Dispatch App\n", encoding="utf-8")
     subprocess.run(["sh", str(REPO_ROOT / "templates" / "install.sh"), str(target)], check=True, capture_output=True)
+    _seed_starter_goal(target)
     _git(target, "add", ".")
     _git(target, "commit", "-m", "init")
 
@@ -899,6 +956,7 @@ def test_dispatch_stale_rejection_failure_propagation_and_real_implement_review_
     (coord / "README.md").write_text("# App\n", encoding="utf-8")
     (coord / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
     subprocess.run(["sh", str(REPO_ROOT / "templates" / "install.sh"), str(coord)], check=True, capture_output=True)
+    _seed_starter_goal(coord)
     (coord / ".agents/current/GOAL.md").write_text("# Goal G1\n\n- **G1-C1**: Update app value.\n", encoding="utf-8")
     (coord / ".agents/current/TASKS.yaml").write_text(
         "goal_id: G1\n"
@@ -1461,6 +1519,7 @@ def test_unified_dispatch_forgel_loop_skill_and_gemini_sandbox_lock_commit_push_
         json.dumps({"integration_branch": "dev/auto-dev"}, indent=2) + "\n",
         encoding="utf-8",
     )
+    _seed_starter_goal(repo)
     (repo / ".agents/current/GOAL.md").write_text("# Goal G1\n\n- **G1-C1**: Verify dispatch contract.\n", encoding="utf-8")
     (repo / ".agents/current/TASKS.yaml").write_text(
         "goal_id: G1\n"
