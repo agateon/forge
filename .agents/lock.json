@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 115,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-f7-e116-review-T998",
+  "task_id": "T998",
+  "fencing_token": 116,
+  "acquired_at": "2026-12-11T15:25:37Z",
+  "heartbeat_at": "2026-12-11T15:25:37Z",
+  "expire_at": "2026-12-11T16:10:37Z",
+  "base_sha": "9671a42918bac1a062454494484431ac705acf32"
 }
