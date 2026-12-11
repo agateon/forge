@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "forge-v041-reviewer",
-  "task_id": "T999",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 109,
-  "acquired_at": "2026-12-11T10:50:27Z",
-  "heartbeat_at": "2026-12-11T10:50:27Z",
-  "expire_at": "2026-12-11T11:35:27Z",
-  "base_sha": "ac7c440f2aebf3fec84de390ee14032336c166dd"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
