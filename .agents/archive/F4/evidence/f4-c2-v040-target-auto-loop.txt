@@ -1,0 +1,13 @@
+=== F4-C2 Target Environment Validation (candidate=fcb7770c71f96aaf37eb01ba99ab7d7d86bf0e58) ===
+[Scenario A AUTO archive rc=0] origin 521eb5a1->8d86edac llm_invoked=False
+[forge:loop] round=1 decision=ROLLOVER_ARCHIVE_AND_TRIAGE mode=ROLLOVER_ARCHIVE_AND_TRIAGE task= project_action=ROLLOVER_ARCHIVE_AND_TRIAGE execution_mode=AUTO
+[forge:driver] AUTO ROLLOVER_ARCHIVE_AND_TRIAGE
+[forge:driver] AUTO_SUCCEEDED ROLLOVER_ARCHIVE_AND_TRIAGE
+[forge:loop] AUTO action (ROLLOVER_ARCHIVE_AND_TRIAGE) completed and advanced state without invoking LLM.
+[forge:loop] Reached max rounds (1).
+[Scenario B AGENT exit-0 no-progress rc=4]
+[forge:loop] round=1 decision=CLAIM mode=IMPLEMENT task=T000 project_action=EXECUTE_SLICE execution_mode=AGENT
+[forge:driver] AGENT EXECUTE_SLICE
+[forge:driver] NO_PROGRESS EXECUTE_SLICE
+[forge:loop] WARN: NO_PROGRESS_EXIT_ZERO — Harness exited 0 without advancing Git or protocol state (1/3 consecutive failures).
+[forge:loop] ERROR: Single-slice delegated harness exited 0 with zero state advancement (NO_PROGRESS_EXIT_ZERO).

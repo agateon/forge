@@ -1,0 +1,117 @@
+=== F4-C3 Target Environment Validation (candidate=fcb7770c71f96aaf37eb01ba99ab7d7d86bf0e58) ===
+[Part 1: Live GitHub Issue #49 -> PR #50 -> Real Writeback]
+  issue_49: number=49 author=randomgitsrc title='[F4 acceptance fixture] Add a health command to the isolated sample'
+  pr_50: merged=True base=forge/probe/f4-49-base head=forge/probe/f4-49-work merge_sha=d1943d55d06db67e962903c41aea4ec6704e5430
+  writeback_comment: id=7599740156 user=randomgitsrc created_at=2026-12-10T20:38:37Z
+  candidate_runtime_parity: manifest_sha256=4ff1b12f245abc20abef5857ef566247e670df8579b59bee5ffd8e149ef00706 (17/17 runtime assets byte-for-byte identical to forge/probe/f4-49-work)
+[Part 2: Live GitHub Discovery & Own-Writeback Exclusion]
+  discovery_status=OK counts={"total": 7, "new": 6, "updated": 0, "unchanged": 1, "actionable": 1, "disallowed": 5}
+  issue_49_status=unchanged revision=6cec93a088ba613c own_writeback_7599740156_excluded=True
+[Part 3: Real Non-Interactive Programmatic Trigger + Local llama-server Harness]
+  trigger_1_idle: rc=0 llm_calls=0 stdout='[forge:loop] round=1 decision=SKIP mode= task= project_action=STOP_GOAL_COMPLETED execution_mode=STOP\n[forge:driver] STOP STOP_GOAL_COMPLETED\n[forge:loop] Stopping cleanly (STOP_GOAL_COMPLETED / SKIP).'
+  trigger_2_agent: rc=0 origin=f9c7fba6->9d0d9cc0 llm_model=qwen2.5-0.5b-instruct-q4_k_m.gguf
+  llm_inference_record: {"task_id": "T000", "owner": "c3-timer-agent", "reply": "Yes, the task is confirmed to be executing Forge slice on integration branch `dev/auto-dev` using fresh worker owner `c3-timer-agent`.", "usage": {"completion_tokens": 31, "prompt_tokens": 109, "total_tokens": 140, "prompt_tokens_details": {"cached_tokens": 0}}}
+[Part 4: Candidate probe-capabilities --json]
+{
+  "highest_supported_tier": "tier_3",
+  "tier_label": "agent_scheduled",
+  "zero_idle_model_cost": false,
+  "capabilities": {
+    "git": {
+      "available": true,
+      "in_repo": true,
+      "has_origin": true
+    },
+    "python": {
+      "version": "3.11.2",
+      "meets_minimum": true
+    },
+    "gh_cli": {
+      "available": false
+    },
+    "forge_loop": {
+      "available": true,
+      "path": ".agents/scripts/forge-loop.sh"
+    },
+    "crontab": {
+      "available": false
+    },
+    "systemctl": {
+      "available": true
+    },
+    "github_workflows": {
+      "available": true,
+      "event_trigger_configured": false
+    },
+    "cli_harnesses": {
+      "available": [],
+      "any": false
+    }
+  },
+  "capability_matrix": {
+    "github": {
+      "component_present": false,
+      "configured": false,
+      "actually_usable": false,
+      "status": "BLOCKED",
+      "detail": "gh CLI binary not found in PATH."
+    },
+    "scheduler": {
+      "component_present": true,
+      "configured": false,
+      "actually_usable": false,
+      "status": "UNCONFIGURED",
+      "detail": "Scheduler binary present, but no verified event workflow or local cron/systemd unit is configured."
+    },
+    "harness": {
+      "component_present": false,
+      "configured": true,
+      "actually_usable": false,
+      "status": "BLOCKED",
+      "detail": "No local CLI harness (codex, claude, opencode) found in PATH."
+    }
+  },
+  "missing_capabilities": [
+    "gh_cli",
+    "cli_harness(codex|claude|opencode)",
+    "verified_event_trigger_workflow"
+  ],
+  "degradation_reason": "No local CLI harness binary detected; degrading to Tier 3 agent-scheduled mode (at least one platform wake per check; do not claim zero idle model cost).",
+  "section_5_6_probe": {
+    "overall_status": "BLOCKED",
+    "components": {
+      "scheduler": {
+        "status": "AVAILABLE",
+        "details": [
+          "systemctl"
+        ]
+      },
+      "gh_cli": {
+        "status": "BLOCKED",
+        "blocker_reason": "gh CLI binary not found in PATH."
+      },
+      "forge_loop": {
+        "status": "AVAILABLE",
+        "path": ".agents/scripts/forge-loop.sh"
+      },
+      "git_remote": {
+        "status": "AVAILABLE",
+        "details": "origin HEAD reachable via git ls-remote"
+      },
+      "cli_harness": {
+        "status": "BLOCKED",
+        "blocker_reason": "No local CLI harness (codex, claude, opencode) found in PATH."
+      }
+    },
+    "blockers": [
+      {
+        "component": "gh_cli",
+        "blocker_reason": "gh CLI binary not found in PATH."
+      },
+      {
+        "component": "cli_harness",
+        "blocker_reason": "No local CLI harness (codex, claude, opencode) found in PATH."
+      }
+    ]
+  }
+}

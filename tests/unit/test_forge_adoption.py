@@ -95,7 +95,7 @@ def test_forge_loop_dry_run_and_custom_harness_blocks_unverified_release(tmp_pat
     )
     assert dry.returncode == 0
     assert "DRY_RUN prompt:" in dry.stdout
-    assert "CLAIM IMPLEMENT T000" in dry.stdout
+    assert "Decision: CLAIM | Mode: IMPLEMENT | Target: T000 | Expected epoch: 0 | Base SHA:" in dry.stdout
     assert not (target / ".tmp" / "forge-loop.pid").exists()
 
     # Consecutive failure circuit breaker stops after FORGE_MAX_CONSECUTIVE_FAILURES
@@ -715,13 +715,20 @@ def test_subagent_dispatch_distinct_worker_owners_and_child_process_delegation(t
     # Execute the emitted child_process_cmd for 1 slice via custom harness
     harness_script = tmp_path / "slice_worker.py"
     harness_script.write_text(
-        "import os, subprocess, sys\n"
+        "import json, os, subprocess, sys\n"
         "from pathlib import Path\n"
         "owner = os.environ['FORGE_OWNER']\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'lock', '--owner', owner], check=True)\n"
+        "subprocess.run(['git', 'add', '.agents/lock.json'], check=True)\n"
+        "subprocess.run(['git', 'commit', '-m', 'claim T000'], check=True)\n"
         "tp = Path('.agents/current/TASKS.yaml')\n"
         "tp.write_text(tp.read_text(encoding='utf-8').replace('status: TODO', 'status: IN_REVIEW', 1), encoding='utf-8')\n"
-        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'unlock'], check=True)\n",
+        "lock = json.loads(Path('.agents/lock.json').read_text())\n"
+        "with Path('.agents/current/PROGRESS.jsonl').open('a') as progress:\n"
+        "    progress.write(json.dumps(dict(ts='2026-01-01T00:00:00Z', node=owner, epoch=lock['fencing_token'], task_id='T000', action='implement', commit='pending', verify_exit=0, summary='Implemented T000')) + '\\n')\n"
+        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'unlock'], check=True)\n"
+        "subprocess.run(['git', 'add', '.agents/current/TASKS.yaml', '.agents/current/PROGRESS.jsonl', '.agents/lock.json'], check=True)\n"
+        "subprocess.run(['git', 'commit', '-m', 'complete slice T000'], check=True)\n",
         encoding="utf-8",
     )
     env = {k: v for k, v in os.environ.items() if k != "BASH_ENV"}
@@ -1119,7 +1126,8 @@ def test_progressive_disclosure_adapters_dispatch_and_loop_routing(tmp_path: Pat
     # 3. forge-loop.sh auto-maps opencode -> local-cli and omits full PROTOCOL.md
     fl_auto = subprocess.run(["sh", ".agents/scripts/forge-loop.sh", "--harness", "opencode", "--dry-run"], cwd=host, capture_output=True, text=True)
     assert fl_auto.returncode == 0, fl_auto.stderr
-    assert ".agents/skills/autodev-protocol/SKILL.md and .agents/adapters/local-cli.md" in fl_auto.stdout
+    assert ".agents/skills/autodev-protocol/SKILL.md" in fl_auto.stdout
+    assert ".agents/adapters/local-cli.md" in fl_auto.stdout
     assert ".agents/PROTOCOL.md" not in fl_auto.stdout
 
     # 4. forge-loop.sh --adapter explicitly overrides default mapping
@@ -1437,3 +1445,99 @@ def test_install_sh_staged_validation_failure_and_mid_swap_rollback(tmp_path: Pa
     assert not (host / ".agents/adapters/README.md").exists()
     assert not (host / ".agents/scripts/hygiene_check.py").exists()
     assert not list(host.glob(".forge-install-stage-*"))
+
+
+# contract: F4-C1
+# contract: F4-C2
+def test_unified_dispatch_forgel_loop_skill_and_gemini_sandbox_lock_commit_push_cas(tmp_path: Path) -> None:
+    """dispatch, forge-loop.sh, SKILL.md, and gemini-task-sandbox.md enforce local lock/unlock -> stage -> commit -F -> non-force push CAS."""
+    repo = tmp_path / "repo-t409"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "dev/auto-dev", str(repo)], check=True, capture_output=True)
+    _git(repo, "config", "user.name", "coord")
+    _git(repo, "config", "user.email", "coord@example.com")
+    subprocess.run(["sh", str(REPO_ROOT / "templates/install.sh"), str(repo)], check=True, capture_output=True)
+    (repo / ".agents/config.json").write_text(
+        json.dumps({"integration_branch": "dev/auto-dev"}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (repo / ".agents/current/GOAL.md").write_text("# Goal G1\n\n- **G1-C1**: Verify dispatch contract.\n", encoding="utf-8")
+    (repo / ".agents/current/TASKS.yaml").write_text(
+        "goal_id: G1\n"
+        "tasks:\n"
+        "  - id: T010\n"
+        "    milestone: M1\n"
+        "    title: Sample task\n"
+        "    status: TODO\n"
+        "    context_files: []\n"
+        "    bdd_criteria: ['ok']\n"
+        "    depends_on: []\n"
+        "    fail_count: 0\n"
+        "    review_rounds: 0\n"
+        "    verify_cmd: python3 --version\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "chore: seed repo")
+
+    # 1. Default dispatch worker_prompt clarifies lock/unlock local mutation -> stage -> commit -F -> non-force push
+    d1 = subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "dispatch", "--owner", "coord", "--json"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+    )
+    assert d1.returncode == 0, d1.stderr + d1.stdout
+    p1 = json.loads(d1.stdout)
+    wp1 = p1["worker_prompt"]
+    assert "only mutates local" in wp1
+    assert "--write-commit-msg" in wp1
+    assert "git add .agents/lock.json" in wp1
+    assert "git commit -F" in wp1
+    assert "non-force `git push`" in wp1
+    assert "proto.py unlock --write-commit-msg" in wp1
+    assert "push the lock commit" not in wp1
+
+    # 2. gemini-task-sandbox dispatch embeds single-command & separate-turn commit -F discipline + preserves CAS/Fencing
+    d2 = subprocess.run(
+        [
+            sys.executable,
+            ".agents/scripts/proto.py",
+            "dispatch",
+            "--owner",
+            "coord",
+            "--adapter",
+            "gemini-task-sandbox",
+            "--json",
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+    )
+    assert d2.returncode == 0, d2.stderr + d2.stdout
+    p2 = json.loads(d2.stdout)
+    assert p2["adapter"] == "gemini-task-sandbox"
+    wp2 = p2["worker_prompt"]
+    assert ".agents/adapters/gemini-task-sandbox.md" in wp2
+    assert "ONE standalone command per bash/Git call" in wp2
+    assert "separate sequential turns" in wp2
+    assert "remote CAS" in wp2 and "Fencing" in wp2
+    assert "local_only" not in wp2
+    assert "per_milestone" not in wp2
+
+    # The native loop uses the same staged commit and CAS instructions from dispatch.
+    loop_txt = (REPO_ROOT / "runtime/scripts/forge-loop.sh").read_text(encoding="utf-8")
+    assert "proto.py dispatch --json" in loop_txt
+    assert '["worker_prompt"]' in loop_txt
+
+    skill_txt = (REPO_ROOT / "runtime/skills/autodev-protocol/SKILL.md").read_text(encoding="utf-8")
+    assert "only mutates local" in skill_txt
+    assert "never** push without committing first" in skill_txt
+    assert "git commit -F <commit_msg_file>` -> non-force `git push`" in skill_txt
+    assert "no `local_only` or deferred `per_milestone` skipping" in skill_txt
+
+    adapter_txt = (REPO_ROOT / "runtime/adapters/gemini-task-sandbox.md").read_text(encoding="utf-8")
+    assert "`proto.py lock` 与 `proto.py unlock` 均仅修改本地状态" in adapter_txt
+    assert "严禁未 commit 直接 push" in adapter_txt
+    assert "逐切片远端 CAS/Fencing 持久化" in adapter_txt
+    assert "严禁引入 `local_only` 或跳过中间远端 CAS 推送的 `per_milestone` 开关" in adapter_txt

@@ -1,0 +1,209 @@
+=== F4-C3 Target Environment Probe (candidate=230b1552042dc5f756743f60de0e116aef3dd01f) ===
+[probe-capabilities rc=0]
+{
+  "highest_supported_tier": "tier_3",
+  "tier_label": "agent_scheduled",
+  "zero_idle_model_cost": false,
+  "capabilities": {
+    "git": {
+      "available": true,
+      "in_repo": true,
+      "has_origin": true
+    },
+    "python": {
+      "version": "3.11.2",
+      "meets_minimum": true
+    },
+    "gh_cli": {
+      "available": false
+    },
+    "forge_loop": {
+      "available": true,
+      "path": ".agents/scripts/forge-loop.sh"
+    },
+    "crontab": {
+      "available": false
+    },
+    "systemctl": {
+      "available": true
+    },
+    "github_workflows": {
+      "available": true,
+      "event_trigger_configured": false
+    },
+    "cli_harnesses": {
+      "available": [],
+      "any": false
+    }
+  },
+  "capability_matrix": {
+    "github": {
+      "component_present": false,
+      "configured": false,
+      "actually_usable": false,
+      "status": "BLOCKED",
+      "detail": "gh CLI binary not found in PATH."
+    },
+    "scheduler": {
+      "component_present": true,
+      "configured": false,
+      "actually_usable": false,
+      "status": "UNCONFIGURED",
+      "detail": "Scheduler binary present, but no verified event workflow or local cron/systemd unit is configured."
+    },
+    "harness": {
+      "component_present": false,
+      "configured": true,
+      "actually_usable": false,
+      "status": "BLOCKED",
+      "detail": "No local CLI harness (codex, claude, opencode) found in PATH."
+    }
+  },
+  "missing_capabilities": [
+    "gh_cli",
+    "cli_harness(codex|claude|opencode)",
+    "verified_event_trigger_workflow"
+  ],
+  "degradation_reason": "No local CLI harness binary detected; degrading to Tier 3 agent-scheduled mode (at least one platform wake per check; do not claim zero idle model cost).",
+  "section_5_6_probe": {
+    "overall_status": "BLOCKED",
+    "components": {
+      "scheduler": {
+        "status": "AVAILABLE",
+        "details": [
+          "systemctl"
+        ]
+      },
+      "gh_cli": {
+        "status": "BLOCKED",
+        "blocker_reason": "gh CLI binary not found in PATH."
+      },
+      "forge_loop": {
+        "status": "AVAILABLE",
+        "path": ".agents/scripts/forge-loop.sh"
+      },
+      "git_remote": {
+        "status": "AVAILABLE",
+        "details": "origin HEAD reachable via git ls-remote"
+      },
+      "cli_harness": {
+        "status": "BLOCKED",
+        "blocker_reason": "No local CLI harness (codex, claude, opencode) found in PATH."
+      }
+    },
+    "blockers": [
+      {
+        "component": "gh_cli",
+        "blocker_reason": "gh CLI binary not found in PATH."
+      },
+      {
+        "component": "cli_harness",
+        "blocker_reason": "No local CLI harness (codex, claude, opencode) found in PATH."
+      }
+    ]
+  }
+}
+
+[discover-inputs --fetch-github rc=0]
+{
+  "items": [
+    {
+      "source_id": "issue_comment:agateon/forge#31:7573041126",
+      "source_type": "github_issue_comment",
+      "revision": "9822cd1c19ec6b62",
+      "source_ref": "https://github.com/agateon/forge/pull/31#issuecomment-7573041126",
+      "title": "Issue #31 comment #7573041126",
+      "body": "## 独立设计复核 / 研发接续检查点\n复核对象：`40bf0cfa16ca51c50dfd3d28f24fef693d4119bb`；稳定基线 `4dd534cfb6ca4ee241fda159fa0faec955613274`。用户已明确授权推进 v0.3.0，保留 F3-C1–C6 全部义务。\n\n初步裁决：产品方向及 runtime/.agents 分离合理，不扩大研究范围。已直接核对 v0.2.2 README、PROTOCOL、SKILL、config、lock、TASKS、connector-3d、CI/reusable gate 及 proto.py 的关键分支。源码确认 verify_diff 的 is_cross_goal 在旧任务均 DONE/DEFERRED 时跳过同 Goal 规则；cmd_archive 对正式 release-gated Goal 要求 completed，但 force-incomplete 可绕过并记录原因。现有 F0 仅 T000 DONE、token=0、unlocked；远端分支查询仅 main 和本设计分支。CI/reusable gate 从候选 checkout 执行脚本，不能证明稳定控制独立。上述均支持 v4 已提出的修正，而非新增产品义务。\n\n实施前置检查：1) 使用固定 SHA 的稳定资产与可信入口，独立检查候选控制配置、工作流及执行来源；2) 按旧版实际 archive/init-goal 生成 F0 归档及新 Goal，不能手写模拟状态；3) 区分稳定研发门禁和候选安装测试，并验证 release dispatch；4) 外部回写采用可重试的状态收敛，评论等非天然幂等操作须核对原件上的稳定操作标识，避免超时后重复副作用。最后一点是 §5A 幂等要求的实施细化，不新增系统。\n\n本节点能力：GitHub Connector 读取与 Git 对象/CAS 接口存在（update_ref 暴露 expected_sha 和 force=false），但尚未实测拒绝陈旧 SHA、模式/二进制保存及精确 CI staging；Native Git 实测 git ls-remote 因 github.com DNS 不可达失败。尚未证明真实 Harness 独立会话、发布权限或可信 CI 权限。不得将此评论或普通 PR 写入伪装为合法 3D 工程轮。当前仅完成部分独立源码复核，未运行测试、未正式批准/合流、未取得租约。下一可运行节点直接接续本 PR 和固定 SHA 完成剩余源码/安装器/测试核对及有限引导，无需人工搬运。",
+      "updated_at": "2026-12-10T02:39:09Z",
+      "status": "new",
+      "allowed": false,
+      "previous_revision": "",
+      "previous_disposition": ""
+    },
+    {
+      "source_id": "issue_comment:agateon/forge#48:7589827220",
+      "source_type": "github_issue_comment",
+      "revision": "3854c85c2524d40c",
+      "source_ref": "https://github.com/agateon/forge/pull/48#issuecomment-7589827220",
+      "title": "Issue #48 comment #7589827220",
+      "body": "## 评审意见裁决与 v2 修订\n\n五项均接受，未扩大产品范围：\n- P1-1：v0.5 §5.2 区分协调状态与真实验证输入，明确候选证据等价绑定、短时 CAS、公平竞争及中断对账；按原型决定是否需要轻量集成资格/队列。\n- P1-2：§2.1/7 默认统一发布边界，禁止已验收 A 夹带未验收 B；独立发布必须证明实际候选隔离及义务覆盖。\n- P1-3：§3.1 复用 depends_on，定义四类可验证成果及失效条件，允许合法中间成果释放特定后继。\n- P1-4：v0.4.x §2.2/K-C2 研究资料不是执行授权，增加外部指令注入反例。\n- P2-5：K-C1 要求真实新证据改变技术决定并验证，保留简单任务不外搜对照。\n\n保留全部原产品义务、单次授权和自主接续原则；仅修改研究文档及索引。v2 最新提交 ed572a16bbbd3a735413716d880d6bb412c1dfc3。不启动实现，不预占版本，原型及修订稿确认尚待完成。",
+      "updated_at": "2026-12-10T14:45:52Z",
+      "status": "new",
+      "allowed": false,
+      "previous_revision": "",
+      "previous_disposition": ""
+    },
+    {
+      "source_id": "issue_comment:agateon/forge#5:7505272300",
+      "source_type": "github_issue_comment",
+      "revision": "ff304609529ac27a",
+      "source_ref": "https://github.com/agateon/forge/pull/5#issuecomment-7505272300",
+      "title": "Issue #5 comment #7505272300",
+      "body": "Connector adapter live acceptance (exact PR head `dbe236bce1c73ccfcb53fed0cc6a9612b5c0a5f7`, premerge candidate `c790f687a010a8eb0a606c490655f721f66a8f8e`):\n\n- Candidate CI: [27 passed, protocol and history gates passed](https://github.com/agateon/forge/actions/runs/47976467718). The prior merge job failed because the PR was Draft, not because candidate checks failed.\n- Real Connector claim/CAS competition and implementation: [claim A](https://github.com/agateon/forge/actions/runs/47976702028), [claim B](https://github.com/agateon/forge/actions/runs/47976721767), [failed project test blocked](https://github.com/agateon/forge/actions/runs/47976940637), [exact passing candidate and seal, 29+2 tests](https://github.com/agateon/forge/actions/runs/47976950242), [atomic release / integration CI](https://github.com/agateon/forge/actions/runs/47977049572).\n- Same owner review refused [47977099610](https://github.com/agateon/forge/actions/runs/47977099610); next REVIEW selection [47977108674](https://github.com/agateon/forge/actions/runs/47977108674). Real Native Git runner fetched, claimed epoch 2, ran gates/tests and released without pretending to give an independent review verdict: [47977379783](https://github.com/agateon/forge/actions/runs/47977379783).\n- Expired candidate rejected before tests/seal: [47982026394](https://github.com/agateon/forge/actions/runs/47982026394). Native-to-Connector takeover [47982035024](https://github.com/agateon/forge/actions/runs/47982035024), actual CAS commit `0e4fd89d1540eeedf3878acfb2eb54180de52469` increments failure count 0→1 and token 1→2. A stale non-force update with the previous expected SHA was rejected; ref readback confirmed unchanged. [Recovery candidate](https://github.com/agateon/forge/actions/runs/47982202657) passed 29+2 tests and sealed; [landed history CI](https://github.com/agateon/forge/actions/runs/47982306778) passed. Both isolated integration refs are unlocked (epoch 2): `0e2c147c42f43588807392132dcbaf24bba853e2` and `cd2ad2fa818015956a3e35e69ae80632503b22f7`.\n\nScope of acceptance: ordinary interactive Connector turns and Native Git interoperability are live-tested. Continuation within the active session is supported; scheduled wakeup and a genuinely independent REVIEW verdict are not claimed as live-tested. The fixture is left IN_REVIEW, not marked DONE. Connector remains a cooperative protocol, not a security sandbox against privileged writers; release recovery and target-specific L3 remain with capable nodes. No Agateon product repository state was modified. User directed final closure without expanding the design; no separate GitHub approval review is claimed. Preserve the probe refs as evidence, never merge them.",
+      "updated_at": "2026-12-08T03:54:21Z",
+      "status": "new",
+      "allowed": false,
+      "previous_revision": "",
+      "previous_disposition": ""
+    },
+    {
+      "source_id": "pr:agateon/forge#48",
+      "source_type": "github_pr",
+      "revision": "9e709811b879a80f",
+      "source_ref": "https://github.com/agateon/forge/pull/48",
+      "title": "Research: Forge engineering evolution — cognition, portability, collaboration and domain adaptation",
+      "body": "Design-only research candidates, version numbers provisional. Retains prior independent review dispositions and Coordinator feedback. Adds Git-host-neutral / LAN / air-gapped engineering (proposed v0.4.x follow-up, I-C1–C4), and domain-adaptive professional engineering / real observation / multimodal evidence (proposed v0.6.0, D-C1–C5). K baseline v4 adds early domain-quality, capability and network-boundary identification without expanding into full domain infrastructure. v0.5 inherits portable infrastructure and professional capability constraints, preserving P-C1–C6. Existing GitHub support remains; actual non-GitHub, offline and cross-domain prototypes pending. No changes to current F4, no implementation authorization or reserved release versions. New designs require independent review.",
+      "head_sha": "b294ecdb3a9c2ad768d2dcfe7a9557f5e43f4e47",
+      "updated_at": "2026-12-10T15:29:32Z",
+      "status": "new",
+      "allowed": false,
+      "previous_revision": "",
+      "previous_disposition": ""
+    },
+    {
+      "source_id": "pr_review:agateon/forge#48:6282042458",
+      "source_type": "github_pr_review",
+      "revision": "271f75dc529e5436",
+      "commit_id": "b17a7ee8976c6fc282113be5047499b97c66c39a",
+      "state": "COMMENTED",
+      "source_ref": "https://github.com/agateon/forge/pull/48#pullrequestreview-6282042458",
+      "title": "PR #48 review (COMMENTED): Research: Forge engineering evolution — cognition, portability, collaboration and domain adaptation",
+      "body": "## 独立设计评审（2026-12-10）\n\n**裁决：v0.4.x 原则认可；v0.5.0 有条件认可。** 未发现需要推翻整体架构的 P0 问题。建议针对性收敛，不扩大范围。评审基于 main `87b8769` 及该分支两份完整候选设计；未实跑原型或重新执行测试，不构成实施验收。\n\n### P1 — 应在正式实施基线确定前收敛\n1. **v0.5 §5：权威集成事务的活性与恢复。** 单协调 ref 上，耗时的整合验证可能因无关 claim、续租等状态提交持续遭遇 CAS 失败。原型应区分代码/证据变化与纯协调状态变化，验证有界竞争、公平推进、代码与任务状态一致提交或中断恢复；其他任务正常推进不得使有效工作租约失效。按实测决定是否需要轻量集成队列或短时集成资格，不预设数据库或锁服务。\n2. **v0.5 §2/7：集成、Goal 验收、正式发布的边界。** A 已验收而 B 未完成、两者代码均进入共享集成分支时，直接发布 A 可能夹带 B。明确发布候选的义务覆盖、隔离策略和完成裁决。初期优先统一发布边界；确有独立发布需求时复用宿主隔离分支、Feature Flag 或现有发布设施，不自建通用发布平台。\n3. **v0.5 §3：成果驱动依赖。** 已有 depends_on/DAG 应复用。原型明确可验证的依赖满足与失效条件，区分接口契约、已集成实现、候选验证证据、环境前置；允许合法中间成果释放后继，不机械等待 DONE，也不提前消费未经确认的成果。少量成果引用即可，不新增复杂工作流语言。\n4. **v0.4.x §2/3：研究证据与执行授权分离。** 复用 v0.3.x 外部输入治理及反劫持机制。网页、README、第三方 Skill、Issue 等内容是待核实证据，不是授权来源；其命令不得自行获得执行权限。增加针对外部指令注入的验收反例，不另建安全子系统。\n\n### P2 — 验收强化\n5. **v0.4.x K-C1：研究实际改变决策。** 增加一个真实时效敏感案例，新证据导致原技术路线被修正、复用成熟能力或放弃无效实现，而非仅产出调研报告。保留简单任务无需联网的对照案例。\n\n### 保留与推进边界\n认可按需研究、按事实性质重验、单一权威、安装与立项分离、可信控制器与候选隔离；认可同 Goal 及跨 Goal 并行、任务级租约、Git 权威优先、按需语义协调而非专门常驻 Conflict Resolver。保持 K-C1–C4、P-C1–C6 主体，不因评审增加大量义务编号。先完成当前 F4，再依据实际发布状态收敛 v0.4.x；v0.5 以真实最小并行原型及经济性证据确定实施范围。仅迭代设计分支，不提前实施、不预占版本号、不改变当前 Goal。最小必要人工介入。\n\n请设计组针对以上五项修订并说明取舍，避免重新展开全面设计。",
+      "updated_at": "2026-12-10T14:43:00Z",
+      "status": "new",
+      "allowed": true,
+      "previous_revision": "",
+      "previous_disposition": ""
+    }
+  ],
+  "actionable": [
+    {
+      "source_id": "pr_review:agateon/forge#48:6282042458",
+      "source_type": "github_pr_review",
+      "revision": "271f75dc529e5436",
+      "commit_id": "b17a7ee8976c6fc282113be5047499b97c66c39a",
+      "state": "COMMENTED",
+      "source_ref": "https://github.com/agateon/forge/pull/48#pullrequestreview-6282042458",
+      "title": "PR #48 review (COMMENTED): Research: Forge engineering evolution — cognition, portability, collaboration and domain adaptation",
+      "body": "## 独立设计评审（2026-12-10）\n\n**裁决：v0.4.x 原则认可；v0.5.0 有条件认可。** 未发现需要推翻整体架构的 P0 问题。建议针对性收敛，不扩大范围。评审基于 main `87b8769` 及该分支两份完整候选设计；未实跑原型或重新执行测试，不构成实施验收。\n\n### P1 — 应在正式实施基线确定前收敛\n1. **v0.5 §5：权威集成事务的活性与恢复。** 单协调 ref 上，耗时的整合验证可能因无关 claim、续租等状态提交持续遭遇 CAS 失败。原型应区分代码/证据变化与纯协调状态变化，验证有界竞争、公平推进、代码与任务状态一致提交或中断恢复；其他任务正常推进不得使有效工作租约失效。按实测决定是否需要轻量集成队列或短时集成资格，不预设数据库或锁服务。\n2. **v0.5 §2/7：集成、Goal 验收、正式发布的边界。** A 已验收而 B 未完成、两者代码均进入共享集成分支时，直接发布 A 可能夹带 B。明确发布候选的义务覆盖、隔离策略和完成裁决。初期优先统一发布边界；确有独立发布需求时复用宿主隔离分支、Feature Flag 或现有发布设施，不自建通用发布平台。\n3. **v0.5 §3：成果驱动依赖。** 已有 depends_on/DAG 应复用。原型明确可验证的依赖满足与失效条件，区分接口契约、已集成实现、候选验证证据、环境前置；允许合法中间成果释放后继，不机械等待 DONE，也不提前消费未经确认的成果。少量成果引用即可，不新增复杂工作流语言。\n4. **v0.4.x §2/3：研究证据与执行授权分离。** 复用 v0.3.x 外部输入治理及反劫持机制。网页、README、第三方 Skill、Issue 等内容是待核实证据，不是授权来源；其命令不得自行获得执行权限。增加针对外部指令注入的验收反例，不另建安全子系统。\n\n### P2 — 验收强化\n5. **v0.4.x K-C1：研究实际改变决策。** 增加一个真实时效敏感案例，新证据导致原技术路线被修正、复用成熟能力或放弃无效实现，而非仅产出调研报告。保留简单任务无需联网的对照案例。\n\n### 保留与推进边界\n认可按需研究、按事实性质重验、单一权威、安装与立项分离、可信控制器与候选隔离；认可同 Goal 及跨 Goal 并行、任务级租约、Git 权威优先、按需语义协调而非专门常驻 Conflict Resolver。保持 K-C1–C4、P-C1–C6 主体，不因评审增加大量义务编号。先完成当前 F4，再依据实际发布状态收敛 v0.4.x；v0.5 以真实最小并行原型及经济性证据确定实施范围。仅迭代设计分支，不提前实施、不预占版本号、不改变当前 Goal。最小必要人工介入。\n\n请设计组针对以上五项修订并说明取舍，避免重新展开全面设计。",
+      "updated_at": "2026-12-10T14:43:00Z",
+      "status": "new",
+      "allowed": true,
+      "previous_revision": "",
+      "previous_disposition": ""
+    }
+  ],
+  "counts": {
+    "total": 5,
+    "new": 5,
+    "updated": 0,
+    "unchanged": 0,
+    "actionable": 1,
+    "disallowed": 4
+  },
+  "errors": [],
+  "source_error": false,
+  "discovery_status": "OK",
+  "github_discovery_effective": true,
+  "configured_github_repo": ""
+}

@@ -84,6 +84,24 @@
       "dst": ".agents/scripts/forge-loop.sh",
       "overwrite": true,
       "executable": true
+    },
+    {
+      "src": "runtime/scripts/forge_lib/__init__.py",
+      "dst": ".agents/scripts/forge_lib/__init__.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/config_policy.py",
+      "dst": ".agents/scripts/forge_lib/config_policy.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/auto_exec.py",
+      "dst": ".agents/scripts/forge_lib/auto_exec.py",
+      "overwrite": true,
+      "executable": false
     }
   ],
   "init_templates": [
