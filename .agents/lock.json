@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "forge-f7-e118-implement-T702",
-  "task_id": "T702",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 118,
-  "acquired_at": "2026-12-11T15:42:17Z",
-  "heartbeat_at": "2026-12-11T15:42:17Z",
-  "expire_at": "2026-12-11T16:27:17Z",
-  "base_sha": "9d6019b1bf37b4471dcf45f608fc0c9ce2d4757f"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }

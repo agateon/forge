@@ -64,7 +64,7 @@ tasks:
   - id: T702
     milestone: F7
     title: "Disambiguate Q-C1..Q-C4 notation in GOAL.md so clause parser matches F7-C1 and F7-C2 cleanly"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - F7-C2
     context_files:
