@@ -403,16 +403,20 @@ def test_counterexample_6_illegal_fencing_token_regression_rejected_by_verify_hi
 
 # contract: F5-C4
 def test_decisions_and_cognition_doc_record_per_slice_remote_cas_evaluation() -> None:
-    """DECISIONS.md and v0.4x-engineering-cognition.md explicitly record the T503 conditional evaluation."""
-    dec = DECISIONS_MD.read_text(encoding="utf-8")
-    assert "D-F5-01" in dec
-    assert "per_slice_remote_cas" in dec
-    assert "v0.5" in dec
-    assert len(dec.splitlines()) <= 80
-
+    """v0.4x-engineering-cognition.md (and DECISIONS.md when F5 is active/archived) records the T503 conditional evaluation."""
     cog = COGNITION_DOC.read_text(encoding="utf-8")
     assert "T503" in cog
+    assert "D-F5-01" in cog
     assert "per_slice_remote_cas" in cog
+    assert "v0.5" in cog
+
+    for candidate in (DECISIONS_MD, REPO_ROOT / ".agents/archive/F5/DECISIONS.md"):
+        if candidate.is_file():
+            dec = candidate.read_text(encoding="utf-8")
+            if "D-F5-01" in dec:
+                assert "per_slice_remote_cas" in dec
+                assert "v0.5" in dec
+                assert len(dec.splitlines()) <= 80
 
 
 # contract: F5-C3

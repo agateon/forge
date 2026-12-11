@@ -13,7 +13,7 @@ Platform and runtime differences live exclusively in this directory. Every adapt
 
 ## Unified Driver Contract Across All Adapters
 
-Regardless of which Layer 3 adapter is active, all four Forge runtime drivers — continuous loop (`forge-loop.sh`), Coordinator SubAgent / child-process dispatch (`proto.py dispatch`), scheduled wake (Template B), and single-session interactive fallback — share the single unified `proto.py project-decide` / `proto.py dispatch` + `proto.py discover-inputs` + `proto.py execute-writeback` contract (including `--inputs-file` / `--fetch-github` pass-through, dormant-state new-input wake, and `explicit_stop` / `authorization_revoked` highest-precedence halt and clean recovery).
+Regardless of which Layer 3 adapter is active, all four Forge runtime drivers — continuous loop (`forge-loop.sh`), Coordinator SubAgent / child-process dispatch (`proto.py dispatch`), scheduled wake (Template B), and single-session interactive fallback — share the single unified `proto.py project-decide` / `proto.py dispatch` + `proto.py discover-inputs` + `proto.py execute-writeback` contract (including `--inputs-file` / `--fetch-github` pass-through, dormant-state new-input wake, and `explicit_stop` / `authorization_revoked` highest-precedence halt and clean recovery). Every `proto.py dispatch --json` output carries one canonical structured `execution_contract` (`contract_version`, `action`, `role`, `task_id`, `goal_id`, `fencing_token`, `branch`, `authority_files`, `write_scope`, `verify_cmd`, `git_protocol`, `required_gates`), which `forge-loop.sh` forwards via `FORGE_EXECUTION_CONTRACT` / `FORGE_LOCK_MODE` so adapters never re-specify protocol rules.
 
 ## Two-Stage Boundary & Adding New Adapters
 
