@@ -1,11 +1,11 @@
 # Handoff
 
 - Goal: `F5` — Forge v0.4.1 — Engineering Cognition, Verifiable Research & Authoritative Asset Convergence
-- Active task status: `T501` -> `IN_REVIEW` (epoch 98, `forge-v041-worker`)
-- Verified clauses (unit/contract): `F5-C1`, `F5-C2` (pending independent review & `T999` target-env acceptance)
+- Active task status: `T501` -> `DONE` (epoch 99, `forge-v041-reviewer`)
+- Verified clauses (unit/contract + independent review): `F5-C1`, `F5-C2` (pending `T999` target-env acceptance)
 - Unverified clauses: `F5-C3`, `F5-C4`
 
-## T501 Implementation Summary (`forge-v041-worker`, epoch 98)
+## T501 Implementation & Independent Review Summary (`DONE`, epoch 99)
 - `runtime/scripts/forge_lib/research_evidence.py`: Created 100% stdlib-only, project-agnostic module implementing:
   - Structured verifiable research evidence model persisted under `.agents/current/evidence/research-<id>.json` with concise traceable summary appended to `.agents/current/DECISIONS.md` (no second knowledge base, refuses silent history overwrite, supports `supersedes`).
   - Deterministic change-driven freshness engine (`check_research_freshness`, no arbitrary global TTL) evaluating `file_digest`, `dependency_version`, `platform_change`, and `counterexample` triggers, and honestly surfacing `DEGRADED_OFFLINE` with required `unverified_risk`.
@@ -14,7 +14,7 @@
 - `runtime/manifest.json`: Registered `runtime/scripts/forge_lib/research_evidence.py` (`runtime_assets`: 17 -> 18).
 - `runtime/scripts/proto.py`: Integrated `record-research`, `check-research-freshness`, and `validate-external-source` CLI subcommands (100% backward-compatible).
 - `runtime/skills/autodev-protocol/SKILL.md` & `runtime/PROTOCOL.md`: Codified cognitive sufficiency decision table, stop conditions, artifact/capability & network-boundary check, traceable research evidence, change-driven freshness, offline degradation, and evidence-vs-authorization separation concisely.
-- `tests/unit/test_v041_cognition_and_research.py`: Added 8 contract tests tagged `# contract: F5-C1` and `# contract: F5-C2`; **8/8 passed** (0.53s) and full `tests/unit` regression **122/122 passed** (64.18s).
+- Independent review (`forge-v041-reviewer`, epoch 99, candidate `8dcd42e`): **PASS** (`review_rounds: 1`, 0 P0/P1/P2/P3 findings). Independently verified **8/8** contract tests (`test_v041_cognition_and_research.py`, 0.50s), **122/122** full unit suite (64.51s), `proto.py check` OK, `proto.py verify-diff --base-ref auto --task-id T501` OK, `hygiene_check.py` OK (2/4 clauses mapped, 62 Markdown files, 0 broken links, 0 stale claims), and untouched `v0.4.0` root `.agents/` controller (`git diff --stat 4f13542` empty).
 
 ## Prior Completed Tasks
 - `T001` (`DONE`, epoch 97, `forge-v041-reviewer` PASS): Factual alignment of `v0.4x-engineering-cognition.md` & `docs/research/README.md` + materialized `.agents/current/ACCEPTANCE.json` (`F5-C1`–`F5-C4`).
@@ -31,4 +31,4 @@
 - `.agents/scripts/forge_lib/config_policy.py`: `4c58255e430f282ce896af1f17a701e0183d5c0c6784cdbe236559246ffb7bb5`
 
 ## Next Step
-- Independent review of `T501` (`IN_REVIEW` -> `DONE`), then proceed to `T502` (`F5-C3` authoritative asset convergence & 2 `v0.4.0` post-release defect fixes).
+- Proceed to `T502` (`F5-C3` authoritative asset convergence — install/init separation, single-source defaults/pointers, shrunk `TEMPLATES.md`, updated `ADOPTION-GUIDE.md`, and 2 `v0.4.0` post-release defect fixes).

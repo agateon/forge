@@ -42,7 +42,7 @@ tasks:
   - id: T501
     milestone: M1
     title: "Implement engineering cognition, verifiable research evidence module, freshness/invalidation & evidence/authorization separation"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F5-C1
       - F5-C2
@@ -65,7 +65,7 @@ tasks:
       - "Contract tests tagged # contract: F5-C1 and # contract: F5-C2 in tests/unit/test_v041_cognition_and_research.py pass"
     depends_on: [T001]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: pytest -q tests/unit/test_v041_cognition_and_research.py
   - id: T502
     milestone: M1
