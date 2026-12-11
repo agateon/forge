@@ -172,7 +172,7 @@ tasks:
   - id: T998
     milestone: F5
     title: "Goal convergence audit, full regression & repository hygiene"
-    status: TODO
+    status: IN_PROGRESS
     context_files:
       - .agents/current/GOAL.md
       - docs/research/v0.4x-engineering-cognition.md
