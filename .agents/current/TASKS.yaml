@@ -49,7 +49,7 @@ tasks:
   - id: T998
     milestone: F7
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: IN_REVIEW
+    status: DONE
     context_files:
       - .agents/current/GOAL.md
       - docs/research/v0.4.2-professional-engineering.md
