@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 110,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-f7-e111-implement-T000",
+  "task_id": "T000",
+  "fencing_token": 111,
+  "acquired_at": "2026-12-11T14:51:33Z",
+  "heartbeat_at": "2026-12-11T14:51:33Z",
+  "expire_at": "2026-12-11T15:36:33Z",
+  "base_sha": "f4552435fc4b2492ebc04a229a04580950a72624"
 }
