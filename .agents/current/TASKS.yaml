@@ -172,7 +172,7 @@ tasks:
   - id: T998
     milestone: F5
     title: "Goal convergence audit, full regression & repository hygiene"
-    status: IN_REVIEW
+    status: DONE
     context_files:
       - .agents/current/GOAL.md
       - docs/research/v0.4x-engineering-cognition.md
@@ -184,7 +184,7 @@ tasks:
       - Full unit regression suite and hygiene_check.py --strict-contracts pass
     depends_on: [T504]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
   - id: T999
     milestone: F5
