@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "runtime/scripts"))
+import proto
 INSTALL_SH = REPO_ROOT / "templates/install.sh"
 CONNECTOR_TURN = REPO_ROOT / "runtime/scripts/connector_turn.py"
 
@@ -550,6 +552,7 @@ def test_section_4_4_ce5_and_ce6_release_evidence_and_untrusted_external_data_re
     assert _proto(host, "check", "--require-release").returncode == 1
 
     # CE5c: Candidate SHA drift after product edit rejected
+    assert _proto(host, "run-verify", "--task-id", "T998").returncode == 0
     _write_release_receipt(host, candidate=cand)
     assert _proto(host, "check", "--require-release").returncode == 0
     (host / "app.py").write_text("OK = True\nDRIFT = 1\n", encoding="utf-8")
@@ -805,3 +808,143 @@ def test_v041_to_v042_upgrade_and_rollback_preserves_host_state(tmp_path: Path) 
     for rel, expected in preserved.items():
         assert (host / rel).read_text(encoding="utf-8") == expected, f"Rollback corrupted {rel}"
     assert (host / ".agents/scripts/proto.py").read_bytes() == proto_before
+
+
+# ---------------------------------------------------------------------------
+# D. F7-C1 & F7-C2: verify_cmd receipt trustworthiness, Git-ref binding & default-on gates
+# ---------------------------------------------------------------------------
+
+
+# contract: F7-C1
+def test_f7_c1_default_on_gates_and_forged_receipt_rejection(tmp_path: Path) -> None:
+    """F7-C1: Omitting --require-verify-proof still hard-blocks unlock/check --require-release; forged/tampered receipts and direct git commits are rejected; safe unlock preserved."""
+    host = _init_host_repo(tmp_path, "f7-c1-gates")
+    tasks_p = host / ".agents/current/TASKS.yaml"
+    ev_dir = host / ".agents/current/evidence"
+    ev_dir.mkdir(parents=True, exist_ok=True)
+    receipt_p = ev_dir / "verify-T010.json"
+
+    # Claim T010
+    assert _proto(host, "lock", "--owner", "worker-f7-impl", "--task-id", "T010").returncode == 0
+    _git(host, "add", ".agents/lock.json")
+    _git(host, "commit", "-m", "claim T010")
+    (host / "app.py").write_text("OK = True\n", encoding="utf-8")
+    tasks_p.write_text(tasks_p.read_text(encoding="utf-8").replace("status: TODO", "status: IN_REVIEW", 1), encoding="utf-8")
+
+    # 1. Omitting --require-verify-proof on unlock MUST still hard-block missing receipt
+    u_missing = _proto(host, "unlock")
+    assert u_missing.returncode == 1
+    assert "missing execution receipt" in (u_missing.stdout + u_missing.stderr)
+
+    # 2. Generate a valid receipt via run-verify, then test tampering/forgery counterexamples
+    rv = _proto(host, "run-verify", "--task-id", "T010")
+    assert rv.returncode == 0, rv.stdout + rv.stderr
+    good_receipt = json.loads(receipt_p.read_text(encoding="utf-8"))
+    assert good_receipt["execution_source"] == "proto.run-verify"
+    assert isinstance(good_receipt["output_truncated"], bool)
+    assert len(good_receipt["receipt_sha256"]) == 64
+
+    def _assert_unlock_rejects(mutated: dict, expected_substr: str) -> None:
+        receipt_p.write_text(json.dumps(mutated, indent=2) + "\n", encoding="utf-8")
+        res = _proto(host, "unlock")
+        assert res.returncode == 1, f"Expected unlock rejection for {expected_substr}, got 0"
+        assert expected_substr in (res.stdout + res.stderr), res.stdout + res.stderr
+
+    # 2a. Missing / self-reported execution_source
+    bad_src = dict(good_receipt, execution_source="manual.self-reported")
+    bad_src["receipt_sha256"] = proto.compute_verify_receipt_digest(bad_src)
+    _assert_unlock_rejects(bad_src, "untrusted or missing execution_source")
+
+    # 2b. Empty goal_id bypass
+    bad_goal = dict(good_receipt, goal_id="")
+    bad_goal["receipt_sha256"] = proto.compute_verify_receipt_digest(bad_goal)
+    _assert_unlock_rejects(bad_goal, "missing or empty goal_id")
+
+    # 2c. Tampered receipt_sha256 (edited stdout_tail without valid digest)
+    bad_tamper = dict(good_receipt, stdout_tail="forged output")
+    _assert_unlock_rejects(bad_tamper, "tampered receipt_sha256")
+
+    # 2d. Mismatched output_sha256 when output_truncated=False
+    bad_out = dict(good_receipt, output_sha256="0" * 64, output_truncated=False)
+    bad_out["receipt_sha256"] = proto.compute_verify_receipt_digest(bad_out)
+    _assert_unlock_rejects(bad_out, "output_sha256 mismatch")
+
+    # 2e. Wrong fencing_token
+    bad_tok = dict(good_receipt, fencing_token=good_receipt["fencing_token"] + 99)
+    bad_tok["receipt_sha256"] = proto.compute_verify_receipt_digest(bad_tok)
+    _assert_unlock_rejects(bad_tok, "fencing_token")
+
+    # 2f. Wrong owner
+    bad_owner = dict(good_receipt, owner="impersonator-node")
+    bad_owner["receipt_sha256"] = proto.compute_verify_receipt_digest(bad_owner)
+    _assert_unlock_rejects(bad_owner, "receipt owner")
+
+    # 2g. Invalid head_sha
+    bad_sha = dict(good_receipt, head_sha="not-a-sha")
+    bad_sha["receipt_sha256"] = proto.compute_verify_receipt_digest(bad_sha)
+    _assert_unlock_rejects(bad_sha, "invalid 40-hex head_sha")
+
+    # 3. Direct git commit bypassing unlock (with receipt deleted) MUST be rejected by verify-diff & verify-history
+    receipt_p.unlink()
+    pre_bypass = _git(host, "rev-parse", "HEAD").stdout.strip()
+    vd_bypass = _proto(host, "verify-diff", "--base-ref", "auto", "--task-id", "T010", "--strict-scope")
+    assert vd_bypass.returncode == 1
+    assert "Transition verify-proof violation on T010" in (vd_bypass.stdout + vd_bypass.stderr)
+
+    _git(host, "add", "app.py", ".agents/current/TASKS.yaml")
+    _git(host, "commit", "-m", "bypass unlock direct commit")
+    vh_bypass = _proto(host, "verify-history", "--base-ref", pre_bypass, "--head-ref", "HEAD")
+    assert vh_bypass.returncode == 1
+    assert "Transition verify-proof violation on T010" in (vh_bypass.stdout + vh_bypass.stderr)
+
+    # Reset back to claim commit and test safe unlock on BLOCKED / TODO / IN_PROGRESS
+    _git(host, "reset", "--hard", pre_bypass)
+    for safe_status in ("BLOCKED", "TODO", "IN_PROGRESS"):
+        tasks_p.write_text(
+            tasks_p.read_text(encoding="utf-8").replace("status: TODO", f"status: {safe_status}", 1),
+            encoding="utf-8",
+        )
+        assert _proto(host, "unlock").returncode == 0
+        # Re-lock for next check
+        tasks_p.write_text(
+            tasks_p.read_text(encoding="utf-8").replace(f"status: {safe_status}", "status: TODO", 1),
+            encoding="utf-8",
+        )
+        assert _proto(host, "lock", "--owner", "worker-f7-impl", "--task-id", "T010").returncode == 0
+
+
+# contract: F7-C2
+# contract: C1-C4
+def test_f7_c2_git_ref_candidate_binding_and_default_on_release_gate(tmp_path: Path) -> None:
+    """F7-C2: Git-ref product_tree_digest matches clean worktree, check --require-release enforces receipt by default without flags, and rejects post-verify drift."""
+    host = _init_host_repo(tmp_path, "f7-c2-release")
+    (host / "app.py").write_text("OK = True\n", encoding="utf-8")
+    _git(host, "add", "app.py")
+    _git(host, "commit", "-m", "implement app.OK=True")
+    cand = _git(host, "rev-parse", "HEAD").stdout.strip()
+
+    # 1. Clean commit ref digest MUST match working-tree digest byte-for-byte
+    wt_digest = proto.compute_product_tree_digest(host)
+    ref_digest = proto.compute_product_tree_digest(host, ref=cand)
+    assert wt_digest == ref_digest
+
+    # 2. Mark all tasks DONE and write RELEASE.json WITHOUT running run-verify for T998
+    tasks_p = host / ".agents/current/TASKS.yaml"
+    tasks_p.write_text(tasks_p.read_text(encoding="utf-8").replace("status: TODO", "status: DONE"), encoding="utf-8")
+    _write_release_receipt(host, candidate=cand)
+
+    # Omitting --require-verify-proof on `check --require-release` MUST still hard-block missing verify-T998.json
+    chk_missing = _proto(host, "check", "--require-release")
+    assert chk_missing.returncode == 1
+    assert "verify-T998.json" in (chk_missing.stdout + chk_missing.stderr)
+
+    # 3. Run run-verify for T998 -> check --require-release passes by default
+    assert _proto(host, "run-verify", "--task-id", "T998").returncode == 0
+    chk_ok = _proto(host, "check", "--require-release")
+    assert chk_ok.returncode == 0, chk_ok.stdout + chk_ok.stderr
+
+    # 4. Mutate product file after run-verify -> check --require-release rejects drift
+    (host / "app.py").write_text("OK = True\nPOST_DRIFT = 1\n", encoding="utf-8")
+    chk_drift = _proto(host, "check", "--require-release")
+    assert chk_drift.returncode == 1
+    assert "candidate differs" in (chk_drift.stdout + chk_drift.stderr)

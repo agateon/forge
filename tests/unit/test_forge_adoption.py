@@ -783,8 +783,9 @@ def test_subagent_dispatch_distinct_worker_owners_and_child_process_delegation(t
         "lock = json.loads(Path('.agents/lock.json').read_text())\n"
         "with Path('.agents/current/PROGRESS.jsonl').open('a') as progress:\n"
         "    progress.write(json.dumps(dict(ts='2026-01-01T00:00:00Z', node=owner, epoch=lock['fencing_token'], task_id='T000', action='implement', commit='pending', verify_exit=0, summary='Implemented T000')) + '\\n')\n"
+        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'run-verify', '--task-id', 'T000'], check=True)\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'unlock'], check=True)\n"
-        "subprocess.run(['git', 'add', '.agents/current/TASKS.yaml', '.agents/current/PROGRESS.jsonl', '.agents/lock.json'], check=True)\n"
+        "subprocess.run(['git', 'add', '.agents/current/TASKS.yaml', '.agents/current/PROGRESS.jsonl', '.agents/current/evidence', '.agents/lock.json'], check=True)\n"
         "subprocess.run(['git', 'commit', '-m', 'complete slice T000'], check=True)\n",
         encoding="utf-8",
     )
@@ -1030,6 +1031,7 @@ def test_dispatch_stale_rejection_failure_propagation_and_real_implement_review_
         "tp.write_text(tp.read_text(encoding='utf-8').replace('status: TODO', 'status: IN_REVIEW', 1), encoding='utf-8')\n"
         "with Path('.agents/current/PROGRESS.jsonl').open('a', encoding='utf-8') as f:\n"
         "    f.write(json.dumps({'ts': '2026-12-09T00:00:00Z', 'node': owner, 'epoch': 1, 'task_id': tid, 'action': 'implement', 'commit': 'pending', 'verify_exit': 0, 'summary': 'updated VALUE to 2'}) + '\\n')\n"
+        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'run-verify', '--task-id', tid], check=True)\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'check'], check=True)\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'verify-diff', '--base-ref', 'auto', '--task-id', tid, '--strict-scope'], check=True)\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'unlock'], check=True)\n"
@@ -1089,6 +1091,7 @@ def test_dispatch_stale_rejection_failure_propagation_and_real_implement_review_
         "tp.write_text(tp.read_text(encoding='utf-8').replace('status: IN_REVIEW', 'status: DONE', 1), encoding='utf-8')\n"
         "with Path('.agents/current/PROGRESS.jsonl').open('a', encoding='utf-8') as f:\n"
         "    f.write(json.dumps({'ts': '2026-12-09T00:01:00Z', 'node': owner, 'epoch': 2, 'task_id': tid, 'action': 'review_pass', 'commit': 'pending', 'verify_exit': 0, 'summary': 'verified VALUE == 2'}) + '\\n')\n"
+        "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'run-verify', '--task-id', tid], check=True)\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'check'], check=True)\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'verify-diff', '--base-ref', 'auto', '--task-id', tid], check=True)\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'unlock'], check=True)\n"
