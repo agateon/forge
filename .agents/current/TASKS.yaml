@@ -20,7 +20,7 @@ tasks:
   - id: T001
     milestone: M1
     title: Kickoff quality review — align v0.4x-engineering-cognition.md & docs/research/README.md with released v0.4.0 (ee58b27) and v0.4.0-post-release-verification.md and materialize ACCEPTANCE.json
-    status: IN_PROGRESS
+    status: IN_REVIEW
     context_files:
       - .agents/current/GOAL.md
       - .agents/current/TASKS.yaml
