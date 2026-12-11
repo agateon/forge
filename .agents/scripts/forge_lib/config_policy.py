@@ -17,6 +17,11 @@ from pathlib import Path
 from typing import Any, Callable
 
 DEFAULT_CONFIG: dict[str, Any] = {
+    "schema_version": 1,
+    "project_name": "YourProject",
+    "default_branch": "main",
+    "integration_branch": "dev/auto-dev",
+    "local_tmp_dir": ".tmp",
     "protocol": {
         "lease_minutes": 45,
         "max_fail_count": 3,
@@ -30,6 +35,18 @@ DEFAULT_CONFIG: dict[str, Any] = {
             ".agents/project-state.json",
         ],
         "state_files_prefix": ".agents/current/",
+    },
+    "hygiene": {
+        "stale_patterns": [],
+        "ignore_globs": [],
+        "standard_entrypoints": [
+            "README.md",
+            "AGENTS.md",
+            "CLAUDE.md",
+            ".agents/PROTOCOL.md",
+            ".agents/PLAYBOOK.md",
+            ".agents/skills/autodev-protocol/SKILL.md",
+        ],
     },
     "project_policy": {
         "mode": "single_goal",
@@ -46,6 +63,19 @@ DEFAULT_CONFIG: dict[str, Any] = {
         },
     },
 }
+
+
+def build_default_config(project_name: str | None = None) -> dict[str, Any]:
+    """Return a fresh deep copy of the single authoritative DEFAULT_CONFIG."""
+    cfg = json.loads(json.dumps(DEFAULT_CONFIG))
+    if project_name and str(project_name).strip():
+        cfg["project_name"] = str(project_name).strip()
+    return cfg
+
+
+def render_default_config_json(project_name: str | None = None) -> str:
+    """Serialize the single authoritative DEFAULT_CONFIG as formatted JSON."""
+    return json.dumps(build_default_config(project_name=project_name), indent=2) + "\n"
 
 VALID_PROJECT_MODES = {"single_goal", "bounded_continuous"}
 MODE_ALIASES = {

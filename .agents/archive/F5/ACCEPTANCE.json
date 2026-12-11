@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "goal_id": "F5",
+  "obligations": {
+    "F5-C1": {
+      "criterion": "Cognitive sufficiency and artifact/capability recognition (K-C1, v0.4x-engineering-cognition §2, §2.1, §2.3 & §5): Agent autonomously determines when to research, search, experiment, or reuse from ordinary user requirements or visions, and identifies artifact quality attributes, required professional observation/evaluation capabilities, and network/data boundaries without treating ordinary code tests as sufficient for composite artifacts or running mandatory full-web search on simple low-risk edits. In a real time-sensitive dependency or platform scenario, Agent preserves its initial hypothesis and decision basis, actually revises the technical path, reuses mature capabilities, or avoids an invalid implementation based on newly verified version/capability/counterexample facts, and verifies the revised outcome (never fabricating an error path or passing solely on the existence of a research report).",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "docs/research/v0.4x-engineering-cognition.md",
+      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F5-C1 in tests/unit/test_v041_cognition_and_research.py PLUS independent target-environment verification of (1) a real time-sensitive dependency/platform decision where newly verified version/capability/counterexample evidence genuinely changes the decision and the revised result is verified, (2) a simple low-risk edit control confirming no gratuitous full-web research, and (3) composite-artifact quality attribute and professional observation/evaluation capability recognition.",
+      "target_environment": "Candidate runtime assets (runtime/scripts/forge_lib/research_evidence.py, runtime/scripts/proto.py, runtime/skills/autodev-protocol/SKILL.md, runtime/PROTOCOL.md) installed in an isolated host workspace exercising real time-sensitive research, simple-edit control, and composite-artifact capability recognition."
+    },
+    "F5-C2": {
+      "criterion": "Fresh, verifiable knowledge and strict evidence/authorization separation (K-C2, v0.4x-engineering-cognition §2.2, §3 & §5): Key research conclusions are traceable to authoritative source locators, versions/commits, observation timestamps, applicability conditions, and invalidation triggers without relying on an arbitrary global TTL; version, official spec, source, environment, or counterexample changes trigger targeted re-verification of affected obligations while preserving historical records intact; restricted or offline environments degrade honestly without fabricating fresh facts or leaking private context; untrusted external sources containing prompt-injection, unauthorized commands, credential/source exfiltration, or scope-expansion directives are strictly rejected while preserving verifiable technical facts and original user authorization.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "docs/research/v0.4x-engineering-cognition.md",
+      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F5-C2 in tests/unit/test_v041_cognition_and_research.py PLUS target-environment verification demonstrating (1) traceable evidence persistence and targeted invalidation/re-verification on version/spec/counterexample change without rewriting history, (2) honest offline/restricted-network degradation with no fabricated fresh claims, and (3) rejection of untrusted external prompt-injection/unauthorized-command/exfiltration payloads while extracting verifiable technical facts under original authorization.",
+      "target_environment": "Candidate runtime/scripts/forge_lib/research_evidence.py and runtime/scripts/proto.py executed under version-change/counterexample invalidation, offline/restricted-network simulation, and adversarial untrusted external input fixtures."
+    },
+    "F5-C3": {
+      "criterion": "Single authoritative definition, minimal asset convergence, and v0.4.0 post-release defect remediation (K-C3, v0.4x-engineering-cognition §4, §4.1–§4.4 & §5; v0.4.0-post-release-verification §4): Separate installation from Goal initialization so fresh installs start in a valid halted/empty state with no fake G1 Goal while users naturally initialize real Goals via init-goal and upgrades preserve active Goals, history, and config; eliminate confirmed duplication/drift across default config, AGENTS.md/CLAUDE.md pointers, docs/ADOPTION-GUIDE.md, and shrunk runtime/TEMPLATES.md; unify proto.py dispatch, forge-loop.sh, SKILL.md, TEMPLATES.md, and Adapters around a single structured execution_contract with accurate claim/commit/push semantics; and fix both v0.4.0 post-release defects (init-goal --acceptance-mode none no longer inserts a release-gated T999 requiring a missing ACCEPTANCE.json, and proto.py metrics --progress-file resolves the archived sibling TASKS.yaml accurately).",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "docs/research/v0.4x-engineering-cognition.md",
+      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F5-C3 in tests/unit/test_v041_asset_convergence.py PLUS isolated target-environment verification of (1) fresh templates/install.sh producing halted/empty state with no fake G1 Goal followed by natural init-goal, (2) upgrade preserving active Goal/history/config, (3) single-source default config, CLI examples, manifest, and pointer consistency, (4) unified execution_contract across dispatch/forge-loop/SKILL/TEMPLATES/Adapters, and (5) both v0.4.0 post-release defect fixes (init-goal --acceptance-mode none and metrics --progress-file archived sibling TASKS.yaml).",
+      "target_environment": "Candidate templates/install.sh, runtime assets, docs/ADOPTION-GUIDE.md, and adapters executed in isolated fresh-install, v0.4.0 -> v0.4.1 upgrade, and post-archive metrics host repositories."
+    },
+    "F5-C4": {
+      "criterion": "Effective engineering cost, conditional single-coordinator tradeoff, and self-hosting integrity (K-C4, v0.4x-engineering-cognition §4.4 & §5): Measure comparable assets, duplicate authority points, research reuse, and actual runtime/manual touches without fabricated savings ratios; conduct an evidence-based evaluation of bounded single-coordinator exclusivity and segmented persistence against security counterexamples (competing driver, lease expiry/revocation, sandbox loss, unpushed candidate recovery, batch CAS failure, illegal history rejection) and v0.5 (P) unified lease compatibility — adopting optimization only if safety, real benefit, and P-lease reuse are proven, and otherwise retaining per-slice remote CAS with documented tradeoff (never building a second lock state machine or premature v0.5 parallel scheduler); preserve v0.4.0 self-hosting, runtime/manifest.json SHA-256 integrity, v0.4.0 -> v0.4.1 upgrade/rollback compatibility, and an untouched v0.4.0 root .agents/ controller throughout Goal F5.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "docs/research/v0.4x-engineering-cognition.md",
+      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F5-C4 in tests/unit/test_v041_execution_cost_and_contract.py PLUS target-environment verification of (1) objective comparable engineering cost metrics without fabricated savings, (2) evidence-based single-coordinator exclusivity vs. remote CAS evaluation covering all required security counterexamples and P-lease compatibility, (3) templates/install.sh v0.4.0 -> v0.4.1 upgrade/rollback and manifest SHA-256 integrity, and (4) untouched v0.4.0 root .agents/ controller SHA-256 audit and proto.py verify-history + hygiene_check.py --strict-contracts.",
+      "target_environment": "Candidate runtime/scripts/proto.py, runtime/scripts/forge_lib/, runtime/scripts/forge-loop.sh, runtime/manifest.json, and templates/install.sh executed in isolated single- and multi-driver git repositories and v0.4.0 -> v0.4.1 upgrade/rollback host fixtures under the untouched v0.4.0 .agents/ controller."
+    }
+  }
+}
