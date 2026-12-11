@@ -1,19 +1,24 @@
 # Handoff
 
 - Goal: `F5` — Forge v0.4.1 — Engineering Cognition, Verifiable Research & Authoritative Asset Convergence
-- Active task status: `T001` -> `DONE` (epoch 97, `forge-v041-reviewer`)
-- Verified clauses: none yet
-- Unverified clauses: F5-C1, F5-C2, F5-C3, F5-C4
+- Active task status: `T501` -> `IN_REVIEW` (epoch 98, `forge-v041-worker`)
+- Verified clauses (unit/contract): `F5-C1`, `F5-C2` (pending independent review & `T999` target-env acceptance)
+- Unverified clauses: `F5-C3`, `F5-C4`
 
-## T001 Kickoff Alignment & Acceptance Baseline Summary (`DONE`, epoch 97)
-- `docs/research/v0.4x-engineering-cognition.md`: Light factual alignment from candidate v5 to active `v0.4.1` (`Goal F5`) delivery baseline grounded in released `v0.4.0` (`ee58b27e2297f77b90be1921411efcafaeafa804`), `main` (`54484ae`), and `docs/research/v0.4.0-post-release-verification.md` (PR #54 / `7a345f3`). Explicitly incorporates the two `v0.4.0` post-release defects under `K-C3` (`F5-C3`) while preserving all `K-C1`–`K-C4` obligations, v2–v5 independent review rulings (including PR #48 P1-4 evidence/authorization separation and conditional single-coordinator vs. remote CAS evaluation), and `P`/`D`/portable boundaries verbatim.
-- `docs/research/README.md`: Updated `v0.4x-engineering-cognition.md` row and `Forward engineering baseline` note to reflect active `v0.4.1` (`Goal F5`) delivery grounded in released `v0.4.0` (`ee58b27`) and `v0.4.0-post-release-verification.md`.
-- `.agents/current/ACCEPTANCE.json`: Materialized formal schema_version 1 acceptance baseline for `Goal F5` with all 4 obligations (`F5-C1`–`F5-C4`, all `REQUIRED`, `TARGET`, `independent: true`) mapped 1-to-1 to `K-C1`–`K-C4`.
-- Independent review (`forge-v041-reviewer`, epoch 97, candidate `1a8695e`): **PASS** (`review_rounds: 1`, 0 P0/P1/P2/P3 findings). Verified light factual alignment only, complete `ACCEPTANCE.json` (`F5-C1`–`F5-C4` `REQUIRED`/`TARGET`/`independent: true`), `proto.py check` OK, `proto.py verify-diff --base-ref auto --task-id T001` OK, `hygiene_check.py` OK (62 Markdown files, 0 broken links, 0 stale claims), and untouched `v0.4.0` root `.agents/` controller (`git diff --stat 4f13542` empty).
+## T501 Implementation Summary (`forge-v041-worker`, epoch 98)
+- `runtime/scripts/forge_lib/research_evidence.py`: Created 100% stdlib-only, project-agnostic module implementing:
+  - Structured verifiable research evidence model persisted under `.agents/current/evidence/research-<id>.json` with concise traceable summary appended to `.agents/current/DECISIONS.md` (no second knowledge base, refuses silent history overwrite, supports `supersedes`).
+  - Deterministic change-driven freshness engine (`check_research_freshness`, no arbitrary global TTL) evaluating `file_digest`, `dependency_version`, `platform_change`, and `counterexample` triggers, and honestly surfacing `DEGRADED_OFFLINE` with required `unverified_risk`.
+  - Strict evidence-vs-authorization separation (`validate_external_source`, PR #48 P1-4) rejecting prompt-injection, unauthorized commands, and secret-exfiltration directives while preserving verifiable technical facts and original authorization (`authorization_granted: false`).
+  - Cognitive sufficiency decision helper (`evaluate_research_need`) distinguishing simple low-risk edits, fresh-evidence reuse, time-sensitive/open/architecture research, composite-artifact observation capabilities (`ui`/`visual`/`audio`/`interactive`/`document`/`data`/`performance`/`hardware`), and network boundaries.
+- `runtime/manifest.json`: Registered `runtime/scripts/forge_lib/research_evidence.py` (`runtime_assets`: 17 -> 18).
+- `runtime/scripts/proto.py`: Integrated `record-research`, `check-research-freshness`, and `validate-external-source` CLI subcommands (100% backward-compatible).
+- `runtime/skills/autodev-protocol/SKILL.md` & `runtime/PROTOCOL.md`: Codified cognitive sufficiency decision table, stop conditions, artifact/capability & network-boundary check, traceable research evidence, change-driven freshness, offline degradation, and evidence-vs-authorization separation concisely.
+- `tests/unit/test_v041_cognition_and_research.py`: Added 8 contract tests tagged `# contract: F5-C1` and `# contract: F5-C2`; **8/8 passed** (0.53s) and full `tests/unit` regression **122/122 passed** (64.18s).
 
-## T000 Baseline Verification & Review Summary (`DONE`, epoch 95)
-- Unit tests (`pytest -q tests/unit`): **114 passed, 1 warning**; `bump_version.py check` (`0.4.0`), `proto.py check`, `verify-diff`, `hygiene_check.py` all OK.
-- Independent review (`forge-v041-reviewer`, epoch 95): **PASS** (`review_rounds: 1`, 0 P0/P1/P2/P3 findings).
+## Prior Completed Tasks
+- `T001` (`DONE`, epoch 97, `forge-v041-reviewer` PASS): Factual alignment of `v0.4x-engineering-cognition.md` & `docs/research/README.md` + materialized `.agents/current/ACCEPTANCE.json` (`F5-C1`–`F5-C4`).
+- `T000` (`DONE`, epoch 95, `forge-v041-reviewer` PASS): Baseline 114/114 unit tests & v0.4.0 controller SHA-256 baseline recorded.
 
 ## v0.4.0 Controller SHA-256 Baseline (Must Remain Untouched)
 - `.agents/scripts/proto.py`: `119c3702a564448ea23d163cfa5d05372c08f0fc0a17141f4399a616e715c0a8`
@@ -26,4 +31,4 @@
 - `.agents/scripts/forge_lib/config_policy.py`: `4c58255e430f282ce896af1f17a701e0183d5c0c6784cdbe236559246ffb7bb5`
 
 ## Next Step
-- Proceed to `T501` (`Implement engineering cognition, verifiable research evidence module, freshness/invalidation & evidence/authorization separation`).
+- Independent review of `T501` (`IN_REVIEW` -> `DONE`), then proceed to `T502` (`F5-C3` authoritative asset convergence & 2 `v0.4.0` post-release defect fixes).

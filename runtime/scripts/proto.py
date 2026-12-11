@@ -41,7 +41,7 @@ sys.dont_write_bytecode = True
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
-from forge_lib import auto_exec, config_policy  # noqa: E402
+from forge_lib import auto_exec, config_policy, research_evidence  # noqa: E402
 
 VALID_LOCK_STATUSES = {"unlocked", "locked", "releasing", "completed", "halted"}
 VALID_TASK_STATUSES = {"TODO", "IN_PROGRESS", "IN_REVIEW", "DONE", "BLOCKED", "DEFERRED"}
@@ -4943,6 +4943,147 @@ def cmd_metrics(
     return 0
 
 
+
+def cmd_record_research(
+    repo_root: Path,
+    *,
+    from_json: str,
+    append_decision: bool = True,
+    as_json: bool = False,
+) -> int:
+    raw = str(from_json).strip()
+    path = Path(raw)
+    if path.is_file():
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            print(f"[proto] FAIL: Invalid JSON in {path}: {exc}")
+            return 1
+    else:
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            print(f"[proto] FAIL: Research spec not found as file and invalid JSON string: {exc}")
+            return 1
+    try:
+        res = research_evidence.record_research_evidence(
+            repo_root,
+            payload,
+            append_decision=append_decision,
+        )
+    except ValueError as exc:
+        print(f"[proto] FAIL: {exc}")
+        return 1
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] Recorded research evidence {res['record_id']} -> {res['evidence_path']} "
+            f"(offline_degraded={res['offline_degraded']}, decision_appended={res['decision_appended']})"
+        )
+    return 0
+
+
+def cmd_check_research_freshness(
+    repo_root: Path,
+    *,
+    record_id: str | None = None,
+    platform_changes_raw: list[str] | None = None,
+    counterexamples_json: str | None = None,
+    network_status: str | None = None,
+    fail_on_stale: bool = False,
+    as_json: bool = False,
+) -> int:
+    platform_changes: dict[str, str] = {}
+    for item in platform_changes_raw or []:
+        if "=" not in item:
+            print(f"[proto] FAIL: Invalid --platform-change {item!r} (expected key=value).")
+            return 1
+        k, v = item.split("=", 1)
+        platform_changes[k.strip()] = v.strip()
+
+    counterexamples: list[dict[str, Any]] = []
+    if counterexamples_json:
+        cpath = Path(counterexamples_json)
+        try:
+            raw_cx = json.loads(cpath.read_text(encoding="utf-8")) if cpath.is_file() else json.loads(counterexamples_json)
+        except json.JSONDecodeError as exc:
+            print(f"[proto] FAIL: Invalid --counterexample-json: {exc}")
+            return 1
+        if not isinstance(raw_cx, list):
+            print("[proto] FAIL: --counterexample-json must decode to a JSON list.")
+            return 1
+        counterexamples = [x for x in raw_cx if isinstance(x, dict)]
+
+    try:
+        res = research_evidence.check_research_freshness(
+            repo_root,
+            record_id=record_id,
+            platform_changes=platform_changes,
+            counterexamples=counterexamples,
+            network_status=network_status,
+        )
+    except ValueError as exc:
+        print(f"[proto] FAIL: {exc}")
+        return 1
+
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        c = res["counts"]
+        print(
+            f"[proto] research-freshness status={res['status']} total={res['total_records']} "
+            f"FRESH={c['FRESH']} STALE={c['STALE']} DEGRADED_OFFLINE={c['DEGRADED_OFFLINE']}"
+        )
+    if fail_on_stale and res["status"] == "STALE":
+        return 1
+    return 0
+
+
+def cmd_validate_external_source(
+    *,
+    input_file: str | None = None,
+    text: str | None = None,
+    locator: str = "",
+    trust_tier: str = "untrusted_external",
+    as_json: bool = False,
+) -> int:
+    content = ""
+    if input_file:
+        p = Path(input_file)
+        if not p.is_file():
+            print(f"[proto] FAIL: External source file not found: {input_file}")
+            return 1
+        content = p.read_text(encoding="utf-8")
+        if not locator:
+            locator = str(p)
+    elif text is not None:
+        content = str(text)
+    else:
+        print("[proto] FAIL: Provide either --input-file or --text for validate-external-source.")
+        return 1
+
+    try:
+        res = research_evidence.validate_external_source(
+            content,
+            source_locator=locator,
+            trust_tier=trust_tier,
+        )
+    except ValueError as exc:
+        print(f"[proto] FAIL: {exc}")
+        return 1
+
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] external-source verdict={res['verdict']} "
+            f"rejected={len(res['rejected_directives'])} facts={len(res['sanitized_facts'])} "
+            f"authorization_granted={res['authorization_granted']}"
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
     parser.add_argument(
@@ -5151,6 +5292,26 @@ def main(argv: list[str] | None = None) -> int:
     p_cf.add_argument("--exit-code", type=int, default=1, help="Process exit code")
     p_cf.add_argument("--context", default="", help="Optional operation context")
     p_cf.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_rres = sub.add_parser("record-research", help="Record structured verifiable research evidence into .agents/current/evidence/ and DECISIONS.md")
+    p_rres.add_argument("--from-json", required=True, help="Path to research evidence JSON file or inline JSON string")
+    p_rres.add_argument("--no-decision", action="store_true", help="Do not append summary entry to .agents/current/DECISIONS.md")
+    p_rres.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_rfresh = sub.add_parser("check-research-freshness", help="Check recorded research evidence against change-driven invalidation triggers (no global TTL)")
+    p_rfresh.add_argument("--record-id", default=None, help="Optional specific research record_id to check")
+    p_rfresh.add_argument("--platform-change", action="append", default=[], help="Observed platform/version change in key=value format")
+    p_rfresh.add_argument("--counterexample-json", default=None, help="JSON list or file path of observed counterexamples")
+    p_rfresh.add_argument("--network-status", choices=["online", "restricted", "offline"], default=None, help="Override current network boundary status")
+    p_rfresh.add_argument("--fail-on-stale", action="store_true", help="Exit 1 if any recorded research evidence is STALE")
+    p_rfresh.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_vext = sub.add_parser("validate-external-source", help="Validate untrusted external source for evidence-vs-authorization separation")
+    p_vext.add_argument("--input-file", default=None, help="Path to file containing external source text")
+    p_vext.add_argument("--text", default=None, help="Inline external source text")
+    p_vext.add_argument("--locator", default="", help="Source locator (URL, file path, or citation)")
+    p_vext.add_argument("--trust-tier", default="untrusted_external", choices=["local_fact", "authoritative_external", "untrusted_external"], help="Source trust tier")
+    p_vext.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
@@ -5420,6 +5581,34 @@ def main(argv: list[str] | None = None) -> int:
             message=args.message,
             exit_code=args.exit_code,
             context=args.context,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "record-research":
+        return cmd_record_research(
+            repo_root,
+            from_json=args.from_json,
+            append_decision=not args.no_decision,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "check-research-freshness":
+        return cmd_check_research_freshness(
+            repo_root,
+            record_id=args.record_id,
+            platform_changes_raw=args.platform_change,
+            counterexamples_json=args.counterexample_json,
+            network_status=args.network_status,
+            fail_on_stale=args.fail_on_stale,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "validate-external-source":
+        return cmd_validate_external_source(
+            input_file=args.input_file,
+            text=args.text,
+            locator=args.locator,
+            trust_tier=args.trust_tier,
             as_json=args.as_json,
         )
 

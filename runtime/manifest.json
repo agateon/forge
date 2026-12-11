@@ -102,6 +102,12 @@
       "dst": ".agents/scripts/forge_lib/auto_exec.py",
       "overwrite": true,
       "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/research_evidence.py",
+      "dst": ".agents/scripts/forge_lib/research_evidence.py",
+      "overwrite": true,
+      "executable": false
     }
   ],
   "init_templates": [
