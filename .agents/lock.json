@@ -1,10 +1,10 @@
 {
   "schema_version": 2,
-  "status": "releasing",
-  "owner": "forge-f7-e121-ready_to_release-release",
+  "status": "completed",
+  "owner": "",
   "task_id": "",
-  "fencing_token": 121,
-  "acquired_at": "2026-12-11T16:03:13Z",
-  "heartbeat_at": "2026-12-11T16:03:13Z",
-  "expire_at": "2026-12-11T17:03:13Z"
+  "fencing_token": 122,
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
