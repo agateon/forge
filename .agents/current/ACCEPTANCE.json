@@ -1,42 +1,17 @@
 {
   "schema_version": 1,
-  "goal_id": "F6",
+  "goal_id": "F7",
   "obligations": {
-    "F6-C1": {
-      "criterion": "Professional engineering judgment & quality contract (Q-C1, v0.4.2 §3 & §3.1): Embed generic software engineering quality obligations (design boundaries, minimal necessary complexity, engineering tradeoffs, 4-axis impact, continuous evolution) into execution_contract, dispatch packets, and structured record-review without adding a knowledge base, scoring system, or aesthetic blocker. Lock the Q-C1 mechanism-attribution protocol up front: conduct a controlled same-model/same-Harness before/after comparison on isolated host workspaces (released v0.4.1 88cd5c3 vs. candidate v0.4.2) executing an identical real engineering task with genuine unhinted design, complexity, and boundary defects, preserving initial candidate, dispatch packets, instruction bytes, worker reasoning/revisions, independent review findings, final diffs, regressions, and honest attribution separating Forge mechanism contribution from model baseline.",
+    "F7-C1": {
+      "criterion": "Harden verify_cmd execution proof trustworthiness, candidate-commit binding, and default-on mandatory gates across proto.py unlock, check --require-release, verify-diff, verify-history, and auto_exec.py validate_verify_receipt so omitting flags, self-reporting/forging receipts, tampering with receipts, or bypassing unlock via direct git commit cannot bypass verification, while preserving safe unlock (BLOCKED/TODO/IN_PROGRESS) and lease recovery.",
       "applicability": "REQUIRED",
-      "environment": "TARGET",
-      "independent": true,
-      "authority_ref": "docs/research/v0.4.2-professional-engineering.md",
-      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F6-C1 in tests/unit/test_v042_quality_and_minimal_contract.py PLUS controlled same-model/same-Harness before/after target-environment comparison on isolated host workspaces (released v0.4.1 88cd5c3 vs. candidate v0.4.2) executing an identical real engineering task with genuine unhinted design/complexity/boundary defects, preserving initial candidate, dispatch packets, instruction bytes, worker reasoning/revisions, independent review findings, final diffs, regressions, and honest mechanism-vs-model attribution.",
-      "target_environment": "Isolated host workspaces running released Forge v0.4.1 (88cd5c3) vs. candidate Forge v0.4.2 (runtime/scripts/forge_lib/auto_exec.py, runtime/scripts/proto.py, runtime/skills/autodev-protocol/SKILL.md, runtime/PROTOCOL.md) under the same model and Harness on an identical real engineering task."
+      "environment": "TARGET"
     },
-    "F6-C2": {
-      "criterion": "Capability ownership, mature reuse & semantic hardcoding convergence (Q-C2, v0.4.2 §2 & §4.2): Eliminate verified v0.4.1 misleading semantic hardcoding in runtime/scripts/forge_lib/research_evidence.py by replacing CLEAN_DATA_ONLY/sanitized_facts implications in validate_external_source() with explicit unverified-data semantics (NO_PATTERN_MATCH_UNVERIFIED, unmatched_unverified_lines, verified_as_fact=false, safe_as_security_boundary=false) and replacing code_tests_sufficient = not composite_detected in evaluate_research_need() with non-exclusive UNKNOWN advisory semantics without expanding a static dictionary, covering all §4.2 counterexamples (false technical statement, semantic-equivalent privilege-escalation request, benign security documentation, unknown/undeclared complex artifact, and low-risk simple-edit control); verify real Harness/host native capability convergence and prune proven redundant boilerplate without capability, authorization, or recovery regression.",
+    "F7-C2": {
+      "criterion": "Audit and complete Q-C1..Q-C4 real target-environment acceptance evidence (reusing valid F6 Q-C1/Q-C2 results without repeating experiments or expanding design scope, re-verifying hardened verify_cmd bypass counterexamples, manifest SHA-256 integrity, v0.4.1 -> v0.4.2 upgrade/rollback, and untouched v0.4.1 root .agents/ controller) and preserve published v0.4.2 tag history.",
       "applicability": "REQUIRED",
       "environment": "TARGET",
-      "independent": true,
-      "authority_ref": "docs/research/v0.4.2-professional-engineering.md",
-      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F6-C2 in tests/unit/test_v041_cognition_and_research.py and tests/unit/test_v042_capability_and_semantics.py PLUS target-environment verification of all §4.2 counterexamples against candidate research_evidence.py and real Harness/host native capability convergence confirming zero capability, authorization, or recovery regression.",
-      "target_environment": "Candidate runtime/scripts/forge_lib/research_evidence.py, runtime/scripts/proto.py, and Harness/host runtime capabilities verified in an isolated host workspace."
-    },
-    "F6-C3": {
-      "criterion": "Minimal sufficient instructions, controlled write-boundary negative counterexamples & Agateon S3 (G4) verify_cmd execution proof (Q-C3, v0.4.2 §4.1–§4.4 & Agateon S3 G4): Converge remaining v0.4.1 instruction duplication and unconditional full-doc loading via minimal-sufficient execution_contract / authority_files plus explicit context_expansion_triggers and slimmed worker_prompt/SKILL/PROTOCOL vs. v0.4.1 baseline; verify deterministic hard-rejection of all 6 §4.4 negative counterexamples across Native Git and Connector 3D controlled write boundaries without adding a second FSM; and enforce the Agateon S3 (G4) real counterexample via candidate-bound real execution proof for full TASKS.yaml verify_cmd (reusing execution_contract, .agents/current/evidence/, RELEASE.json, and trusted CI with no new subsystem) that hard-blocks completion unlock transitions and check --require-release when verification proof is missing, failed, stale, or subset-only while preserving safe unlock on BLOCKED/review_reject/TODO, paired with explicit prohibition of unverified verbal sandbox/environment limit exemptions in SKILL.md and worker_prompt.",
-      "applicability": "REQUIRED",
-      "environment": "TARGET",
-      "independent": true,
-      "authority_ref": "docs/research/v0.4.2-professional-engineering.md",
-      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F6-C3 in tests/unit/test_v042_quality_and_minimal_contract.py and tests/unit/test_v042_gates_and_economics.py PLUS target-environment verification of (1) minimal-sufficient execution_contract/authority_files + context_expansion_triggers vs. v0.4.1 baseline, (2) deterministic hard-rejection of all 6 §4.4 negative counterexamples across Native Git and Connector 3D controlled write boundaries, and (3) Agateon S3 (G4) candidate-bound full verify_cmd real execution proof blocking completion unlock and check --require-release on missing/failed/stale/subset-only proof while preserving safe unlock on BLOCKED/review_reject/TODO, plus anti-unverified-environment-exemption enforcement in SKILL.md and worker_prompt.",
-      "target_environment": "Candidate runtime/scripts/proto.py, runtime/scripts/connector_turn.py, runtime/scripts/forge_lib/auto_exec.py, runtime/skills/autodev-protocol/SKILL.md, and runtime/PROTOCOL.md executed across Native Git and Connector 3D controlled write-boundary fixtures in an isolated host workspace."
-    },
-    "F6-C4": {
-      "criterion": "Professional quality & engineering economics (Q-C4, v0.4.2 §6.1): Extend existing proto.py metrics --json (reusing compute_metrics/compute_engineering_cost with no separate telemetry service) to report §6.1 observable proxy metrics (observed instruction/dispatch bytes vs. static proxy, UNKNOWN when tokens are hidden, AUTO/AGENT/STOP counts, ineffective wakes, deduplicated rework, categorized manual touches, and effective progress); verify net quality improvement and reduced unnecessary burden across Q-C1–C3 real runs plus a low-risk simple-edit control on isolated released v0.4.1 vs. candidate v0.4.2 hosts, while preserving v0.4.1 -> v0.4.2 upgrade/rollback compatibility, runtime/manifest.json SHA-256 integrity, and an untouched stable v0.4.1 root .agents/ controller throughout Goal F6.",
-      "applicability": "REQUIRED",
-      "environment": "TARGET",
-      "independent": true,
-      "authority_ref": "docs/research/v0.4.2-professional-engineering.md",
-      "verification_method": "Candidate-bound pytest execution of contract tests tagged # contract: F6-C4 in tests/unit/test_v042_gates_and_economics.py PLUS target-environment verification of (1) proto.py metrics --json §6.1 observable proxy metrics across Q-C1–C3 real runs and a low-risk simple-edit control on isolated v0.4.1 vs. v0.4.2 hosts, (2) templates/install.sh v0.4.1 -> v0.4.2 upgrade/rollback and runtime/manifest.json SHA-256 integrity, and (3) untouched stable v0.4.1 root .agents/ controller audit plus hygiene_check.py --strict-contracts.",
-      "target_environment": "Candidate runtime/scripts/proto.py, runtime/scripts/forge_lib/, runtime/manifest.json, and templates/install.sh verified on isolated released v0.4.1 vs. candidate v0.4.2 host workspaces and upgrade/rollback fixtures under the untouched stable v0.4.1 root .agents/ controller."
+      "authority_ref": "user-request-2026-12-11-v042-final-closure"
     }
   }
 }

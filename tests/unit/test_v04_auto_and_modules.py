@@ -436,7 +436,8 @@ def test_verify_progress_and_forge_loop_auto_first_and_no_progress_guard(tmp_pat
             "ts":"2026-12-10T00:00:00Z", "node":"w", "epoch":2, "task_id":"T001",
             "action":"implement", "commit":"pending", "verify_exit":0, "summary":"implemented",
         }) + "\n")
-    _git(host, "add", ".agents")
+    assert _host_proto(host, "run-verify", "--task-id", "T001").returncode == 0
+    _git(host, "add", "-A")
     _git(host, "commit", "-m", "chore: seal implementation")
     assert _host_proto(host, "verify-progress", "--before-json", claimed, "--task-id", "T002").returncode == 1
     assert _host_proto(

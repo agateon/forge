@@ -1494,6 +1494,12 @@ def test_full_t998_t999_remediation_loop_t001_non_bypass_and_immutable_archives(
     tasks_file.write_text(tampered, encoding="utf-8")
     assert any("must transitively depend on T001" in e for e in proto.check_invariants(tmp_path))
     tasks_file.write_text(orig_tasks, encoding="utf-8")
+    # tmp_path has no installed .agents/scripts/; give T000/T001/T998 runnable verify_cmds
+    init_tasks_list = proto.parse_tasks_yaml(tasks_file.read_text(encoding="utf-8"))["tasks"]
+    for _t in init_tasks_list:
+        if _t["id"] in {"T000", "T001", "T998"}:
+            _t["verify_cmd"] = "python3 -c 'print(1)'"
+    tasks_file.write_text(proto._render_tasks_yaml("G2", init_tasks_list), encoding="utf-8")
     base_sha = commit("initialize Goal G2")
 
     # Helper to append progress
@@ -1514,6 +1520,7 @@ def test_full_t998_t999_remediation_loop_t001_non_bypass_and_immutable_archives(
     tasks_list = proto.parse_tasks_yaml(tasks_file.read_text(encoding="utf-8"))["tasks"]
     tasks_list[0]["status"] = "DONE"  # T000
     save_tasks(tasks_list)
+    assert proto.cmd_run_verify(tmp_path, task_id="T000") == 0
     commit("complete T000")
 
     current = tmp_path / ".agents/current"
@@ -1524,11 +1531,13 @@ def test_full_t998_t999_remediation_loop_t001_non_bypass_and_immutable_archives(
     (current / "ACCEPTANCE.json").write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
     tasks_list[1]["status"] = "IN_REVIEW"  # T001
     save_tasks(tasks_list)
+    assert proto.cmd_run_verify(tmp_path, task_id="T001") == 0
     log_progress("author-a", "T001", "implement", "propose baseline")
     commit("T001 propose baseline")
 
     tasks_list[1]["status"] = "DONE"
     save_tasks(tasks_list)
+    assert proto.cmd_run_verify(tmp_path, task_id="T001") == 0
     log_progress("reviewer-b", "T001", "review_pass", "approve kickoff & baseline")
     commit("T001 independent review pass")
 
@@ -1537,11 +1546,13 @@ def test_full_t998_t999_remediation_loop_t001_non_bypass_and_immutable_archives(
     app.write_text("print('READY:v0')\n", encoding="utf-8")
     tasks_list[2]["status"] = "IN_REVIEW"  # T010
     save_tasks(tasks_list)
+    assert proto.cmd_run_verify(tmp_path, task_id="T010") == 0
     log_progress("author-a", "T010", "implement", "initial app")
     commit("T010 implement")
 
     tasks_list[2]["status"] = "DONE"
     save_tasks(tasks_list)
+    assert proto.cmd_run_verify(tmp_path, task_id="T010") == 0
     log_progress("reviewer-b", "T010", "review_pass", "T010 reviewed")
     commit("T010 review pass")
 
@@ -1565,17 +1576,20 @@ def test_full_t998_t999_remediation_loop_t001_non_bypass_and_immutable_archives(
     app.write_text("print('READY:v1')\n", encoding="utf-8")
     t910["status"] = "IN_REVIEW"
     save_tasks(tasks_list)
+    assert proto.cmd_run_verify(tmp_path, task_id="T910") == 0
     log_progress("author-a", "T910", "implement", "bump to v1")
     commit("T910 implement")
 
     t910["status"] = "DONE"
     save_tasks(tasks_list)
+    assert proto.cmd_run_verify(tmp_path, task_id="T910") == 0
     log_progress("reviewer-b", "T910", "review_pass", "T910 reviewed")
     commit("T910 review pass")
 
     assert proto.compute_next(tmp_path, capabilities=set(), allow_any_branch=True)["task_id"] == "T998"
     t998["status"] = "DONE"
     save_tasks(tasks_list)
+    assert proto.cmd_run_verify(tmp_path, task_id="T998") == 0
     commit("T998 converged first pass")
     c1_sha = git("rev-parse", "HEAD")
 
@@ -1599,16 +1613,19 @@ def test_full_t998_t999_remediation_loop_t001_non_bypass_and_immutable_archives(
     app.write_text("print('READY:v2')\n", encoding="utf-8")
     t920["status"] = "IN_REVIEW"
     save_tasks(tasks_list)
+    assert proto.cmd_run_verify(tmp_path, task_id="T920") == 0
     log_progress("author-a", "T920", "implement", "fix output to READY:v2")
     commit("T920 implement fix")
 
     t920["status"] = "DONE"
     save_tasks(tasks_list)
+    assert proto.cmd_run_verify(tmp_path, task_id="T920") == 0
     log_progress("reviewer-b", "T920", "review_pass", "T920 reviewed")
     commit("T920 review pass")
 
     t998["status"] = "DONE"
     save_tasks(tasks_list)
+    assert proto.cmd_run_verify(tmp_path, task_id="T998") == 0
     c2_sha = commit("T998 re-converged on C2")
 
     # Stale C1 evidence MUST be rejected on C2 because product changed!

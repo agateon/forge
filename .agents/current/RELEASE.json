@@ -1,51 +1,29 @@
 {
   "schema_version": 1,
-  "goal_id": "F6",
-  "candidate": "4c0c678caf9b58afab03db266f751f454dfd372e",
+  "goal_id": "F7",
+  "candidate": "db65617212db0a9da800ee7894300e489196007c",
   "results": {
-    "F6-C1": {
+    "F7-C1": {
       "execution": "OBSERVED",
       "verdict": "PASS",
       "environment": "TARGET",
-      "entrypoint": "Isolated host comparison (released v0.4.1 88cd5c3 host_v041 vs. candidate v0.4.2 7e5d542 host_v042 on real task T101 with unhinted billing_ledger defects) + pytest tests/unit/test_v042_quality_and_minimal_contract.py",
-      "observation": "Controlled same-model/same-Harness comparison passed with zero regressions on both hosts; candidate v0.4.2 reduced static authority_files by 63.38% (58,825B -> 21,539B), enforced candidate-bound run-verify unlock proof, recorded structured non-blocking quality_dimensions in record-review, yielded single-authority _sync_invoice with 8 vs 5 passing tests, and documented honest mechanism-vs-model attribution; contract pytest passed.",
-      "producer": "forge-f6-e99-implement-T602",
-      "verifier": "forge-f6-e108-implement-T999",
-      "artifact": ".agents/current/evidence/f6-c1-quality-comparison.json",
-      "sha256": "fa1b56bebe8da35986bcfe72ae6a76d677977adbf52cbf8809c518a3462f6ba0"
+      "entrypoint": "Isolated host installed via candidate templates/install.sh (f7_probe_host) exercising default-on proto.py unlock, forged/tampered receipts, direct-commit verify-diff/verify-history, default-on check --require-release, and safe unlock + pytest tests/unit/test_v042_gates_and_economics.py (product tree unchanged between 7a707b9 and 83f482a6a0220c8841329632f210615deb0135e1)",
+      "observation": "Default-on proto.py unlock (without --require-verify-proof) hard-blocked missing, failed, subset, stale, and all 6 forged/tampered receipt variants (missing execution_source, empty goal_id, tampered receipt_sha256, mismatched output_sha256, wrong fencing_token/owner); direct git commit bypass was hard-rejected by verify-diff and verify-history; default-on check --require-release blocked missing verify-T998.json and stale product drift; safe unlock succeeded on BLOCKED, TODO, and IN_PROGRESS; contract pytest passed.",
+      "producer": "forge-f7-e113-implement-T701",
+      "verifier": "forge-f7-e120-implement-T999",
+      "artifact": ".agents/current/evidence/f7-c1-verify-proof-hardening.json",
+      "sha256": "b2adc500efca825aad13fd3946a6169b8ff79c89920f8ef7782745c8560c6438"
     },
-    "F6-C2": {
+    "F7-C2": {
       "execution": "OBSERVED",
       "verdict": "PASS",
       "environment": "TARGET",
-      "entrypoint": "Installed host_v042/.agents/scripts/forge_lib/research_evidence.py (\u00a74.2 5 counterexamples) + host_v042 proto.py probe-capabilities --json + pytest tests/unit/test_v041_cognition_and_research.py tests/unit/test_v042_capability_and_semantics.py",
-      "observation": "All 5 \u00a74.2 counterexamples verified on installed v0.4.2 research_evidence.py (NO_PATTERN_MATCH_UNVERIFIED, unmatched_unverified_lines, verified_as_fact=false, safe_as_security_boundary=false, authorization_granted=false; non-exclusive UNKNOWN sufficiency without expanding static profiles; benign security docs preserved; simple-edit control skips external search); host_v042 probe-capabilities --json and contract pytest passed.",
-      "producer": "forge-f6-e97-implement-T601",
-      "verifier": "forge-f6-e108-implement-T999",
-      "artifact": ".agents/current/evidence/f6-c2-semantics-and-capabilities.json",
-      "sha256": "47cf13efc1203ecb8bb9698f8c38094e60fff20a26076d651236bad1d9812f7d"
-    },
-    "F6-C3": {
-      "execution": "OBSERVED",
-      "verdict": "PASS",
-      "environment": "TARGET",
-      "entrypoint": "Installed host_v042 minimal-sufficient dispatch (T102) + live Agateon S3 (G4) probe on host_v042_s3_probe + pytest tests/unit/test_v042_gates_and_economics.py",
-      "observation": "Confirmed minimal context_scope omitting PROTOCOL.md on T102 simple-edit control with anti-exemption rule in SKILL.md, execution_contract, and worker_prompt; live S3 probe hard-blocked IN_REVIEW unlock on missing, failed (exit_code=1), stale-digest, and subset-only verify_cmd receipts while preserving safe unlock on BLOCKED and TODO; all 6 \u00a74.4 Native Git + Connector 3D counterexamples and check --require-release tests passed.",
-      "producer": "forge-f6-e101-implement-T603",
-      "verifier": "forge-f6-e108-implement-T999",
-      "artifact": ".agents/current/evidence/f6-c3-gates-and-s3-counterexamples.json",
-      "sha256": "014dffde2a177e7d4c22987a2d20d1558d784fff225590ba41c88666c0758a44"
-    },
-    "F6-C4": {
-      "execution": "OBSERVED",
-      "verdict": "PASS",
-      "environment": "TARGET",
-      "entrypoint": "host_v042 proto.py metrics --json + isolated templates/install.sh v0.4.1 -> v0.4.2 upgrade/rollback probe + root .agents/ audit + bump_version.py check + hygiene_check.py --strict-contracts + full pytest tests/unit",
-      "observation": "host_v042 metrics --json reported \u00a76.1 observable_proxies (token_usage=UNKNOWN, static byte proxy, rework, manual_interventions, effective_progress); isolated v0.4.1 -> v0.4.2 upgrade verified 1-to-1 runtime/manifest.json SHA-256 integrity and clean rollback to v0.4.1; root .agents/ controller remained untouched; bump_version check (0.4.2), hygiene_check --strict-contracts (4/4 clauses, 0 broken links), and 157/157 unit tests passed.",
-      "producer": "forge-f6-e104-implement-T604",
-      "verifier": "forge-f6-e108-implement-T999",
-      "artifact": ".agents/current/evidence/f6-c4-economics-and-upgrade.json",
-      "sha256": "a656c29382698f88a5d35bb5597482088c647b3f0446d15e6847a5994b1cb5e7"
+      "entrypoint": "Archived F6 RELEASE.json Q-C1/Q-C2 SHA-256 reuse audit + live templates/install.sh v0.4.1 -> candidate v0.4.2 upgrade/rollback probe (18/18 manifest SHA-256) + published v0.4.2 tag & root .agents/ controller audit + bump_version.py check + hygiene_check.py --strict-contracts + full pytest tests/unit (product tree unchanged between 7a707b9 and 83f482a6a0220c8841329632f210615deb0135e1)",
+      "observation": "Archived F6 Q-C1/Q-C2 evidence SHA-256 digests matched 1-to-1 with research_evidence.py untouched since v0.4.2 tag; live v0.4.1 -> candidate v0.4.2 upgrade verified 18/18 runtime/manifest.json SHA-256 integrity and clean rollback to v0.4.1; published v0.4.2 tag (8439b1ceb243c0cc050f6b23eefd5926c2d9dc82) and root .agents/ controller remained untouched; bump_version check (0.4.2), hygiene_check --strict-contracts, and 159/159 unit tests passed.",
+      "producer": "forge-f7-e113-implement-T701",
+      "verifier": "forge-f7-e120-implement-T999",
+      "artifact": ".agents/current/evidence/f7-c2-qc1-qc4-closure-audit.json",
+      "sha256": "926f9199b55dff8b3b82d3658a74005dae6b4de5e4ee2dcaf6a77d6a363a5098"
     }
   }
 }

@@ -18,7 +18,9 @@ def git(root, *args):
 
 
 def put(root, path, text):
-    (root / path).write_text(text, encoding="utf-8")
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
 
 
 def commit(root, message):

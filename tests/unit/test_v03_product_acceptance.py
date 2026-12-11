@@ -229,6 +229,7 @@ def test_e2e_two_goal_continuous_rollover_and_idle_wait(tmp_path: Path) -> None:
     assert _proto(host, "lock", "--owner", "worker-g1-t000", "--task-id", "T000").returncode == 0
     tasks_p = host / ".agents/current/TASKS.yaml"
     tasks_p.write_text(tasks_p.read_text(encoding="utf-8").replace("status: TODO", "status: DONE", 1), encoding="utf-8")
+    assert _proto(host, "run-verify", "--task-id", "T000").returncode == 0
     assert _proto(host, "unlock").returncode == 0
     _git(host, "add", ".agents")
     _git(host, "commit", "-m", "chore: complete T000")
@@ -253,6 +254,7 @@ def test_e2e_two_goal_continuous_rollover_and_idle_wait(tmp_path: Path) -> None:
             "summary": "implement greeting CLI",
         },
     )
+    assert _proto(host, "run-verify", "--task-id", "T010").returncode == 0
     assert _proto(host, "check").returncode == 0
     assert _proto(host, "verify-diff", "--base-ref", "HEAD", "--task-id", "T010", "--strict-scope").returncode == 0
     assert _proto(host, "unlock").returncode == 0
@@ -268,6 +270,8 @@ def test_e2e_two_goal_continuous_rollover_and_idle_wait(tmp_path: Path) -> None:
         .replace("status: TODO", "status: DONE", 1),
         encoding="utf-8",
     )
+    assert _proto(host, "run-verify", "--task-id", "T010").returncode == 0
+    assert _proto(host, "run-verify", "--task-id", "T998").returncode == 0
     assert _proto(host, "unlock").returncode == 0
     _git(host, "add", ".agents")
     _git(host, "commit", "-m", "chore: review T010 and close T998")

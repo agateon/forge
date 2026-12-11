@@ -803,6 +803,7 @@ def cmd_lock(
 
 
 compute_product_tree_digest = auto_exec.compute_product_tree_digest
+compute_verify_receipt_digest = auto_exec.compute_verify_receipt_digest
 validate_verify_receipt = auto_exec.validate_verify_receipt
 
 
@@ -860,8 +861,11 @@ def cmd_run_verify(
     combined_out = (proc.stdout or "") + "\n---STDERR---\n" + (proc.stderr or "")
     output_sha256 = hashlib.sha256(combined_out.encode("utf-8")).hexdigest()
 
+    stdout_raw = proc.stdout or ""
+    stderr_raw = proc.stderr or ""
     receipt = {
         "schema_version": 1,
+        "execution_source": "proto.run-verify",
         "goal_id": goal_id,
         "task_id": tid,
         "verify_cmd": verify_cmd,
@@ -872,9 +876,11 @@ def cmd_run_verify(
         "owner": lock_owner,
         "fencing_token": fencing_token,
         "output_sha256": output_sha256,
-        "stdout_tail": (proc.stdout or "")[-2000:],
-        "stderr_tail": (proc.stderr or "")[-2000:],
+        "output_truncated": (len(stdout_raw) > 2000 or len(stderr_raw) > 2000),
+        "stdout_tail": stdout_raw[-2000:],
+        "stderr_tail": stderr_raw[-2000:],
     }
+    receipt["receipt_sha256"] = compute_verify_receipt_digest(receipt)
     ev_dir = repo_root / ".agents/current/evidence"
     ev_dir.mkdir(parents=True, exist_ok=True)
     receipt_path = ev_dir / f"verify-{tid}.json"
@@ -895,7 +901,7 @@ def cmd_unlock(
     repo_root: Path,
     *,
     write_commit_msg: Path | None = None,
-    require_verify_proof: bool = False,
+    require_verify_proof: bool = True,
 ) -> int:
     lock_path = repo_root / ".agents/lock.json"
     if not lock_path.is_file():
@@ -905,9 +911,10 @@ def cmd_unlock(
     raw_task_id = str(lock.get("task_id", "")).strip()
     prev_task = raw_task_id or "lease"
     token = int(lock.get("fencing_token", 0))
+    lock_owner = str(lock.get("owner") or "").strip()
 
     # Candidate-bound verify_cmd proof enforcement on completion advancement (IN_REVIEW/DONE),
-    # while preserving safe unlock when the task moved to BLOCKED or stayed/returned to TODO.
+    # while preserving safe unlock when the task moved to BLOCKED or stayed/returned to TODO/IN_PROGRESS.
     tasks_path = repo_root / ".agents/current/TASKS.yaml"
     if raw_task_id and raw_task_id != "acquiring" and tasks_path.is_file():
         parsed = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
@@ -924,33 +931,20 @@ def cmd_unlock(
                 and verify_cmd
                 and not auto_exec.is_meta_release_verify_cmd(raw_task_id, verify_cmd)
             ):
-                receipt_path = repo_root / ".agents/current/evidence" / f"verify-{raw_task_id}.json"
-                if receipt_path.exists() or require_verify_proof:
-                    v_errs = validate_verify_receipt(repo_root, raw_task_id, task_obj, goal_id=goal_id)
-                    if v_errs:
-                        print(f"[proto] FAIL: Cannot unlock {raw_task_id} ({new_status}) without valid verify_cmd proof:")
-                        for err in v_errs:
-                            print(f"  - {err}")
-                        return 1
-                else:
-                    # Legacy direct-unlock path (no receipt & no --require-verify-proof):
-                    # still execute exact verify_cmd so failing verification can never silently unlock!
-                    verify_env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
-                    proc = subprocess.run(
-                        ["sh", "-c", verify_cmd],
-                        cwd=repo_root,
-                        env=verify_env,
-                        capture_output=True,
-                        text=True,
-                        check=False,
-                    )
-                    if proc.returncode != 0:
-                        print(
-                            f"[proto] FAIL: verify_cmd failed for {raw_task_id} (exit={proc.returncode}); "
-                            f"run `python3 .agents/scripts/proto.py run-verify --task-id {raw_task_id}` after fixing defects, "
-                            "or set task status to BLOCKED/TODO for safe unlock."
-                        )
-                        return 1
+                v_errs = validate_verify_receipt(
+                    repo_root,
+                    raw_task_id,
+                    task_obj,
+                    goal_id=goal_id,
+                    check_digest=True,
+                    expected_fencing_token=token if token > 0 else None,
+                    expected_owner=lock_owner or None,
+                )
+                if v_errs:
+                    print(f"[proto] FAIL: Cannot unlock {raw_task_id} ({new_status}) without valid verify_cmd proof:")
+                    for err in v_errs:
+                        print(f"  - {err}")
+                    return 1
 
     unlocked = {
         "schema_version": 2,
@@ -1042,7 +1036,7 @@ def check_release(
     goal_id: str,
     *,
     parsed_tasks: dict[str, Any] | None = None,
-    require_verify_proof: bool = False,
+    require_verify_proof: bool = True,
 ) -> list[str]:
     """Check recorded release eligibility for a product candidate and its Goal."""
     try:
@@ -1133,27 +1127,61 @@ def check_release(
     ev_dir = repo_root / ".agents/current/evidence"
     verify_receipts = sorted(ev_dir.glob("verify-*.json")) if ev_dir.is_dir() else []
     has_t998_receipt = (ev_dir / "verify-T998.json").is_file()
-    checked_t998 = False
+    checked_tids: set[str] = set()
     for rpath in verify_receipts:
         tid = rpath.stem[len("verify-"):]
         if tid not in task_map:
             errors.append(f"release: verify-proof: unknown task_id {tid!r} in {rpath.name}")
             continue
-        # Enforce candidate product_tree_digest on T998 (final convergence gate), or on receipts
-        # when no T998 receipt exists (e.g. single-task release candidate).
         enforce_digest = (tid == "T998") or (not has_t998_receipt)
         v_errs = validate_verify_receipt(
-            repo_root, tid, task_map[tid], goal_id=goal_id, check_digest=enforce_digest
+            repo_root,
+            tid,
+            task_map[tid],
+            goal_id=goal_id,
+            check_digest=enforce_digest,
+            ref=candidate,
+            receipt_ref="WORKTREE",
+            require_head_ancestor_of=candidate,
         )
         errors.extend(f"release: {e}" for e in v_errs)
-        if tid == "T998":
-            checked_t998 = True
+        checked_tids.add(tid)
 
-    if require_verify_proof and not checked_t998 and "T998" in task_map:
-        t998_cmd = str(task_map["T998"].get("verify_cmd") or "").strip()
-        if t998_cmd and not auto_exec.is_meta_release_verify_cmd("T998", t998_cmd):
-            v_errs = validate_verify_receipt(repo_root, "T998", task_map["T998"], goal_id=goal_id, check_digest=True)
-            errors.extend(f"release: {e}" for e in v_errs)
+    if require_verify_proof:
+        if "T998" in task_map:
+            t998_cmd = str(task_map["T998"].get("verify_cmd") or "").strip()
+            if "T998" not in checked_tids and t998_cmd and not auto_exec.is_meta_release_verify_cmd("T998", t998_cmd):
+                rref = "WORKTREE" if (ev_dir / "verify-T998.json").is_file() else candidate
+                v_errs = validate_verify_receipt(
+                    repo_root,
+                    "T998",
+                    task_map["T998"],
+                    goal_id=goal_id,
+                    check_digest=True,
+                    ref=candidate,
+                    receipt_ref=rref,
+                    require_head_ancestor_of=candidate,
+                )
+                errors.extend(f"release: {e}" for e in v_errs)
+        else:
+            for tid in sorted(task_map):
+                t_obj = task_map[tid]
+                if t_obj.get("status") != "DONE" or tid in checked_tids:
+                    continue
+                t_cmd = str(t_obj.get("verify_cmd") or "").strip()
+                if t_cmd and not auto_exec.is_meta_release_verify_cmd(tid, t_cmd):
+                    rref = "WORKTREE" if (ev_dir / f"verify-{tid}.json").is_file() else candidate
+                    v_errs = validate_verify_receipt(
+                        repo_root,
+                        tid,
+                        t_obj,
+                        goal_id=goal_id,
+                        check_digest=True,
+                        ref=candidate,
+                        receipt_ref=rref,
+                        require_head_ancestor_of=candidate,
+                    )
+                    errors.extend(f"release: {e}" for e in v_errs)
 
     return errors
 
@@ -1163,7 +1191,7 @@ def _release_task_errors(
     parsed: dict[str, Any],
     *,
     require: bool = False,
-    require_verify_proof: bool = False,
+    require_verify_proof: bool = True,
 ) -> list[str]:
     gate = next((task for task in parsed.get("tasks", []) if task.get("id") == "T999"), None)
     if gate is None:
@@ -1200,7 +1228,7 @@ def check_invariants(
     strict_lock: bool = False,
     strict_soft_caps: bool = False,
     require_release: bool = False,
-    require_verify_proof: bool = False,
+    require_verify_proof: bool = True,
 ) -> list[str]:
     """Blocking invariant checks across lock.json, TASKS.yaml, and PROGRESS.jsonl.
 
@@ -1593,6 +1621,7 @@ def verify_diff(
     strict_scope: bool = False,
     target_ref: str | None = None,
     baseline_proposals: dict[str, str] | None = None,
+    require_verify_proof: bool = True,
 ) -> list[str]:
     """Blocking transition audit comparing current working tree/HEAD against `base_ref`."""
     cfg = load_config(repo_root)["protocol"]
@@ -1921,6 +1950,25 @@ def verify_diff(
                                 "matches last implementing node"
                             )
                             break
+            v_cmd = str(new_t.get("verify_cmd") or "").strip()
+            if (
+                require_verify_proof
+                and v_cmd
+                and not auto_exec.is_meta_release_verify_cmd(tid, v_cmd)
+                and (
+                    (old_st in {"TODO", "IN_PROGRESS", "BLOCKED"} and new_st in {"IN_REVIEW", "DONE"})
+                    or (old_st == "IN_REVIEW" and new_st == "DONE")
+                )
+            ):
+                v_errs = validate_verify_receipt(
+                    repo_root,
+                    tid,
+                    new_t,
+                    goal_id=new_goal_id,
+                    check_digest=True,
+                    ref=target_ref,
+                )
+                errors.extend(f"Transition verify-proof violation on {tid}: {e}" for e in v_errs)
 
         # Rule 2: Anti-evasion split check (unfinished tasks only; DONE/DEFERRED tasks are never evaded)
         evaded_parents: list[dict[str, Any]] = []
@@ -5548,7 +5596,8 @@ def main(argv: list[str] | None = None) -> int:
     p_unlock.add_argument(
         "--require-verify-proof",
         action="store_true",
-        help="Require a passing candidate-bound verify-<task_id>.json receipt from `proto.py run-verify` on IN_REVIEW/DONE transitions",
+        default=True,
+        help="Default-on (compatible flag): require a passing candidate-bound verify-<task_id>.json receipt from `proto.py run-verify` on IN_REVIEW/DONE transitions",
     )
 
     p_check = sub.add_parser("check", help="Blocking invariant validation of .agents/ state files")
@@ -5567,7 +5616,8 @@ def main(argv: list[str] | None = None) -> int:
     p_check.add_argument(
         "--require-verify-proof",
         action="store_true",
-        help="With --require-release, require candidate-bound verify-T998.json execution proof",
+        default=True,
+        help="Default-on (compatible flag): with --require-release, require candidate-bound verify_cmd execution proof",
     )
 
     p_vdiff = sub.add_parser("verify-diff", help="Blocking transition & write_scope audit")

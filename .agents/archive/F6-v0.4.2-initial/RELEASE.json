@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "goal_id": "F6",
+  "candidate": "4c0c678caf9b58afab03db266f751f454dfd372e",
+  "results": {
+    "F6-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Isolated host comparison (released v0.4.1 88cd5c3 host_v041 vs. candidate v0.4.2 7e5d542 host_v042 on real task T101 with unhinted billing_ledger defects) + pytest tests/unit/test_v042_quality_and_minimal_contract.py",
+      "observation": "Controlled same-model/same-Harness comparison passed with zero regressions on both hosts; candidate v0.4.2 reduced static authority_files by 63.38% (58,825B -> 21,539B), enforced candidate-bound run-verify unlock proof, recorded structured non-blocking quality_dimensions in record-review, yielded single-authority _sync_invoice with 8 vs 5 passing tests, and documented honest mechanism-vs-model attribution; contract pytest passed.",
+      "producer": "forge-f6-e99-implement-T602",
+      "verifier": "forge-f6-e108-implement-T999",
+      "artifact": ".agents/current/evidence/f6-c1-quality-comparison.json",
+      "sha256": "fa1b56bebe8da35986bcfe72ae6a76d677977adbf52cbf8809c518a3462f6ba0"
+    },
+    "F6-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Installed host_v042/.agents/scripts/forge_lib/research_evidence.py (\u00a74.2 5 counterexamples) + host_v042 proto.py probe-capabilities --json + pytest tests/unit/test_v041_cognition_and_research.py tests/unit/test_v042_capability_and_semantics.py",
+      "observation": "All 5 \u00a74.2 counterexamples verified on installed v0.4.2 research_evidence.py (NO_PATTERN_MATCH_UNVERIFIED, unmatched_unverified_lines, verified_as_fact=false, safe_as_security_boundary=false, authorization_granted=false; non-exclusive UNKNOWN sufficiency without expanding static profiles; benign security docs preserved; simple-edit control skips external search); host_v042 probe-capabilities --json and contract pytest passed.",
+      "producer": "forge-f6-e97-implement-T601",
+      "verifier": "forge-f6-e108-implement-T999",
+      "artifact": ".agents/current/evidence/f6-c2-semantics-and-capabilities.json",
+      "sha256": "47cf13efc1203ecb8bb9698f8c38094e60fff20a26076d651236bad1d9812f7d"
+    },
+    "F6-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Installed host_v042 minimal-sufficient dispatch (T102) + live Agateon S3 (G4) probe on host_v042_s3_probe + pytest tests/unit/test_v042_gates_and_economics.py",
+      "observation": "Confirmed minimal context_scope omitting PROTOCOL.md on T102 simple-edit control with anti-exemption rule in SKILL.md, execution_contract, and worker_prompt; live S3 probe hard-blocked IN_REVIEW unlock on missing, failed (exit_code=1), stale-digest, and subset-only verify_cmd receipts while preserving safe unlock on BLOCKED and TODO; all 6 \u00a74.4 Native Git + Connector 3D counterexamples and check --require-release tests passed.",
+      "producer": "forge-f6-e101-implement-T603",
+      "verifier": "forge-f6-e108-implement-T999",
+      "artifact": ".agents/current/evidence/f6-c3-gates-and-s3-counterexamples.json",
+      "sha256": "014dffde2a177e7d4c22987a2d20d1558d784fff225590ba41c88666c0758a44"
+    },
+    "F6-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "host_v042 proto.py metrics --json + isolated templates/install.sh v0.4.1 -> v0.4.2 upgrade/rollback probe + root .agents/ audit + bump_version.py check + hygiene_check.py --strict-contracts + full pytest tests/unit",
+      "observation": "host_v042 metrics --json reported \u00a76.1 observable_proxies (token_usage=UNKNOWN, static byte proxy, rework, manual_interventions, effective_progress); isolated v0.4.1 -> v0.4.2 upgrade verified 1-to-1 runtime/manifest.json SHA-256 integrity and clean rollback to v0.4.1; root .agents/ controller remained untouched; bump_version check (0.4.2), hygiene_check --strict-contracts (4/4 clauses, 0 broken links), and 157/157 unit tests passed.",
+      "producer": "forge-f6-e104-implement-T604",
+      "verifier": "forge-f6-e108-implement-T999",
+      "artifact": ".agents/current/evidence/f6-c4-economics-and-upgrade.json",
+      "sha256": "a656c29382698f88a5d35bb5597482088c647b3f0446d15e6847a5994b1cb5e7"
+    }
+  }
+}
