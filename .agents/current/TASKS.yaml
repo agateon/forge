@@ -19,7 +19,7 @@ tasks:
   - id: T001
     milestone: F6
     title: Holistic Goal kickoff quality review and acceptance baseline
-    status: IN_REVIEW
+    status: DONE
     context_files:
       - .agents/current/GOAL.md
       - .agents/current/TASKS.yaml
