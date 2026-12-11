@@ -1,21 +1,22 @@
 # Handoff
 
 - Goal: `F5` — Forge v0.4.1 — Engineering Cognition, Verifiable Research & Authoritative Asset Convergence
-- Active task status: `T503` -> `DONE` (epoch 103, `forge-v041-reviewer`)
-- Verified clauses (unit/contract + independent review): `F5-C1`, `F5-C2`, `F5-C3`, `F5-C4` (4/4 mapped and independently reviewed; pending `T504` release prep, `T998` convergence, and `T999` target-env acceptance)
-- Unverified clauses (target-env): `F5-C1`, `F5-C2`, `F5-C3`, `F5-C4` (for `T999`)
+- Active task status: `T504` -> `IN_REVIEW` (epoch 104, `forge-v041-worker`, awaiting independent review)
+- Verified clauses (unit/contract): `F5-C1`, `F5-C2`, `F5-C3`, `F5-C4` (`4/4` mapped; `T504` awaiting independent review, `T998` convergence & `T999` target-env acceptance next)
 
-## T503 Implementation & Independent Review Summary (`DONE`, epoch 103)
-- **Single Structured `execution_contract` (`F5-C3`)**:
-  - `runtime/scripts/forge_lib/auto_exec.py` & `runtime/scripts/proto.py`: Added `EXECUTION_CONTRACT_VERSION = 1`, `AUTHORITY_FILES`, and `build_execution_contract(...)` emitted by `proto.py dispatch --json` (preserving 100% of legacy top-level fields) covering `contract_version`, `action`, `project_action`, `execution_mode`, `role`, `task_id`, `goal_id`, `fencing_token`, `next_epoch`, `branch`, `worker_owner`, `adapter`, `adapter_path`, `authority_files`, `write_scope`, `verify_cmd`, `git_protocol` (`lock_mode: "per_slice_remote_cas"`, `require_clean_worktree: true`, `commit_and_push_on_lock_unlock: true`, `allow_force_push: false`), and `required_gates`.
-  - `runtime/scripts/forge-loop.sh` (`sh -n` clean), `runtime/skills/autodev-protocol/SKILL.md`, `runtime/TEMPLATES.md` (27 lines), and `runtime/adapters/README.md` converged cleanly on the single canonical `execution_contract` (`FORGE_EXECUTION_CONTRACT` / `FORGE_LOCK_MODE`) without prose duplication.
-- **Comparable Engineering Cost Metrics (`F5-C4`)**:
-  - `runtime/scripts/forge_lib/auto_exec.py` (`compute_engineering_cost`) & `proto.py metrics --json`: Observable `engineering_cost` (`runtime_asset_count`, `init_template_count`, `duplicate_authority_points`, `research_evidence`, `execution_overhead`) with zero fabricated savings percentages and 100% backward compatibility.
-- **Evidence-Based Conditional Lock/CAS Evaluation (`F5-C4`)**:
-  - Recorded `D-F5-01` in `.agents/current/DECISIONS.md` and §4.4 note in `docs/research/v0.4x-engineering-cognition.md`: retains `per_slice_remote_cas` as the sole lock state machine (no second lock state machine, no premature `v0.5` parallel scheduler, full `v0.5`/`P` unified lease compatibility).
-- **Independent review (`forge-v041-reviewer`, epoch 103, candidate `54a8092`)**: **PASS** (`review_rounds: 1`, 0 P0/P1/P2/P3 findings). Independently verified `sh -n runtime/scripts/forge-loop.sh` OK, **9/9** contract tests (`test_v041_execution_cost_and_contract.py`, 3.71s — covering `execution_contract`, `engineering_cost`, and all 6 CAS/lock counterexamples), **137/137** full unit suite (66.80s), `proto.py check` OK, `proto.py verify-diff --base-ref auto --task-id T503` OK, `hygiene_check.py --strict-contracts` OK (`4/4` clauses mapped, 62 Markdown files, 0 broken links, 0 stale claims), and untouched `v0.4.0` root `.agents/` controller (`git diff --stat 4f13542` empty).
+## T504 Implementation Summary (`IN_REVIEW`, epoch 104)
+- **Version Bump & Release Notes (`VERSION`, `CHANGELOG.md`)**:
+  - Bumped `VERSION` from `0.4.0` to `0.4.1` via `python3 scripts/bump_version.py bump patch`, promoting `## [0.4.1] - 2026-12-11` and updating `[Unreleased]` / `[0.4.1]` compare links.
+  - Documented `F5-C1`–`F5-C4` and both `v0.4.0` post-release defect fixes accurately in `CHANGELOG.md`.
+  - Verified `python3 scripts/bump_version.py check` -> **OK**.
+- **Bilingual Documentation Sync (`README.md`, `README.zh-CN.md`)**:
+  - Updated pinned release tag examples to `v0.4.1` and documented `v0.4.1` capabilities (install-vs-init `halted` ready state, engineering cognition & verifiable research evidence, canonical `execution_contract`, observable `engineering_cost` metrics).
+- **Manifest Integrity & `v0.4.0 -> v0.4.1` Upgrade/Rollback Tests (`tests/unit/test_v041_execution_cost_and_contract.py`)**:
+  - Added `# contract: F5-C3` / `# contract: F5-C4` tests verifying `runtime/manifest.json` has exactly `18` `runtime_assets` and `4` `init_templates` (zero duplicates, all files exist on disk) plus full `v0.4.0 -> v0.4.1` host upgrade (preserving active Goal `G7`, `TASKS.yaml`, `config.json`, `PLAYBOOK.md`, `lock.json`, `.agents/archive/G0/`, and user `AGENTS.md`/`CLAUDE.md` content) and rollback restoration on simulated failed upgrade.
+- **Verification**: `bump_version.py check` OK, **139/139** unit tests PASS (68.87s), `proto.py check` OK, `proto.py verify-diff --base-ref auto --task-id T504` OK, `hygiene_check.py --strict-contracts` OK (`4/4` clauses mapped), root `.agents/` `v0.4.0` controller untouched.
 
 ## Prior Completed Tasks
+- `T503` (`DONE`, epoch 103, `forge-v041-reviewer` PASS): Single structured `execution_contract`, observable `engineering_cost` metrics, `D-F5-01` `per_slice_remote_cas` evaluation across 6 counterexamples; 137/137 unit tests.
 - `T502` (`DONE`, epoch 101, `forge-v041-reviewer` PASS): Asset convergence + 2 v0.4.0 post-release defect fixes; 128/128 unit tests.
 - `T501` (`DONE`, epoch 99, `forge-v041-reviewer` PASS): `research_evidence.py`, `proto.py` research CLI, manifest 18/18, `SKILL.md` & `PROTOCOL.md`; 122/122 unit tests.
 - `T001` (`DONE`, epoch 97, `forge-v041-reviewer` PASS): Factual alignment of `v0.4x-engineering-cognition.md` & `docs/research/README.md` + materialized `.agents/current/ACCEPTANCE.json` (`F5-C1`–`F5-C4`).
@@ -32,4 +33,4 @@
 - `.agents/scripts/forge_lib/config_policy.py`: `4c58255e430f282ce896af1f17a701e0183d5c0c6784cdbe236559246ffb7bb5`
 
 ## Next Step
-- Proceed to `T504` (`Bump version to 0.4.1, update CHANGELOG/READMEs, verify runtime/manifest.json (18/18) and v0.4.0 -> v0.4.1 upgrade/rollback compatibility`).
+- Independent Reviewer audits `T504` (`IN_REVIEW`) for `0.4.1` version bump, `CHANGELOG.md`/`README.md`/`README.zh-CN.md` accuracy, `runtime/manifest.json` 18/18 integrity, and `v0.4.0 -> v0.4.1` upgrade/rollback compatibility.

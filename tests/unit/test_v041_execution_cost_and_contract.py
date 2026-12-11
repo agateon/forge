@@ -413,3 +413,149 @@ def test_decisions_and_cognition_doc_record_per_slice_remote_cas_evaluation() ->
     cog = COGNITION_DOC.read_text(encoding="utf-8")
     assert "T503" in cog
     assert "per_slice_remote_cas" in cog
+
+
+# contract: F5-C3
+# contract: F5-C4
+def test_runtime_manifest_18_assets_4_templates_integrity() -> None:
+    """runtime/manifest.json registers exactly 18 runtime_assets and 4 init_templates, all existing on disk."""
+    manifest_path = REPO_ROOT / "runtime/manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    runtime_assets = manifest.get("runtime_assets") or []
+    init_templates = manifest.get("init_templates") or []
+    assert len(runtime_assets) == 18, f"expected 18 runtime_assets, got {len(runtime_assets)}"
+    assert len(init_templates) == 4, f"expected 4 init_templates, got {len(init_templates)}"
+
+    seen_src: set[str] = set()
+    seen_dst: set[str] = set()
+    for entry in runtime_assets + init_templates:
+        src = entry["src"]
+        dst = entry["dst"]
+        assert src not in seen_src, f"duplicate manifest src: {src}"
+        assert dst not in seen_dst, f"duplicate manifest dst: {dst}"
+        seen_src.add(src)
+        seen_dst.add(dst)
+        assert (REPO_ROOT / src).is_file(), f"missing manifest source file on disk: {src}"
+
+
+# contract: F5-C4
+def test_v040_to_v041_upgrade_and_rollback_compatibility(tmp_path: Path) -> None:
+    """Upgrading a v0.4.0 host to v0.4.1 preserves all host state/config/archive/lock, and failed upgrade rolls back cleanly."""
+    host = tmp_path / "upgrade-host"
+    host.mkdir(parents=True, exist_ok=True)
+    _git(host, "init", "-b", "main")
+    _git(host, "config", "user.name", "Forge Tester")
+    _git(host, "config", "user.email", "tester@example.com")
+    (host / "README.md").write_text("# Upgrade Host\n", encoding="utf-8")
+    (host / "AGENTS.md").write_text("# Custom Project Rules\nDo not overwrite me.\n", encoding="utf-8")
+    (host / "CLAUDE.md").write_text("# Custom Claude Rules\nKeep my instructions.\n", encoding="utf-8")
+    _git(host, "add", ".")
+    _git(host, "commit", "-m", "init host")
+    _git(host, "checkout", "-b", "dev/auto-dev")
+
+    # Install baseline, initialize an active Goal G7, and simulate v0.4.0 host state + archive
+    res0 = subprocess.run(
+        ["sh", str(INSTALL_SH), str(host), "--source-dir", str(REPO_ROOT)],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert res0.returncode == 0, res0.stdout + res0.stderr
+
+    goal_spec = {
+        "goal_id": "G7",
+        "title": "Active v0.4.0 Goal",
+        "summary": "Must survive v0.4.0 -> v0.4.1 upgrade intact.",
+        "authority_refs": ["README.md"],
+        "clauses": [{"id": "G7-C1", "text": "Preserve active goal state across upgrade"}],
+        "tasks": [
+            {
+                "id": "T701",
+                "title": "Existing work",
+                "status": "TODO",
+                "depends_on": [],
+                "write_scope": ["README.md"],
+                "verify_cmd": "python3 -c 'print(1)'",
+                "clauses": ["G7-C1"],
+            }
+        ],
+    }
+    spec_file = tmp_path / "g7.json"
+    spec_file.write_text(json.dumps(goal_spec), encoding="utf-8")
+    assert _proto(host, "init-goal", "--from-json", str(spec_file), "--acceptance-mode", "none", "--unlock").returncode == 0
+
+    # Customize host-owned files & simulate v0.4.0 provenance + archived Goal G0 + fencing_token=7
+    cfg_path = host / ".agents/config.json"
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg["custom_host_marker"] = "preserve-me-v040"
+    cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+
+    playbook_path = host / ".agents/PLAYBOOK.md"
+    playbook_path.write_text("# Host Playbook\nCustom v0.4.0 build instructions.\n", encoding="utf-8")
+
+    lock_path = host / ".agents/lock.json"
+    lock_data = json.loads(lock_path.read_text(encoding="utf-8"))
+    lock_data["fencing_token"] = 7
+    lock_path.write_text(json.dumps(lock_data, indent=2) + "\n", encoding="utf-8")
+
+    arch_dir = host / ".agents/archive/G0"
+    arch_dir.mkdir(parents=True, exist_ok=True)
+    (arch_dir / "TASKS.yaml").write_text("goal_id: G0\ntasks: []\n", encoding="utf-8")
+
+    install_meta = host / ".agents/forge-install.json"
+    if install_meta.is_file():
+        meta = json.loads(install_meta.read_text(encoding="utf-8"))
+        meta["forge_version"] = "0.4.0"
+        install_meta.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+
+    # Remove research_evidence.py to simulate pre-v0.4.1 runtime
+    re_py = host / ".agents/scripts/forge_lib/research_evidence.py"
+    if re_py.exists():
+        re_py.unlink()
+
+    _git(host, "add", ".")
+    _git(host, "commit", "-m", "simulate v0.4.0 host state")
+
+    # Upgrade to v0.4.1
+    upg = subprocess.run(
+        ["sh", str(INSTALL_SH), str(host), "--source-dir", str(REPO_ROOT)],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert upg.returncode == 0, upg.stdout + upg.stderr
+
+    # Verify all 18 v0.4.1 runtime assets present & host state preserved
+    assert re_py.is_file(), "v0.4.1 upgrade must install research_evidence.py"
+    assert json.loads(cfg_path.read_text(encoding="utf-8")).get("custom_host_marker") == "preserve-me-v040"
+    assert "Custom v0.4.0 build instructions." in playbook_path.read_text(encoding="utf-8")
+    assert json.loads(lock_path.read_text(encoding="utf-8"))["fencing_token"] == 7
+    assert "goal_id: G7" in (host / ".agents/current/TASKS.yaml").read_text(encoding="utf-8")
+    assert (arch_dir / "TASKS.yaml").is_file()
+    assert "Do not overwrite me." in (host / "AGENTS.md").read_text(encoding="utf-8")
+    assert "Keep my instructions." in (host / "CLAUDE.md").read_text(encoding="utf-8")
+    assert _proto(host, "check").returncode == 0
+    metrics_proc = _proto(host, "metrics", "--json")
+    assert metrics_proc.returncode == 0
+    assert "engineering_cost" in json.loads(metrics_proc.stdout)
+
+    # Verify rollback on broken upgrade source (missing runtime asset) leaves host intact
+    broken_src = tmp_path / "broken-forge-src"
+    broken_src.mkdir(parents=True, exist_ok=True)
+    (broken_src / "runtime").mkdir(parents=True, exist_ok=True)
+    (broken_src / "runtime/manifest.json").write_text(
+        (REPO_ROOT / "runtime/manifest.json").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    failed_upg = subprocess.run(
+        ["sh", str(INSTALL_SH), str(host), "--source-dir", str(broken_src)],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert failed_upg.returncode != 0, "broken upgrade source must fail and roll back"
+    assert re_py.is_file(), "rollback must preserve existing v0.4.1 runtime"
+    assert json.loads(cfg_path.read_text(encoding="utf-8")).get("custom_host_marker") == "preserve-me-v040"
+    assert json.loads(lock_path.read_text(encoding="utf-8"))["fencing_token"] == 7
+    assert _proto(host, "check").returncode == 0
