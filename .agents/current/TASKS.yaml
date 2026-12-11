@@ -61,6 +61,22 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
+  - id: T702
+    milestone: F7
+    title: "Disambiguate Q-C1..Q-C4 notation in GOAL.md so clause parser matches F7-C1 and F7-C2 cleanly"
+    status: TODO
+    clauses:
+      - F7-C2
+    context_files:
+      - .agents/current/GOAL.md
+      - .agents/current/ACCEPTANCE.json
+    write_scope:
+      - .agents/current/GOAL.md
+      - .agents/current/ACCEPTANCE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
   - id: T999
     milestone: F7
     title: Validate the release candidate in the target environment
@@ -70,7 +86,7 @@ tasks:
       - .agents/RELEASE-ACCEPTANCE.md
     bdd_criteria:
       - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
-    depends_on: [T998]
+    depends_on: [T998, T702]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 .agents/scripts/proto.py check --require-release
