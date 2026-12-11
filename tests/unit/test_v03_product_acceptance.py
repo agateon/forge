@@ -747,6 +747,7 @@ tasks:
     review_rounds: 0
 """
     (host / ".agents/current/TASKS.yaml").write_text(tasks_yaml, encoding="utf-8")
+    (host / ".agents/lock.json").write_text(json.dumps({"schema_version": 2, "status": "unlocked", "owner": "", "task_id": "", "fencing_token": 0, "heartbeat_at": "", "expire_at": ""}, indent=2) + "\n", encoding="utf-8")
     _git(host, "add", ".")
     _git(host, "commit", "-m", "chore: seed G1 with independent acceptance obligation")
 
@@ -937,6 +938,7 @@ tasks:
     )
     (host / "tests").mkdir(exist_ok=True)
     (host / "tests/test_compat.py").write_text("# contract: G1-C1\ndef test_compat():\n    assert True\n", encoding="utf-8")
+    (host / ".agents/lock.json").write_text(json.dumps({"schema_version": 2, "status": "unlocked", "owner": "", "task_id": "", "fencing_token": 0, "heartbeat_at": "", "expire_at": ""}, indent=2) + "\n", encoding="utf-8")
     _git(host, "add", ".")
     _git(host, "commit", "-m", "chore: seed authoritative spec and G1")
 

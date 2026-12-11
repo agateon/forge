@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-11
+### Added
+- **Engineering Cognition & Composite-Artifact / Network-Boundary Awareness (`F5-C1`)**: Codified cognitive sufficiency checks, composite-artifact quality attribute recognition (`ui`/`visual`/`audio`/`interactive`/`document`/`data`/`performance`/`hardware`), and network/privacy boundary rules across `runtime/skills/autodev-protocol/SKILL.md` and `runtime/PROTOCOL.md`.
+- **Verifiable Research Evidence, Change-Driven Invalidation & Evidence/Authorization Separation (`F5-C2`)**: Added `runtime/scripts/forge_lib/research_evidence.py` (registered 18/18 in `runtime/manifest.json`) and `proto.py` CLI subcommands (`record-research`, `check-research-freshness`, `validate-external-source`) implementing traceable `.agents/current/evidence/` records, change-driven invalidation (file digest, dependency version, platform, or counterexample — no arbitrary global TTL), honest offline degradation (`DEGRADED_OFFLINE`), and strict evidence-vs-authorization separation rejecting prompt-injection, unauthorized-command, and exfiltration directives.
+- **Single Structured `execution_contract` (`F5-C3`)**: Emitted canonical `execution_contract` (`contract_version`, `action`, `role`, `task_id`, `goal_id`, `fencing_token`, `branch`, `authority_files`, `write_scope`, `verify_cmd`, `git_protocol`, `required_gates`) from `proto.py dispatch --json` (preserving all legacy top-level fields) and aligned `runtime/scripts/forge-loop.sh` (`FORGE_EXECUTION_CONTRACT` / `FORGE_LOCK_MODE`), `SKILL.md`, `TEMPLATES.md`, and `runtime/adapters/README.md`.
+- **Observable `engineering_cost` Metrics & Conditional Lock/CAS Evaluation (`F5-C4`)**: Extended `proto.py metrics --json` with observable `engineering_cost` indicators (`runtime_asset_count`, `init_template_count`, `duplicate_authority_points`, `research_evidence`, `execution_overhead`) with zero fabricated savings percentages, and documented evidence-based retention of `per_slice_remote_cas` across 6 executable safety/recovery counterexamples with full `v0.5` (`P`) unified lease compatibility.
+
+### Changed
+- **Authoritative Asset Convergence (`F5-C3`)**: Separated `templates/install.sh` fresh-host initialization (`halted` + empty ready state, no fake `G1` Goal) from `proto.py init-goal`, converged `.agents/config.json` defaults to single-source `config_policy.DEFAULT_CONFIG`, unified `templates/AGENTS.md` and `templates/CLAUDE.md` pointers, trimmed `runtime/manifest.json` `init_templates` to 4 static templates, shrunk `runtime/TEMPLATES.md` (27 lines), and removed `v0.2.2` drift from `docs/ADOPTION-GUIDE.md`.
+
+### Fixed
+- **Post-Release Defect 1 (`init-goal --acceptance-mode none`)**: Defaulted `include_t999 = (acceptance_mode != "none")` in `cmd_init_goal` so non-release-gated Goals omit `T999` and pass `proto.py check` from init through completion without manual `TASKS.yaml` edits.
+- **Post-Release Defect 2 (`metrics --progress-file` archived lookup)**: Resolved sibling `TASKS.yaml` alongside `--progress-file` by default in `compute_metrics` / `proto.py metrics` and added explicit `--tasks-file <path>` support.
+
 ## [0.4.0] - 2026-12-10
 ### Added
 - Installed intent-routing guidance, verifiable configuration receipts, and explicit trigger capability reporting.
@@ -94,7 +108,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/agateon/forge/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/agateon/forge/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/agateon/forge/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/agateon/forge/compare/v0.3.0...v0.3.1

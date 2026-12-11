@@ -1,6 +1,8 @@
-# Project Agent Entrypoint
+# Forge Autonomous Engineering Entrypoint
 
-- **Branch First**: Never inspect `.agents/` or claim tasks on `main`. Run `python3 .agents/scripts/proto.py status` first and switch to `integration_branch` (in `.agents/config.json`).
-- Follow `.agents/skills/autodev-protocol/SKILL.md` for autonomous execution.
-- Read `.agents/PLAYBOOK.md` for build, test, and project-specific rules.
-- Full protocol reference: `.agents/PROTOCOL.md`.
+This repository uses the Forge autonomous engineering protocol.
+
+- **Active workflow & intent routing**: Read `.agents/skills/autodev-protocol/SKILL.md`.
+- **Full protocol reference**: `.agents/PROTOCOL.md` (state machine, CAS leases, independent review, release acceptance).
+- **Project-local conventions**: `.agents/PLAYBOOK.md` and `.agents/config.json`.
+- **Quick state check**: Run `python3 .agents/scripts/proto.py status` (or `python3 .agents/scripts/proto.py check`).
