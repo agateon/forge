@@ -1005,8 +1005,86 @@ def build_execution_contract(
 
 
 
-def compute_product_tree_digest(repo_root: Path) -> str:
-    """Compute a deterministic SHA-256 digest over all tracked + untracked non-.agents/ files."""
+TRUSTED_VERIFY_EXECUTION_SOURCES = frozenset({"proto.run-verify", "ci.trusted"})
+_HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def compute_product_tree_digest(repo_root: Path, ref: str | None = None) -> str:
+    """Compute a deterministic SHA-256 digest over all non-.agents/ product files.
+
+    When `ref` is None or 'WORKTREE', hashes tracked + untracked non-.agents/ files on disk.
+    When `ref` is a Git commit/ref, hashes non-.agents/ blobs from `git ls-tree -r -z <ref>`
+    and `git cat-file --batch` using the exact same canonical format so a clean commit's ref
+    digest is 100% identical to the working-tree digest.
+    """
+    hasher = hashlib.sha256()
+    if ref is not None and str(ref).strip().upper() != "WORKTREE":
+        ref_str = str(ref).strip()
+        ls_proc = subprocess.run(
+            ["git", "ls-tree", "-r", "-z", ref_str],
+            cwd=repo_root,
+            capture_output=True,
+            check=False,
+        )
+        if ls_proc.returncode != 0:
+            raise ValueError(f"Unable to list product tree for ref {ref_str!r}")
+        entries: list[tuple[str, str, str]] = []
+        for raw in ls_proc.stdout.split(b"\0"):
+            if not raw:
+                continue
+            tab_idx = raw.find(b"\t")
+            if tab_idx <= 0:
+                continue
+            meta = raw[:tab_idx].decode("ascii", errors="replace").split(" ")
+            if len(meta) != 3:
+                continue
+            mode, obj_type, obj_sha = meta
+            rel = os.fsdecode(raw[tab_idx + 1 :])
+            if rel == ".agents" or rel.startswith(".agents/"):
+                continue
+            if obj_type != "blob":
+                continue
+            entries.append((rel, mode, obj_sha))
+        entries.sort(key=lambda item: item[0])
+        if entries:
+            batch_in = ("\n".join(sha for _, _, sha in entries) + "\n").encode("ascii")
+            cat_proc = subprocess.run(
+                ["git", "cat-file", "--batch"],
+                cwd=repo_root,
+                input=batch_in,
+                capture_output=True,
+                check=False,
+            )
+            if cat_proc.returncode != 0:
+                raise ValueError(f"git cat-file --batch failed for ref {ref_str!r}")
+            buf = cat_proc.stdout
+            pos = 0
+            for rel, mode, obj_sha in entries:
+                nl = buf.find(b"\n", pos)
+                if nl == -1:
+                    raise ValueError(f"truncated git cat-file output for {rel!r}")
+                header = buf[pos:nl].decode("ascii", errors="replace").split(" ")
+                pos = nl + 1
+                if len(header) != 3 or header[1] == "missing":
+                    raise ValueError(f"missing git blob {obj_sha} for {rel!r}")
+                size = int(header[2])
+                content = buf[pos : pos + size]
+                pos += size + 1
+                if mode == "120000":
+                    hasher.update(b"L\0" + rel.encode("utf-8") + b"\0" + content + b"\0")
+                else:
+                    hasher.update(
+                        b"F\0"
+                        + rel.encode("utf-8")
+                        + b"\0"
+                        + str(size).encode("ascii")
+                        + b"\0"
+                        + content
+                        + b"\0"
+                    )
+        return hasher.hexdigest()
+
     rel_paths: set[str] = set()
     if (repo_root / ".git").exists():
         for git_args in (
@@ -1037,7 +1115,6 @@ def compute_product_tree_digest(repo_root: Path) -> str:
                     continue
                 rel_paths.add(rel)
 
-    hasher = hashlib.sha256()
     for rel in sorted(rel_paths):
         fp = repo_root / rel
         if fp.is_symlink():
@@ -1053,6 +1130,17 @@ def compute_product_tree_digest(repo_root: Path) -> str:
     return hasher.hexdigest()
 
 
+def compute_verify_receipt_digest(receipt: dict[str, Any]) -> str:
+    """Compute canonical SHA-256 over all receipt fields except `receipt_sha256`."""
+    canonical = json.dumps(
+        {k: v for k, v in receipt.items() if k != "receipt_sha256"},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def is_meta_release_verify_cmd(task_id: str, verify_cmd: str) -> bool:
     """Return True for T999's self-referential `proto.py check --require-release` verify_cmd."""
     cmd = str(verify_cmd or "")
@@ -1066,48 +1154,171 @@ def validate_verify_receipt(
     *,
     goal_id: str = "",
     check_digest: bool = True,
+    ref: str | None = None,
+    receipt_ref: str | None = None,
+    expected_fencing_token: int | None = None,
+    expected_owner: str | None = None,
+    require_head_ancestor_of: str | None = None,
 ) -> list[str]:
-    """Validate `.agents/current/evidence/verify-<task_id>.json` against TASKS.yaml and current product tree."""
+    """Validate `.agents/current/evidence/verify-<task_id>.json` against TASKS.yaml and candidate/worktree."""
     tid = str(task_id or "").strip()
     expected_cmd = str(task_obj.get("verify_cmd") or "").strip()
     if not expected_cmd:
         return []
-    receipt_path = repo_root / ".agents/current/evidence" / f"verify-{tid}.json"
-    if receipt_path.is_symlink() or not receipt_path.is_file():
-        return [
-            f"verify-proof: missing execution receipt {receipt_path.relative_to(repo_root).as_posix()} "
-            f"(run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
-        ]
+
+    rel_receipt = f".agents/current/evidence/verify-{tid}.json"
+    effective_receipt_ref = ref if receipt_ref is None else receipt_ref
+    if effective_receipt_ref is not None and str(effective_receipt_ref).strip().upper() != "WORKTREE":
+        rref = str(effective_receipt_ref).strip()
+        show_proc = subprocess.run(
+            ["git", "show", f"{rref}:{rel_receipt}"],
+            cwd=repo_root,
+            capture_output=True,
+            check=False,
+        )
+        if show_proc.returncode != 0:
+            return [
+                f"verify-proof: missing execution receipt {rel_receipt} at ref {rref[:12]} "
+                f"(run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+            ]
+        raw_text = show_proc.stdout.decode("utf-8", errors="replace")
+    else:
+        receipt_path = repo_root / rel_receipt
+        if receipt_path.is_symlink() or not receipt_path.is_file():
+            return [
+                f"verify-proof: missing execution receipt {rel_receipt} "
+                f"(run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+            ]
+        try:
+            raw_text = receipt_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            return [f"verify-proof: unable to read verify-{tid}.json ({exc})"]
+
     try:
-        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        receipt = json.loads(raw_text)
+    except ValueError as exc:
         return [f"verify-proof: invalid JSON in verify-{tid}.json ({exc})"]
-    if not isinstance(receipt, dict) or receipt.get("schema_version") != 1:
+    if not isinstance(receipt, dict) or type(receipt.get("schema_version")) is not int or receipt.get("schema_version") != 1:
         return [f"verify-proof: verify-{tid}.json must be a schema_version 1 JSON object"]
 
     errors: list[str] = []
+    exec_source = receipt.get("execution_source")
+    if not isinstance(exec_source, str) or exec_source not in TRUSTED_VERIFY_EXECUTION_SOURCES:
+        errors.append(
+            f"verify-proof: untrusted or missing execution_source {exec_source!r} in verify-{tid}.json "
+            f"(must be one of {sorted(TRUSTED_VERIFY_EXECUTION_SOURCES)})"
+        )
+
+    rec_goal_id = str(receipt.get("goal_id") or "").strip()
+    if not rec_goal_id:
+        errors.append(f"verify-proof: missing or empty goal_id in verify-{tid}.json")
+    elif goal_id and rec_goal_id != goal_id:
+        errors.append(f"verify-proof: receipt goal_id {rec_goal_id!r} != {goal_id!r}")
+
     if str(receipt.get("task_id") or "").strip() != tid:
         errors.append(f"verify-proof: receipt task_id {receipt.get('task_id')!r} != {tid!r}")
-    if goal_id and str(receipt.get("goal_id") or "").strip() and str(receipt.get("goal_id")).strip() != goal_id:
-        errors.append(f"verify-proof: receipt goal_id {receipt.get('goal_id')!r} != {goal_id!r}")
+
     recorded_cmd = str(receipt.get("verify_cmd") or "").strip()
     if recorded_cmd != expected_cmd:
         errors.append(
             f"verify-proof: verify_cmd mismatch for {tid} (subset or altered command rejected: "
             f"got {recorded_cmd!r}, expected {expected_cmd!r})"
         )
+
     exit_code = receipt.get("exit_code")
     if type(exit_code) is not int or exit_code != 0:
         errors.append(f"verify-proof: verify_cmd for {tid} did not pass (exit_code={exit_code!r})")
+
+    exec_at = receipt.get("executed_at")
+    if not isinstance(exec_at, str) or not exec_at.strip():
+        errors.append(f"verify-proof: missing executed_at in verify-{tid}.json")
+    else:
+        try:
+            parsed_dt = datetime.fromisoformat(exec_at.strip().replace("Z", "+00:00"))
+            if parsed_dt.tzinfo is None:
+                errors.append(f"verify-proof: executed_at must include timezone in verify-{tid}.json")
+        except ValueError:
+            errors.append(f"verify-proof: invalid ISO-8601 executed_at {exec_at!r} in verify-{tid}.json")
+
+    head_sha = receipt.get("head_sha")
+    head_sha_valid = isinstance(head_sha, str) and bool(_HEX40_RE.fullmatch(head_sha))
+    if not head_sha_valid:
+        errors.append(f"verify-proof: invalid 40-hex head_sha {head_sha!r} in verify-{tid}.json")
+
+    output_sha = receipt.get("output_sha256")
+    output_sha_valid = isinstance(output_sha, str) and bool(_HEX64_RE.fullmatch(output_sha))
+    if not output_sha_valid:
+        errors.append(f"verify-proof: invalid 64-hex output_sha256 {output_sha!r} in verify-{tid}.json")
+
+    output_truncated = receipt.get("output_truncated")
+    if type(output_truncated) is not bool:
+        errors.append(f"verify-proof: missing or non-boolean output_truncated in verify-{tid}.json")
+    elif output_truncated is False and output_sha_valid:
+        stdout_tail = receipt.get("stdout_tail")
+        stderr_tail = receipt.get("stderr_tail")
+        if stdout_tail is not None and not isinstance(stdout_tail, str):
+            errors.append(f"verify-proof: non-string stdout_tail in verify-{tid}.json")
+        elif stderr_tail is not None and not isinstance(stderr_tail, str):
+            errors.append(f"verify-proof: non-string stderr_tail in verify-{tid}.json")
+        else:
+            combined_out = (stdout_tail or "") + "\n---STDERR---\n" + (stderr_tail or "")
+            expected_out_sha = hashlib.sha256(combined_out.encode("utf-8")).hexdigest()
+            if expected_out_sha != output_sha:
+                errors.append(
+                    f"verify-proof: output_sha256 mismatch in verify-{tid}.json "
+                    f"(recorded {output_sha[:12]} != computed {expected_out_sha[:12]})"
+                )
+
+    rec_sha = receipt.get("receipt_sha256")
+    if not isinstance(rec_sha, str) or not _HEX64_RE.fullmatch(rec_sha):
+        errors.append(f"verify-proof: missing or invalid 64-hex receipt_sha256 in verify-{tid}.json")
+    else:
+        expected_rec_sha = compute_verify_receipt_digest(receipt)
+        if rec_sha != expected_rec_sha:
+            errors.append(
+                f"verify-proof: tampered receipt_sha256 in verify-{tid}.json "
+                f"(recorded {rec_sha[:12]} != computed {expected_rec_sha[:12]})"
+            )
+
+    if expected_fencing_token is not None and expected_fencing_token > 0:
+        rec_token = receipt.get("fencing_token")
+        if type(rec_token) is not int or rec_token != expected_fencing_token:
+            errors.append(
+                f"verify-proof: receipt fencing_token {rec_token!r} != expected {expected_fencing_token!r}"
+            )
+
+    if expected_owner:
+        rec_owner = str(receipt.get("owner") or "").strip()
+        if rec_owner != str(expected_owner).strip():
+            errors.append(
+                f"verify-proof: receipt owner {rec_owner!r} != expected {expected_owner!r}"
+            )
+
+    if require_head_ancestor_of and head_sha_valid:
+        anc = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", head_sha, str(require_head_ancestor_of).strip()],
+            cwd=repo_root,
+            capture_output=True,
+            check=False,
+        )
+        if anc.returncode != 0:
+            errors.append(
+                f"verify-proof: receipt head_sha {head_sha[:12]} is not an ancestor of {str(require_head_ancestor_of)[:12]}"
+            )
+
     if check_digest:
         recorded_digest = str(receipt.get("product_tree_digest") or "").strip()
-        current_digest = compute_product_tree_digest(repo_root)
-        if not recorded_digest or recorded_digest != current_digest:
-            errors.append(
-                f"verify-proof: stale verification receipt for {tid} "
-                f"(product_tree_digest {recorded_digest[:12] or 'missing'} != current {current_digest[:12]}; "
-                f"re-run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
-            )
+        try:
+            current_digest = compute_product_tree_digest(repo_root, ref=ref)
+        except ValueError as exc:
+            errors.append(f"verify-proof: unable to compute product_tree_digest ({exc})")
+        else:
+            if not recorded_digest or recorded_digest != current_digest:
+                errors.append(
+                    f"verify-proof: stale verification receipt for {tid} "
+                    f"(product_tree_digest {recorded_digest[:12] or 'missing'} != current {current_digest[:12]}; "
+                    f"re-run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+                )
     return errors
 
 
