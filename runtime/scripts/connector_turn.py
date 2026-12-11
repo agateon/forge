@@ -153,6 +153,15 @@ def turn_context(root: Path, candidate: str) -> tuple[str, dict, dict]:
     prior = json.loads(at(root, base, LOCK))
     require(lock.get("fencing_token") == prior.get("fencing_token", 0) + 1 and
             changed(root, base, held) <= {LOCK, TASKS}, "invalid claim transition")
+    for ref_sha in (held, candidate):
+        try:
+            cfg = json.loads(at(root, ref_sha, ".agents/config.json"))
+        except (subprocess.SubprocessError, ValueError):
+            cfg = {}
+        policy = cfg.get("project_policy") if isinstance(cfg, dict) else None
+        if isinstance(policy, dict) and (policy.get("explicit_stop") or policy.get("authorization_revoked")):
+            why = "explicit_stop" if policy.get("explicit_stop") else "authorization_revoked"
+            require(False, f"STOP_REVOKED ({why}): connector turn cannot verify or seal after stop/revocation")
     paths = changed(root, held, candidate)
     require(LOCK not in paths, "work candidate must retain the claimed lock")
     require(not any(p in PROTECTED_FILES or p.startswith(PROTECTED) for p in paths),
