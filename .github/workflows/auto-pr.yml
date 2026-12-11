@@ -81,7 +81,7 @@ jobs:
       CHECKED_BASE: ${{ needs.prepare.outputs.checked_base }}
       CHECKED_TREE: ${{ needs.prepare.outputs.tree }}
       CANDIDATE_CHECKS: ${{ needs.candidate-ci.outputs.required_checks }}
-      REQUIRED_JOBS: '["forge-gate-and-tests"]'
+      REQUIRED_JOBS: '["protocol-gate","unit-tests"]'
     steps:
       - name: Merge the verified proposal
         run: |
