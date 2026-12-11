@@ -1,10 +1,10 @@
 {
   "schema_version": 2,
-  "status": "releasing",
+  "status": "completed",
   "owner": "forge-f6-e109-ready_to_release-release",
   "task_id": "",
-  "fencing_token": 109,
-  "acquired_at": "2026-12-11T14:14:00Z",
-  "heartbeat_at": "2026-12-11T14:14:00Z",
-  "expire_at": "2026-12-11T15:14:00Z"
+  "fencing_token": 110,
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
