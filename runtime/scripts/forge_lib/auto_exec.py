@@ -663,12 +663,46 @@ def run_auto_action(
 
 
 VALID_REVIEW_SEVERITIES = ("P0", "P1", "P2", "P3")
+VALID_QUALITY_DIMENSIONS = (
+    "design_boundaries",
+    "complexity_control",
+    "four_axis_impact",
+    "evidence_sufficiency",
+)
+VALID_QUALITY_DIMENSION_VALUES = ("PASS", "CONCERN", "N/A")
+
+
+def normalize_quality_dimensions(
+    quality_dimensions: dict[str, str] | None,
+) -> dict[str, str] | None:
+    """Validate optional structured engineering quality dimensions (non-blocking metadata)."""
+    if quality_dimensions is None:
+        return None
+    if not isinstance(quality_dimensions, dict):
+        raise ValueError(
+            "quality_dimensions must be a JSON object mapping dimension names to PASS|CONCERN|N/A."
+        )
+    normalized: dict[str, str] = {}
+    for raw_k, raw_v in quality_dimensions.items():
+        key = str(raw_k).strip()
+        val = str(raw_v).strip().upper()
+        if key not in VALID_QUALITY_DIMENSIONS:
+            raise ValueError(
+                f"Invalid quality dimension {raw_k!r}; expected one of {VALID_QUALITY_DIMENSIONS}."
+            )
+        if val not in VALID_QUALITY_DIMENSION_VALUES:
+            raise ValueError(
+                f"Invalid quality dimension value {raw_v!r} for {key!r}; expected one of {VALID_QUALITY_DIMENSION_VALUES}."
+            )
+        normalized[key] = val
+    return normalized or None
 
 
 def evaluate_review_findings(
     findings: list[dict[str, Any]] | None = None,
     *,
     required_obligations_passed: bool = True,
+    quality_dimensions: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Evaluate structured P0-P3 review findings with §6.1 semantic blocking enforcement.
 
@@ -678,6 +712,9 @@ def evaluate_review_findings(
     - P3: minor / stylistic preference
     - §6.1 rule: If `required_obligations_passed` is False, the verdict MUST block
       (`verdict="REJECT"`, `blocking=True`) regardless of whether findings are P2/P3 or empty.
+    - Optional `quality_dimensions` (`design_boundaries`, `complexity_control`, `four_axis_impact`,
+      `evidence_sufficiency` -> `PASS` | `CONCERN` | `N/A`) are recorded as structured engineering
+      quality observations and NEVER turn `CONCERN` into a hard block by themselves.
     """
     severity_counts: dict[str, int] = {sev: 0 for sev in VALID_REVIEW_SEVERITIES}
     normalized: list[dict[str, Any]] = []
@@ -701,6 +738,8 @@ def evaluate_review_findings(
         severity_counts[sev] += 1
         normalized.append(item)
 
+    norm_dims = normalize_quality_dimensions(quality_dimensions)
+
     has_p0_or_p1 = (severity_counts["P0"] > 0) or (severity_counts["P1"] > 0)
     req_ok = bool(required_obligations_passed)
     blocking = has_p0_or_p1 or (not req_ok)
@@ -708,7 +747,7 @@ def evaluate_review_findings(
     if not req_ok and not has_p0_or_p1:
         override_reason = "REQUIRED_OBLIGATION_FAILED"
 
-    return {
+    result: dict[str, Any] = {
         "verdict": "REJECT" if blocking else "PASS",
         "blocking": blocking,
         "required_obligations_passed": req_ok,
@@ -716,6 +755,9 @@ def evaluate_review_findings(
         "severity_counts": severity_counts,
         "findings": normalized,
     }
+    if norm_dims:
+        result["quality_dimensions"] = norm_dims
+    return result
 
 
 def record_review_entry(
@@ -728,6 +770,7 @@ def record_review_entry(
     epoch: int,
     findings: list[dict[str, Any]] | None = None,
     required_obligations_passed: bool = True,
+    quality_dimensions: dict[str, str] | None = None,
     ts: str = "",
 ) -> dict[str, Any]:
     """Evaluate P0-P3 findings and append a structured review entry to PROGRESS.jsonl."""
@@ -736,6 +779,7 @@ def record_review_entry(
     grading = evaluate_review_findings(
         findings,
         required_obligations_passed=required_obligations_passed,
+        quality_dimensions=quality_dimensions,
     )
     action = "review_reject" if grading["blocking"] else "review_pass"
     timestamp = ts.strip() or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -757,6 +801,9 @@ def record_review_entry(
     with progress_path.open("a", encoding="utf-8") as fh:
         fh.write(prefix + json.dumps(entry, ensure_ascii=False) + "\n")
     return entry
+
+
+record_review_result = record_review_entry
 
 
 def measure_driver_log(path: Path | None) -> dict[str, Any]:
@@ -787,12 +834,79 @@ def measure_driver_log(path: Path | None) -> dict[str, Any]:
 
 
 EXECUTION_CONTRACT_VERSION = 1
-AUTHORITY_FILES: tuple[str, ...] = (
+MINIMAL_AUTHORITY_FILES: tuple[str, ...] = (
+    ".agents/skills/autodev-protocol/SKILL.md",
+    ".agents/PLAYBOOK.md",
+    ".agents/config.json",
+)
+EXPANDED_AUTHORITY_FILES: tuple[str, ...] = (
     ".agents/skills/autodev-protocol/SKILL.md",
     ".agents/PROTOCOL.md",
     ".agents/PLAYBOOK.md",
     ".agents/config.json",
 )
+AUTHORITY_FILES: tuple[str, ...] = EXPANDED_AUTHORITY_FILES
+
+ANTI_EXEMPTION_RULE = (
+    "Failing tests or verify_cmd default to code regression or wiring defects; "
+    "never mark IN_REVIEW/DONE/PASS via verbal 'sandbox/environment limit' exemption "
+    "without full failure stack proof of complete irrelevance."
+)
+
+ROLE_QUALITY_OBLIGATIONS: dict[str, tuple[str, ...]] = {
+    "implementer": (
+        "Design boundaries: keep single authority, clear module boundaries, and minimal necessary complexity without premature generalization.",
+        "Engineering tradeoffs: compare practical alternatives (reuse, localized fix, necessary refactor) and keep code, contracts, tests, and docs aligned.",
+        "4-axis impact check: verify local, vertical (upstream/downstream), horizontal (sibling consumers), and global Goal impact.",
+        "Real candidate observation: run full verify_cmd and inspect actual candidate behavior before sealing.",
+    ),
+    "reviewer": (
+        "Design & complexity review: verify clear module boundaries, single authority, minimal necessary complexity, and justified tradeoffs on the actual diff.",
+        "4-axis impact & regressions: verify local, vertical, horizontal, and Goal-level impact against required obligations.",
+        "Real candidate evidence: independently observe verification outputs on the candidate SHA rather than relying on self-reports.",
+        "Calibrated blocking: block strictly on P0/P1 defects or failed REQUIRED obligations; keep P2/P3 and style preferences non-blocking.",
+    ),
+    "coordinator": (
+        "Authority & scope hygiene: keep Goal clauses, authority_refs, and task scopes cohesive with single authority and minimal necessary complexity.",
+        "4-axis impact check: verify cross-Goal dependencies, pending writebacks, and clean archive/rollover state before dispatching.",
+        "Real state observation: ground every triage, archive, or writeback decision in live repository and remote state.",
+    ),
+    "none": (),
+}
+
+
+def compute_context_expansion_triggers(
+    *,
+    task_id: str,
+    project_action: str,
+    write_scope: list[str] | None = None,
+    fail_count: int = 0,
+    review_rounds: int = 0,
+) -> list[str]:
+    """Return explicit triggers requiring expanded protocol authority context beyond the minimal baseline."""
+    triggers: list[str] = []
+    tid = str(task_id or "").strip()
+    pact = str(project_action or "").strip()
+
+    if tid == "T000":
+        triggers.append("baseline_verification")
+    if tid == "T001":
+        triggers.append("kickoff_review")
+    if tid == "T998":
+        triggers.append("goal_convergence")
+    if tid == "T999":
+        triggers.append("target_acceptance")
+    if pact == "RELEASE_OR_RECOVER":
+        triggers.append("release_or_recovery")
+    if pact in {"ROLLOVER_ARCHIVE_AND_TRIAGE", "TRIAGE_AND_INIT_GOAL", "RETRY_WRITEBACK"}:
+        triggers.append("project_rollover_or_triage")
+    if int(fail_count or 0) > 0:
+        triggers.append("repeated_failure")
+    if int(review_rounds or 0) > 0:
+        triggers.append("review_rework")
+    if len(write_scope or []) >= 6:
+        triggers.append("broad_write_scope")
+    return triggers
 
 
 def build_execution_contract(
@@ -811,6 +925,10 @@ def build_execution_contract(
     verify_cmd: str,
     adapter: str = "",
     adapter_path: str = "",
+    authority_refs: list[str] | None = None,
+    bdd_criteria: list[str] | None = None,
+    fail_count: int = 0,
+    review_rounds: int = 0,
 ) -> dict[str, Any]:
     """Build the single canonical structured execution_contract shared across dispatch, forge-loop, SKILL, TEMPLATES, and Adapters."""
     mode_up = str(mode or "").strip().upper()
@@ -823,12 +941,31 @@ def build_execution_contract(
     else:
         role = "none"
 
+    triggers = compute_context_expansion_triggers(
+        task_id=task_id,
+        project_action=project_action,
+        write_scope=write_scope,
+        fail_count=fail_count,
+        review_rounds=review_rounds,
+    )
+    context_scope = "expanded" if triggers else "minimal"
+    auth_files = list(EXPANDED_AUTHORITY_FILES if context_scope == "expanded" else MINIMAL_AUTHORITY_FILES)
+    if (str(task_id or "").strip() == "T999" or str(project_action or "").strip() == "RELEASE_OR_RECOVER") and (
+        ".agents/RELEASE-ACCEPTANCE.md" not in auth_files
+    ):
+        auth_files.append(".agents/RELEASE-ACCEPTANCE.md")
+
     gates: list[str] = []
-    if verify_cmd and str(verify_cmd).strip():
-        gates.append(str(verify_cmd).strip())
-    gates.append("python3 .agents/scripts/proto.py check")
+
+    def _add_gate(cmd: str) -> None:
+        cleaned = str(cmd or "").strip()
+        if cleaned and cleaned not in gates:
+            gates.append(cleaned)
+
+    _add_gate(verify_cmd)
+    _add_gate("python3 .agents/scripts/proto.py check")
     if task_id and str(task_id).strip():
-        gates.append(
+        _add_gate(
             f"python3 .agents/scripts/proto.py verify-diff --base-ref auto --task-id {task_id} --strict-scope"
         )
 
@@ -846,7 +983,13 @@ def build_execution_contract(
         "worker_owner": str(worker_owner or ""),
         "adapter": str(adapter or ""),
         "adapter_path": str(adapter_path or ""),
-        "authority_files": list(AUTHORITY_FILES),
+        "context_scope": context_scope,
+        "context_expansion_triggers": triggers,
+        "authority_files": auth_files,
+        "authority_refs": [str(x) for x in (authority_refs or []) if str(x).strip()],
+        "bdd_criteria": [str(x) for x in (bdd_criteria or []) if str(x).strip()],
+        "quality_obligations": list(ROLE_QUALITY_OBLIGATIONS.get(role, ())),
+        "anti_exemption_rule": ANTI_EXEMPTION_RULE,
         "write_scope": [str(x) for x in (write_scope or [])],
         "verify_cmd": str(verify_cmd or ""),
         "git_protocol": {
