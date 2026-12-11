@@ -40,7 +40,7 @@ tasks:
   - id: T601
     milestone: F6
     title: Converge v0.4.1 research_evidence semantic hardcoding (unverified external data & non-exclusive sufficiency)
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F6-C2
     context_files:
