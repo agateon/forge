@@ -790,6 +790,7 @@ def compute_metrics(
     repo_root: Path,
     *,
     progress_file: Path | None = None,
+    tasks_file: Path | None = None,
     driver_log: Path | None = None,
     parse_tasks_fn: Callable[[str], dict[str, Any]],
     progress_entries_fn: Callable[[str], list[dict[str, Any]]],
@@ -855,7 +856,12 @@ def compute_metrics(
     agent_turns = total_turns - auto_turns
     auto_ratio = round(auto_turns / total_turns, 4) if total_turns > 0 else 0.0
 
-    tasks_path = repo_root / ".agents/current/TASKS.yaml"
+    if tasks_file is not None:
+        tasks_path = tasks_file
+    elif progress_file is not None and (prog_path.parent / "TASKS.yaml").is_file():
+        tasks_path = prog_path.parent / "TASKS.yaml"
+    else:
+        tasks_path = repo_root / ".agents/current/TASKS.yaml"
     tasks_total = 0
     tasks_done = 0
     task_review_rounds = 0

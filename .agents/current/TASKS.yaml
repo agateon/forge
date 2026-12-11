@@ -70,7 +70,7 @@ tasks:
   - id: T502
     milestone: M1
     title: "Authoritative asset convergence (install/init separation, single-source defaults/pointers, shrunk TEMPLATES.md, updated ADOPTION-GUIDE.md) and fix 2 v0.4.0 post-release defects"
-    status: IN_PROGRESS
+    status: IN_REVIEW
     clauses:
       - F5-C3
     context_files:
@@ -92,6 +92,9 @@ tasks:
       - runtime/scripts/forge_lib/**
       - runtime/manifest.json
       - tests/unit/test_v041_asset_convergence.py
+      - tests/unit/test_connector_turn.py
+      - tests/unit/test_forge_adoption.py
+      - tests/unit/test_v03_product_acceptance.py
     bdd_criteria:
       - Fresh install starts halted/empty with no fake G1 Goal while upgrades preserve active Goals/history/config
       - "Default config, AGENTS/CLAUDE pointers, docs/ADOPTION-GUIDE.md, and shrunk runtime/TEMPLATES.md converge to single authoritative definitions without drift"

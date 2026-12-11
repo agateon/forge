@@ -2417,7 +2417,8 @@ def cmd_init_goal(
         })
         provided_ids.add("T998")
 
-    include_t999 = bool(spec.get("include_t999", True))
+    default_include_t999 = acceptance_mode != "none"
+    include_t999 = bool(spec.get("include_t999", default_include_t999))
     if include_t999 and "T999" not in provided_ids:
         all_tasks.append({
             "id": "T999",
@@ -4918,16 +4919,24 @@ def cmd_metrics(
     repo_root: Path,
     *,
     progress_file: str | Path | None = None,
+    tasks_file: str | Path | None = None,
     driver_log: str | Path | None = None,
     as_json: bool = False,
 ) -> int:
     pfile = Path(progress_file) if progress_file else None
     if pfile is not None and not pfile.is_absolute():
         pfile = repo_root / pfile
+    tfile = Path(tasks_file) if tasks_file else None
+    if tfile is not None and not tfile.is_absolute():
+        tfile = repo_root / tfile
+    dlog = Path(driver_log) if driver_log else None
+    if dlog is not None and not dlog.is_absolute():
+        dlog = repo_root / dlog
     report = auto_exec.compute_metrics(
         repo_root,
         progress_file=pfile,
-        driver_log=repo_root / driver_log if driver_log else None,
+        tasks_file=tfile,
+        driver_log=dlog,
         parse_tasks_fn=parse_tasks_yaml,
         progress_entries_fn=_progress_entries,
         load_project_state_fn=load_project_state,
@@ -5284,6 +5293,11 @@ def main(argv: list[str] | None = None) -> int:
 
     p_met = sub.add_parser("metrics", help="Compute §6.2 objective effectiveness metrics from PROGRESS.jsonl and TASKS.yaml")
     p_met.add_argument("--progress-file", default=None, help="Optional alternate PROGRESS.jsonl path")
+    p_met.add_argument(
+        "--tasks-file",
+        default=None,
+        help="Optional alternate TASKS.yaml path (defaults to sibling of --progress-file if present)",
+    )
     p_met.add_argument("--driver-log", default=None, help="Native forge-loop.sh output for observed invocation counts")
     p_met.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
@@ -5574,7 +5588,13 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     if args.cmd == "metrics":
-        return cmd_metrics(repo_root, progress_file=args.progress_file, driver_log=args.driver_log, as_json=args.as_json)
+        return cmd_metrics(
+            repo_root,
+            progress_file=args.progress_file,
+            tasks_file=args.tasks_file,
+            driver_log=args.driver_log,
+            as_json=args.as_json,
+        )
 
     if args.cmd == "classify-failure":
         return cmd_classify_failure(

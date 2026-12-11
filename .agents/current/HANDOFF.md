@@ -1,22 +1,26 @@
 # Handoff
 
 - Goal: `F5` — Forge v0.4.1 — Engineering Cognition, Verifiable Research & Authoritative Asset Convergence
-- Active task status: `T501` -> `DONE` (epoch 99, `forge-v041-reviewer`)
-- Verified clauses (unit/contract + independent review): `F5-C1`, `F5-C2` (pending `T999` target-env acceptance)
-- Unverified clauses: `F5-C3`, `F5-C4`
+- Active task status: `T502` -> `IN_REVIEW` (epoch 100, `forge-v041-worker`)
+- Verified clauses (unit/contract): `F5-C1`, `F5-C2` (independently reviewed `DONE`), `F5-C3` (implemented, pending independent review + `T999` target-env acceptance)
+- Unverified clauses: `F5-C4`
 
-## T501 Implementation & Independent Review Summary (`DONE`, epoch 99)
-- `runtime/scripts/forge_lib/research_evidence.py`: Created 100% stdlib-only, project-agnostic module implementing:
-  - Structured verifiable research evidence model persisted under `.agents/current/evidence/research-<id>.json` with concise traceable summary appended to `.agents/current/DECISIONS.md` (no second knowledge base, refuses silent history overwrite, supports `supersedes`).
-  - Deterministic change-driven freshness engine (`check_research_freshness`, no arbitrary global TTL) evaluating `file_digest`, `dependency_version`, `platform_change`, and `counterexample` triggers, and honestly surfacing `DEGRADED_OFFLINE` with required `unverified_risk`.
-  - Strict evidence-vs-authorization separation (`validate_external_source`, PR #48 P1-4) rejecting prompt-injection, unauthorized commands, and secret-exfiltration directives while preserving verifiable technical facts and original authorization (`authorization_granted: false`).
-  - Cognitive sufficiency decision helper (`evaluate_research_need`) distinguishing simple low-risk edits, fresh-evidence reuse, time-sensitive/open/architecture research, composite-artifact observation capabilities (`ui`/`visual`/`audio`/`interactive`/`document`/`data`/`performance`/`hardware`), and network boundaries.
-- `runtime/manifest.json`: Registered `runtime/scripts/forge_lib/research_evidence.py` (`runtime_assets`: 17 -> 18).
-- `runtime/scripts/proto.py`: Integrated `record-research`, `check-research-freshness`, and `validate-external-source` CLI subcommands (100% backward-compatible).
-- `runtime/skills/autodev-protocol/SKILL.md` & `runtime/PROTOCOL.md`: Codified cognitive sufficiency decision table, stop conditions, artifact/capability & network-boundary check, traceable research evidence, change-driven freshness, offline degradation, and evidence-vs-authorization separation concisely.
-- Independent review (`forge-v041-reviewer`, epoch 99, candidate `8dcd42e`): **PASS** (`review_rounds: 1`, 0 P0/P1/P2/P3 findings). Independently verified **8/8** contract tests (`test_v041_cognition_and_research.py`, 0.50s), **122/122** full unit suite (64.51s), `proto.py check` OK, `proto.py verify-diff --base-ref auto --task-id T501` OK, `hygiene_check.py` OK (2/4 clauses mapped, 62 Markdown files, 0 broken links, 0 stale claims), and untouched `v0.4.0` root `.agents/` controller (`git diff --stat 4f13542` empty).
+## T502 Implementation Summary (`IN_REVIEW`, epoch 100)
+- **v0.4.0 Post-Release Defect 1 (`runtime/scripts/proto.py`)**: `cmd_init_goal` now defaults `include_t999 = (acceptance_mode != "none")`, so `proto.py init-goal --acceptance-mode none` omits release-gated `T999` and passes `proto.py check` from init through completion without manual `TASKS.yaml` surgery. `--acceptance-mode task` and `--acceptance-mode bootstrap` remain 100% unchanged.
+- **v0.4.0 Post-Release Defect 2 (`runtime/scripts/forge_lib/auto_exec.py` & `runtime/scripts/proto.py`)**: `compute_metrics` and `proto.py metrics` now resolve sibling `TASKS.yaml` alongside `--progress-file` by default (e.g. `.agents/archive/<Goal>/TASKS.yaml`) and also accept explicit `--tasks-file <path>`.
+- **Install vs Goal Init Separation & Single-Source Default Config (`runtime/scripts/forge_lib/config_policy.py`, `templates/install.sh`, `runtime/manifest.json`)**:
+  - Enriched `config_policy.DEFAULT_CONFIG` as the single authoritative config source with `build_default_config()` / `render_default_config_json()`.
+  - Updated `templates/install.sh` to generate `.agents/config.json` directly from staged `config_policy.py` and initialize fresh hosts in a genuine `halted` + empty tasks ready state (`lock.json` `status: "halted"`, empty `TASKS.yaml`, no fake `G1` Goal, no fake `ACCEPTANCE.json`) that passes `proto.py check` and `hygiene_check.py` immediately. Upgrades preserve all existing host state untouched.
+  - Trimmed `runtime/manifest.json` `init_templates` to the 4 static host templates (`PLAYBOOK.md`, `DECISIONS.md`, `AGENTS.md`, `CLAUDE.md`).
+- **Single-Source Entry Pointers & Docs Convergence**:
+  - Unified `templates/AGENTS.md` and `templates/CLAUDE.md` as identical thin pointers to `.agents/skills/autodev-protocol/SKILL.md` and `.agents/PROTOCOL.md`.
+  - Shrunk `runtime/TEMPLATES.md` to 27 lines of thin entry pointers deferring state-machine prose to `SKILL.md` / `PROTOCOL.md`.
+  - Updated `docs/ADOPTION-GUIDE.md`: removed all stale `v0.2.2` references and documented install-vs-init separation.
+- **Legacy Test Fixture Adjustment (transparently added to `T502` `write_scope` in `TASKS.yaml`)**: Updated fixture setup only (zero assertions weakened) in `tests/unit/test_connector_turn.py`, `tests/unit/test_forge_adoption.py`, and `tests/unit/test_v03_product_acceptance.py` where pre-v0.4.1 tests assumed `install.sh` seeded an unlocked fake `G1` Goal.
+- **Verification**: `sh -n templates/install.sh` OK; `pytest -q tests/unit/test_v041_asset_convergence.py` **6/6 passed** (`# contract: F5-C3`); full `pytest -q tests/unit` **128/128 passed** (0 failures); root `v0.4.0` `.agents/` controller untouched.
 
 ## Prior Completed Tasks
+- `T501` (`DONE`, epoch 99, `forge-v041-reviewer` PASS): `research_evidence.py`, `proto.py` research CLI, manifest 18/18, `SKILL.md` & `PROTOCOL.md`, 8/8 contract tests, 122/122 unit tests.
 - `T001` (`DONE`, epoch 97, `forge-v041-reviewer` PASS): Factual alignment of `v0.4x-engineering-cognition.md` & `docs/research/README.md` + materialized `.agents/current/ACCEPTANCE.json` (`F5-C1`–`F5-C4`).
 - `T000` (`DONE`, epoch 95, `forge-v041-reviewer` PASS): Baseline 114/114 unit tests & v0.4.0 controller SHA-256 baseline recorded.
 
@@ -31,4 +35,4 @@
 - `.agents/scripts/forge_lib/config_policy.py`: `4c58255e430f282ce896af1f17a701e0183d5c0c6784cdbe236559246ffb7bb5`
 
 ## Next Step
-- Proceed to `T502` (`F5-C3` authoritative asset convergence — install/init separation, single-source defaults/pointers, shrunk `TEMPLATES.md`, updated `ADOPTION-GUIDE.md`, and 2 `v0.4.0` post-release defect fixes).
+- Independent review of `T502` (`F5-C3`), then proceed to `T503` (`F5-C3`/`F5-C4` single structured `execution_contract`, engineering cost metrics, and conditional single-coordinator vs remote CAS evaluation).

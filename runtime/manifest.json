@@ -112,43 +112,13 @@
   ],
   "init_templates": [
     {
-      "src": "templates/.agents/config.json",
-      "dst": ".agents/config.json",
-      "overwrite": false
-    },
-    {
       "src": "templates/.agents/PLAYBOOK.md",
       "dst": ".agents/PLAYBOOK.md",
       "overwrite": false
     },
     {
-      "src": "templates/.agents/lock.json",
-      "dst": ".agents/lock.json",
-      "overwrite": false
-    },
-    {
-      "src": "templates/.agents/current/GOAL.md",
-      "dst": ".agents/current/GOAL.md",
-      "overwrite": false
-    },
-    {
-      "src": "templates/.agents/current/TASKS.yaml",
-      "dst": ".agents/current/TASKS.yaml",
-      "overwrite": false
-    },
-    {
       "src": "templates/.agents/current/DECISIONS.md",
       "dst": ".agents/current/DECISIONS.md",
-      "overwrite": false
-    },
-    {
-      "src": "templates/.agents/current/HANDOFF.md",
-      "dst": ".agents/current/HANDOFF.md",
-      "overwrite": false
-    },
-    {
-      "src": "templates/.agents/current/PROGRESS.jsonl",
-      "dst": ".agents/current/PROGRESS.jsonl",
       "overwrite": false
     },
     {
