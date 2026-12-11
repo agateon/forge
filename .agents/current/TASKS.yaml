@@ -140,7 +140,7 @@ tasks:
   - id: T504
     milestone: M2
     title: "Bump version to 0.4.1, update CHANGELOG/READMEs, verify runtime/manifest.json (18/18) and v0.4.0 -> v0.4.1 upgrade/rollback compatibility"
-    status: TODO
+    status: IN_PROGRESS
     clauses:
       - F5-C3
       - F5-C4
