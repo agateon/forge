@@ -8,9 +8,10 @@
       "environment": "TARGET"
     },
     "F7-C2": {
-      "criterion": "Audit and complete Q-C1-C4 real target-environment acceptance evidence (reusing valid F6 Q-C1/Q-C2 results without repeating experiments or expanding design scope, re-verifying hardened verify_cmd bypass counterexamples, manifest SHA-256 integrity, v0.4.1 -> v0.4.2 upgrade/rollback, and untouched v0.4.1 root .agents/ controller) and preserve published v0.4.2 tag history.",
+      "criterion": "Audit and complete Q-C1..Q-C4 real target-environment acceptance evidence (reusing valid F6 Q-C1/Q-C2 results without repeating experiments or expanding design scope, re-verifying hardened verify_cmd bypass counterexamples, manifest SHA-256 integrity, v0.4.1 -> v0.4.2 upgrade/rollback, and untouched v0.4.1 root .agents/ controller) and preserve published v0.4.2 tag history.",
       "applicability": "REQUIRED",
-      "environment": "TARGET"
+      "environment": "TARGET",
+      "authority_ref": "user-request-2026-12-11-v042-final-closure"
     }
   }
 }
