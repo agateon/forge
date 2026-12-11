@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 113,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-f7-e114-review-T701",
+  "task_id": "T701",
+  "fencing_token": 114,
+  "acquired_at": "2026-12-11T15:14:30Z",
+  "heartbeat_at": "2026-12-11T15:14:30Z",
+  "expire_at": "2026-12-11T15:59:30Z",
+  "base_sha": "5a00339e8f97f4a50c104489c965888c2b250e95"
 }
