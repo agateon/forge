@@ -17,7 +17,7 @@ tasks:
   - id: T701
     milestone: F7
     title: "Harden verify_cmd receipt trustworthiness, Git-ref candidate binding, and default-on gates in runtime/ & unit tests"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F7-C1
       - F7-C2
