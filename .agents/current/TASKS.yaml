@@ -64,7 +64,7 @@ tasks:
   - id: T702
     milestone: F7
     title: "Disambiguate Q-C1..Q-C4 notation in GOAL.md so clause parser matches F7-C1 and F7-C2 cleanly"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F7-C2
     context_files:
@@ -76,6 +76,7 @@ tasks:
     depends_on: [T998]
     fail_count: 0
     review_rounds: 0
+    review_notes: "Independent review PASS (forge-f7-e119-review-T702): GOAL.md and ACCEPTANCE.json disambiguated Q-C1-C4 to Q-C1..Q-C4 so clause regex matches only F7-C1 and F7-C2; proto.py check and strict-scope verify-diff pass; zero product code or root controller changes."
     verify_cmd: python3 .agents/scripts/proto.py check
   - id: T999
     milestone: F7
