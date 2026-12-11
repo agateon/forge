@@ -29,7 +29,7 @@ permissions:
   contents: read
 
 env:
-  TRUSTED_CONTROLLER_SHA: 07c9ba016ed118783d8778f20033d8289a2ee736
+  TRUSTED_CONTROLLER_SHA: 6d440393d5d66c92f36f3bb8507fef6a2c0270c5
 
 jobs:
   forge-gate-and-tests:
@@ -56,7 +56,7 @@ jobs:
           key: pip-pytest-xdist-${{ runner.os }}-py311-v1
       - name: Install pytest & xdist
         run: pip install --disable-pip-version-check -q pytest pytest-xdist
-      - name: Extract pinned trusted controller (v0.4.2) & verify root .agents integrity
+      - name: Extract pinned trusted controller (v0.4.3) & verify root .agents integrity
         run: |
           rm -rf /tmp/forge-trusted-controller
           mkdir -p /tmp/forge-trusted-controller
