@@ -13,8 +13,10 @@ Implements Forge v0.4.0 §4 & §5.3 deterministic-first execution (F4-C2):
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 from datetime import UTC, datetime
@@ -1002,6 +1004,262 @@ def build_execution_contract(
     }
 
 
+
+def compute_product_tree_digest(repo_root: Path) -> str:
+    """Compute a deterministic SHA-256 digest over all tracked + untracked non-.agents/ files."""
+    rel_paths: set[str] = set()
+    if (repo_root / ".git").exists():
+        for git_args in (
+            ("ls-files", "-z"),
+            ("ls-files", "--others", "--exclude-standard", "-z"),
+        ):
+            proc = subprocess.run(
+                ["git", *git_args],
+                cwd=repo_root,
+                capture_output=True,
+                check=False,
+            )
+            if proc.returncode == 0:
+                for raw in proc.stdout.split(b"\0"):
+                    if not raw:
+                        continue
+                    rel = os.fsdecode(raw)
+                    if rel == ".agents" or rel.startswith(".agents/"):
+                        continue
+                    rel_paths.add(rel)
+    else:
+        for dirpath, dirnames, filenames in os.walk(repo_root):
+            dirnames[:] = sorted(d for d in dirnames if d not in {".git", ".agents"})
+            for fname in sorted(filenames):
+                full = Path(dirpath) / fname
+                rel = full.relative_to(repo_root).as_posix()
+                if rel == ".agents" or rel.startswith(".agents/"):
+                    continue
+                rel_paths.add(rel)
+
+    hasher = hashlib.sha256()
+    for rel in sorted(rel_paths):
+        fp = repo_root / rel
+        if fp.is_symlink():
+            hasher.update(b"L\0" + rel.encode("utf-8") + b"\0" + os.readlink(fp).encode("utf-8") + b"\0")
+        elif fp.is_file():
+            hasher.update(b"F\0" + rel.encode("utf-8") + b"\0" + str(fp.stat().st_size).encode("ascii") + b"\0")
+            with fp.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(65536), b""):
+                    hasher.update(chunk)
+            hasher.update(b"\0")
+        else:
+            hasher.update(b"D\0" + rel.encode("utf-8") + b"\0")
+    return hasher.hexdigest()
+
+
+def is_meta_release_verify_cmd(task_id: str, verify_cmd: str) -> bool:
+    """Return True for T999's self-referential `proto.py check --require-release` verify_cmd."""
+    cmd = str(verify_cmd or "")
+    return str(task_id or "").strip() == "T999" and "proto.py" in cmd and "--require-release" in cmd
+
+
+def validate_verify_receipt(
+    repo_root: Path,
+    task_id: str,
+    task_obj: dict[str, Any],
+    *,
+    goal_id: str = "",
+    check_digest: bool = True,
+) -> list[str]:
+    """Validate `.agents/current/evidence/verify-<task_id>.json` against TASKS.yaml and current product tree."""
+    tid = str(task_id or "").strip()
+    expected_cmd = str(task_obj.get("verify_cmd") or "").strip()
+    if not expected_cmd:
+        return []
+    receipt_path = repo_root / ".agents/current/evidence" / f"verify-{tid}.json"
+    if receipt_path.is_symlink() or not receipt_path.is_file():
+        return [
+            f"verify-proof: missing execution receipt {receipt_path.relative_to(repo_root).as_posix()} "
+            f"(run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+        ]
+    try:
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return [f"verify-proof: invalid JSON in verify-{tid}.json ({exc})"]
+    if not isinstance(receipt, dict) or receipt.get("schema_version") != 1:
+        return [f"verify-proof: verify-{tid}.json must be a schema_version 1 JSON object"]
+
+    errors: list[str] = []
+    if str(receipt.get("task_id") or "").strip() != tid:
+        errors.append(f"verify-proof: receipt task_id {receipt.get('task_id')!r} != {tid!r}")
+    if goal_id and str(receipt.get("goal_id") or "").strip() and str(receipt.get("goal_id")).strip() != goal_id:
+        errors.append(f"verify-proof: receipt goal_id {receipt.get('goal_id')!r} != {goal_id!r}")
+    recorded_cmd = str(receipt.get("verify_cmd") or "").strip()
+    if recorded_cmd != expected_cmd:
+        errors.append(
+            f"verify-proof: verify_cmd mismatch for {tid} (subset or altered command rejected: "
+            f"got {recorded_cmd!r}, expected {expected_cmd!r})"
+        )
+    exit_code = receipt.get("exit_code")
+    if type(exit_code) is not int or exit_code != 0:
+        errors.append(f"verify-proof: verify_cmd for {tid} did not pass (exit_code={exit_code!r})")
+    if check_digest:
+        recorded_digest = str(receipt.get("product_tree_digest") or "").strip()
+        current_digest = compute_product_tree_digest(repo_root)
+        if not recorded_digest or recorded_digest != current_digest:
+            errors.append(
+                f"verify-proof: stale verification receipt for {tid} "
+                f"(product_tree_digest {recorded_digest[:12] or 'missing'} != current {current_digest[:12]}; "
+                f"re-run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+            )
+    return errors
+
+
+def _static_authority_bytes(repo_root: Path, rel_paths: tuple[str, ...]) -> tuple[int, dict[str, int]]:
+    total = 0
+    per_file: dict[str, int] = {}
+    for rel in rel_paths:
+        fp = repo_root / rel
+        if fp.is_file():
+            try:
+                sz = fp.stat().st_size
+            except OSError:
+                sz = 0
+            per_file[rel] = sz
+            total += sz
+    return total, per_file
+
+
+def compute_observable_proxies(
+    repo_root: Path,
+    *,
+    entries: list[dict[str, Any]],
+    tasks: list[dict[str, Any]],
+    driver: dict[str, Any],
+    review_pass_count: int,
+    review_reject_count: int,
+    no_progress_exit_zero_count: int,
+    tasks_done: int,
+    tasks_total: int,
+) -> dict[str, Any]:
+    """Compute §6.1 observable proxy metrics reusing existing ledger, tasks, driver log, and authority files."""
+    min_bytes, min_map = _static_authority_bytes(repo_root, MINIMAL_AUTHORITY_FILES)
+    exp_bytes, exp_map = _static_authority_bytes(repo_root, EXPANDED_AUTHORITY_FILES)
+    instruction_bytes = {
+        "minimal_authority_static_bytes": min_bytes,
+        "expanded_authority_static_bytes": exp_bytes,
+        "minimal_files_bytes": min_map,
+        "expanded_files_bytes": exp_map,
+        "proxy_kind": "static_file_proxy",
+        "token_usage": "UNKNOWN",
+        "token_usage_reason": (
+            "Harness/provider token usage is not exposed to local Forge scripts; "
+            "file byte counts are static proxies only."
+        ),
+    }
+
+    driver_observed = isinstance(driver, dict) and driver.get("status") == "OBSERVED"
+    driver_no_prog = int(driver.get("no_progress_exits", 0) or 0) if driver_observed else "UNKNOWN"
+    driver_idle_dispatches = driver.get("idle_harness_dispatches") if driver_observed else "UNKNOWN"
+    ineffective_wakes = {
+        "ledger_no_progress_count": no_progress_exit_zero_count,
+        "driver_no_progress_exits": driver_no_prog,
+        "driver_idle_harness_dispatches": driver_idle_dispatches if driver_idle_dispatches is not None else "UNKNOWN",
+        "total_observed": (
+            no_progress_exit_zero_count + int(driver.get("no_progress_exits", 0) or 0)
+            if driver_observed
+            else "UNKNOWN"
+        ),
+        "excludes_valid_review_reject": True,
+        "note": (
+            "Observed from PROGRESS.jsonl and native driver log (excludes valid review_reject)."
+            if driver_observed
+            else "Driver log unavailable; idle/no-progress harness wakes are UNKNOWN."
+        ),
+    }
+
+    seen_reject_keys: set[tuple[str, Any]] = set()
+    seen_fix_keys: set[tuple[str, Any]] = set()
+    impl_counts_by_task: dict[str, int] = {}
+    normal_plan_updates = 0
+    dedup_review_reject = 0
+    dedup_review_fix = 0
+
+    auth_approvals = 0
+    manual_recoveries = 0
+    manual_guidance_edits = 0
+
+    effective_slices = 0
+
+    for idx, entry in enumerate(entries):
+        action = str(entry.get("action") or "").strip()
+        tid = str(entry.get("task_id") or "").strip()
+        epoch = entry.get("epoch")
+        dedup_key = (tid, epoch if epoch is not None else idx)
+        v_exit = int(entry.get("verify_exit", 0) or 0)
+
+        if action == "review_reject":
+            if dedup_key not in seen_reject_keys:
+                seen_reject_keys.add(dedup_key)
+                dedup_review_reject += 1
+        elif action == "review_fix":
+            if dedup_key not in seen_fix_keys:
+                seen_fix_keys.add(dedup_key)
+                dedup_review_fix += 1
+        elif action == "implement" and tid:
+            impl_counts_by_task[tid] = impl_counts_by_task.get(tid, 0) + 1
+        elif action == "plan_update":
+            normal_plan_updates += 1
+
+        if action in {"implement", "review_pass", "review_fix"} and v_exit == 0:
+            effective_slices += 1
+
+        category = str(entry.get("intervention_category") or "").strip().lower()
+        if category in {"authorization", "approval"} or action in {"authorization", "approval"}:
+            auth_approvals += 1
+        elif category in {"manual_recovery", "recovery"} or action == "manual_recovery":
+            manual_recoveries += 1
+        elif (
+            category in {"guidance", "manual_guidance", "manual_edit"}
+            or action in {"manual_intervention", "human_intervention"}
+            or (entry.get("manual_touch") is True and action != "plan_update")
+        ):
+            manual_guidance_edits += 1
+
+    task_fail_retries = sum(int(t.get("fail_count", 0) or 0) for t in tasks)
+    repeated_impls = sum(max(0, cnt - 1) for cnt in impl_counts_by_task.values())
+    reopened_or_retry_count = task_fail_retries + repeated_impls
+
+    rework = {
+        "review_reject_count": dedup_review_reject,
+        "review_fix_count": dedup_review_fix,
+        "reopened_or_retry_count": reopened_or_retry_count,
+        "total_rework_events": dedup_review_reject + dedup_review_fix + reopened_or_retry_count,
+        "normal_plan_updates": normal_plan_updates,
+    }
+
+    manual_interventions = {
+        "authorization_or_approval": auth_approvals,
+        "manual_recovery": manual_recoveries,
+        "manual_guidance_or_edit": manual_guidance_edits,
+        "plan_updates": normal_plan_updates,
+        "observed_total": auth_approvals + manual_recoveries + manual_guidance_edits,
+        "unlogged_interventions": "UNKNOWN",
+    }
+
+    effective_progress = {
+        "tasks_done": tasks_done,
+        "tasks_total": tasks_total,
+        "effective_slices": effective_slices,
+        "review_pass_count": review_pass_count,
+    }
+
+    return {
+        "instruction_bytes": instruction_bytes,
+        "driver_counts": driver,
+        "ineffective_wakes": ineffective_wakes,
+        "rework": rework,
+        "manual_interventions": manual_interventions,
+        "effective_progress": effective_progress,
+    }
+
+
 def compute_engineering_cost(
     repo_root: Path,
     *,
@@ -1197,6 +1455,7 @@ def compute_metrics(
         tasks_path = prog_path.parent / "TASKS.yaml"
     else:
         tasks_path = repo_root / ".agents/current/TASKS.yaml"
+    tasks: list[dict[str, Any]] = []
     tasks_total = 0
     tasks_done = 0
     task_review_rounds = 0
@@ -1214,6 +1473,7 @@ def compute_metrics(
     pending_wbs = sum(1 for wb in wbs if wb.get("status") in {"pending", "failed"})
     completed_wbs = sum(1 for wb in wbs if wb.get("status") == "completed")
 
+    driver_report = measure_driver_log(driver_log)
     return {
         "total_turns": total_turns,
         "auto_turns": auto_turns,
@@ -1221,7 +1481,7 @@ def compute_metrics(
         "auto_ratio": auto_ratio,
         "idle_wakes_avoided": idle_wakes_avoided,
         "ledger_counts_note": "Legacy turn and idle estimates are progress-record counts, not observed model wakes.",
-        "driver": measure_driver_log(driver_log),
+        "driver": driver_report,
         "review_rounds_total": review_rounds_total,
         "review_pass_count": review_pass_count,
         "review_reject_count": review_reject_count,
@@ -1240,6 +1500,17 @@ def compute_metrics(
             repo_root,
             entries=entries,
             review_rounds_total=review_rounds_total,
+        ),
+        "observable_proxies": compute_observable_proxies(
+            repo_root,
+            entries=entries,
+            tasks=tasks,
+            driver=driver_report,
+            review_pass_count=review_pass_count,
+            review_reject_count=review_reject_count,
+            no_progress_exit_zero_count=no_progress_exit_zero_count,
+            tasks_done=tasks_done,
+            tasks_total=tasks_total,
         ),
     }
 
