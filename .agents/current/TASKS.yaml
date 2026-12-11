@@ -64,7 +64,7 @@ tasks:
   - id: T602
     milestone: F6
     title: "Add minimal-sufficient execution_contract, engineering quality obligations & structured quality review"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F6-C1
       - F6-C3

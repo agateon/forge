@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "forge-f6-e100-review-T602",
-  "task_id": "T602",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 100,
-  "acquired_at": "2026-12-11T12:46:20Z",
-  "heartbeat_at": "2026-12-11T12:46:20Z",
-  "expire_at": "2026-12-11T13:31:20Z",
-  "base_sha": "e83ef0257998e4cbb1b53a8d859c97642f390ce6"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
