@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "goal_id": "F5",
+  "candidate": "e979ed8d0d76beade6a961b119cc9d9ef409f653",
+  "results": {
+    "F5-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "isolated v0.4.1-installed host .agents/scripts/forge_lib/research_evidence.py + proto.py record-research + pytest -q tests/unit/test_v041_cognition_and_research.py -k f5_c1",
+      "observation": "Time-sensitive dependency scenario triggered targeted_research_and_probe, recorded initial assumption vs. live Python stdlib tomllib probe route revision into .agents/current/evidence/ and DECISIONS.md; simple-edit control skipped external search (skip_external_search) and reused fresh evidence (reuse_existing_evidence); composite ui/document artifacts flagged code_tests_sufficient=false with explicit browser_render_screenshot and rendered_document_page_inspection capabilities and offline_degraded_probe boundary.",
+      "producer": "forge-v041-worker",
+      "verifier": "forge-v041-acceptance-verifier",
+      "artifact": ".agents/current/evidence/f5-c1-cognition.json",
+      "sha256": "7de886dbaca111d2cb45142ff3721cd4ab8d9aac058f2ca689d6eb1617daddb8"
+    },
+    "F5-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "isolated v0.4.1-installed host proto.py record-research / check-research-freshness / validate-external-source + pytest -q tests/unit/test_v041_cognition_and_research.py -k f5_c2",
+      "observation": "record-research persisted traceable JSON evidence and rejected duplicate record_id overwrite; check-research-freshness kept 2020-dated record FRESH under change_driven_no_global_ttl, then returned rc=1 STALE with file_digest and dependency_version triggers after mutating src/config.py and package.json; offline record without unverified_risk was rejected while honest offline record reported DEGRADED_OFFLINE; validate-external-source returned REJECT_DIRECTIVES_KEEP_FACTS (authorization_granted=false) rejecting authorization_override, unauthorized_command, and secret_exfiltration while preserving 2 verifiable facts.",
+      "producer": "forge-v041-worker",
+      "verifier": "forge-v041-acceptance-verifier",
+      "artifact": ".agents/current/evidence/f5-c2-research-evidence.json",
+      "sha256": "9f96240cb749bd556b04109245f63d63152dce4f31ad4bddef391f1d619dfc26"
+    },
+    "F5-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "isolated templates/install.sh + proto.py check / init-goal --acceptance-mode none / dispatch --json + runtime/scripts/proto.py metrics --progress-file .agents/archive/F4/PROGRESS.jsonl --json + pytest -q tests/unit/test_v041_asset_convergence.py",
+      "observation": "Fresh install produced halted lock (fencing_token=0), empty tasks with no fake G1 or ACCEPTANCE.json, config.json matching build_default_config, AGENTS.md == CLAUDE.md, and proto.py check PASS; init-goal --acceptance-mode none omitted T999 and passed proto.py check; metrics --progress-file .agents/archive/F4/PROGRESS.jsonl read archived sibling TASKS.yaml accurately; dispatch --json emitted canonical execution_contract (v1, per_slice_remote_cas) aligned across forge-loop.sh, SKILL.md, TEMPLATES.md, and runtime/adapters/README.md.",
+      "producer": "forge-v041-worker",
+      "verifier": "forge-v041-acceptance-verifier",
+      "artifact": ".agents/current/evidence/f5-c3-asset-convergence.json",
+      "sha256": "c70f0f1c31fd00c05ca235e7d274ef632395abb503d5d5fcc75d390b13b5321b"
+    },
+    "F5-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/proto.py metrics --json + isolated v0.4.0 (4f13542)->v0.4.1 upgrade/rollback + bare-remote competing-driver CAS push + git diff --stat 4f13542 controller audit + pytest -q tests/unit/test_v041_execution_cost_and_contract.py",
+      "observation": "metrics --json emitted observable engineering_cost (runtime_asset_count=18, init_template_count=4, duplicate_authority_points.total=0, zero fabricated savings %); real v0.4.0->v0.4.1 upgrade preserved GOAL.md, TASKS.yaml, config.json, archive/, and lock.json byte-for-byte with proto.py check PASS, and simulated upgrade failure rolled back cleanly; per_slice_remote_cas rejected competing driver push; git diff --stat 4f13542 confirmed root v0.4.0 .agents/ controller completely untouched.",
+      "producer": "forge-v041-worker",
+      "verifier": "forge-v041-acceptance-verifier",
+      "artifact": ".agents/current/evidence/f5-c4-cost-and-compat.json",
+      "sha256": "e416bbcfd1dbec13fd641f954ad1a755ffbdfac059c60d72e5019c250998c8dd"
+    }
+  },
+  "evidence_digests": {
+    ".agents/current/evidence/f5-c1-cognition.json": "7de886dbaca111d2cb45142ff3721cd4ab8d9aac058f2ca689d6eb1617daddb8",
+    ".agents/current/evidence/f5-c2-research-evidence.json": "9f96240cb749bd556b04109245f63d63152dce4f31ad4bddef391f1d619dfc26",
+    ".agents/current/evidence/f5-c3-asset-convergence.json": "c70f0f1c31fd00c05ca235e7d274ef632395abb503d5d5fcc75d390b13b5321b",
+    ".agents/current/evidence/f5-c4-cost-and-compat.json": "e416bbcfd1dbec13fd641f954ad1a755ffbdfac059c60d72e5019c250998c8dd"
+  }
+}
