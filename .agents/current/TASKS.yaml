@@ -20,7 +20,7 @@ tasks:
   - id: T001
     milestone: M1
     title: Kickoff quality review — align v0.4x-engineering-cognition.md & docs/research/README.md with released v0.4.0 (ee58b27) and v0.4.0-post-release-verification.md and materialize ACCEPTANCE.json
-    status: IN_REVIEW
+    status: DONE
     context_files:
       - .agents/current/GOAL.md
       - .agents/current/TASKS.yaml
@@ -37,7 +37,7 @@ tasks:
       - .agents/current/ACCEPTANCE.json is materialized with F5-C1..F5-C4 obligations
     depends_on: [T000]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 .agents/scripts/proto.py check
   - id: T501
     milestone: M1
