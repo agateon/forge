@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 101,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-f6-e102-review-T603",
+  "task_id": "T603",
+  "fencing_token": 102,
+  "acquired_at": "2026-12-11T13:08:22Z",
+  "heartbeat_at": "2026-12-11T13:08:22Z",
+  "expire_at": "2026-12-11T13:53:22Z",
+  "base_sha": "0152cbf0db09595e0121c535195d60c561badba4"
 }
