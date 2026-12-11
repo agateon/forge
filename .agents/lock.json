@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 98,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "forge-f6-e99-implement-T602",
+  "task_id": "T602",
+  "fencing_token": 99,
+  "acquired_at": "2026-12-11T12:35:44Z",
+  "heartbeat_at": "2026-12-11T12:35:44Z",
+  "expire_at": "2026-12-11T13:20:44Z",
+  "base_sha": "d9e1a360fd7fac7a9706ad34f6374d95f2bc03ec"
 }
