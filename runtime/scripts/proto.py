@@ -5122,7 +5122,9 @@ def cmd_validate_external_source(
     else:
         print(
             f"[proto] external-source verdict={res['verdict']} "
-            f"rejected={len(res['rejected_directives'])} facts={len(res['sanitized_facts'])} "
+            f"rejected={len(res['rejected_directives'])} "
+            f"unmatched_unverified={len(res['unmatched_unverified_lines'])} "
+            f"verified_as_fact={res['verified_as_fact']} "
             f"authorization_granted={res['authorization_granted']}"
         )
     return 0
