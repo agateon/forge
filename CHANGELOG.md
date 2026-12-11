@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-11
+### Added
+- **Minimal-Sufficient `execution_contract` & Structured Engineering Quality (`Q-C1` / `F6-C1`)**: Separated minimal-sufficient `authority_files` (omitting unconditional `PROTOCOL.md` load on routine slices) from explicit `context_expansion_triggers` in `runtime/scripts/forge_lib/auto_exec.py` and `runtime/scripts/proto.py`, surfaced Goal `authority_refs`, `bdd_criteria`, and role-tailored `quality_obligations`, slimmed repetitive `worker_prompt` procedural boilerplate with `instruction_bytes`, and added optional non-blocking `quality_dimensions` (`design_boundaries`, `complexity_control`, `four_axis_impact`, `evidence_sufficiency`) to `proto.py record-review`.
+- **Agateon S3 (G4) Candidate-Bound `verify_cmd` Execution Proof & Anti-Exemption Hardening (`Q-C3` / `F6-C3`)**: Added `proto.py run-verify`, `compute_product_tree_digest`, and `validate_verify_receipt` (reusing `execution_contract`, `.agents/current/evidence/`, `RELEASE.json`, and trusted CI with no new subsystem) to hard-block completion `unlock` transitions (`IN_REVIEW`/`DONE`) and `check --require-release` on missing, failed, stale, or subset-only `verify_cmd` verification while preserving safe `unlock` on `BLOCKED`/`TODO`/`review_reject`; added explicit `anti_exemption_rule` in `execution_contract` / `worker_prompt` prohibiting unverified verbal sandbox or environment limit exemptions.
+- **Observable §6.1 Proxy Metrics (`Q-C4` / `F6-C4`)**: Extended `proto.py metrics --json` (`compute_metrics` / `compute_engineering_cost`) with `observable_proxies` reporting static `instruction_bytes` file proxy vs. `token_usage=UNKNOWN` when hidden, `ineffective_wakes`, deduplicated `rework` vs. `normal_plan_updates`, categorized `manual_interventions`, and effective progress without fabricated savings claims.
+
+### Changed
+- **Semantic Convergence & Honest Capability Boundaries (`Q-C2` / `F6-C2`)**: Converged `runtime/scripts/forge_lib/research_evidence.py` and `runtime/scripts/proto.py` so `validate_external_source()` reports explicit unverified-data semantics (`NO_PATTERN_MATCH_UNVERIFIED`, `unmatched_unverified_lines`, `verified_as_fact=false`, `safe_as_security_boundary=false`, `authorization_granted=false`) with benign security-documentation handling, and `evaluate_research_need()` uses non-exclusive advisory semantics (`advisory_only`, `sufficiency_verdict=UNKNOWN`, `code_tests_sufficient=None` for unknown/undeclared/complex artifacts) without expanding static dictionaries.
+- **Runtime Documentation & Upgrade/Rollback Convergence (`Q-C1`–`Q-C4`)**: Aligned `runtime/skills/autodev-protocol/SKILL.md`, `runtime/PROTOCOL.md`, `runtime/RELEASE-ACCEPTANCE.md`, `runtime/TEMPLATES.md`, `docs/ADOPTION-GUIDE.md`, `docs/research/README.md`, `README.md`, and `README.zh-CN.md` with `v0.4.2` minimal-sufficient instructions, quality obligations, unverified-data semantics, candidate-bound `verify_cmd` proof, safe-unlock distinction, and anti-exemption rules, and verified isolated `v0.4.1` -> `v0.4.2` upgrade and rollback compatibility.
+
+### Fixed
+- **§4.4 Controlled Write-Boundary Negative Counterexamples (`Q-C3` / `F6-C3`)**: Hardened Native Git (`runtime/scripts/proto.py`) and Connector 3D (`runtime/scripts/connector_turn.py`) controlled write boundaries to hard-reject all 6 deterministic negative counterexamples (including `T998` direct-jump guard, self-approval guard, and Connector 3D `STOP_REVOKED` enforcement) without introducing a second FSM.
+
 ## [0.4.1] - 2026-12-11
 ### Added
 - **Engineering Cognition & Composite-Artifact / Network-Boundary Awareness (`F5-C1`)**: Codified cognitive sufficiency checks, composite-artifact quality attribute recognition (`ui`/`visual`/`audio`/`interactive`/`document`/`data`/`performance`/`hardware`), and network/privacy boundary rules across `runtime/skills/autodev-protocol/SKILL.md` and `runtime/PROTOCOL.md`.
@@ -108,7 +121,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/agateon/forge/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/agateon/forge/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/agateon/forge/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/agateon/forge/compare/v0.3.1...v0.3.2
