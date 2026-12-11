@@ -19,7 +19,7 @@ on:
         type: string
     outputs:
       required_checks:
-        value: ${{ jobs.forge-gate-and-tests.result == 'success' }}
+        value: ${{ jobs.protocol-gate.result == 'success' && jobs.unit-tests.result == 'success' }}
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ inputs.candidate_sha || github.ref }}
@@ -32,7 +32,7 @@ env:
   TRUSTED_CONTROLLER_SHA: 6d440393d5d66c92f36f3bb8507fef6a2c0270c5
 
 jobs:
-  forge-gate-and-tests:
+  protocol-gate:
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.user.login != 'github-actions[bot]' ||
@@ -50,12 +50,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/pip
-          key: pip-pytest-xdist-${{ runner.os }}-py311-v1
-      - name: Install pytest & xdist
-        run: pip install --disable-pip-version-check -q pytest pytest-xdist
       - name: Extract pinned trusted controller (v0.4.3) & verify root .agents integrity
         run: |
           rm -rf /tmp/forge-trusted-controller
@@ -99,10 +93,10 @@ jobs:
       - name: Verify Connector work candidate
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
         run: python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py verify --candidate "$GITHUB_SHA"
-      - name: Protocol, hygiene & version gates (trusted controller)
+      - name: Protocol, strict-contracts hygiene & version gates (trusted controller)
         run: |
           python3 /tmp/forge-trusted-controller/runtime/scripts/proto.py --repo-root . check
-          python3 /tmp/forge-trusted-controller/runtime/scripts/hygiene_check.py --repo-root .
+          python3 /tmp/forge-trusted-controller/runtime/scripts/hygiene_check.py --repo-root . --strict-contracts
           python3 scripts/bump_version.py check
       - name: Verify landed turns or proposed history (trusted controller)
         if: github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/forge/connector/')
@@ -134,11 +128,58 @@ jobs:
               python3 "$PROTO" --repo-root . verify-diff --base-ref HEAD^1
             fi
           fi
+
+  unit-tests:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.user.login != 'github-actions[bot]' ||
+      github.base_ref != github.event.repository.default_branch ||
+      !(startsWith(github.head_ref, 'feat/') || startsWith(github.head_ref, 'fix/') ||
+        startsWith(github.head_ref, 'chore/') || startsWith(github.head_ref, 'refactor/') ||
+        startsWith(github.head_ref, 'docs/'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Cache isolated CI test venv
+        id: venv-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/forge-venv-ci
+          key: forge-venv-ci-${{ runner.os }}-py311-pytest-xdist-v1
+      - name: Provision isolated CI test venv
+        if: steps.venv-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv ~/.cache/forge-venv-ci
+          ~/.cache/forge-venv-ci/bin/pip install --disable-pip-version-check -q pytest pytest-xdist
       - name: Test the exact claim base
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/claim/')
         run: git checkout --detach HEAD^
-      - name: Run candidate unit & adoption tests (parallel)
-        run: pytest -q -n auto tests/unit
+      - name: Run candidate unit & adoption tests (parallel worksteal)
+        run: ~/.cache/forge-venv-ci/bin/pytest -q -n auto --dist worksteal tests/unit
+
+  connector-seal:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
+    needs: [protocol-gate, unit-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - name: Seal verified Connector turn
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
-        run: python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py seal --candidate "$GITHUB_SHA"
+        run: |
+          rm -rf /tmp/forge-trusted-controller
+          mkdir -p /tmp/forge-trusted-controller
+          git archive "${TRUSTED_CONTROLLER_SHA}" runtime | tar -x -C /tmp/forge-trusted-controller
+          python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py seal --candidate "$GITHUB_SHA"
