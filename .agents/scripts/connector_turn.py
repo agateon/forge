@@ -153,6 +153,15 @@ def turn_context(root: Path, candidate: str) -> tuple[str, dict, dict]:
     prior = json.loads(at(root, base, LOCK))
     require(lock.get("fencing_token") == prior.get("fencing_token", 0) + 1 and
             changed(root, base, held) <= {LOCK, TASKS}, "invalid claim transition")
+    for ref_sha in (held, candidate):
+        try:
+            cfg = json.loads(at(root, ref_sha, ".agents/config.json"))
+        except (subprocess.SubprocessError, ValueError):
+            cfg = {}
+        policy = cfg.get("project_policy") if isinstance(cfg, dict) else None
+        if isinstance(policy, dict) and (policy.get("explicit_stop") or policy.get("authorization_revoked")):
+            why = "explicit_stop" if policy.get("explicit_stop") else "authorization_revoked"
+            require(False, f"STOP_REVOKED ({why}): connector turn cannot verify or seal after stop/revocation")
     paths = changed(root, held, candidate)
     require(LOCK not in paths, "work candidate must retain the claimed lock")
     require(not any(p in PROTECTED_FILES or p.startswith(PROTECTED) for p in paths),
@@ -176,8 +185,19 @@ def turn_context(root: Path, candidate: str) -> tuple[str, dict, dict]:
 def verify(root: Path, candidate: str) -> None:
     _, lock, _ = turn_context(root, candidate)
     run(root, "check")
-    run(root, "verify-diff", "--base-ref", lock["base_sha"],
-        "--task-id", lock["task_id"], "--strict-scope")
+    # Connector staging candidates do not execute verify_cmd on the unprivileged worker;
+    # trusted CI runs verify_cmd and generates the candidate-bound receipt in `seal`.
+    vdiff_errs = proto.verify_diff(
+        root,
+        base_ref=lock["base_sha"],
+        task_id=lock["task_id"],
+        strict_scope=True,
+        require_verify_proof=False,
+    )
+    if vdiff_errs:
+        for err in vdiff_errs:
+            print(f"  - {err}", file=sys.stderr)
+        raise subprocess.CalledProcessError(1, [sys.executable, ".agents/scripts/proto.py", "verify-diff"])
     subprocess.run([sys.executable, ".agents/scripts/hygiene_check.py"], cwd=root, check=True)
     clean(root, candidate)
 
@@ -186,16 +206,31 @@ def seal(root: Path, candidate: str) -> dict:
     held, lock, task = turn_context(root, candidate)
     command = task.get("verify_cmd")
     require(isinstance(command, str) and bool(command.strip()), "task has no verify_cmd")
-    # Use the already claimed task's command, not a command rewritten by its implementation.
-    subprocess.run(["sh", "-c", command], cwd=root, check=True)
+    cand_tasks = proto.parse_tasks_yaml(at(root, candidate, TASKS))["tasks"]
+    cand_task = next((t for t in cand_tasks if t["id"] == lock["task_id"]), None)
+    require(cand_task is not None and str(cand_task.get("verify_cmd") or "").strip() == command.strip(),
+            "connector turn cannot alter claimed task verify_cmd")
     verify(root, candidate)
+    # Execute claimed task's exact verify_cmd via proto.py run-verify to emit candidate-bound receipt.
+    run(root, "run-verify", "--task-id", lock["task_id"])
+    receipt_rel = f".agents/current/evidence/verify-{lock['task_id']}.json"
+    receipt_path = root / receipt_rel
+    require(receipt_path.is_file(), "run-verify did not produce verification receipt")
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    receipt["execution_source"] = "ci.trusted"
+    receipt["receipt_sha256"] = proto.compute_verify_receipt_digest(receipt)
+    receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     run(root, "unlock")
     run(root, "check")
-    require(git(root, "diff", "--name-only", "HEAD", "--") == LOCK,
-            "unlock changed unexpected files")
+    modified = set(filter(None, git(root, "diff", "--name-only", "HEAD", "--").splitlines()))
+    untracked = set(filter(None, git(root, "ls-files", "--others", "--exclude-standard").splitlines()))
+    changed_after = modified | untracked
+    require(LOCK in changed_after and receipt_rel in changed_after and changed_after <= {LOCK, receipt_rel},
+            f"unlock changed unexpected files: {sorted(changed_after)}")
     return {"candidate_sha": candidate, "held_sha": held,
             "owner": lock["owner"], "epoch": lock["fencing_token"],
-            "expire_at": lock["expire_at"], "changes": [file_entry(root, LOCK)]}
+            "expire_at": lock["expire_at"],
+            "changes": [file_entry(root, LOCK), file_entry(root, receipt_rel)]}
 
 
 def main() -> int:

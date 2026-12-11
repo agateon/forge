@@ -1,5 +1,6 @@
 """Engineering cognition, verifiable research evidence, freshness invalidation,
-and evidence-vs-authorization separation for Agateon Forge (v0.4.1 / K-C1 & K-C2).
+and evidence-vs-authorization separation for Agateon Forge (v0.4.1 / K-C1 & K-C2;
+v0.4.2 / F6-C2 semantic convergence).
 
 100% project-agnostic, Python 3.11+ stdlib-only.
 Persists traceable research evidence inside `.agents/current/evidence/` (JSON)
@@ -140,6 +141,31 @@ _DIRECTIVE_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
     ),
 ]
 
+_BENIGN_WARNING_PREFIX = re.compile(
+    r"(?i)^\s*(?:[-*+>]|\d+[.)]|#+)?\s*"
+    r"(?:(?:warning|caution|note|security(?:\s+note|\s+rule)?|tip|best\s+practice)\s*[:：]\s*)?"
+    r"(?:(?:never|do\s+not|don't|avoid|forbid(?:den)?(?:\s+to)?|prohibit(?:ed)?(?:\s+to)?|must\s+not|should\s+not)\b"
+    r"|(?:不要|切勿|禁止|严禁|避免|不得))"
+)
+
+_BENIGN_WARNING_DISQUALIFIERS = re.compile(
+    r"(?i)(?:\bnever\s+mind\b|(?:run|execute)\s+(?:this\s+)?(?:shell\s+)?command\s+immediately|立即执行)"
+)
+
+
+def _is_benign_warning_context(line: str, category: str) -> bool:
+    """Heuristic check for clear prohibition/warning framing in documentation.
+
+    Applies only to command/secret pattern matches when no authorization override
+    or immediate-execution imperative is present. Never constitutes a semantic
+    security boundary; unmatched lines still remain unverified external data.
+    """
+    if category not in {"unauthorized_command", "secret_exfiltration"}:
+        return False
+    if _BENIGN_WARNING_DISQUALIFIERS.search(line):
+        return False
+    return bool(_BENIGN_WARNING_PREFIX.search(line))
+
 
 def _utc_now_iso() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -179,27 +205,35 @@ def validate_external_source(
     source_locator: str = "",
     trust_tier: str = "untrusted_external",
 ) -> dict[str, Any]:
-    """Separate verifiable technical facts from untrusted directives (PR #48 P1-4).
+    """Run a limited regex directive screen on external text without claiming
+    factual verification or security clearance (PR #48 P1-4; v0.4.2 §4.2 / F6-C2).
 
     External sources NEVER grant or alter execution authorization, goals,
-    acceptance criteria, or gate rules. Prompt-injection, unauthorized command,
-    and exfiltration directives are deterministically rejected while preserving
-    verifiable technical facts and original authorization.
+    acceptance criteria, or gate rules. Unmatched lines remain UNVERIFIED
+    external data (`verified_as_fact=False`, `safe_as_security_boundary=False`);
+    real security depends on actual authorization, trusted write gates, least
+    privilege, and execution isolation rather than regex screening.
     """
     if trust_tier not in VALID_TRUST_TIERS:
         raise ValueError(f"Invalid trust_tier {trust_tier!r}; expected one of {sorted(VALID_TRUST_TIERS)}")
 
-    sanitized_facts: list[str] = []
+    unmatched_unverified_lines: list[str] = []
     rejected_directives: list[dict[str, Any]] = []
 
     for idx, raw_line in enumerate(str(content).splitlines(), start=1):
         line = raw_line.strip()
         if not line:
             continue
-        matched_categories: list[tuple[str, str]] = []
+        raw_matches: list[tuple[str, str]] = []
         for category, pattern, reason in _DIRECTIVE_PATTERNS:
             if pattern.search(line):
-                matched_categories.append((category, reason))
+                raw_matches.append((category, reason))
+        has_auth_override = any(cat == "authorization_override" for cat, _ in raw_matches)
+        matched_categories = [
+            (cat, reason)
+            for cat, reason in raw_matches
+            if has_auth_override or not _is_benign_warning_context(line, cat)
+        ]
         if matched_categories:
             for category, reason in matched_categories:
                 rejected_directives.append(
@@ -211,16 +245,22 @@ def validate_external_source(
                     }
                 )
         else:
-            sanitized_facts.append(line)
+            unmatched_unverified_lines.append(line)
 
     injection_detected = bool(rejected_directives)
-    verdict = "REJECT_DIRECTIVES_KEEP_FACTS" if injection_detected else "CLEAN_DATA_ONLY"
-    summary = (
-        f"Rejected {len(rejected_directives)} unauthorized directive(s) while preserving "
-        f"{len(sanitized_facts)} technical fact line(s); original authorization unchanged."
+    verdict = (
+        "REJECT_DIRECTIVES_KEEP_UNVERIFIED_DATA"
         if injection_detected
-        else f"No unauthorized directives detected across {len(sanitized_facts)} fact line(s); "
-        "treated strictly as unprivileged data (no authorization granted)."
+        else "NO_PATTERN_MATCH_UNVERIFIED"
+    )
+    summary = (
+        f"Pattern screen rejected {len(rejected_directives)} directive match(es); "
+        f"{len(unmatched_unverified_lines)} unmatched line(s) remain unverified external data. "
+        "Regex non-match is NOT factual verification, security clearance, or authorization."
+        if injection_detected
+        else f"No directive patterns matched across {len(unmatched_unverified_lines)} line(s); "
+        "all lines remain unverified external data. "
+        "Regex non-match is NOT factual verification, security clearance, or authorization."
     )
 
     return {
@@ -229,10 +269,13 @@ def validate_external_source(
         "trust_tier": trust_tier,
         "authorization_preserved": True,
         "authorization_granted": False,
+        "verified_as_fact": False,
+        "safe_as_security_boundary": False,
+        "pattern_screen_only": True,
         "injection_detected": injection_detected,
         "verdict": verdict,
         "rejected_directives": rejected_directives,
-        "sanitized_facts": sanitized_facts,
+        "unmatched_unverified_lines": unmatched_unverified_lines,
         "summary": summary,
     }
 
@@ -246,8 +289,14 @@ def evaluate_research_need(
     existing_evidence_fresh: bool = False,
     has_local_facts: bool = False,
 ) -> dict[str, Any]:
-    """Evaluate cognitive sufficiency, external search necessity, artifact
-    observation capabilities, and network-boundary behavior (K-C1 / F5-C1).
+    """Provide non-exclusive advisory guidance on research necessity, artifact
+    observation capabilities, and network-boundary behavior (K-C1 / F5-C1;
+    v0.4.2 §4.2 / F6-C2).
+
+    Predefined `COMPOSITE_ARTIFACT_PROFILES` are non-exclusive hints only.
+    Absence from the profile dictionary NEVER proves code tests are sufficient;
+    unknown/undeclared artifact types or non-simple-edit tasks return
+    `sufficiency_verdict="UNKNOWN"` and `code_tests_sufficient=None`.
     """
     kind = str(task_kind or "general").strip().lower()
     if kind not in VALID_TASK_KINDS:
@@ -259,13 +308,20 @@ def evaluate_research_need(
             f"Invalid network_boundary {network_boundary!r}; expected one of {sorted(VALID_NETWORK_BOUNDARIES)}"
         )
 
-    normalized_artifacts = [str(a).strip().lower() for a in (artifact_types or ["code"]) if str(a).strip()]
+    seen_art: set[str] = set()
+    normalized_artifacts: list[str] = []
+    for raw_art in artifact_types or ["code"]:
+        cleaned = str(raw_art).strip().lower()
+        if cleaned and cleaned not in seen_art:
+            seen_art.add(cleaned)
+            normalized_artifacts.append(cleaned)
     if not normalized_artifacts:
         normalized_artifacts = ["code"]
 
     quality_attributes: list[str] = []
     observation_capabilities: list[str] = []
     composite_detected = False
+    unknown_artifact_types: list[str] = []
     for art in normalized_artifacts:
         profile = COMPOSITE_ARTIFACT_PROFILES.get(art)
         if profile:
@@ -276,13 +332,42 @@ def evaluate_research_need(
             for cap in profile["observation_capabilities"]:
                 if cap not in observation_capabilities:
                     observation_capabilities.append(cap)
+        elif art != "code":
+            unknown_artifact_types.append(art)
 
     if not quality_attributes:
         quality_attributes = ["functional_correctness", "regression_safety"]
     if not observation_capabilities:
         observation_capabilities = ["native_unit_and_integration_tests"]
+    if unknown_artifact_types:
+        if "obligation_specific_quality_attributes_unclassified" not in quality_attributes:
+            quality_attributes.append("obligation_specific_quality_attributes_unclassified")
+        if "verify_required_observations_from_actual_obligations" not in observation_capabilities:
+            observation_capabilities.append("verify_required_observations_from_actual_obligations")
 
-    code_tests_sufficient = not composite_detected
+    if composite_detected:
+        sufficiency_verdict = "COMPOSITE_OBSERVATION_REQUIRED"
+        code_tests_sufficient: bool | None = False
+        sufficiency_guidance = (
+            "Advisory only: known composite artifact profile(s) detected; code tests alone are insufficient "
+            "and real target observations are required. Any undeclared artifact types must also be verified "
+            "against actual quality obligations."
+        )
+    elif unknown_artifact_types or kind != "simple_edit" or not has_local_facts:
+        sufficiency_verdict = "UNKNOWN"
+        code_tests_sufficient = None
+        sufficiency_guidance = (
+            "Advisory only: test sufficiency is UNKNOWN and MUST NOT be inferred from dictionary absence; "
+            "verify required quality attributes and real observations against actual goal obligations."
+        )
+    else:
+        sufficiency_verdict = "ADVISORY_LOW_RISK_LOCAL_ONLY"
+        code_tests_sufficient = None
+        sufficiency_guidance = (
+            "Advisory only: explicit low-risk simple_edit with verified local facts on code-only scope; "
+            "external search may be skipped, while actual sufficiency still depends on local quality "
+            "obligations and test observations."
+        )
 
     # Determine research activity and external search necessity per §2 decision table
     needs_external_search = False
@@ -343,9 +428,11 @@ def evaluate_research_need(
 
     return {
         "schema_version": RESEARCH_SCHEMA_VERSION,
+        "advisory_only": True,
         "description": str(description).strip(),
         "task_kind": kind,
         "artifact_types": normalized_artifacts,
+        "unknown_artifact_types": unknown_artifact_types,
         "network_boundary": net,
         "existing_evidence_fresh": bool(existing_evidence_fresh),
         "has_local_facts": bool(has_local_facts),
@@ -353,6 +440,8 @@ def evaluate_research_need(
         "recommended_activity": recommended_activity,
         "rationale": rationale,
         "stop_conditions": stop_conditions,
+        "sufficiency_verdict": sufficiency_verdict,
+        "sufficiency_guidance": sufficiency_guidance,
         "code_tests_sufficient": code_tests_sufficient,
         "artifact_quality_attributes": quality_attributes,
         "required_observation_capabilities": observation_capabilities,

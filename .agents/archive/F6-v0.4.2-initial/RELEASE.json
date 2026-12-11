@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "goal_id": "F6",
-  "candidate": "7e5d542179ea9d99d4f7268ed155cb9e9cd0997f",
+  "candidate": "4c0c678caf9b58afab03db266f751f454dfd372e",
   "results": {
     "F6-C1": {
       "execution": "OBSERVED",
@@ -18,8 +18,8 @@
       "execution": "OBSERVED",
       "verdict": "PASS",
       "environment": "TARGET",
-      "entrypoint": "Installed host_v042/.agents/scripts/forge_lib/research_evidence.py (§4.2 5 counterexamples) + host_v042 proto.py probe-capabilities --json + pytest tests/unit/test_v041_cognition_and_research.py tests/unit/test_v042_capability_and_semantics.py",
-      "observation": "All 5 §4.2 counterexamples verified on installed v0.4.2 research_evidence.py (NO_PATTERN_MATCH_UNVERIFIED, unmatched_unverified_lines, verified_as_fact=false, safe_as_security_boundary=false, authorization_granted=false; non-exclusive UNKNOWN sufficiency without expanding static profiles; benign security docs preserved; simple-edit control skips external search); host_v042 probe-capabilities --json and contract pytest passed.",
+      "entrypoint": "Installed host_v042/.agents/scripts/forge_lib/research_evidence.py (\u00a74.2 5 counterexamples) + host_v042 proto.py probe-capabilities --json + pytest tests/unit/test_v041_cognition_and_research.py tests/unit/test_v042_capability_and_semantics.py",
+      "observation": "All 5 \u00a74.2 counterexamples verified on installed v0.4.2 research_evidence.py (NO_PATTERN_MATCH_UNVERIFIED, unmatched_unverified_lines, verified_as_fact=false, safe_as_security_boundary=false, authorization_granted=false; non-exclusive UNKNOWN sufficiency without expanding static profiles; benign security docs preserved; simple-edit control skips external search); host_v042 probe-capabilities --json and contract pytest passed.",
       "producer": "forge-f6-e97-implement-T601",
       "verifier": "forge-f6-e108-implement-T999",
       "artifact": ".agents/current/evidence/f6-c2-semantics-and-capabilities.json",
@@ -30,7 +30,7 @@
       "verdict": "PASS",
       "environment": "TARGET",
       "entrypoint": "Installed host_v042 minimal-sufficient dispatch (T102) + live Agateon S3 (G4) probe on host_v042_s3_probe + pytest tests/unit/test_v042_gates_and_economics.py",
-      "observation": "Confirmed minimal context_scope omitting PROTOCOL.md on T102 simple-edit control with anti-exemption rule in SKILL.md, execution_contract, and worker_prompt; live S3 probe hard-blocked IN_REVIEW unlock on missing, failed (exit_code=1), stale-digest, and subset-only verify_cmd receipts while preserving safe unlock on BLOCKED and TODO; all 6 §4.4 Native Git + Connector 3D counterexamples and check --require-release tests passed.",
+      "observation": "Confirmed minimal context_scope omitting PROTOCOL.md on T102 simple-edit control with anti-exemption rule in SKILL.md, execution_contract, and worker_prompt; live S3 probe hard-blocked IN_REVIEW unlock on missing, failed (exit_code=1), stale-digest, and subset-only verify_cmd receipts while preserving safe unlock on BLOCKED and TODO; all 6 \u00a74.4 Native Git + Connector 3D counterexamples and check --require-release tests passed.",
       "producer": "forge-f6-e101-implement-T603",
       "verifier": "forge-f6-e108-implement-T999",
       "artifact": ".agents/current/evidence/f6-c3-gates-and-s3-counterexamples.json",
@@ -41,7 +41,7 @@
       "verdict": "PASS",
       "environment": "TARGET",
       "entrypoint": "host_v042 proto.py metrics --json + isolated templates/install.sh v0.4.1 -> v0.4.2 upgrade/rollback probe + root .agents/ audit + bump_version.py check + hygiene_check.py --strict-contracts + full pytest tests/unit",
-      "observation": "host_v042 metrics --json reported §6.1 observable_proxies (token_usage=UNKNOWN, static byte proxy, rework, manual_interventions, effective_progress); isolated v0.4.1 -> v0.4.2 upgrade verified 1-to-1 runtime/manifest.json SHA-256 integrity and clean rollback to v0.4.1; root .agents/ controller remained untouched; bump_version check (0.4.2), hygiene_check --strict-contracts (4/4 clauses, 0 broken links), and 157/157 unit tests passed.",
+      "observation": "host_v042 metrics --json reported \u00a76.1 observable_proxies (token_usage=UNKNOWN, static byte proxy, rework, manual_interventions, effective_progress); isolated v0.4.1 -> v0.4.2 upgrade verified 1-to-1 runtime/manifest.json SHA-256 integrity and clean rollback to v0.4.1; root .agents/ controller remained untouched; bump_version check (0.4.2), hygiene_check --strict-contracts (4/4 clauses, 0 broken links), and 157/157 unit tests passed.",
       "producer": "forge-f6-e104-implement-T604",
       "verifier": "forge-f6-e108-implement-T999",
       "artifact": ".agents/current/evidence/f6-c4-economics-and-upgrade.json",

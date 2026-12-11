@@ -52,19 +52,28 @@ A known execution blocker may be recorded as BLOCKED/UNKNOWN with the missing pr
 
 Run `python3 .agents/scripts/proto.py check --require-release` before moving to releasing. A T999 marked DONE must already pass the record checks. Rebase or integration changes affecting tracked product files, design, baseline or other non-administrative paths invalidate the recorded candidate. Re-evaluate changed obligations and document any justified evidence reuse for the new candidate. Candidate comparison permits only the lease, queue, handoff, progress, acceptance receipt and accompanying evidence files to change. The evidence directory is reserved for verification data and stays outside runtime inputs. A checkout used by CI must contain the recorded candidate commit.
 
+### Candidate-bound `verify_cmd` execution receipts
+
+Tasks declaring a `verify_cmd` in `.agents/current/TASKS.yaml` may record candidate-bound execution proof via `python3 .agents/scripts/proto.py run-verify --task-id <ID>`, writing `.agents/current/evidence/verify-<ID>.json` bound to the exact `verify_cmd`, exit code, and current product tree digest:
+
+- **Default-on `unlock`, `verify-diff`/`verify-history`, and `check --require-release`**: All completion transitions (`IN_REVIEW`/`DONE`) and `check --require-release` require a valid, tamper-checked `verify-<ID>.json` receipt **by default** (`execution_source` in `proto.run-verify`|`ci.trusted`, non-empty `goal_id`, valid `receipt_sha256`, `output_sha256`/`output_truncated`, `head_sha` ancestry, lease `fencing_token`/`owner`, and Git-ref `product_tree_digest` bound to the exact `RELEASE.json` `candidate`). Missing, failed, forged/tampered, subset/command-mismatched, or stale receipts—and direct `git commit` unlock bypasses—are deterministically hard-rejected.
+- **Safe unlock preservation**: Unlocking a task transitioned to `BLOCKED`, `review_reject`, or `TODO` is never blocked by a missing or failing verification receipt so fault recovery and rework handoffs never deadlock.
+- **No verbal exemption**: Failing tests or `verify_cmd` default to code regression or wiring defects; never claim `IN_REVIEW`/`DONE`/`PASS` via an unverified verbal "sandbox/environment limit" exemption.
+
 The gate checks the declared environment, result, digest, candidate and required distinct identities. The verifier confirms the provenance of those identities and whether the observation actually proves the criterion. The receiving project is responsible for required branch checks and any publication controls. The bundled template checks the proposed merge and binds the automated merge to the checked PR head. Strict repository branch enforcement is needed if the server must block merges following a concurrent base change.
 
 Upgrade active Goals by creating the baseline and recording existing trustworthy observations. If T999 currently says DONE without a valid receipt, resume verification under that Goal. Leave already archived Goals intact. To activate the template release gate in an existing project, update its CI and auto-merge workflow as well as the protocol scripts.
 
-## Structured P0–P3 review grading and objective metrics
+## Structured P0–P3 review grading, optional quality dimensions, and objective metrics
 
-Independent reviews may record structured findings (`P0`, `P1`, `P2`, `P3`) alongside `required_obligations_passed` via `proto.py record-review`:
+Independent reviews may record structured findings (`P0`, `P1`, `P2`, `P3`) alongside `required_obligations_passed` and optional `quality_dimensions` via `proto.py record-review`:
 
 - **P0**: Safety, data integrity, or authoritative control breach — always blocks (`REJECT`).
 - **P1**: Unmet product obligation, functional regression, or contract failure — always blocks (`REJECT`).
 - **P2**: Non-blocking quality or maintainability improvement — recorded without blocking when all `REQUIRED` obligations pass.
 - **P3**: Minor preference or phrasing suggestion — optional, non-blocking.
-- **Mandatory semantic rule**: If `required_obligations_passed` is `false` (any `REQUIRED` obligation failed), the verdict MUST be `REJECT` (`blocking: true`) regardless of whether findings are labeled `P2`/`P3` or empty. Objective turn/review/recovery metrics can be inspected anytime via `proto.py metrics --json`.
+- **Optional `quality_dimensions`** (`design_boundaries`, `complexity_control`, `four_axis_impact`, `evidence_sufficiency`, each `PASS` | `CONCERN` | `N/A`): Structured engineering quality observations recorded in `PROGRESS.jsonl`; a `CONCERN` rating alone is **never** a hard blocker and never turns aesthetic preferences into rejection gates.
+- **Mandatory semantic rule**: If `required_obligations_passed` is `false` (any `REQUIRED` obligation failed), the verdict MUST be `REJECT` (`blocking: true`) regardless of whether findings are labeled `P2`/`P3` or empty. Objective turn/review/recovery and §6.1 observable proxy metrics can be inspected anytime via `proto.py metrics --json`.
 
 ## Turn audit, release flow, and external feedback writeback
 
