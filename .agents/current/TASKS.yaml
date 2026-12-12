@@ -30,13 +30,15 @@ tasks:
       - .agents/current/GOAL.md
       - .agents/current/TASKS.yaml
       - .agents/current/ACCEPTANCE.json
+      - tests/unit/test_u5_contract_baseline.py
     bdd_criteria:
       - Independent reviewer verifies verbatim inheritance of U5-C1..U5-C6 with zero weakening
       - ACCEPTANCE.json explicitly distinguishes stage verification (v0.5.0/v0.5.1) from final joint U5-C1..U5-C6 release seal (v0.5.2)
+      - Executable contract baseline tests/unit/test_u5_contract_baseline.py maps all 6 obligations U5-C1..U5-C6 so hygiene_check.py --strict-contracts passes without weakening CI governance gates
     depends_on: [T000]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: python3 .agents/scripts/proto.py check
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
   - id: T501
     milestone: M1-v0.5.0
     title: "Unified Authoritative State (.agents/coordination.json + goals/), Zero-Dual-State v0.4.8 Migration, Six-Tuple Trusted Identity & Obligation-Inheritance Guard (U5-C1, U5-C2, U5-C3)"
