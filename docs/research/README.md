@@ -14,8 +14,8 @@ Design proposals, method closures, and empirical evidence behind Agateon Forge (
 | [v0.4x-engineering-cognition.md](v0.4x-engineering-cognition.md) | Evidence-aware research, freshness, authoritative asset convergence, minimal installation, and `v0.4.0` post-release defect fixes | Released `v0.4.1` (`Goal F5` archived, `88cd5c3`) |
 | [v0.4.2-professional-engineering.md](v0.4.2-professional-engineering.md) | Professional engineering judgment, capability ownership, minimal sufficient instructions, §4.4 negative counterexamples, Agateon S3 (G4) candidate-bound `verify_cmd` proof, and §6.1 observable proxy metrics | Released v0.4.2; F6/F7 archived; maintenance v0.4.3–v0.4.4; remaining empirical observations retained |
 | [v0.5-collaborative-engineering.md](v0.5-collaborative-engineering.md) | Dynamic dependency graph, bounded multi-goal/task parallelism, leases, conflict management and integration | Converged design candidate v3; prototype pending, implementation not authorized |
-| [portable-offline-engineering.md](portable-offline-engineering.md) | Git-host neutrality, LAN/air-gapped install, execution, verification and release | Historical reviewed candidate v2; inherited by v0.4.5 candidate v3, no separate implementation |
-| [v0.4.5-unified-runtime-architecture.md](v0.4.5-unified-runtime-architecture.md) | Unified hosting neutrality, deterministic control inversion, heterogeneous execution and continuity; inherits I-C1–C4 | Candidate v3; pending independent review and implementation authorization |
+| [portable-offline-engineering.md](portable-offline-engineering.md) | Git-host neutrality, LAN/air-gapped install, execution, verification and release | Historical reviewed candidate v2; inherited by v0.4.5 candidate v4, no separate implementation |
+| [v0.4.5-unified-runtime-architecture.md](v0.4.5-unified-runtime-architecture.md) | Unified hosting neutrality, deterministic control inversion, heterogeneous execution, native capability preservation, intent-native entry and continuity; inherits I-C1–C4 | Candidate v4; pending independent review and implementation authorization |
 | [domain-adaptive-engineering.md](domain-adaptive-engineering.md) | Quality attributes, professional capability composition, real observation and multimodal evidence | Converged design candidate v2; proposed v0.6.0, earlier capability use; implementation not authorized |
 
 ## v0.4.x baseline and evidence map
@@ -26,7 +26,7 @@ Design proposals, method closures, and empirical evidence behind Agateon Forge (
 | v0.4.1 | [K-C1–C4](v0.4x-engineering-cognition.md); [F5 archive](../../.agents/archive/F5/GOAL.md) | Released |
 | v0.4.2 | [Q-C1–C4](v0.4.2-professional-engineering.md); [F6](../../.agents/archive/F6-v0.4.2-initial/GOAL.md), [F7 closure](../../.agents/archive/F7-v0.4.2-final-closure/GOAL.md) | Released; actual capability/economics observations retained |
 | v0.4.3–v0.4.4 | [Changelog](../../CHANGELOG.md) | Released maintenance; trust-boundary/tag alignment and CI efficiency |
-| v0.4.5 | [Unified candidate v3](v0.4.5-unified-runtime-architecture.md), inheriting [I v2](portable-offline-engineering.md) | Candidate only; no implementation authorization |
+| v0.4.5 | [Unified candidate v4](v0.4.5-unified-runtime-architecture.md), inheriting [I v2](portable-offline-engineering.md) | Candidate only; no implementation authorization |
 | v0.5.x | [P v3](v0.5-collaborative-engineering.md) | Retained candidate; parallel/multi-Goal research after foundational runtime boundaries |
 | v0.6.x | [D v2](domain-adaptive-engineering.md) | Retained candidate; existing professional tools may be used now |
 
