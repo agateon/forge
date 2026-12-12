@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "u5-coord-e146-review-T502",
-  "task_id": "T502",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 146,
-  "acquired_at": "2026-12-12T23:19:26Z",
-  "heartbeat_at": "2026-12-12T23:19:26Z",
-  "expire_at": "2026-12-13T00:04:26Z",
-  "base_sha": "8cb0d3d3066ee3f1899e1c9302405bec7ea3601a"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
