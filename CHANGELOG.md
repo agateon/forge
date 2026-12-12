@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-12
+### Added
+- **Connector Structured Delivery & Tamper Rejection (`F9-C4`, `I-C4`)**: Added `.agents/connector-result.json` structured delivery handling to `runtime/scripts/connector_turn.py` with authoritative-state tamper rejection so Connector Workers follow the same Driver–Worker delivery boundary without directly mutating authoritative protocol state.
+- **Unified Native Harness Driver–Worker Contract (`F9-C4`, `I-C4`)**: Added `proto.py dispatch --driver-managed` and unified `runtime/scripts/forge-loop.sh` (`run_harness_cmd`) across `codex`, `claude`, `opencode`, and custom `FORGE_HARNESS_CMD` so all native Harnesses receive shared `FORGE_*` delivery environment variables, `--driver-managed` prompts, `--harness-timeout` bounded `UNKNOWN_TIMEOUT` lifecycle control, and authoritative-state tamper restoration on `driver_release_lock`.
+- **Bare Git & Gitea Unified Lifecycle Integration (`F9-C1`, `F9-C2`, `F9-C3`)**: Integrated Bare Git (`proto.py setup-bare-guard`, RELEASE/policy-gated `proto.py integrate-bare`) and Gitea (`proto.py discover-inputs`, idempotent `proto.py execute-writeback`, and RELEASE/policy-gated `proto.py integrate-gitea` with async merge-check 405 retry) directly into the unified Forge lifecycle across `runtime/scripts/forge_lib/hosting.py`, `runtime/scripts/forge_lib/auto_exec.py`, and `runtime/scripts/proto.py`.
+
+### Fixed
+- **Trusted Transaction Permission Boundary (`F9-C2`, `I-C2`)**: Enforced strict low-privilege `connector-seal` (read-only candidate validation using trusted sibling `proto.py`/`hygiene_check.py` self-invocation, emitting a sealed JSON artifact via `connector_turn.py seal --output-json`) → high-privilege `trusted-tx-writeback` (running exclusively on the pinned default-branch trusted controller via `connector_turn.py apply-cas --sealed-payload` with expected-head CAS and zero candidate code, candidate controller, or candidate `verify_cmd` execution) across `runtime/scripts/connector_turn.py`, `.github/workflows/ci.yml`, and `templates/.github/workflows/ci.yml`.
+- **Isolated Git Environment in Hosting-Neutrality Tests (`F9-C1`, `F9-C2`)**: Isolated Git identity and environment variables in `tests/unit/test_v045_hosting_neutrality.py` so bare Git and Gitea lifecycle tests run deterministically without host environment leakage.
+
+### Changed
+- **Research Index Unification, Honest `I-C1`–`I-C4` Evidence & Documentation Convergence (`F9-C1`–`F9-C4`)**: Unified `docs/research/README.md` and `docs/research/v0.4.5-unified-runtime-architecture.md` status tracking (`v0.4.5` released at `b82dc46` / controller `d5d8ea3` / `F8` archived; `v0.4.6` Goal `F9` maintenance closure explicitly retaining unobservable cloud approval UI limitations), and aligned `README.md`, `README.zh-CN.md`, `docs/ADOPTION-GUIDE.md`, `runtime/PROTOCOL.md`, and `runtime/RELEASE-ACCEPTANCE.md` for `v0.4.6`.
+
 ## [0.4.5] - 2026-12-12
 ### Added
 - **Driver-Worker Control Inversion & `deliver-result` Settlement Contract (`F8-C4`)**: Added `proto.py deliver-result` and `forge-loop.sh --driver-managed` so the Driver owns pre-claim CAS (`proto.py lock`), spawns isolated Workers restricted to product/test edits emitting structured delivery JSON (`FORGE_RESULT_FILE`), and settles authoritative state (`TASKS.yaml`, `PROGRESS.jsonl`, `HANDOFF.md`, `lock.json`, `RELEASE.json`) deterministically while checking committed-state tampering, rejecting stale epochs, and safely unlocking on delivery failures.
@@ -147,7 +160,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.4.6...HEAD
+[0.4.6]: https://github.com/agateon/forge/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/agateon/forge/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/agateon/forge/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/agateon/forge/compare/v0.4.2...v0.4.3

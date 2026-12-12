@@ -430,3 +430,363 @@ def test_driver_managed_deliver_result_failure_cleanly_unlocks_lease(tmp_path: P
     remote_head = _git(bare, "rev-parse", "refs/heads/dev/auto-dev")
     lock_remote = json.loads(_git(bare, "show", f"{remote_head}:.agents/lock.json"))
     assert lock_remote["status"] == "unlocked", f"Remote lock stuck locked: {lock_remote}"
+
+
+def _isolated_git_env(tmp_path: Path, extra_bin: Path | None = None) -> dict[str, str]:
+    """Return a clean, isolated Git environment with no user/system config or credential helpers."""
+    fake_home = tmp_path / "isolated_home"
+    fake_home.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    env.pop("FORGE_HARNESS_CMD", None)
+    env["HOME"] = str(fake_home)
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["GIT_CONFIG_GLOBAL"] = "/dev/null"
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GIT_CONFIG_COUNT"] = "1"
+    env["GIT_CONFIG_KEY_0"] = "credential.helper"
+    env["GIT_CONFIG_VALUE_0"] = ""
+    if extra_bin is not None:
+        env["PATH"] = f"{extra_bin}{os.pathsep}{env.get('PATH', '')}"
+    return env
+
+
+def _write_exec_shim(path: Path, body: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
+    path.chmod(0o755)
+
+
+# contract: F9-C4
+def test_native_harness_codex_claude_opencode_unified_delivery_and_timeout(tmp_path: Path):
+    """Native codex/claude/opencode paths receive unified FORGE_* env, Driver-managed prompt, and --harness-timeout control."""
+    host, bare = _init_host_with_runtime(tmp_path / "run_main")
+    shim_bin = tmp_path / "bin"
+    codex_capture = tmp_path / "codex_capture.json"
+    claude_capture = tmp_path / "claude_capture.json"
+
+    # 0. Verify proto.py dispatch --driver-managed JSON contract directly
+    disp_out = subprocess.check_output(
+        [sys.executable, ".agents/scripts/proto.py", "dispatch", "--owner", "nat-impl", "--fixed-owner", "--harness", "codex", "--driver-managed", "--json"],
+        cwd=host,
+        env=_isolated_git_env(tmp_path),
+        text=True,
+    )
+    disp = json.loads(disp_out)
+    assert disp["driver_managed"] is True
+    assert disp["execution_contract"]["delivery_contract"]["driver_managed"] is True
+    assert "Driver-Managed Contract" in disp["worker_prompt"]
+    assert "$FORGE_RESULT_FILE" in disp["worker_prompt"]
+    assert "proto.py lock --owner" not in disp["worker_prompt"]
+    assert "git add .agents/lock.json" not in disp["worker_prompt"]
+    assert "git commit -F" not in disp["worker_prompt"]
+
+    # 1. codex shim: implements app.py and writes structured JSON to FORGE_RESULT_FILE
+    _write_exec_shim(
+        shim_bin / "codex",
+        f"""import json, os, sys
+from pathlib import Path
+capture = {{
+    "argv": sys.argv,
+    "env": {{k: v for k, v in os.environ.items() if k.startswith("FORGE_")}},
+}}
+Path({str(codex_capture)!r}).write_text(json.dumps(capture, indent=2), encoding="utf-8")
+Path("app.py").write_text("def add(a, b):\\n    return a + b\\n", encoding="utf-8")
+rf = Path(os.environ["FORGE_RESULT_FILE"])
+rf.parent.mkdir(parents=True, exist_ok=True)
+rf.write_text(json.dumps({{
+    "schema_version": 1,
+    "delivery_type": "implement",
+    "task_id": os.environ["FORGE_TASK_ID"],
+    "owner": os.environ["FORGE_OWNER"],
+    "epoch": int(os.environ["FORGE_CLAIMED_EPOCH"]),
+    "verdict": "PASS",
+    "summary": "Implemented add(a, b) via native codex shim",
+}}), encoding="utf-8")
+""",
+    )
+
+    # 2. claude shim: independent review APPROVE
+    _write_exec_shim(
+        shim_bin / "claude",
+        f"""import json, os, sys
+from pathlib import Path
+capture = {{
+    "argv": sys.argv,
+    "env": {{k: v for k, v in os.environ.items() if k.startswith("FORGE_")}},
+}}
+Path({str(claude_capture)!r}).write_text(json.dumps(capture, indent=2), encoding="utf-8")
+rf = Path(os.environ["FORGE_RESULT_FILE"])
+rf.parent.mkdir(parents=True, exist_ok=True)
+rf.write_text(json.dumps({{
+    "schema_version": 1,
+    "delivery_type": "review",
+    "task_id": os.environ["FORGE_TASK_ID"],
+    "owner": os.environ["FORGE_OWNER"],
+    "epoch": int(os.environ["FORGE_CLAIMED_EPOCH"]),
+    "verdict": "APPROVE",
+    "summary": "Independent native claude review approved T101",
+    "findings": [],
+    "required_obligations_passed": True,
+}}), encoding="utf-8")
+""",
+    )
+
+    # 3. opencode shim: hangs to test --harness-timeout UNKNOWN_TIMEOUT recovery
+    _write_exec_shim(
+        shim_bin / "opencode",
+        """import time
+time.sleep(15)
+""",
+    )
+
+    env = _isolated_git_env(tmp_path, extra_bin=shim_bin)
+    assert "FORGE_HARNESS_CMD" not in env
+
+    # Run native codex implementation
+    p_codex = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--driver-managed", "--once", "--harness", "codex", "--owner", "nat-impl", "--sleep", "0"],
+        cwd=host,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert p_codex.returncode == 0, f"stdout={p_codex.stdout}\nstderr={p_codex.stderr}"
+    cap_codex = json.loads(codex_capture.read_text(encoding="utf-8"))
+    assert cap_codex["argv"][1] == "exec"
+    prompt_codex = cap_codex["argv"][2]
+    assert "Driver-Managed Contract" in prompt_codex
+    assert "The Driver owns the lease" in prompt_codex
+    assert "$FORGE_RESULT_FILE" in prompt_codex
+    assert "proto.py lock --owner" not in prompt_codex
+    assert "git add .agents/lock.json" not in prompt_codex
+    assert cap_codex["env"]["FORGE_DRIVER_MANAGED"] == "1"
+    assert cap_codex["env"]["FORGE_RESULT_FILE"].endswith(".tmp/worker-result.json")
+    assert cap_codex["env"]["FORGE_CLAIMED_EPOCH"] == "2"
+    assert cap_codex["env"]["FORGE_TASK_ID"] == "T101"
+    assert cap_codex["env"]["FORGE_MODE"] == "IMPLEMENT"
+    assert "status: IN_REVIEW" in (host / ".agents/current/TASKS.yaml").read_text(encoding="utf-8")
+    assert json.loads((host / ".agents/lock.json").read_text(encoding="utf-8"))["status"] == "unlocked"
+
+    # Run native claude independent review
+    p_claude = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--driver-managed", "--once", "--harness", "claude", "--owner", "nat-rev", "--sleep", "0"],
+        cwd=host,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert p_claude.returncode == 0, f"stdout={p_claude.stdout}\nstderr={p_claude.stderr}"
+    cap_claude = json.loads(claude_capture.read_text(encoding="utf-8"))
+    assert cap_claude["argv"][1] == "-p"
+    assert cap_claude["env"]["FORGE_DRIVER_MANAGED"] == "1"
+    assert cap_claude["env"]["FORGE_MODE"] == "REVIEW"
+    assert cap_claude["env"]["FORGE_TASK_ID"] == "T101"
+    assert "status: DONE" in (host / ".agents/current/TASKS.yaml").read_text(encoding="utf-8")
+    assert _git(host, "rev-parse", "HEAD") == _git(bare, "rev-parse", "refs/heads/dev/auto-dev")
+
+    # Run native opencode with --harness-timeout 1 on fresh host
+    host_to, bare_to = _init_host_with_runtime(tmp_path / "run_timeout")
+    p_to = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--driver-managed", "--once", "--harness", "opencode", "--owner", "nat-to", "--harness-timeout", "1", "--sleep", "0"],
+        cwd=host_to,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert p_to.returncode == 124, f"stdout={p_to.stdout}\nstderr={p_to.stderr}"
+    assert "[forge:driver] UNKNOWN_TIMEOUT" in p_to.stdout
+    lock_to_local = json.loads((host_to / ".agents/lock.json").read_text(encoding="utf-8"))
+    assert lock_to_local["status"] == "unlocked"
+    remote_to_head = _git(bare_to, "rev-parse", "refs/heads/dev/auto-dev")
+    lock_to_remote = json.loads(_git(bare_to, "show", f"{remote_to_head}:.agents/lock.json"))
+    assert lock_to_remote["status"] == "unlocked"
+    tasks_to = (host_to / ".agents/current/TASKS.yaml").read_text(encoding="utf-8")
+    assert "status: TODO" in tasks_to
+    assert "fail_count: 0" in tasks_to
+
+
+# contract: F9-C4
+def test_fresh_host_natural_intent_entry_stop_revoke_and_full_lifecycle(tmp_path: Path):
+    """Fresh host supports read-only status/project-decide, explicit_stop/revoked halt without harness, and full Driver-managed lifecycle with tamper rejection."""
+    host, bare = _init_host_with_runtime(tmp_path / "natural_host")
+    shim_bin = tmp_path / "nat_bin"
+    canary_file = tmp_path / "harness_was_invoked.flag"
+    env = _isolated_git_env(tmp_path, extra_bin=shim_bin)
+
+    # 1. Read-only status & project-decide must not mutate repository or protocol state
+    head_before = _git(host, "rev-parse", "HEAD")
+    tasks_before = (host / ".agents/current/TASKS.yaml").read_text(encoding="utf-8")
+    lock_before = (host / ".agents/lock.json").read_text(encoding="utf-8")
+    prog_before = (host / ".agents/current/PROGRESS.jsonl").read_text(encoding="utf-8")
+
+    st = subprocess.run([sys.executable, ".agents/scripts/proto.py", "status"], cwd=host, env=env, capture_output=True, text=True)
+    assert st.returncode == 0, st.stderr
+    pd = subprocess.run([sys.executable, ".agents/scripts/proto.py", "project-decide", "--json"], cwd=host, env=env, capture_output=True, text=True)
+    assert pd.returncode == 0, pd.stderr
+    assert json.loads(pd.stdout)["project_action"] == "EXECUTE_SLICE"
+    assert _git(host, "rev-parse", "HEAD") == head_before
+    assert _git(host, "status", "--porcelain") == ""
+    assert (host / ".agents/current/TASKS.yaml").read_text(encoding="utf-8") == tasks_before
+    assert (host / ".agents/lock.json").read_text(encoding="utf-8") == lock_before
+    assert (host / ".agents/current/PROGRESS.jsonl").read_text(encoding="utf-8") == prog_before
+
+    # 2. Canary codex shim proves explicit_stop and authorization_revoked stop cleanly without invoking harness
+    _write_exec_shim(
+        shim_bin / "codex",
+        f"""from pathlib import Path
+Path({str(canary_file)!r}).write_text("invoked", encoding="utf-8")
+raise SystemExit(99)
+""",
+    )
+
+    cfg_stop = subprocess.run([sys.executable, ".agents/scripts/proto.py", "configure", "--stop", "--json"], cwd=host, env=env, capture_output=True, text=True)
+    assert cfg_stop.returncode == 0, cfg_stop.stderr
+    p_stop = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--driver-managed", "--once", "--harness", "codex", "--owner", "nat-stop", "--sleep", "0"],
+        cwd=host,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert p_stop.returncode == 0, f"stdout={p_stop.stdout}\nstderr={p_stop.stderr}"
+    assert "STOP_REVOKED" in p_stop.stdout
+    assert not canary_file.exists()
+
+    cfg_rev = subprocess.run([sys.executable, ".agents/scripts/proto.py", "configure", "--revoke", "--json"], cwd=host, env=env, capture_output=True, text=True)
+    assert cfg_rev.returncode == 0, cfg_rev.stderr
+    p_rev = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--driver-managed", "--once", "--harness", "codex", "--owner", "nat-revoked", "--sleep", "0"],
+        cwd=host,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert p_rev.returncode == 0, f"stdout={p_rev.stdout}\nstderr={p_rev.stderr}"
+    assert "STOP_REVOKED" in p_rev.stdout
+    assert not canary_file.exists()
+
+    # Re-authorize and sync commit to bare origin
+    cfg_res = subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "configure", "--resume", "--authorization-ref", "auth-fresh-2", "--json"],
+        cwd=host,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert cfg_res.returncode == 0, cfg_res.stderr
+    _git(host, "-c", "credential.helper=", "add", ".agents/config.json")
+    _git(host, "-c", "credential.helper=", "commit", "-m", "chore: resume fresh authorization")
+    _git(host, "-c", "credential.helper=", "push", "origin", "dev/auto-dev")
+
+    # 3. Full Driver-managed lifecycle: IMPLEMENT -> IN_REVIEW -> REJECT -> Tamper Rejected -> IMPLEMENT fix -> APPROVE -> DONE
+    mode_file = tmp_path / "shim_mode.txt"
+    _write_exec_shim(
+        shim_bin / "codex",
+        f"""import json, os
+from pathlib import Path
+mode = Path({str(mode_file)!r}).read_text(encoding="utf-8").strip()
+rf = Path(os.environ["FORGE_RESULT_FILE"])
+rf.parent.mkdir(parents=True, exist_ok=True)
+if mode == "impl_v1":
+    Path("app.py").write_text("def add(a, b):\\n    return a + b\\n", encoding="utf-8")
+elif mode == "tamper":
+    tp = Path(".agents/current/TASKS.yaml")
+    tp.write_text(tp.read_text(encoding="utf-8").replace("status: TODO", "status: DONE", 1), encoding="utf-8")
+elif mode == "impl_v2":
+    Path("app.py").write_text('def add(a, b):\\n    \"\"\"Return sum of a and b.\"\"\"\\n    return a + b\\n', encoding="utf-8")
+rf.write_text(json.dumps({{
+    "schema_version": 1,
+    "delivery_type": "implement",
+    "task_id": os.environ["FORGE_TASK_ID"],
+    "owner": os.environ["FORGE_OWNER"],
+    "epoch": int(os.environ["FORGE_CLAIMED_EPOCH"]),
+    "verdict": "PASS",
+    "summary": f"codex step {{mode}}",
+}}), encoding="utf-8")
+""",
+    )
+    _write_exec_shim(
+        shim_bin / "claude",
+        f"""import json, os
+from pathlib import Path
+mode = Path({str(mode_file)!r}).read_text(encoding="utf-8").strip()
+rf = Path(os.environ["FORGE_RESULT_FILE"])
+rf.parent.mkdir(parents=True, exist_ok=True)
+if mode == "reject":
+    payload = {{
+        "schema_version": 1,
+        "delivery_type": "review",
+        "task_id": os.environ["FORGE_TASK_ID"],
+        "owner": os.environ["FORGE_OWNER"],
+        "epoch": int(os.environ["FORGE_CLAIMED_EPOCH"]),
+        "verdict": "REJECT",
+        "summary": "Missing docstring on add()",
+        "findings": [{{"severity": "P1", "message": "Add docstring to add()"}}],
+        "required_obligations_passed": False,
+    }}
+else:
+    payload = {{
+        "schema_version": 1,
+        "delivery_type": "review",
+        "task_id": os.environ["FORGE_TASK_ID"],
+        "owner": os.environ["FORGE_OWNER"],
+        "epoch": int(os.environ["FORGE_CLAIMED_EPOCH"]),
+        "verdict": "APPROVE",
+        "summary": "Verified fix and docstring on add()",
+        "findings": [],
+        "required_obligations_passed": True,
+    }}
+rf.write_text(json.dumps(payload), encoding="utf-8")
+""",
+    )
+
+    # Round 1: IMPLEMENT -> IN_REVIEW
+    mode_file.write_text("impl_v1", encoding="utf-8")
+    r1 = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--driver-managed", "--once", "--harness", "codex", "--owner", "nat-w1", "--sleep", "0"],
+        cwd=host, env=env, capture_output=True, text=True,
+    )
+    assert r1.returncode == 0, f"r1 failed: {r1.stdout}\n{r1.stderr}"
+    assert "status: IN_REVIEW" in (host / ".agents/current/TASKS.yaml").read_text(encoding="utf-8")
+
+    # Round 2: REVIEW REJECT -> TODO (review_rounds: 1)
+    mode_file.write_text("reject", encoding="utf-8")
+    r2 = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--driver-managed", "--once", "--harness", "claude", "--owner", "nat-r1", "--sleep", "0"],
+        cwd=host, env=env, capture_output=True, text=True,
+    )
+    assert r2.returncode == 0, f"r2 failed: {r2.stdout}\n{r2.stderr}"
+    tasks_after_rej = (host / ".agents/current/TASKS.yaml").read_text(encoding="utf-8")
+    assert "status: TODO" in tasks_after_rej
+    assert "review_rounds: 1" in tasks_after_rej
+
+    # Round 3: Direct tampering by rogue worker -> rejected (exit 4, WORKER_STATE_TAMPERED), lock unlocked
+    mode_file.write_text("tamper", encoding="utf-8")
+    r3 = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--driver-managed", "--once", "--harness", "codex", "--owner", "nat-rogue", "--sleep", "0"],
+        cwd=host, env=env, capture_output=True, text=True,
+    )
+    assert r3.returncode == 4, f"r3 expected 4: {r3.stdout}\n{r3.stderr}"
+    assert "WORKER_STATE_TAMPERED" in (r3.stdout + r3.stderr)
+    assert json.loads((host / ".agents/lock.json").read_text(encoding="utf-8"))["status"] == "unlocked"
+    _git(host, "-c", "credential.helper=", "checkout", "--", ".agents/current/TASKS.yaml")
+
+    # Round 4: IMPLEMENT fix -> IN_REVIEW
+    mode_file.write_text("impl_v2", encoding="utf-8")
+    r4 = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--driver-managed", "--once", "--harness", "codex", "--owner", "nat-w2", "--sleep", "0"],
+        cwd=host, env=env, capture_output=True, text=True,
+    )
+    assert r4.returncode == 0, f"r4 failed: {r4.stdout}\n{r4.stderr}"
+    assert "status: IN_REVIEW" in (host / ".agents/current/TASKS.yaml").read_text(encoding="utf-8")
+
+    # Round 5: REVIEW APPROVE -> DONE
+    mode_file.write_text("approve", encoding="utf-8")
+    r5 = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--driver-managed", "--once", "--harness", "claude", "--owner", "nat-r2", "--sleep", "0"],
+        cwd=host, env=env, capture_output=True, text=True,
+    )
+    assert r5.returncode == 0, f"r5 failed: {r5.stdout}\n{r5.stderr}"
+    assert "status: DONE" in (host / ".agents/current/TASKS.yaml").read_text(encoding="utf-8")
+    assert json.loads((host / ".agents/lock.json").read_text(encoding="utf-8"))["status"] == "unlocked"
+    assert _git(host, "rev-parse", "HEAD") == _git(bare, "rev-parse", "refs/heads/dev/auto-dev")

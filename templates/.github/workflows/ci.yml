@@ -126,26 +126,54 @@ jobs:
         run: |
           echo "ERROR: Configure your real project build/test command in .github/workflows/ci.yml (project-tests job) before enabling auto-merge." >&2
           exit 1
-      - name: Seal verified Connector turn
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
-        run: python3 .agents/scripts/connector_turn.py seal --candidate "$GITHUB_SHA"
 
-  # 3. High-privilege trusted transaction writeback (GITHUB_TOKEN only; runs ONLY after low-privilege gates pass)
-  trusted-tx-writeback:
+  # 3. Low-privilege Connector seal (executes verify_cmd with read-only permissions and uploads sealed payload)
+  connector-seal:
     needs: [protocol-gate, project-tests]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      actions: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Seal verified Connector turn (low-privilege)
+        run: python3 .agents/scripts/connector_turn.py seal --candidate "$GITHUB_SHA" --output-json /tmp/forge-sealed-tx.json
+      - name: Upload sealed transaction artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-sealed-tx-${{ github.run_id }}
+          path: /tmp/forge-sealed-tx.json
+          retention-days: 1
+
+  # 4. High-privilege trusted transaction writeback (checks out ONLY default_branch; NEVER executes candidate code or verify_cmd)
+  trusted-tx-writeback:
+    needs: [protocol-gate, project-tests, connector-seal]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Seal and atomically advance integration branch via expected-head CAS
-        run: python3 .agents/scripts/connector_turn.py apply-cas --tx-action seal --candidate "$GITHUB_SHA" --push
+      - name: Download sealed transaction artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: forge-sealed-tx-${{ github.run_id }}
+          path: /tmp
+      - name: Fetch candidate objects & atomically apply verified sealed payload via expected-head CAS
+        run: |
+          git fetch --no-tags origin "$GITHUB_SHA"
+          python3 .agents/scripts/connector_turn.py apply-cas --tx-action seal --candidate "$GITHUB_SHA" --sealed-payload /tmp/forge-sealed-tx.json --push

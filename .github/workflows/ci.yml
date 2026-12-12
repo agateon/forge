@@ -163,6 +163,8 @@ jobs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
     needs: [protocol-gate, unit-tests]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -172,32 +174,43 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Seal verified Connector turn
+      - name: Seal verified Connector turn (low-privilege)
         run: |
           rm -rf /tmp/forge-trusted-controller
           mkdir -p /tmp/forge-trusted-controller
           git archive "${TRUSTED_CONTROLLER_SHA}" runtime | tar -x -C /tmp/forge-trusted-controller
-          python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py seal --candidate "$GITHUB_SHA"
+          python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py seal --candidate "$GITHUB_SHA" --output-json /tmp/forge-sealed-tx.json
+      - name: Upload sealed transaction artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-sealed-tx-${{ github.run_id }}
+          path: /tmp/forge-sealed-tx.json
+          retention-days: 1
 
   trusted-tx-writeback:
-    needs: [protocol-gate, unit-tests]
+    needs: [protocol-gate, unit-tests, connector-seal]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Extract pinned trusted controller & atomically seal via expected-head CAS
+      - name: Download sealed transaction artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: forge-sealed-tx-${{ github.run_id }}
+          path: /tmp
+      - name: Fetch candidate objects & atomically apply verified sealed payload via expected-head CAS
         run: |
           rm -rf /tmp/forge-trusted-controller
           mkdir -p /tmp/forge-trusted-controller
+          git fetch --no-tags origin "$GITHUB_SHA"
           git archive "${TRUSTED_CONTROLLER_SHA}" runtime | tar -x -C /tmp/forge-trusted-controller
-          python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py apply-cas --tx-action seal --candidate "$GITHUB_SHA" --push
+          python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py apply-cas --tx-action seal --candidate "$GITHUB_SHA" --sealed-payload /tmp/forge-sealed-tx.json --push

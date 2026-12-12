@@ -82,6 +82,9 @@ run_dispatch() {
   if [ "$FETCH_GITHUB" = "1" ] || [ "$FETCH_GITHUB" = "true" ]; then
     set -- "$@" --fetch-github
   fi
+  if [ "$DRIVER_MANAGED" = "1" ] || [ "$DRIVER_MANAGED" = "true" ]; then
+    set -- "$@" --driver-managed
+  fi
   "$@"
 }
 
@@ -89,7 +92,54 @@ has_origin() {
   git remote get-url origin >/dev/null 2>&1
 }
 
+run_harness_cmd() {
+  if [ "$HARNESS_TIMEOUT" -gt 0 ] 2>/dev/null && command -v timeout >/dev/null 2>&1; then
+    FORGE_PROMPT="$PROMPT" \
+    FORGE_PROJECT_ACTION="$PROJECT_ACTION" \
+    FORGE_DECISION="$DECISION" \
+    FORGE_TASK_ID="$TASK_ID" \
+    FORGE_MODE="$MODE" \
+    FORGE_OWNER="$WORKER_OWNER" \
+    FORGE_ADAPTER="$ADAPTER" \
+    FORGE_CAPABILITIES="$CAPABILITIES" \
+    FORGE_INPUTS_FILE="$INPUTS_FILE" \
+    FORGE_FETCH_GITHUB="$EFFECTIVE_FETCH_GITHUB" \
+    FORGE_EXPECTED_EPOCH="$DISPATCH_EPOCH" \
+    FORGE_EXPECTED_BASE="$DISPATCH_BASE" \
+    FORGE_EXPECTED_TASK_ID="$TASK_ID" \
+    FORGE_EXECUTION_CONTRACT="$EXECUTION_CONTRACT_JSON" \
+    FORGE_LOCK_MODE="$LOCK_MODE" \
+    FORGE_DRIVER_MANAGED="$DRIVER_MANAGED" \
+    FORGE_RESULT_FILE="$RESULT_FILE" \
+    FORGE_CLAIMED_EPOCH="$CLAIMED_EPOCH" \
+    timeout --signal=TERM --kill-after=5 "$HARNESS_TIMEOUT" "$@"
+  else
+    FORGE_PROMPT="$PROMPT" \
+    FORGE_PROJECT_ACTION="$PROJECT_ACTION" \
+    FORGE_DECISION="$DECISION" \
+    FORGE_TASK_ID="$TASK_ID" \
+    FORGE_MODE="$MODE" \
+    FORGE_OWNER="$WORKER_OWNER" \
+    FORGE_ADAPTER="$ADAPTER" \
+    FORGE_CAPABILITIES="$CAPABILITIES" \
+    FORGE_INPUTS_FILE="$INPUTS_FILE" \
+    FORGE_FETCH_GITHUB="$EFFECTIVE_FETCH_GITHUB" \
+    FORGE_EXPECTED_EPOCH="$DISPATCH_EPOCH" \
+    FORGE_EXPECTED_BASE="$DISPATCH_BASE" \
+    FORGE_EXPECTED_TASK_ID="$TASK_ID" \
+    FORGE_EXECUTION_CONTRACT="$EXECUTION_CONTRACT_JSON" \
+    FORGE_LOCK_MODE="$LOCK_MODE" \
+    FORGE_DRIVER_MANAGED="$DRIVER_MANAGED" \
+    FORGE_RESULT_FILE="$RESULT_FILE" \
+    FORGE_CLAIMED_EPOCH="$CLAIMED_EPOCH" \
+    "$@"
+  fi
+}
+
 driver_release_lock() {
+  for _auth_f in .agents/current/TASKS.yaml .agents/current/PROGRESS.jsonl .agents/current/HANDOFF.md .agents/current/RELEASE.json; do
+    git checkout -- "$_auth_f" >/dev/null 2>&1 || true
+  done
   UNLOCK_MSG_FILE="$REPO_ROOT/.tmp/driver-failure-unlock-msg.txt"
   "$PYTHON_BIN" .agents/scripts/proto.py unlock --write-commit-msg "$UNLOCK_MSG_FILE" >/dev/null 2>&1 || true
   git add .agents/lock.json >/dev/null 2>&1 || true
@@ -325,52 +375,21 @@ except Exception:
       HARNESS_RC=0
       if [ -n "${FORGE_HARNESS_CMD:-}" ]; then
         printf '[forge:driver] AGENT %s\n' "$PROJECT_ACTION"
-        if [ "$HARNESS_TIMEOUT" -gt 0 ] 2>/dev/null && command -v timeout >/dev/null 2>&1; then
-          FORGE_PROMPT="$PROMPT" \
-          FORGE_PROJECT_ACTION="$PROJECT_ACTION" \
-          FORGE_DECISION="$DECISION" \
-          FORGE_TASK_ID="$TASK_ID" \
-          FORGE_MODE="$MODE" \
-          FORGE_OWNER="$WORKER_OWNER" \
-          FORGE_ADAPTER="$ADAPTER" \
-          FORGE_CAPABILITIES="$CAPABILITIES" \
-          FORGE_INPUTS_FILE="$INPUTS_FILE" \
-          FORGE_FETCH_GITHUB="$EFFECTIVE_FETCH_GITHUB" \
-          FORGE_EXPECTED_EPOCH="$DISPATCH_EPOCH" \
-          FORGE_EXPECTED_BASE="$DISPATCH_BASE" \
-          FORGE_EXPECTED_TASK_ID="$TASK_ID" \
-          FORGE_EXECUTION_CONTRACT="$EXECUTION_CONTRACT_JSON" \
-          FORGE_LOCK_MODE="$LOCK_MODE" \
-          FORGE_DRIVER_MANAGED="$DRIVER_MANAGED" \
-          FORGE_RESULT_FILE="$RESULT_FILE" \
-          FORGE_CLAIMED_EPOCH="$CLAIMED_EPOCH" \
-          timeout --signal=TERM --kill-after=5 "$HARNESS_TIMEOUT" sh -c "$FORGE_HARNESS_CMD" || HARNESS_RC=$?
-        else
-          FORGE_PROMPT="$PROMPT" \
-          FORGE_PROJECT_ACTION="$PROJECT_ACTION" \
-          FORGE_DECISION="$DECISION" \
-          FORGE_TASK_ID="$TASK_ID" \
-          FORGE_MODE="$MODE" \
-          FORGE_OWNER="$WORKER_OWNER" \
-          FORGE_ADAPTER="$ADAPTER" \
-          FORGE_CAPABILITIES="$CAPABILITIES" \
-          FORGE_INPUTS_FILE="$INPUTS_FILE" \
-          FORGE_FETCH_GITHUB="$EFFECTIVE_FETCH_GITHUB" \
-          FORGE_EXPECTED_EPOCH="$DISPATCH_EPOCH" \
-          FORGE_EXPECTED_BASE="$DISPATCH_BASE" \
-          FORGE_EXPECTED_TASK_ID="$TASK_ID" \
-          FORGE_EXECUTION_CONTRACT="$EXECUTION_CONTRACT_JSON" \
-          FORGE_LOCK_MODE="$LOCK_MODE" \
-          FORGE_DRIVER_MANAGED="$DRIVER_MANAGED" \
-          FORGE_RESULT_FILE="$RESULT_FILE" \
-          FORGE_CLAIMED_EPOCH="$CLAIMED_EPOCH" \
-          sh -c "$FORGE_HARNESS_CMD" || HARNESS_RC=$?
-        fi
+        run_harness_cmd sh -c "$FORGE_HARNESS_CMD" || HARNESS_RC=$?
       else
         case "$HARNESS" in
-          codex) printf '[forge:driver] AGENT %s\n' "$PROJECT_ACTION"; codex exec "$PROMPT" || HARNESS_RC=$? ;;
-          claude) printf '[forge:driver] AGENT %s\n' "$PROJECT_ACTION"; claude -p "$PROMPT" || HARNESS_RC=$? ;;
-          opencode) printf '[forge:driver] AGENT %s\n' "$PROJECT_ACTION"; opencode run "$PROMPT" || HARNESS_RC=$? ;;
+          codex)
+            printf '[forge:driver] AGENT %s\n' "$PROJECT_ACTION"
+            run_harness_cmd codex exec "$PROMPT" || HARNESS_RC=$?
+            ;;
+          claude)
+            printf '[forge:driver] AGENT %s\n' "$PROJECT_ACTION"
+            run_harness_cmd claude -p "$PROMPT" || HARNESS_RC=$?
+            ;;
+          opencode)
+            printf '[forge:driver] AGENT %s\n' "$PROJECT_ACTION"
+            run_harness_cmd opencode run "$PROMPT" || HARNESS_RC=$?
+            ;;
           dsh)
             echo "[forge:loop] DSH CLI flags vary by version; use DSH native automation or set FORGE_HARNESS_CMD." >&2
             exit 2
