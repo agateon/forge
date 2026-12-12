@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "goal_id": "F8",
+  "candidate": "e7dd15674619dc6c72ae67ed0122aa3b498e9a4c",
+  "product_tree_digest": "a37aac2d16f337eba301db23fa6a05648c5bf2890f5ca1bf1386b940dac3c127",
+  "results": {
+    "F8-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q tests/unit/test_v045_hosting_neutrality.py + full pytest -q -n auto --dist worksteal tests/unit + hygiene_check.py --strict-contracts",
+      "observation": "Verified GitHub-optional bare Git single authority (detect_git_authority, receive-hook / atomic update-ref protection, 2-node lease/CAS/fencing contention, expired takeover, stale-write rejection, controlled integration) with isolated git env / disabled credential.helper (host /home/spark/.git-credentials untouched), 3/3 hosting neutrality tests and 176/176 total unit tests passing (0 failed, 0 skipped), preserving all GitHub regressions.",
+      "producer": "f8-worker",
+      "verifier": "f8-t999-auditor",
+      "artifact": ".agents/current/evidence/l3-acceptance-f8.json",
+      "sha256": "55839a4969f3eb407d988d199d48e5839caa317d4bffab2e7038f1a1f0bd7aec"
+    },
+    "F8-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Live Gitea 1.23.7 (http://127.0.0.1:3000/api/v1/version) + pytest -q tests/unit/test_v045_hosting_neutrality.py + full pytest tests/unit",
+      "observation": "Verified live Gitea 1.23.7 API ({\"version\":\"1.23.7\"}) end-to-end Issue/PR/Review/Status/Merge/Idempotent Writeback with isolated git env and disabled credential.helper (host /home/spark/.git-credentials untouched) and GITHUB_TOKEN-only split low-privilege verify -> trusted controller seal/writeback (connector_turn apply-cas/propose/reconcile + Auto-PR workflows) with 3/3 trusted_tx tests, 3/3 hosting_neutrality tests, and 176/176 total tests passing (0 failed, 0 skipped).",
+      "producer": "f8-worker",
+      "verifier": "f8-t999-auditor",
+      "artifact": ".agents/current/evidence/l3-acceptance-f8.json",
+      "sha256": "55839a4969f3eb407d988d199d48e5839caa317d4bffab2e7038f1a1f0bd7aec"
+    },
+    "F8-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Real unshare -rn network isolation + offline Qwen2.5-Coder-1.5B-Instruct-GGUF Harness via pytest -v -rs tests/unit/test_v045_offline_and_recovery.py + full pytest tests/unit",
+      "observation": "Verified air-gapped templates/install.sh (--offline, --expected-sha, zero public-network fallback) install/upgrade/rollback inside real unshare -rn isolation, bounded --harness-timeout UNKNOWN_TIMEOUT recovery without incrementing logic fail_count, and real offline Qwen2.5-Coder-1.5B implement + independent review loop with 3/3 offline_and_recovery tests and 176/176 total tests passing (0 failed, 0 skipped).",
+      "producer": "f8-t805-worker",
+      "verifier": "f8-t999-auditor",
+      "artifact": ".agents/current/evidence/l3-acceptance-f8.json",
+      "sha256": "55839a4969f3eb407d988d199d48e5839caa317d4bffab2e7038f1a1f0bd7aec"
+    },
+    "F8-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -v -rs tests/unit/test_v045_control_inversion.py + hygiene_check.py --strict-contracts + bump_version.py check + full pytest tests/unit",
+      "observation": "Verified intent-native entry and Driver-Worker control inversion (programmatic Driver sole authoritative state writes via deliver-result across implement, IN_REVIEW, BLOCKED, T998/T999; rejection of direct/committed Worker state tampering and missing/stale verdicts; removal of platform-specific core hardcoding) with 8/8 control_inversion tests, 4/4 mapped contract clauses (73 Markdown files, 0 broken links), VERSION=0.4.5 consistency, and 176/176 total tests passing (0 failed, 0 skipped).",
+      "producer": "f8-t998-worker",
+      "verifier": "f8-t999-auditor",
+      "artifact": ".agents/current/evidence/l3-acceptance-f8.json",
+      "sha256": "55839a4969f3eb407d988d199d48e5839caa317d4bffab2e7038f1a1f0bd7aec"
+    }
+  }
+}
