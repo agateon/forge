@@ -1,0 +1,12 @@
+goal_id: F11
+tasks:
+  - id: T1101
+    milestone: M1
+    title: "Record live GitHub Connector trusted-tx verification on promoted v0.4.7 controller"
+    status: DONE
+    write_scope:
+      - docs/research/README.md
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v045_trusted_tx.py
