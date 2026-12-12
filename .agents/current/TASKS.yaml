@@ -42,7 +42,7 @@ tasks:
   - id: T501
     milestone: M1-v0.5.0
     title: "Unified Authoritative State (.agents/coordination.json + goals/), Zero-Dual-State v0.4.8 Migration, Six-Tuple Trusted Identity & Obligation-Inheritance Guard (U5-C1, U5-C2, U5-C3)"
-    status: IN_REVIEW
+    status: TODO
     clauses:
       - U5-C1
       - U5-C2
@@ -62,7 +62,7 @@ tasks:
       - init-goal supports direct authority obligation inheritance with goal_obligation_digest, removes premature --unlock prompt guidance in acceptance_mode=task, and delivery_contract exposes self-explanatory required fields
     depends_on: [T001]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: pytest -q tests/unit/test_v050_unified_foundation.py tests/unit/test_v041_execution_cost_and_contract.py
   - id: T502
     milestone: M1-v0.5.0
