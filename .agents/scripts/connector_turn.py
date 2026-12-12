@@ -670,6 +670,26 @@ def apply_cas(
                        check=True, stdout=subprocess.DEVNULL)
         remote_url = git(root, "remote", "get-url", remote)
         git(checkout, "remote", "set-url", "origin", remote_url)
+        extra_headers = subprocess.run(
+            ["git", "-C", str(root), "config", "--local", "--get-regexp", r"^http\..*\.extraheader$"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if extra_headers.returncode == 0 and extra_headers.stdout:
+            for line in extra_headers.stdout.splitlines():
+                if not line.strip():
+                    continue
+                parts = line.split(None, 1)
+                if len(parts) == 2:
+                    key, val = parts
+                    set_res = subprocess.run(
+                        ["git", "-C", str(checkout), "config", "--local", key, val],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        check=False,
+                    )
+                    require(set_res.returncode == 0, f"failed to propagate git config key {key}")
         git(checkout, "config", "user.name", "Forge Trusted Executor")
         git(checkout, "config", "user.email", "forge-trusted-executor@users.noreply.github.com")
         git(checkout, "checkout", "-B", target_branch, commit_parent)
@@ -732,9 +752,13 @@ def main() -> int:
     parser.add_argument("--expected-epoch", type=int, default=None)
     parser.add_argument("--output-json", type=Path, default=None)
     parser.add_argument("--sealed-payload", type=Path, default=None)
-    parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[2])
+    parser.add_argument("--repo-root", type=Path, default=None)
     args = parser.parse_args()
-    root = args.repo_root.resolve()
+    if args.repo_root is None:
+        script_root = Path(__file__).resolve().parents[2]
+        root = (script_root if (script_root / ".git").exists() else Path.cwd()).resolve()
+    else:
+        root = args.repo_root.resolve()
     try:
         if args.action == "prepare":
             result = prepare(root, args.candidate)

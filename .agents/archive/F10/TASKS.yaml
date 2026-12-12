@@ -1,0 +1,50 @@
+goal_id: F10
+tasks:
+  - id: T1001
+    milestone: M1
+    title: "Enforce Strict Candidate Content Binding in Bare Git & Gitea Integration (F10-C1)"
+    status: DONE
+    clauses:
+      - F10-C1
+    write_scope:
+      - runtime/scripts/proto.py
+      - tests/unit/test_v045_hosting_neutrality.py
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v045_hosting_neutrality.py
+  - id: T1002
+    milestone: M2
+    title: "Fix Live GitHub Connector CI/CAS Gaps, v0.4.7 Metadata & Delivery Index Sync (F10-C1, F10-C2)"
+    status: DONE
+    clauses:
+      - F10-C1
+      - F10-C2
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/research/README.md
+      - runtime/scripts/connector_turn.py
+      - .github/workflows/ci.yml
+      - templates/.github/workflows/ci.yml
+      - tests/unit/test_v045_trusted_tx.py
+    depends_on: [T1001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q -n auto --dist worksteal --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit
+  - id: T999
+    milestone: M2
+    title: "Release Acceptance Seal for Forge v0.4.7 Maintenance Closure"
+    status: DONE
+    clauses:
+      - F10-C1
+      - F10-C2
+    write_scope:
+      - .agents/current/RELEASE.json
+      - .agents/current/evidence/**
+    depends_on: [T1002]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release

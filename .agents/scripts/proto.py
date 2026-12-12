@@ -6098,6 +6098,93 @@ def cmd_setup_bare_guard(
     return 0
 
 
+_INTEGRATION_POST_CANDIDATE_ALLOWED_EXACT = frozenset({
+    ".agents/current/RELEASE.json",
+    ".agents/current/TASKS.yaml",
+    ".agents/current/PROGRESS.jsonl",
+    ".agents/current/HANDOFF.md",
+    ".agents/lock.json",
+    ".agents/project-state.json",
+})
+_INTEGRATION_POST_CANDIDATE_ALLOWED_PREFIXES = (".agents/current/evidence/",)
+
+
+def _verify_integration_candidate_binding(
+    git_dir: Path,
+    *,
+    repo_root: Path,
+    candidate_sha: str,
+    target_sha: str,
+    target_label: str,
+) -> str:
+    """Strictly bind an integration target commit to the accepted RELEASE.json candidate.
+
+    Rejects missing candidate SHA, non-descendant target, any product_tree_digest
+    drift, any unverified post-candidate diff outside release-seal metadata, or any
+    mismatch against the validated local RELEASE.json.
+    """
+    if not candidate_sha:
+        raise ValueError("CANDIDATE_MISSING: RELEASE.json must specify a non-empty candidate SHA")
+
+    anc = hosting._run_git(git_dir, "merge-base", "--is-ancestor", candidate_sha, target_sha, check=False)
+    if anc.returncode != 0:
+        raise ValueError(
+            f"CANDIDATE_NOT_IN_TARGET: RELEASE.json candidate {candidate_sha[:12]} "
+            f"is not an ancestor of {target_label} ({target_sha[:12]})"
+        )
+
+    cand_digest = compute_product_tree_digest(git_dir, ref=candidate_sha)
+    target_digest = compute_product_tree_digest(git_dir, ref=target_sha)
+    if target_digest != cand_digest:
+        raise ValueError(
+            f"CANDIDATE_CONTENT_MISMATCH: {target_label} ({target_sha[:12]}) product_tree_digest "
+            f"{target_digest[:12]} differs from accepted RELEASE.json candidate "
+            f"{candidate_sha[:12]} ({cand_digest[:12]})"
+        )
+
+    diff_proc = hosting._run_git(
+        git_dir, "diff", "--no-renames", "--name-only", "-z", candidate_sha, target_sha, "--", check=False
+    )
+    if diff_proc.returncode != 0:
+        raise ValueError(
+            f"CANDIDATE_DIFF_FAILED: unable to diff {candidate_sha[:12]}..{target_sha[:12]} in {git_dir}"
+        )
+    disallowed: list[str] = []
+    for raw_path in diff_proc.stdout.split("\0"):
+        if not raw_path:
+            continue
+        if raw_path in _INTEGRATION_POST_CANDIDATE_ALLOWED_EXACT or any(
+            raw_path.startswith(prefix) for prefix in _INTEGRATION_POST_CANDIDATE_ALLOWED_PREFIXES
+        ):
+            continue
+        disallowed.append(raw_path)
+    if disallowed:
+        raise ValueError(
+            f"CANDIDATE_CONTENT_MISMATCH: {target_label} ({target_sha[:12]}) contains unverified "
+            f"post-candidate changes outside release-seal metadata: {', '.join(sorted(disallowed))}"
+        )
+
+    local_release_bytes = (repo_root / ".agents/current/RELEASE.json").read_bytes()
+    target_rel_proc = subprocess.run(
+        ["git", "-c", "credential.helper=", "show", f"{target_sha}:.agents/current/RELEASE.json"],
+        cwd=git_dir,
+        capture_output=True,
+        check=False,
+    )
+    if target_rel_proc.returncode != 0:
+        raise ValueError(
+            f"RELEASE_JSON_MISSING_IN_TARGET: {target_label} ({target_sha[:12]}) does not contain "
+            f".agents/current/RELEASE.json"
+        )
+    if target_rel_proc.stdout != local_release_bytes:
+        raise ValueError(
+            f"RELEASE_JSON_MISMATCH: {target_label} ({target_sha[:12]}) .agents/current/RELEASE.json "
+            f"does not match validated local RELEASE.json"
+        )
+
+    return target_digest
+
+
 def cmd_integrate_bare(
     repo_root: Path,
     *,
@@ -6145,13 +6232,13 @@ def cmd_integrate_bare(
         if src_proc.returncode != 0 or not src_proc.stdout.strip():
             raise ValueError(f"Unable to resolve source_ref {source_ref!r} in {bare_path}")
         source_sha = src_proc.stdout.strip()
-        if candidate_sha:
-            anc = hosting._run_git(bare_path, "merge-base", "--is-ancestor", candidate_sha, source_sha, check=False)
-            if anc.returncode != 0:
-                raise ValueError(
-                    f"CANDIDATE_NOT_IN_SOURCE_REF: RELEASE.json candidate {candidate_sha[:12]} "
-                    f"is not an ancestor of {source_ref} ({source_sha[:12]})"
-                )
+        product_tree_digest = _verify_integration_candidate_binding(
+            bare_path,
+            repo_root=repo_root,
+            candidate_sha=candidate_sha,
+            target_sha=source_sha,
+            target_label=source_ref,
+        )
         old_sha = str(expected_old_sha or "").strip()
         if not old_sha:
             cur_proc = hosting._run_git(
@@ -6169,6 +6256,7 @@ def cmd_integrate_bare(
         result["bare_repo"] = str(bare_path)
         result["source_ref"] = source_ref
         result["candidate"] = candidate_sha
+        result["product_tree_digest"] = product_tree_digest
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         payload = {"status": "REJECTED", "reason": str(exc)}
         print(json.dumps(payload, ensure_ascii=False, indent=2) if as_json else f"[proto] FAIL: {exc}")
@@ -6234,13 +6322,13 @@ def cmd_integrate_gitea(
     try:
         release_rec = _release_record(repo_root, "RELEASE.json")
         candidate_sha = str(release_rec.get("candidate") or "").strip()
-        if candidate_sha:
-            anc = hosting._run_git(repo_root, "merge-base", "--is-ancestor", candidate_sha, head_sha, check=False)
-            if anc.returncode != 0:
-                raise ValueError(
-                    f"CANDIDATE_NOT_IN_PR_HEAD: RELEASE.json candidate {candidate_sha[:12]} "
-                    f"is not an ancestor of head_sha {head_sha[:12]}"
-                )
+        product_tree_digest = _verify_integration_candidate_binding(
+            repo_root,
+            repo_root=repo_root,
+            candidate_sha=candidate_sha,
+            target_sha=head_sha,
+            target_label=f"PR #{pr_number} head",
+        )
         client = hosting.GiteaClient(url, token)
         status_res = client.create_commit_status(
             owner.strip(),
@@ -6266,6 +6354,7 @@ def cmd_integrate_gitea(
             "pr_number": int(pr_number),
             "head_sha": head_sha,
             "candidate": candidate_sha,
+            "product_tree_digest": product_tree_digest,
             "status_context": status_context,
             "commit_status": status_res,
             "merge": merge_res,
