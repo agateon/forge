@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "execution_source": "proto.run-verify",
+  "goal_id": "F8",
+  "task_id": "T000",
+  "verify_cmd": "python3 .agents/scripts/proto.py check",
+  "exit_code": 0,
+  "head_sha": "d68de0a0b37fee420a6e10ffccc2947c0d198e7d",
+  "product_tree_digest": "50c53424e5ea87ffbf436df246857d5ca1068b662e89df1bb132b7322520df80",
+  "executed_at": "2026-12-12T03:05:58Z",
+  "owner": "f8-worker",
+  "fencing_token": 123,
+  "output_sha256": "3977aab68063508f821eaedf34cf2420c8370cee3df55d82ec4f2f59df639374",
+  "output_truncated": false,
+  "stdout_tail": "[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.\n",
+  "stderr_tail": "",
+  "receipt_sha256": "27715aaddefa9448bc78abb2044a3c85ec69d2f2780d3ce6e9236c9e5ce2944d"
+}

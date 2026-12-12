@@ -1,1 +1,2 @@
 {"ts": "2026-12-12T02:23:49Z", "node": "init-goal", "epoch": 122, "task_id": "T000", "action": "bootstrap", "commit": "12b53d0e9c1febc2e2030144e1f5840b361e2970", "verify_exit": 0, "summary": "initialize Goal F8"}
+{"ts": "2026-12-12T03:05:10Z", "node": "f8-worker", "epoch": 123, "task_id": "T000", "action": "implement", "verify_exit": 0, "summary": "Verified v0.4.4 baseline and self-provisioned real Gitea 1.23.7 + air-gapped unshare -rn Qwen2.5-Coder-1.5B offline Harness (evidence/readiness-f8.json).", "commit": "d68de0a"}

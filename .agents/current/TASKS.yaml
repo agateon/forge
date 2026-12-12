@@ -3,7 +3,7 @@ tasks:
   - id: T000
     milestone: F8
     title: Verify baseline environment and test suite
-    status: TODO
+    status: DONE
     context_files:
       - .agents/PLAYBOOK.md
       - docs/research/v0.4.5-unified-runtime-architecture.md
