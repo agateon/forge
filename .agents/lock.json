@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 125,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "f9-t998-worker",
+  "task_id": "T998",
+  "fencing_token": 126,
+  "acquired_at": "2026-12-12T08:30:02Z",
+  "heartbeat_at": "2026-12-12T08:30:02Z",
+  "expire_at": "2026-12-12T09:15:02Z",
+  "base_sha": "c51c4c9d457fd0f949c4616227bc1358036a1450"
 }
