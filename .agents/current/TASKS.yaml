@@ -61,7 +61,7 @@ tasks:
   - id: T804
     milestone: M4
     title: "M4: Air-Gapped Offline Install, Bounded Recovery, Asset Convergence & Real Offline Harness (I-C3, I-C4)"
-    status: TODO
+    status: DONE
     write_scope:
       - templates/install.sh
       - runtime/scripts/proto.py

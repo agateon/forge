@@ -1,6 +1,6 @@
 # Goal F8 Handoff
 
 - **Active Goal**: F8 (`v0.4.5` — Unified Runtime Architecture)
-- **Completed**: `T000` (readiness), `T801` (M1: Driver-Worker Delivery Contract & Control Inversion), `T802` (M2: Trusted Transaction Executor & GITHUB_TOKEN Split Workflow), `T803` (M3: Hosting Neutrality, Bare Git Authority & Real Gitea 1.23.7 Adapter)
-- **Next**: `T804` (M4: Air-Gapped Offline Install, Bounded Recovery, Asset Convergence & Real Offline Harness), then `T998` & `T999` (M5)
-- **Latest Verification**: `test_v045_hosting_neutrality.py` `3 passed` (including real local Gitea 1.23.7 E2E)
+- **Completed**: `T000` (readiness), `T801` (M1), `T802` (M2), `T803` (M3: bare Git + real Gitea 1.23.7 E2E), `T804` (M4: `unshare -rn` air-gapped install/upgrade/rollback, bounded `UNKNOWN_TIMEOUT`, asset convergence, real offline Qwen2.5-Coder-1.5B implement+review)
+- **Next**: `T998` (Overall convergence, v0.4.5 metadata/docs, full regression), then `T999` (Independent verification & `RELEASE.json` seal)
+- **Latest Verification**: `test_v045_offline_and_recovery.py` `3 passed` (including real `unshare -rn` + local GGUF LLM)
