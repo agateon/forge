@@ -17,8 +17,35 @@ sys.path.insert(0, str(REPO_ROOT / "runtime/scripts"))
 from forge_lib import hosting  # noqa: E402
 
 
-def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=check)
+def _isolated_git_env(tmp_path: Path, extra: dict[str, str] | None = None) -> dict[str, str]:
+    git_home = tmp_path / "_git_home"
+    xdg_config = git_home / ".config"
+    xdg_config.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    env["HOME"] = str(git_home)
+    env["XDG_CONFIG_HOME"] = str(xdg_config)
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["GIT_CONFIG_GLOBAL"] = "/dev/null"
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    if extra:
+        env.update(extra)
+    return env
+
+
+def _git(
+    cwd: Path,
+    *args: str,
+    env: dict[str, str],
+    check: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-c", "credential.helper=", *args],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=check,
+    )
 
 
 def _install_runtime(dst_repo: Path) -> None:
@@ -31,16 +58,22 @@ def _install_runtime(dst_repo: Path) -> None:
 
 
 def _bootstrap_bare_authority(tmp_path: Path) -> tuple[Path, Path, Path]:
+    git_env = _isolated_git_env(tmp_path)
     bare = tmp_path / "authority.git"
-    subprocess.run(["git", "init", "--bare", "--initial-branch=main", str(bare)], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(
+        ["git", "-c", "credential.helper=", "init", "--bare", "--initial-branch=main", str(bare)],
+        env=git_env,
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
     hosting.install_bare_receive_hook(bare, default_branch="main")
 
     seed = tmp_path / "seed"
     seed.mkdir()
-    _git(seed, "init", "--initial-branch=main")
-    _git(seed, "config", "user.name", "Seed")
-    _git(seed, "config", "user.email", "seed@local")
-    _git(seed, "remote", "add", "origin", str(bare))
+    _git(seed, "init", "--initial-branch=main", env=git_env)
+    _git(seed, "config", "user.name", "Seed", env=git_env)
+    _git(seed, "config", "user.email", "seed@local", env=git_env)
+    _git(seed, "remote", "add", "origin", str(bare), env=git_env)
     _install_runtime(seed)
 
     cfg = {
@@ -99,29 +132,46 @@ tasks:
         encoding="utf-8",
     )
     (seed / "work.txt").write_text("init\n", encoding="utf-8")
-    _git(seed, "add", "-A")
-    _git(seed, "commit", "-m", "chore: initial bare seed")
-    env_trusted = os.environ.copy()
-    env_trusted["FORGE_TRUSTED_INTEGRATOR"] = "1"
-    subprocess.run(["git", "push", "-u", "origin", "main"], cwd=seed, env=env_trusted, check=True, capture_output=True)
-    _git(seed, "checkout", "-b", "dev/auto-dev")
-    _git(seed, "push", "-u", "origin", "dev/auto-dev")
+    _git(seed, "add", "-A", env=git_env)
+    _git(seed, "commit", "-m", "chore: initial bare seed", env=git_env)
+    env_trusted = _isolated_git_env(tmp_path, {"FORGE_TRUSTED_INTEGRATOR": "1"})
+    subprocess.run(
+        ["git", "-c", "credential.helper=", "push", "-u", "origin", "main"],
+        cwd=seed,
+        env=env_trusted,
+        check=True,
+        capture_output=True,
+    )
+    _git(seed, "checkout", "-b", "dev/auto-dev", env=git_env)
+    _git(seed, "push", "-u", "origin", "dev/auto-dev", env=git_env)
 
     node_a = tmp_path / "node_a"
     node_b = tmp_path / "node_b"
-    subprocess.run(["git", "clone", "-b", "dev/auto-dev", str(bare), str(node_a)], check=True, stdout=subprocess.DEVNULL)
-    subprocess.run(["git", "clone", "-b", "dev/auto-dev", str(bare), str(node_b)], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(
+        ["git", "-c", "credential.helper=", "clone", "-b", "dev/auto-dev", str(bare), str(node_a)],
+        env=git_env,
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
+    subprocess.run(
+        ["git", "-c", "credential.helper=", "clone", "-b", "dev/auto-dev", str(bare), str(node_b)],
+        env=git_env,
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
     for n, name in ((node_a, "NodeA"), (node_b, "NodeB")):
-        _git(n, "config", "user.name", name)
-        _git(n, "config", "user.email", f"{name.lower()}@local")
+        _git(n, "config", "user.name", name, env=git_env)
+        _git(n, "config", "user.email", f"{name.lower()}@local", env=git_env)
     return bare, node_a, node_b
 
 
 def test_detect_git_authority_providers(tmp_path: Path):
+    git_env = _isolated_git_env(tmp_path)
     bare, node_a, _ = _bootstrap_bare_authority(tmp_path)
     out = subprocess.check_output(
         [sys.executable, ".agents/scripts/proto.py", "inspect-authority", "--json"],
         cwd=node_a,
+        env=git_env,
         text=True,
     )
     info = json.loads(out)
@@ -134,52 +184,67 @@ def test_detect_git_authority_providers(tmp_path: Path):
 # contract: F8-C1
 def test_bare_git_two_node_contention_expired_takeover_and_controlled_integration(tmp_path: Path):
     """I-C1: Real non-GitHub shared bare Git contention, stale-write rejection, hook guard, and atomic update-ref integration."""
+    git_env = _isolated_git_env(tmp_path)
     bare, node_a, node_b = _bootstrap_bare_authority(tmp_path)
 
     # 1. Both Node A and Node B race to claim T101 at epoch 1
-    subprocess.run([sys.executable, ".agents/scripts/proto.py", "lock", "--owner", "node-a", "--task-id", "T101", "--expected-epoch", "1"], cwd=node_a, check=True)
-    _git(node_a, "add", ".agents/lock.json")
-    _git(node_a, "commit", "-m", "chore: lock node-a epoch 2")
-    _git(node_a, "push", "origin", "dev/auto-dev")
+    subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "lock", "--owner", "node-a", "--task-id", "T101", "--expected-epoch", "1"],
+        cwd=node_a,
+        env=git_env,
+        check=True,
+    )
+    _git(node_a, "add", ".agents/lock.json", env=git_env)
+    _git(node_a, "commit", "-m", "chore: lock node-a epoch 2", env=git_env)
+    _git(node_a, "push", "origin", "dev/auto-dev", env=git_env)
 
-    subprocess.run([sys.executable, ".agents/scripts/proto.py", "lock", "--owner", "node-b", "--task-id", "T101", "--expected-epoch", "1"], cwd=node_b, check=True)
-    _git(node_b, "add", ".agents/lock.json")
-    _git(node_b, "commit", "-m", "chore: lock node-b epoch 2")
-    p_race = _git(node_b, "push", "origin", "dev/auto-dev", check=False)
+    subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "lock", "--owner", "node-b", "--task-id", "T101", "--expected-epoch", "1"],
+        cwd=node_b,
+        env=git_env,
+        check=True,
+    )
+    _git(node_b, "add", ".agents/lock.json", env=git_env)
+    _git(node_b, "commit", "-m", "chore: lock node-b epoch 2", env=git_env)
+    p_race = _git(node_b, "push", "origin", "dev/auto-dev", env=git_env, check=False)
     assert p_race.returncode != 0  # Non-fast-forward CAS rejection!
 
     # 2. Simulate expired lease on Node A -> Node B syncs and takes over at epoch 3
     lock_a = json.loads((node_a / ".agents/lock.json").read_text(encoding="utf-8"))
     lock_a["expire_at"] = "2020-01-01T00:00:00Z"
     (node_a / ".agents/lock.json").write_text(json.dumps(lock_a, indent=2) + "\n", encoding="utf-8")
-    _git(node_a, "add", ".agents/lock.json")
-    _git(node_a, "commit", "-m", "chore: simulate expired lease")
-    _git(node_a, "push", "origin", "dev/auto-dev")
+    _git(node_a, "add", ".agents/lock.json", env=git_env)
+    _git(node_a, "commit", "-m", "chore: simulate expired lease", env=git_env)
+    _git(node_a, "push", "origin", "dev/auto-dev", env=git_env)
 
-    _git(node_b, "fetch", "origin", "dev/auto-dev")
-    _git(node_b, "reset", "--hard", "origin/dev/auto-dev")
+    _git(node_b, "fetch", "origin", "dev/auto-dev", env=git_env)
+    _git(node_b, "reset", "--hard", "origin/dev/auto-dev", env=git_env)
     # Expired takeover returns exit 2 (releases expired lease, increments fail_count) then claim
-    p_exp = subprocess.run([sys.executable, ".agents/scripts/proto.py", "lock", "--owner", "node-b", "--task-id", "T101"], cwd=node_b)
+    p_exp = subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "lock", "--owner", "node-b", "--task-id", "T101"],
+        cwd=node_b,
+        env=git_env,
+    )
     assert p_exp.returncode in (0, 2)
-    _git(node_b, "add", "-A")
-    _git(node_b, "commit", "-m", "chore: node-b expired takeover")
-    _git(node_b, "push", "origin", "dev/auto-dev")
+    _git(node_b, "add", "-A", env=git_env)
+    _git(node_b, "commit", "-m", "chore: node-b expired takeover", env=git_env)
+    _git(node_b, "push", "origin", "dev/auto-dev", env=git_env)
 
     # Stale write from Node A must be rejected
     (node_a / "work.txt").write_text("stale\n", encoding="utf-8")
-    _git(node_a, "add", "work.txt")
-    _git(node_a, "commit", "-m", "stale write from node-a")
-    p_stale = _git(node_a, "push", "origin", "dev/auto-dev", check=False)
+    _git(node_a, "add", "work.txt", env=git_env)
+    _git(node_a, "commit", "-m", "stale write from node-a", env=git_env)
+    p_stale = _git(node_a, "push", "origin", "dev/auto-dev", env=git_env, check=False)
     assert p_stale.returncode != 0
 
     # 3. Direct unprivileged worker push to protected default branch `main` MUST be rejected by pre-receive hook
-    p_direct_main = _git(node_b, "push", "origin", "HEAD:refs/heads/main", check=False)
+    p_direct_main = _git(node_b, "push", "origin", "HEAD:refs/heads/main", env=git_env, check=False)
     assert p_direct_main.returncode != 0
     assert "REJECTED" in p_direct_main.stderr
 
     # 4. Controlled atomic integration via git update-ref expected-old CAS succeeds & confirms readback
-    old_main = _git(bare, "rev-parse", "refs/heads/main").stdout.strip()
-    dev_head = _git(bare, "rev-parse", "refs/heads/dev/auto-dev").stdout.strip()
+    old_main = _git(bare, "rev-parse", "refs/heads/main", env=git_env).stdout.strip()
+    dev_head = _git(bare, "rev-parse", "refs/heads/dev/auto-dev", env=git_env).stdout.strip()
     integ = hosting.controlled_bare_integrate(
         bare,
         source_ref="refs/heads/dev/auto-dev",
@@ -188,7 +253,7 @@ def test_bare_git_two_node_contention_expired_takeover_and_controlled_integratio
     )
     assert integ["status"] == "INTEGRATED"
     assert integ["confirmed_sha"] == dev_head
-    assert _git(bare, "rev-parse", "refs/heads/main").stdout.strip() == dev_head
+    assert _git(bare, "rev-parse", "refs/heads/main", env=git_env).stdout.strip() == dev_head
 
 
 def _gitea_live_creds() -> dict | None:
@@ -217,6 +282,7 @@ def test_real_gitea_instance_end_to_end_collaboration(tmp_path: Path):
     if creds is None:
         pytest.skip("No live local Gitea instance available in this runner environment.")
 
+    git_env = _isolated_git_env(tmp_path)
     admin = hosting.GiteaClient(creds["url"], creds["admin_token"])
     reviewer = hosting.GiteaClient(creds["url"], creds["reviewer_token"])
 
@@ -231,9 +297,14 @@ def test_real_gitea_instance_end_to_end_collaboration(tmp_path: Path):
     # Clone initialized repo over HTTP from Gitea
     remote_url = f"http://{creds['admin_user']}:{creds['admin_token']}@127.0.0.1:3000/{owner}/{repo_name}.git"
     work = tmp_path / repo_name
-    subprocess.run(["git", "clone", remote_url, str(work)], check=True, capture_output=True)
-    _git(work, "config", "user.name", "Forge Admin")
-    _git(work, "config", "user.email", "admin@forge.local")
+    subprocess.run(
+        ["git", "-c", "credential.helper=", "clone", remote_url, str(work)],
+        env=git_env,
+        check=True,
+        capture_output=True,
+    )
+    _git(work, "config", "user.name", "Forge Admin", env=git_env)
+    _git(work, "config", "user.email", "admin@forge.local", env=git_env)
 
     # 1. Create & fetch Issue via GiteaClient
     issue = admin.create_issue(owner, repo_name, title="Add greeting helper", body="Implement greet() in hello.py")
@@ -242,12 +313,12 @@ def test_real_gitea_instance_end_to_end_collaboration(tmp_path: Path):
     assert any(it["source_id"] == f"gitea:{owner}/{repo_name}#{issue_num}" for it in fetched)
 
     # 2. Push feature branch & open PR
-    _git(work, "checkout", "-b", "feat/greet")
+    _git(work, "checkout", "-b", "feat/greet", env=git_env)
     (work / "hello.py").write_text("def greet():\n    return 'hello from gitea'\n", encoding="utf-8")
-    _git(work, "add", "hello.py")
-    _git(work, "commit", "-m", "feat: add greet helper")
-    head_sha = _git(work, "rev-parse", "HEAD").stdout.strip()
-    _git(work, "push", "-u", "origin", "feat/greet")
+    _git(work, "add", "hello.py", env=git_env)
+    _git(work, "commit", "-m", "feat: add greet helper", env=git_env)
+    head_sha = _git(work, "rev-parse", "HEAD", env=git_env).stdout.strip()
+    _git(work, "push", "-u", "origin", "feat/greet", env=git_env)
 
     pr = admin.create_pull_request(owner, repo_name, head="feat/greet", base="main", title="feat: add greet helper", body=f"Closes #{issue_num}")
     pr_num = int(pr["number"])
