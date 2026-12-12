@@ -10,7 +10,8 @@ tasks:
       - docs/research/consolidation-provenance.md
       - .agents/archive/F12/evidence/f12-abort-findings.md
     bdd_criteria:
-      - Baseline protocol and project checks pass
+      - Baseline protocol state machine (`proto.py check`) passes cleanly
+      - Known baseline findings (`.tmp/` parent `.git` leak and orphan `docs/research/experiments/README.md`) are explicitly tracked without silent exemption
     depends_on: []
     fail_count: 0
     review_rounds: 0
@@ -30,7 +31,8 @@ tasks:
       - .agents/current/TASKS.yaml
       - .agents/current/ACCEPTANCE.json
     bdd_criteria:
-      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+      - Independent reviewer verifies verbatim inheritance of U5-C1..U5-C6 with zero weakening
+      - ACCEPTANCE.json explicitly distinguishes stage verification (v0.5.0/v0.5.1) from final joint U5-C1..U5-C6 release seal (v0.5.2)
     depends_on: [T000]
     fail_count: 0
     review_rounds: 0
@@ -45,10 +47,17 @@ tasks:
       - U5-C3
     write_scope:
       - runtime/scripts/forge_lib/coordination.py
+      - runtime/scripts/forge_lib/auto_exec.py
       - runtime/scripts/proto.py
+      - runtime/scripts/connector_turn.py
+      - runtime/scripts/hygiene_check.py
       - runtime/manifest.json
       - tests/unit/test_v050_unified_foundation.py
       - tests/unit/test_v041_execution_cost_and_contract.py
+    bdd_criteria:
+      - One-time idempotent migration from v0.4.8 removes .agents/current/ and .agents/lock.json leaving zero dual state, and auto_exec/connector_turn/hygiene_check recognize the unified state paths
+      - verification_input_digest permits deterministic reuse on unrelated coordination churn and rejects reuse on product drift or non-deterministic/experiential obligations
+      - init-goal supports direct authority obligation inheritance with goal_obligation_digest, removes premature --unlock prompt guidance in acceptance_mode=task, and delivery_contract exposes self-explanatory required fields
     depends_on: [T001]
     fail_count: 0
     review_rounds: 0
@@ -64,8 +73,13 @@ tasks:
       - U5-C5
     write_scope:
       - runtime/scripts/forge_lib/coordination.py
+      - runtime/scripts/forge_lib/research_evidence.py
       - runtime/scripts/proto.py
       - tests/unit/test_v050_unified_foundation.py
+    bdd_criteria:
+      - Multi-party ensemble admits 3 heterogeneous participants where no single node satisfies all predicates, and rejects missing required capability or broken legal handoff
+      - Dual-phase _release_artifact rejects tampered/expired/unreadable/wrong-env external artifacts at acceptance time while keeping sealed archived artifacts valid after remote expiry
+      - Adaptive circuit breaker allows multi-round verified progress beyond fixed round caps and trips immediately on repeated identical failure signatures or budget exhaustion; isolated Run Handles reject auto-PR branch prefixes
     depends_on: [T501]
     fail_count: 0
     review_rounds: 0
@@ -80,6 +94,7 @@ tasks:
     write_scope:
       - templates/install.sh
       - templates/AGENTS.md
+      - templates/CLAUDE.md
       - AGENTS.md
       - VERSION
       - CHANGELOG.md
@@ -87,19 +102,24 @@ tasks:
       - README.zh-CN.md
       - docs/ADOPTION-GUIDE.md
       - docs/research/README.md
+      - docs/research/consolidation-provenance.md
       - runtime/PROTOCOL.md
       - runtime/RELEASE-ACCEPTANCE.md
       - runtime/skills/autodev-protocol/SKILL.md
       - tests/unit/test_v050_unified_foundation.py
       - tests/unit/test_v045_offline_and_recovery.py
       - tests/unit/test_forge_adoption.py
+    bdd_criteria:
+      - install.sh rejects dirty Git working tree assets against git show <expected_sha> and rejects tampered offline assets or tampered bundle-meta.json against out-of-band --expected-manifest-sha256 with zero leftover files
+      - install.sh checks git rev-parse --show-toplevel so non-Git offline bundles under .tmp/ do not inherit parent repo HEAD (init.sh full pytest passes)
+      - Root AGENTS.md and templates/{AGENTS,CLAUDE}.md stay concise (<=12 lines) with clear one-line Forge natural entry; docs/research/README.md links consolidation-provenance.md and experiments/README.md cleanly
     depends_on: [T502]
     fail_count: 0
     review_rounds: 0
     verify_cmd: pytest -q -n auto --dist worksteal tests/unit
   - id: T504
     milestone: M1-v0.5.0
-    title: "Stage 1 (v0.5.0) Real Migration/Upgrade/Rollback & Regression Discriminability Verification, v0.5.0 Release & Controller Promotion (U5-C1, U5-C2, U5-C5, U5-C6)"
+    title: "Stage 1 (v0.5.0) Real Migration/Upgrade/Rollback, Agateon/Recteon Real-Host Closed-Loop & 4-Cell Regression Verification (Pre-Promotion Gate; Post-Release Tag & Controller Promotion Executed Separately on main) (U5-C1, U5-C2, U5-C5, U5-C6)"
     status: TODO
     clauses:
       - U5-C1
@@ -108,8 +128,10 @@ tasks:
       - U5-C6
     write_scope:
       - .agents/current/evidence/**
-      - .agents/controller-version.json
-      - .github/workflows/ci.yml
+    bdd_criteria:
+      - Verified v0.4.8 -> v0.5.0 zero-dual-state migration, upgrade, and rollback with zero regression across offline/Bare Git/Gitea/GitHub suites
+      - Real-host (Agateon/Recteon) observation-discovery-fix-reverify-review closed-loop and 4-cell regression discriminability evidence recorded with explicit Forge vs underlying-tool attribution
+      - Stage 1 exit gate passes cleanly before separate post-release v0.5.0 tag on main, install.sh --expected-sha controller promotion, and one-time repo migration to .agents/coordination.json + .agents/goals/U5/
     depends_on: [T503]
     fail_count: 0
     review_rounds: 0
@@ -125,6 +147,10 @@ tasks:
       - runtime/scripts/forge_lib/coordination.py
       - runtime/scripts/proto.py
       - tests/unit/test_v051_concurrency_and_dag.py
+    bdd_criteria:
+      - Per-work-unit lease commands (claim-unit/renew-lease/seal-unit) enforce max_concurrency > 1, single-winner concurrent claim on the same task, and mutex resource isolation with zero state-layout migration
+      - artifact_deps allows early release only after authoritative producer artifact verification, rejects cross-edge cycles, and atomically freezes downstream claims/integrations on upstream invalidation
+      - Controlled plan-revision transaction bumps plan_revision and forces re-verification of in-flight seals from older revisions
     depends_on: [T504]
     fail_count: 0
     review_rounds: 0
@@ -139,13 +165,17 @@ tasks:
       - runtime/scripts/forge_lib/coordination.py
       - runtime/scripts/proto.py
       - tests/unit/test_v051_concurrency_and_dag.py
+    bdd_criteria:
+      - Optimistic prepare + integrate-unit reuses deterministic verification on unrelated coordination churn without losing sibling state and rejects reuse on product or contract drift
+      - Bounded fair CAS ordering prevents starvation under continuous contention, and confirm-tx reconciles lost-confirmation crashes idempotently via committed_tx_ids with zero duplicate merges
+      - Conflict classifier catches disjoint-file shared-contract semantic conflicts and auto-degrades repeated identical-cause conflicts to serial mode
     depends_on: [T505]
     fail_count: 0
     review_rounds: 0
     verify_cmd: pytest -q tests/unit/test_v051_concurrency_and_dag.py
   - id: T507
     milestone: M2-v0.5.1
-    title: "Stage 2 (v0.5.1) Real Multi-Worktree Bare-Git Concurrent Stress & Counterexample Verification, v0.5.1 Docs/Release & Controller Promotion (U5-C3, U5-C4, U5-C6)"
+    title: "Stage 2 (v0.5.1) Real Multi-Worktree Bare-Git Concurrent Stress & Counterexample Verification, v0.5.1 Docs/Versioning (Pre-Promotion Gate; Post-Release v0.5.1 Tag & Controller Promotion Executed Separately on main) (U5-C3, U5-C4, U5-C6)"
     status: TODO
     clauses:
       - U5-C3
@@ -161,7 +191,11 @@ tasks:
       - runtime/RELEASE-ACCEPTANCE.md
       - runtime/skills/autodev-protocol/SKILL.md
       - tests/unit/test_v051_concurrency_and_dag.py
-      - .agents/current/evidence/**
+      - .agents/goals/U5/evidence/**
+    bdd_criteria:
+      - Real multi-worktree bare-Git test executes >=2 isolated workers overlapping in time plus a 3rd worker unlocked by verified artifact_deps, while rejecting unverified/invalidated early release and stale lease_epoch
+      - Negative counterexamples (coord churn reuse, product drift rejection, concurrent contention fairness, crash-recovery idempotency, revocation, shared-contract conflict) all pass deterministically
+      - Full unit suite passes and v0.5.1 docs/versioning converge cleanly before separate post-release v0.5.1 tag & controller promotion on main
     depends_on: [T506]
     fail_count: 0
     review_rounds: 0
@@ -177,6 +211,10 @@ tasks:
       - runtime/scripts/forge_lib/coordination.py
       - runtime/scripts/proto.py
       - tests/unit/test_v052_multigoal_and_convergence.py
+    bdd_criteria:
+      - Multiple independent Goals and shared umbrella_ref Goals auto-continue on the unified coordination.json layout without state migration, and umbrella completion requires all REQUIRED obligations plus integrated candidate acceptance
+      - Shared integration branch carrying unaccepted Goal B alongside accepted Goal A is hard-rejected with UNACCEPTED_GOAL_PIGGYBACK
+      - Independent valid candidate excluding unaccepted Goal B passes full re-verification and release acceptance cleanly
     depends_on: [T507]
     fail_count: 0
     review_rounds: 0
@@ -197,12 +235,15 @@ tasks:
       - README.zh-CN.md
       - docs/ADOPTION-GUIDE.md
       - docs/research/README.md
-      - docs/research/v0.5-unified-product-architecture.md
       - runtime/PROTOCOL.md
       - runtime/RELEASE-ACCEPTANCE.md
       - runtime/skills/autodev-protocol/SKILL.md
       - tests/unit/test_v052_multigoal_and_convergence.py
-      - .agents/current/evidence/**
+      - .agents/goals/U5/evidence/**
+    bdd_criteria:
+      - Real-host (Agateon/Recteon) evidence covers both interactive/visual and dynamic/performance/model-behavior closed loops plus >=1 real counterexample precipitated into a zero-model-cost deterministic host regression test (U5-C5)
+      - Comparable serial-vs-parallel and native-path economics report records wall time, critical path, human touches, model/CI usage, and Forge-vs-tool attribution honestly (marking missing metrics UNKNOWN)
+      - v0.4.8 -> v0.5.2 upgrade/rollback and offline/Bare Git/Gitea/GitHub suites pass with zero regression; design baseline v0.5-unified-product-architecture.md remains immutable
     depends_on: [T508]
     fail_count: 0
     review_rounds: 0
@@ -219,14 +260,17 @@ tasks:
       - U5-C5
       - U5-C6
     write_scope:
-      - .agents/current/evidence/**
+      - .agents/goals/U5/evidence/**
+    bdd_criteria:
+      - hygiene_check.py --strict-contracts passes with 6/6 U5-C1..U5-C6 clauses mapped and zero broken links or orphan docs
+      - 4-axis integration audit verifies zero remaining gaps across local, vertical, horizontal, and global Goal boundaries and preserves historical UNOBSERVED/UNKNOWN ledger entries honestly
     depends_on: [T509]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
   - id: T999
     milestone: M3-v0.5.2
-    title: "Full Forge v0.5 (U5-C1..U5-C6) Joint Release Acceptance Seal, v0.5.2 Release & Final Controller Promotion"
+    title: "Full Forge v0.5 (U5-C1..U5-C6) Joint Release Acceptance Seal (Pre-Promotion Gate; Final v0.5.2 Tag & Stable Controller Promotion Executed Separately on main)"
     status: TODO
     clauses:
       - U5-C1
@@ -236,8 +280,11 @@ tasks:
       - U5-C5
       - U5-C6
     write_scope:
-      - .agents/current/RELEASE.json
-      - .agents/current/evidence/**
+      - .agents/goals/U5/RELEASE.json
+      - .agents/goals/U5/evidence/**
+    bdd_criteria:
+      - All 6 formal obligations U5-C1..U5-C6 are jointly verified with candidate-bound evidence in RELEASE.json and pass proto.py check --require-release
+      - Independent review confirms final v0.5.2 candidate readiness prior to separate post-release tag on main, stable controller promotion, and dev/auto-dev halted convergence
     depends_on: [T998]
     fail_count: 0
     review_rounds: 0
