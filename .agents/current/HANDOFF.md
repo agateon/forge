@@ -1,3 +1,3 @@
-# Handoff (Goal F10)
+# Handoff
 
-- **Status**: Goal F10 sealed (`RELEASE.json` PASS, `lock.json` `completed`, `v0.4.7` ready for release & controller promotion).
+Archived previous Goal `F10` to `.agents/archive/F10/`. Lock is `halted` awaiting next Goal planning.
