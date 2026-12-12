@@ -16,7 +16,7 @@ tasks:
   - id: T1002
     milestone: M2
     title: "Fix Live GitHub Connector CI/CAS Gaps, v0.4.7 Metadata & Delivery Index Sync (F10-C1, F10-C2)"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - F10-C1
       - F10-C2
