@@ -129,3 +129,23 @@ jobs:
       - name: Seal verified Connector turn
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
         run: python3 .agents/scripts/connector_turn.py seal --candidate "$GITHUB_SHA"
+
+  # 3. High-privilege trusted transaction writeback (GITHUB_TOKEN only; runs ONLY after low-privilege gates pass)
+  trusted-tx-writeback:
+    needs: [protocol-gate, project-tests]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Seal and atomically advance integration branch via expected-head CAS
+        run: python3 .agents/scripts/connector_turn.py apply-cas --tx-action seal --candidate "$GITHUB_SHA" --push

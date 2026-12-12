@@ -2,6 +2,7 @@
 # Continuous fresh-session autonomous loop driver (POSIX sh).
 # Executes deterministic AUTO actions directly without waking a Harness LLM,
 # honors config.json project_policy (including github_enabled/github_repo) automatically,
+# supports --driver-managed control inversion and --harness-timeout UNKNOWN recovery,
 # and verifies post-worker Git/protocol state advancement after AGENT runs.
 set -eu
 
@@ -17,9 +18,11 @@ FETCH_GITHUB="${FORGE_FETCH_GITHUB:-0}"
 MAX_ROUNDS="${FORGE_MAX_ROUNDS:-50}"
 SLEEP_SECS="${FORGE_SLEEP_SECS:-2}"
 MAX_FAILURES="${FORGE_MAX_CONSECUTIVE_FAILURES:-3}"
+HARNESS_TIMEOUT="${FORGE_HARNESS_TIMEOUT:-0}"
 EXPECTED_EPOCH=""
 EXPECTED_TASK_ID=""
 DRY_RUN=0
+DRIVER_MANAGED="${FORGE_DRIVER_MANAGED:-0}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -32,11 +35,13 @@ while [ $# -gt 0 ]; do
     --max-rounds) MAX_ROUNDS="$2"; shift 2 ;;
     --once) MAX_ROUNDS=1; shift ;;
     --sleep) SLEEP_SECS="$2"; shift 2 ;;
+    --harness-timeout) HARNESS_TIMEOUT="$2"; shift 2 ;;
     --expected-epoch) EXPECTED_EPOCH="$2"; shift 2 ;;
     --expected-task-id) EXPECTED_TASK_ID="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
+    --driver-managed) DRIVER_MANAGED=1; shift ;;
     -h|--help)
-      echo "Usage: sh .agents/scripts/forge-loop.sh [--harness codex|claude|opencode|dsh|custom] [--adapter ID] [--owner ID] [--capabilities CAPS] [--inputs-file PATH] [--fetch-github] [--max-rounds N | --once] [--sleep SEC] [--expected-epoch N] [--expected-task-id ID] [--dry-run]"
+      echo "Usage: sh .agents/scripts/forge-loop.sh [--harness codex|claude|opencode|dsh|custom] [--adapter ID] [--owner ID] [--capabilities CAPS] [--inputs-file PATH] [--fetch-github] [--max-rounds N | --once] [--sleep SEC] [--harness-timeout SEC] [--driver-managed] [--expected-epoch N] [--expected-task-id ID] [--dry-run]"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -82,6 +87,17 @@ run_dispatch() {
 
 has_origin() {
   git remote get-url origin >/dev/null 2>&1
+}
+
+driver_release_lock() {
+  UNLOCK_MSG_FILE="$REPO_ROOT/.tmp/driver-failure-unlock-msg.txt"
+  "$PYTHON_BIN" .agents/scripts/proto.py unlock --write-commit-msg "$UNLOCK_MSG_FILE" >/dev/null 2>&1 || true
+  git add .agents/lock.json >/dev/null 2>&1 || true
+  git commit --only -F "$UNLOCK_MSG_FILE" -- .agents/lock.json >/dev/null 2>&1 || true
+  if has_origin; then
+    INTEGRATION_BRANCH="$("$PYTHON_BIN" -c 'import json; from pathlib import Path; p=Path(".agents/config.json"); print((json.loads(p.read_text()) if p.is_file() else {}).get("integration_branch", "dev/auto-dev"))')"
+    git push origin "HEAD:refs/heads/$INTEGRATION_BRANCH" >/dev/null 2>&1 || true
+  fi
 }
 
 sync_integration() {
@@ -283,26 +299,73 @@ except Exception:
       fi
 
       BEFORE_SNAP="$($PYTHON_BIN .agents/scripts/proto.py snapshot-state --json)"
+      RESULT_FILE="$REPO_ROOT/.tmp/worker-result.json"
+      CLAIMED_EPOCH="$DISPATCH_EPOCH"
+      DRIVER_CLAIMED=0
+      if [ "$DRIVER_MANAGED" = "1" ] && [ "$PROJECT_ACTION" = "EXECUTE_SLICE" ] && [ -n "$TASK_ID" ]; then
+        rm -f "$RESULT_FILE"
+        LOCK_MSG_FILE="$REPO_ROOT/.tmp/driver-lock-msg.txt"
+        if ! "$PYTHON_BIN" .agents/scripts/proto.py lock --owner "$WORKER_OWNER" --task-id "$TASK_ID" --expected-epoch "$DISPATCH_EPOCH" --write-commit-msg "$LOCK_MSG_FILE"; then
+          echo "[forge:loop] ERROR: Driver pre-claim lock failed for $TASK_ID (expected epoch $DISPATCH_EPOCH)." >&2
+          exit 3
+        fi
+        git add .agents/lock.json
+        git commit -F "$LOCK_MSG_FILE"
+        if has_origin; then
+          INTEGRATION_BRANCH="$("$PYTHON_BIN" -c 'import json; from pathlib import Path; p=Path(".agents/config.json"); print((json.loads(p.read_text()) if p.is_file() else {}).get("integration_branch", "dev/auto-dev"))')"
+          if ! git push origin "HEAD:refs/heads/$INTEGRATION_BRANCH"; then
+            echo "[forge:loop] ERROR: Driver pre-claim CAS push failed." >&2
+            exit 3
+          fi
+        fi
+        CLAIMED_EPOCH="$($PYTHON_BIN -c 'import json; from pathlib import Path; print(int(json.loads(Path(".agents/lock.json").read_text()).get("fencing_token", 0)))')"
+        DRIVER_CLAIMED=1
+      fi
 
       HARNESS_RC=0
       if [ -n "${FORGE_HARNESS_CMD:-}" ]; then
         printf '[forge:driver] AGENT %s\n' "$PROJECT_ACTION"
-        FORGE_PROMPT="$PROMPT" \
-        FORGE_PROJECT_ACTION="$PROJECT_ACTION" \
-        FORGE_DECISION="$DECISION" \
-        FORGE_TASK_ID="$TASK_ID" \
-        FORGE_MODE="$MODE" \
-        FORGE_OWNER="$WORKER_OWNER" \
-        FORGE_ADAPTER="$ADAPTER" \
-        FORGE_CAPABILITIES="$CAPABILITIES" \
-        FORGE_INPUTS_FILE="$INPUTS_FILE" \
-        FORGE_FETCH_GITHUB="$EFFECTIVE_FETCH_GITHUB" \
-        FORGE_EXPECTED_EPOCH="$DISPATCH_EPOCH" \
-        FORGE_EXPECTED_BASE="$DISPATCH_BASE" \
-        FORGE_EXPECTED_TASK_ID="$TASK_ID" \
-        FORGE_EXECUTION_CONTRACT="$EXECUTION_CONTRACT_JSON" \
-        FORGE_LOCK_MODE="$LOCK_MODE" \
-        sh -c "$FORGE_HARNESS_CMD" || HARNESS_RC=$?
+        if [ "$HARNESS_TIMEOUT" -gt 0 ] 2>/dev/null && command -v timeout >/dev/null 2>&1; then
+          FORGE_PROMPT="$PROMPT" \
+          FORGE_PROJECT_ACTION="$PROJECT_ACTION" \
+          FORGE_DECISION="$DECISION" \
+          FORGE_TASK_ID="$TASK_ID" \
+          FORGE_MODE="$MODE" \
+          FORGE_OWNER="$WORKER_OWNER" \
+          FORGE_ADAPTER="$ADAPTER" \
+          FORGE_CAPABILITIES="$CAPABILITIES" \
+          FORGE_INPUTS_FILE="$INPUTS_FILE" \
+          FORGE_FETCH_GITHUB="$EFFECTIVE_FETCH_GITHUB" \
+          FORGE_EXPECTED_EPOCH="$DISPATCH_EPOCH" \
+          FORGE_EXPECTED_BASE="$DISPATCH_BASE" \
+          FORGE_EXPECTED_TASK_ID="$TASK_ID" \
+          FORGE_EXECUTION_CONTRACT="$EXECUTION_CONTRACT_JSON" \
+          FORGE_LOCK_MODE="$LOCK_MODE" \
+          FORGE_DRIVER_MANAGED="$DRIVER_MANAGED" \
+          FORGE_RESULT_FILE="$RESULT_FILE" \
+          FORGE_CLAIMED_EPOCH="$CLAIMED_EPOCH" \
+          timeout --signal=TERM --kill-after=5 "$HARNESS_TIMEOUT" sh -c "$FORGE_HARNESS_CMD" || HARNESS_RC=$?
+        else
+          FORGE_PROMPT="$PROMPT" \
+          FORGE_PROJECT_ACTION="$PROJECT_ACTION" \
+          FORGE_DECISION="$DECISION" \
+          FORGE_TASK_ID="$TASK_ID" \
+          FORGE_MODE="$MODE" \
+          FORGE_OWNER="$WORKER_OWNER" \
+          FORGE_ADAPTER="$ADAPTER" \
+          FORGE_CAPABILITIES="$CAPABILITIES" \
+          FORGE_INPUTS_FILE="$INPUTS_FILE" \
+          FORGE_FETCH_GITHUB="$EFFECTIVE_FETCH_GITHUB" \
+          FORGE_EXPECTED_EPOCH="$DISPATCH_EPOCH" \
+          FORGE_EXPECTED_BASE="$DISPATCH_BASE" \
+          FORGE_EXPECTED_TASK_ID="$TASK_ID" \
+          FORGE_EXECUTION_CONTRACT="$EXECUTION_CONTRACT_JSON" \
+          FORGE_LOCK_MODE="$LOCK_MODE" \
+          FORGE_DRIVER_MANAGED="$DRIVER_MANAGED" \
+          FORGE_RESULT_FILE="$RESULT_FILE" \
+          FORGE_CLAIMED_EPOCH="$CLAIMED_EPOCH" \
+          sh -c "$FORGE_HARNESS_CMD" || HARNESS_RC=$?
+        fi
       else
         case "$HARNESS" in
           codex) printf '[forge:driver] AGENT %s\n' "$PROJECT_ACTION"; codex exec "$PROMPT" || HARNESS_RC=$? ;;
@@ -320,13 +383,25 @@ except Exception:
       fi
 
       if [ "$HARNESS_RC" -ne 0 ]; then
-        printf '[forge:driver] HARNESS_FAILED %s\n' "$PROJECT_ACTION"
+        FAIL_CLASS_JSON="$($PYTHON_BIN .agents/scripts/proto.py classify-failure --exit-code "$HARNESS_RC" --context "$PROJECT_ACTION" --json 2>/dev/null || echo '{"failure_class":"logic","execution_outcome":"FAIL","increment_logic_fail_count":true}')"
+        FAIL_CLASS="$($PYTHON_BIN -c 'import json,sys; d=json.loads(sys.argv[1]); print(d.get("failure_class","logic"))' "$FAIL_CLASS_JSON" 2>/dev/null || echo "logic")"
+        if [ "$FAIL_CLASS" = "unknown_timeout" ]; then
+          printf '[forge:driver] UNKNOWN_TIMEOUT %s\n' "$PROJECT_ACTION"
+          # Bounded recovery: release driver-held lease cleanly without incrementing logic fail_count
+          if [ "$DRIVER_CLAIMED" = "1" ]; then
+            driver_release_lock
+          fi
+        else
+          printf '[forge:driver] HARNESS_FAILED %s\n' "$PROJECT_ACTION"
+          if [ "$DRIVER_CLAIMED" = "1" ]; then
+            driver_release_lock
+          fi
+        fi
         LAST_HARNESS_RC="$HARNESS_RC"
         CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
-        FAIL_CLASS_LINE="$($PYTHON_BIN .agents/scripts/proto.py classify-failure --exit-code "$HARNESS_RC" --context "$PROJECT_ACTION" 2>/dev/null || echo "[proto] failure_class=logic")"
-        echo "[forge:loop] WARN: Harness exited with code $HARNESS_RC ($CONSECUTIVE_FAILURES/$MAX_FAILURES consecutive failures). $FAIL_CLASS_LINE" >&2
+        echo "[forge:loop] WARN: Harness exited with code $HARNESS_RC (class=$FAIL_CLASS, $CONSECUTIVE_FAILURES/$MAX_FAILURES consecutive failures)." >&2
         if [ "$MAX_ROUNDS" -eq 1 ]; then
-          echo "[forge:loop] ERROR: Single-slice delegated harness failed with code $HARNESS_RC." >&2
+          echo "[forge:loop] ERROR: Single-slice delegated harness failed with code $HARNESS_RC (class=$FAIL_CLASS)." >&2
           exit "$HARNESS_RC"
         fi
         if [ "$CONSECUTIVE_FAILURES" -ge "$MAX_FAILURES" ]; then
@@ -334,6 +409,32 @@ except Exception:
           exit 1
         fi
       else
+        if [ "$DRIVER_MANAGED" = "1" ] && [ "$PROJECT_ACTION" = "EXECUTE_SLICE" ] && [ -n "$TASK_ID" ]; then
+          UNLOCK_MSG_FILE="$REPO_ROOT/.tmp/driver-unlock-msg.txt"
+          if ! "$PYTHON_BIN" .agents/scripts/proto.py deliver-result --result-file "$RESULT_FILE" --owner "$WORKER_OWNER" --expected-epoch "$CLAIMED_EPOCH" --write-commit-msg "$UNLOCK_MSG_FILE" --json; then
+            echo "[forge:loop] ERROR: Driver post-settlement deliver-result failed for $TASK_ID." >&2
+            rm -f "$RESULT_FILE"
+            if [ "$DRIVER_CLAIMED" = "1" ]; then
+              driver_release_lock
+            fi
+            LAST_HARNESS_RC=4
+            CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
+            if [ "$MAX_ROUNDS" -eq 1 ]; then
+              exit 4
+            fi
+            continue
+          fi
+          rm -f "$RESULT_FILE"
+          git add -A
+          git commit -F "$UNLOCK_MSG_FILE"
+          if has_origin; then
+            INTEGRATION_BRANCH="$("$PYTHON_BIN" -c 'import json; from pathlib import Path; p=Path(".agents/config.json"); print((json.loads(p.read_text()) if p.is_file() else {}).get("integration_branch", "dev/auto-dev"))')"
+            if ! git push origin "HEAD:refs/heads/$INTEGRATION_BRANCH"; then
+              echo "[forge:loop] ERROR: Driver post-settlement CAS push failed." >&2
+              exit 3
+            fi
+          fi
+        fi
         PROG_RC=0
         if has_origin; then
           $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --task-id "$TASK_ID" --owner "$WORKER_OWNER" --require-remote --json >/dev/null 2>&1 || PROG_RC=$?

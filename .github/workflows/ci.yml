@@ -178,3 +178,26 @@ jobs:
           mkdir -p /tmp/forge-trusted-controller
           git archive "${TRUSTED_CONTROLLER_SHA}" runtime | tar -x -C /tmp/forge-trusted-controller
           python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py seal --candidate "$GITHUB_SHA"
+
+  trusted-tx-writeback:
+    needs: [protocol-gate, unit-tests]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Extract pinned trusted controller & atomically seal via expected-head CAS
+        run: |
+          rm -rf /tmp/forge-trusted-controller
+          mkdir -p /tmp/forge-trusted-controller
+          git archive "${TRUSTED_CONTROLLER_SHA}" runtime | tar -x -C /tmp/forge-trusted-controller
+          python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py apply-cas --tx-action seal --candidate "$GITHUB_SHA" --push
