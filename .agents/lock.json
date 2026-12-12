@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 127,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "f8-remediation-worker",
+  "task_id": "T805",
+  "fencing_token": 128,
+  "acquired_at": "2026-12-12T04:17:24Z",
+  "heartbeat_at": "2026-12-12T04:17:24Z",
+  "expire_at": "2026-12-12T05:02:24Z",
+  "base_sha": "56f8e920a4514538c46029917cfb72fbbbfc32e6"
 }

@@ -77,6 +77,26 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit/test_v045_offline_and_recovery.py
+  - id: T805
+    milestone: M4
+    title: "M4 Remediation: Fix Independent Review P0/P1/P2 Findings (Control Inversion, Contract Markers, Regression Alignment)"
+    status: TODO
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge-loop.sh
+      - runtime/adapters/connector-3d.md
+      - runtime/skills/autodev-protocol/SKILL.md
+      - tests/unit/test_v041_execution_cost_and_contract.py
+      - tests/unit/test_forge_adoption.py
+      - tests/unit/test_v045_control_inversion.py
+      - tests/unit/test_v045_trusted_tx.py
+      - tests/unit/test_v045_hosting_neutrality.py
+      - tests/unit/test_v045_offline_and_recovery.py
+    depends_on: [T804]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q -n auto --dist worksteal --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit
   - id: T998
     milestone: M5
     title: "Overall Convergence, Release Metadata v0.4.5 & Full Regression"
@@ -89,7 +109,7 @@ tasks:
       - docs/ADOPTION-GUIDE.md
       - runtime/PROTOCOL.md
       - runtime/RELEASE-ACCEPTANCE.md
-    depends_on: [T804]
+    depends_on: [T805]
     fail_count: 0
     review_rounds: 0
     verify_cmd: pytest -q -n auto --dist worksteal --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit
