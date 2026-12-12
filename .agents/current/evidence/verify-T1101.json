@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "execution_source": "ci.trusted",
+  "goal_id": "F11",
+  "task_id": "T1101",
+  "verify_cmd": "pytest -q tests/unit/test_v045_trusted_tx.py",
+  "exit_code": 0,
+  "head_sha": "79bf86d3bab0d30d0ad92d27f463afeff1be1d74",
+  "product_tree_digest": "2d004a185d3382c2fe5d58cad9cf8cb98bff076b2dc8b5dc10f628da32f16db5",
+  "executed_at": "2026-12-12T12:08:07Z",
+  "owner": "live-connector-worker",
+  "fencing_token": 135,
+  "output_sha256": "2a6a30a7f9c4f9753d1e93e7f15c171f7f668c117cdcea5285a824692bb5ad5b",
+  "output_truncated": false,
+  "stdout_tail": ".....                                                                    [100%]\n",
+  "stderr_tail": "",
+  "receipt_sha256": "77d06f999eaade18c3dad383e305a46d3ee16a0d1a5d5a4b923107959c7b5091"
+}

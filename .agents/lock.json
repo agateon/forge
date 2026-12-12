@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "live-connector-worker",
-  "task_id": "T1101",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 135,
-  "acquired_at": "2026-12-12T12:01:38Z",
-  "heartbeat_at": "2026-12-12T12:01:38Z",
-  "expire_at": "2026-12-12T12:46:38Z",
-  "base_sha": "d266e7f566418dd25d3bd9a41174cab86d052448"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
