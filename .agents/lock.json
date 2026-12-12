@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 143,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "u5-coord-e144-review-T501",
+  "task_id": "T501",
+  "fencing_token": 144,
+  "acquired_at": "2026-12-12T23:08:34Z",
+  "heartbeat_at": "2026-12-12T23:08:34Z",
+  "expire_at": "2026-12-12T23:53:34Z",
+  "base_sha": "19c821e99f7fbb1b670b9c124d78e32603523fb2"
 }
