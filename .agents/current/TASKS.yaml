@@ -1,2 +1,106 @@
-goal_id: ""
-tasks: []
+goal_id: F8
+tasks:
+  - id: T000
+    milestone: F8
+    title: Verify baseline environment and test suite
+    status: TODO
+    context_files:
+      - .agents/PLAYBOOK.md
+      - docs/research/v0.4.5-unified-runtime-architecture.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T801
+    milestone: M1
+    title: "M1: Driver-Worker Delivery Contract & Control Inversion (I-C4)"
+    status: TODO
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/config_policy.py
+      - tests/unit/test_v045_control_inversion.py
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit/test_v045_control_inversion.py
+  - id: T802
+    milestone: M2
+    title: "M2: Independent Trusted Transaction Executor & GITHUB_TOKEN Split Workflow (I-C2)"
+    status: TODO
+    write_scope:
+      - runtime/scripts/connector_turn.py
+      - runtime/scripts/proto.py
+      - templates/.github/workflows/ci.yml
+      - templates/.github/workflows/auto-pr.yml
+      - .github/workflows/ci.yml
+      - .github/workflows/auto-pr.yml
+      - tests/unit/test_v045_trusted_tx.py
+    depends_on: [T801]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit/test_v045_trusted_tx.py
+  - id: T803
+    milestone: M3
+    title: "M3: Hosting Neutrality, Bare Git Authority & Real Gitea 1.23.7 Adapter (I-C1, I-C2)"
+    status: TODO
+    write_scope:
+      - runtime/scripts/forge_lib/hosting.py
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/config_policy.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/manifest.json
+      - tests/unit/test_v045_hosting_neutrality.py
+    depends_on: [T802]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit/test_v045_hosting_neutrality.py
+  - id: T804
+    milestone: M4
+    title: "M4: Air-Gapped Offline Install, Bounded Recovery, Asset Convergence & Real Offline Harness (I-C3, I-C4)"
+    status: TODO
+    write_scope:
+      - templates/install.sh
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/TEMPLATES.md
+      - runtime/adapters/README.md
+      - runtime/adapters/gemini-task-sandbox.md
+      - runtime/adapters/local-cli.md
+      - runtime/adapters/connector-3d.md
+      - tests/unit/test_v045_offline_and_recovery.py
+    depends_on: [T803]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit/test_v045_offline_and_recovery.py
+  - id: T998
+    milestone: M5
+    title: "Overall Convergence, Release Metadata v0.4.5 & Full Regression"
+    status: TODO
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - runtime/PROTOCOL.md
+      - runtime/RELEASE-ACCEPTANCE.md
+    depends_on: [T804]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q -n auto --dist worksteal --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit
+  - id: T999
+    milestone: M5
+    title: Independent Verification & Release Acceptance Seal (I-C1..I-C4)
+    status: TODO
+    write_scope:
+      - .agents/current/RELEASE.json
+      - .agents/current/evidence/**
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
