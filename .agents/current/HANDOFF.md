@@ -1,3 +1,3 @@
-# Handoff
+# Handoff (Goal F11)
 
-Archived previous Goal `F10` to `.agents/archive/F10/`. Lock is `halted` awaiting next Goal planning.
+- **Status**: Initialized Goal F11 for live GitHub Connector trusted-tx verification on promoted `v0.4.7`.
