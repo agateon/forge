@@ -19,7 +19,7 @@ tasks:
   - id: T001
     milestone: U5
     title: Holistic Goal kickoff quality review and acceptance baseline
-    status: TODO
+    status: IN_REVIEW
     context_files:
       - .agents/current/GOAL.md
       - .agents/current/TASKS.yaml
