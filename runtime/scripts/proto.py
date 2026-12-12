@@ -4107,6 +4107,56 @@ def discover_inputs(
         for item in gh_items:
             by_id[item["source_id"]] = item
 
+    # 4. Optional live Gitea Issues discovery (Forge v0.4.6 I-C2)
+    gitea_enabled = bool(input_sources.get("gitea_enabled", False))
+    configured_gitea_url = str(input_sources.get("gitea_url") or "").strip()
+    configured_gitea_repo = str(input_sources.get("gitea_repo") or "").strip()
+    if gitea_enabled:
+        gitea_token = os.environ.get("FORGE_GITEA_TOKEN", "").strip()
+        if not configured_gitea_url or "/" not in configured_gitea_repo:
+            errors.append(
+                "gitea: gitea_enabled is true but input_sources.gitea_url or "
+                "input_sources.gitea_repo (owner/repo) is missing/invalid"
+            )
+        elif not gitea_token:
+            errors.append("gitea: FORGE_GITEA_TOKEN is not set")
+        else:
+            g_owner, g_repo = configured_gitea_repo.split("/", 1)
+            if not g_owner.strip() or not g_repo.strip():
+                errors.append(
+                    f"gitea: invalid gitea_repo {configured_gitea_repo!r}; expected owner/repo"
+                )
+            else:
+                try:
+                    gitea_client = hosting.GiteaClient(configured_gitea_url, gitea_token)
+                    g_items = gitea_client.fetch_issues(g_owner.strip(), g_repo.strip())
+                    for item in g_items:
+                        sid = str(item.get("source_id") or "").strip()
+                        if not sid:
+                            continue
+                        title = str(item.get("title") or "").strip()
+                        body = str(item.get("body") or "").strip()
+                        rev = str(item.get("revision") or "").strip()
+                        if not rev:
+                            seed = json.dumps(
+                                {"title": title, "body": body, "source_id": sid},
+                                sort_keys=True,
+                                ensure_ascii=False,
+                            ).encode("utf-8")
+                            rev = hashlib.sha256(seed).hexdigest()[:16]
+                        by_id[sid] = {
+                            "source_id": sid,
+                            "source_type": str(item.get("source_type") or "gitea_issue"),
+                            "provider": "gitea",
+                            "revision": rev,
+                            "source_ref": str(item.get("url") or "").strip(),
+                            "title": title,
+                            "body": body,
+                            "updated_at": str(item.get("revision") or "").strip(),
+                        }
+                except Exception as exc:
+                    errors.append(f"gitea({configured_gitea_repo}): {exc}")
+
     known_sources = pstate.get("sources") or {}
     items: list[dict[str, Any]] = []
     counts = {
@@ -4159,6 +4209,8 @@ def discover_inputs(
         "discovery_status": discovery_status,
         "github_discovery_effective": effective_fetch_github,
         "configured_github_repo": configured_github_repo,
+        "gitea_discovery_effective": gitea_enabled,
+        "configured_gitea_repo": configured_gitea_repo,
     }
 
 
@@ -4954,9 +5006,62 @@ def cmd_execute_writeback(
         extra_meta["intent_commit_sha"] = str(git_intent.get("intent_commit_sha") or "")
         extra_meta["intent_pushed_remote"] = bool(git_intent.get("intent_pushed_remote", False))
     try:
-        if not raw_sink:
+        gitea_target = hosting.parse_gitea_source_id(
+            str(record.get("target") or "")
+        ) or hosting.parse_gitea_source_id(
+            str(record.get("source_id") or "")
+        )
+        is_gitea_wb = (
+            raw_sink == "gitea"
+            or str(record.get("provider") or "").strip().lower() == "gitea"
+            or gitea_target is not None
+        )
+        if not is_gitea_wb and not raw_sink:
             raise OSError("No writeback sink configured (--sink or project_policy.input_sources.writeback_sink).")
-        if raw_sink == "github":
+        if is_gitea_wb:
+            if gitea_target is None:
+                raise ValueError(
+                    "Gitea writeback requires source_id or target in 'gitea:owner/repo#num' format; "
+                    f"got {record.get('source_id')!r}"
+                )
+            g_owner, g_repo, g_issue_num = gitea_target
+            gitea_url = str(policy["input_sources"].get("gitea_url") or "").strip()
+            if not gitea_url and raw_sink.startswith(("http://", "https://")):
+                gitea_url = raw_sink
+            if not gitea_url:
+                sref = str(record.get("source_ref") or "").strip()
+                if sref.startswith(("http://", "https://")):
+                    parsed_u = urllib.parse.urlparse(sref)
+                    port_s = f":{parsed_u.port}" if parsed_u.port else ""
+                    gitea_url = f"{parsed_u.scheme}://{parsed_u.hostname or ''}{port_s}"
+            if not gitea_url:
+                raise ValueError(
+                    "Gitea writeback requires project_policy.input_sources.gitea_url or --sink <url>."
+                )
+            gitea_token = os.environ.get("FORGE_GITEA_TOKEN", "").strip()
+            if not gitea_token:
+                raise ValueError("FORGE_GITEA_TOKEN is not set for Gitea writeback.")
+            cand_short = str(record.get("candidate") or "").strip()[:12]
+            marker = f"forge-wb:{wb_id}:{cand_short}" if cand_short else f"forge-wb:{wb_id}"
+            g_client = hosting.GiteaClient(gitea_url, gitea_token)
+            g_res = g_client.post_issue_comment_idempotent(
+                g_owner,
+                g_repo,
+                g_issue_num,
+                body=body,
+                marker=marker,
+            )
+            g_status = str(g_res.get("status") or "")
+            if g_status not in {"POSTED", "ALREADY_POSTED"}:
+                raise RuntimeError(f"Unexpected Gitea writeback status: {g_res!r}")
+            record["remote_comment_id"] = g_res.get("comment_id")
+            extra_meta["provider"] = "gitea"
+            extra_meta["gitea_status"] = g_status
+            extra_meta["remote_comment_id"] = g_res.get("comment_id")
+            extra_meta["marker"] = marker
+            extra_meta["reconciled_from_sink"] = g_status == "ALREADY_POSTED"
+            sink_label = f"gitea:{g_owner}/{g_repo}#{g_issue_num}"
+        elif raw_sink == "github":
             gh_meta = _write_github_comment(
                 repo_root, record, expected_head=extra_meta["intent_commit_sha"],
                 trusted_publishers=trusted_publishers, project_state=pstate,
@@ -5008,7 +5113,7 @@ def cmd_execute_writeback(
                         fh.write(json.dumps(delivery_record, ensure_ascii=False) + "\n")
                 extra_meta["reconciled_from_sink"] = already_in_sink
             sink_label = str(sink_path)
-    except (OSError, ValueError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, RuntimeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
         is_precheck_unknown = isinstance(exc, WritebackPrecheckError)
         fclass = auto_exec.classify_failure(str(exc), exit_code=1, context="execute_writeback")
         record["status"] = "failed"
@@ -5966,6 +6071,219 @@ def cmd_inspect_authority(repo_root: Path, *, remote: str = "origin", as_json: b
         )
     return 0
 
+
+def cmd_setup_bare_guard(
+    repo_root: Path,
+    *,
+    bare_repo: str | Path,
+    default_branch: str = "main",
+    as_json: bool = False,
+) -> int:
+    bare_path = _resolve_repo_path(repo_root, bare_repo)
+    if not bare_path.is_dir():
+        payload = {"status": "ERROR", "error": f"Bare repo path not found: {bare_path}"}
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if as_json else f"[proto] FAIL: {payload['error']}")
+        return 1
+    hook_path = hosting.install_bare_receive_hook(bare_path, default_branch=default_branch)
+    payload = {
+        "status": "INSTALLED",
+        "bare_repo": str(bare_path),
+        "default_branch": default_branch,
+        "hook_path": str(hook_path),
+    }
+    if as_json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(f"[proto] setup-bare-guard installed {hook_path} (protected: refs/heads/{default_branch})")
+    return 0
+
+
+def cmd_integrate_bare(
+    repo_root: Path,
+    *,
+    bare_repo: str | Path,
+    source_ref: str = "refs/heads/dev/auto-dev",
+    target_branch: str = "main",
+    expected_old_sha: str = "",
+    as_json: bool = False,
+) -> int:
+    policy = _load_project_policy(repo_root)
+    if policy["explicit_stop"] or policy["authorization_revoked"]:
+        why = "explicit_stop" if policy["explicit_stop"] else "authorization_revoked"
+        payload = {
+            "status": "REJECTED",
+            "reason": f"STOP_REVOKED ({why}): bare integration blocked.",
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if as_json else f"[proto] FAIL: {payload['reason']}")
+        return 1
+
+    errs = check_invariants(repo_root, require_release=True, require_verify_proof=True)
+    if errs:
+        payload = {
+            "status": "REJECTED",
+            "reason": "RELEASE_GATE_FAILED",
+            "errors": errs,
+        }
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print("[proto] FAIL: integrate-bare rejected (RELEASE/invariant check failed):")
+            for e in errs:
+                print(f"  - {e}")
+        return 1
+
+    bare_path = _resolve_repo_path(repo_root, bare_repo)
+    if not bare_path.is_dir():
+        payload = {"status": "REJECTED", "reason": f"Bare repo path not found: {bare_path}"}
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if as_json else f"[proto] FAIL: {payload['reason']}")
+        return 1
+
+    try:
+        release_rec = _release_record(repo_root, "RELEASE.json")
+        candidate_sha = str(release_rec.get("candidate") or "").strip()
+        src_proc = hosting._run_git(bare_path, "rev-parse", "--verify", source_ref, check=False)
+        if src_proc.returncode != 0 or not src_proc.stdout.strip():
+            raise ValueError(f"Unable to resolve source_ref {source_ref!r} in {bare_path}")
+        source_sha = src_proc.stdout.strip()
+        if candidate_sha:
+            anc = hosting._run_git(bare_path, "merge-base", "--is-ancestor", candidate_sha, source_sha, check=False)
+            if anc.returncode != 0:
+                raise ValueError(
+                    f"CANDIDATE_NOT_IN_SOURCE_REF: RELEASE.json candidate {candidate_sha[:12]} "
+                    f"is not an ancestor of {source_ref} ({source_sha[:12]})"
+                )
+        old_sha = str(expected_old_sha or "").strip()
+        if not old_sha:
+            cur_proc = hosting._run_git(
+                bare_path, "rev-parse", "--verify", f"refs/heads/{target_branch}", check=False
+            )
+            if cur_proc.returncode != 0 or not cur_proc.stdout.strip():
+                raise ValueError(f"Unable to resolve refs/heads/{target_branch} in {bare_path}")
+            old_sha = cur_proc.stdout.strip()
+        result = hosting.controlled_bare_integrate(
+            bare_path,
+            source_ref=source_ref,
+            target_branch=target_branch,
+            expected_old_sha=old_sha,
+        )
+        result["bare_repo"] = str(bare_path)
+        result["source_ref"] = source_ref
+        result["candidate"] = candidate_sha
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        payload = {"status": "REJECTED", "reason": str(exc)}
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if as_json else f"[proto] FAIL: {exc}")
+        return 1
+
+    if as_json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] integrate-bare {result['target_ref']} "
+            f"{result['old_sha'][:12]} -> {result['confirmed_sha'][:12]} (INTEGRATED)"
+        )
+    return 0
+
+
+def cmd_integrate_gitea(
+    repo_root: Path,
+    *,
+    url: str,
+    repo: str,
+    pr_number: int,
+    head_sha: str,
+    status_context: str = "forge/protocol-gate",
+    as_json: bool = False,
+) -> int:
+    policy = _load_project_policy(repo_root)
+    if policy["explicit_stop"] or policy["authorization_revoked"]:
+        why = "explicit_stop" if policy["explicit_stop"] else "authorization_revoked"
+        payload = {
+            "status": "REJECTED",
+            "reason": f"STOP_REVOKED ({why}): Gitea integration blocked.",
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if as_json else f"[proto] FAIL: {payload['reason']}")
+        return 1
+
+    errs = check_invariants(repo_root, require_release=True, require_verify_proof=True)
+    if errs:
+        payload = {
+            "status": "REJECTED",
+            "reason": "RELEASE_GATE_FAILED",
+            "errors": errs,
+        }
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print("[proto] FAIL: integrate-gitea rejected (RELEASE/invariant check failed):")
+            for e in errs:
+                print(f"  - {e}")
+        return 1
+
+    token = os.environ.get("FORGE_GITEA_TOKEN", "").strip()
+    if not token:
+        payload = {"status": "REJECTED", "reason": "FORGE_GITEA_TOKEN is not set."}
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if as_json else f"[proto] FAIL: {payload['reason']}")
+        return 1
+
+    if "/" not in str(repo or ""):
+        payload = {"status": "REJECTED", "reason": f"Invalid --repo {repo!r}; expected owner/repo."}
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if as_json else f"[proto] FAIL: {payload['reason']}")
+        return 1
+    owner, repo_name = repo.split("/", 1)
+
+    try:
+        release_rec = _release_record(repo_root, "RELEASE.json")
+        candidate_sha = str(release_rec.get("candidate") or "").strip()
+        if candidate_sha:
+            anc = hosting._run_git(repo_root, "merge-base", "--is-ancestor", candidate_sha, head_sha, check=False)
+            if anc.returncode != 0:
+                raise ValueError(
+                    f"CANDIDATE_NOT_IN_PR_HEAD: RELEASE.json candidate {candidate_sha[:12]} "
+                    f"is not an ancestor of head_sha {head_sha[:12]}"
+                )
+        client = hosting.GiteaClient(url, token)
+        status_res = client.create_commit_status(
+            owner.strip(),
+            repo_name.strip(),
+            head_sha,
+            state="success",
+            context=status_context,
+            description=f"Forge protocol gate verified ({head_sha[:12]})",
+        )
+        merge_res = client.merge_pull_request(
+            owner.strip(),
+            repo_name.strip(),
+            int(pr_number),
+            head_sha=head_sha,
+        )
+        if not merge_res.get("merged"):
+            raise RuntimeError(f"Gitea PR #{pr_number} merge did not confirm merged=True: {merge_res!r}")
+        payload = {
+            "status": "INTEGRATED",
+            "provider": "gitea",
+            "url": url.rstrip("/"),
+            "repo": repo,
+            "pr_number": int(pr_number),
+            "head_sha": head_sha,
+            "candidate": candidate_sha,
+            "status_context": status_context,
+            "commit_status": status_res,
+            "merge": merge_res,
+        }
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        payload = {"status": "REJECTED", "reason": str(exc)}
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if as_json else f"[proto] FAIL: {exc}")
+        return 1
+
+    if as_json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] integrate-gitea {repo}#{pr_number} head={head_sha[:12]} "
+            f"merge_commit={merge_res.get('merge_commit_sha', '')[:12]} (INTEGRATED)"
+        )
+    return 0
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
     parser.add_argument(
@@ -6233,6 +6551,26 @@ def main(argv: list[str] | None = None) -> int:
     p_auth.add_argument("--remote", default="origin", help="Git remote name (default: origin)")
     p_auth.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
+    p_bguard = sub.add_parser("setup-bare-guard", help="Install pre-receive guard hook on a bare Git authority")
+    p_bguard.add_argument("--bare-repo", required=True, help="Path to bare Git authority repository")
+    p_bguard.add_argument("--default-branch", default="main", help="Protected default branch (default: main)")
+    p_bguard.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_ibare = sub.add_parser("integrate-bare", help="RELEASE-gated atomic update-ref integration on a bare Git authority")
+    p_ibare.add_argument("--bare-repo", required=True, help="Path to bare Git authority repository")
+    p_ibare.add_argument("--source-ref", default="refs/heads/dev/auto-dev", help="Source ref in bare repo")
+    p_ibare.add_argument("--target-branch", default="main", help="Target branch in bare repo (default: main)")
+    p_ibare.add_argument("--expected-old-sha", default="", help="Optional expected old SHA for CAS (resolved from bare target if omitted)")
+    p_ibare.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_igitea = sub.add_parser("integrate-gitea", help="RELEASE-gated commit status + candidate-bound PR merge on Gitea")
+    p_igitea.add_argument("--url", required=True, help="Gitea instance base URL")
+    p_igitea.add_argument("--repo", required=True, help="Gitea repository in owner/repo format")
+    p_igitea.add_argument("--pr-number", required=True, type=int, help="Pull request number to merge")
+    p_igitea.add_argument("--head-sha", required=True, help="Expected PR head commit SHA")
+    p_igitea.add_argument("--status-context", default="forge/protocol-gate", help="Commit status context name")
+    p_igitea.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
 
@@ -6388,6 +6726,8 @@ def main(argv: list[str] | None = None) -> int:
                 f"[proto] discover-inputs total={c['total']} actionable={c['actionable']} "
                 f"new={c['new']} updated={c['updated']} unchanged={c['unchanged']} disallowed={c['disallowed']}"
             )
+            for err in res.get("errors") or []:
+                print(f"[proto] WARN: discover-inputs error: {err}")
         return 0
 
     if args.cmd == "project-state":
@@ -6543,6 +6883,35 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "inspect-authority":
         return cmd_inspect_authority(repo_root, remote=args.remote, as_json=args.as_json)
+
+    if args.cmd == "setup-bare-guard":
+        return cmd_setup_bare_guard(
+            repo_root,
+            bare_repo=args.bare_repo,
+            default_branch=args.default_branch,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "integrate-bare":
+        return cmd_integrate_bare(
+            repo_root,
+            bare_repo=args.bare_repo,
+            source_ref=args.source_ref,
+            target_branch=args.target_branch,
+            expected_old_sha=args.expected_old_sha,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "integrate-gitea":
+        return cmd_integrate_gitea(
+            repo_root,
+            url=args.url,
+            repo=args.repo,
+            pr_number=args.pr_number,
+            head_sha=args.head_sha,
+            status_context=args.status_context,
+            as_json=args.as_json,
+        )
 
     if args.cmd == "deliver-result":
         rf = Path(args.result_file)

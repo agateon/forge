@@ -10,16 +10,27 @@ import os
 import re
 import stat
 import subprocess
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
 
+_GITEA_SOURCE_ID_RE = re.compile(r"^gitea:([^/\s]+)/([^#\s]+)#(\d+)$")
+
+
+def parse_gitea_source_id(raw: str) -> tuple[str, str, int] | None:
+    """Parse 'gitea:owner/repo#number' into (owner, repo, issue_number)."""
+    m = _GITEA_SOURCE_ID_RE.fullmatch(str(raw or "").strip())
+    if not m:
+        return None
+    return m.group(1), m.group(2), int(m.group(3))
+
 
 def _run_git(cwd: Path, *args: str, check: bool = True, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", *args],
+        ["git", "-c", "credential.helper=", *args],
         cwd=cwd,
         capture_output=True,
         text=True,
@@ -251,15 +262,29 @@ class GiteaClient:
         )
 
     def merge_pull_request(self, owner: str, repo: str, pr_number: int, *, head_sha: str, method: str = "merge") -> dict[str, Any]:
-        pr = self._req("GET", f"/repos/{owner}/{repo}/pulls/{pr_number}")
-        actual_head = str(((pr.get("head") or {}).get("sha")) or "")
-        if actual_head != head_sha:
-            raise ValueError(f"PR_HEAD_MISMATCH: expected {head_sha}, actual {actual_head}")
-        self._req(
-            "POST",
-            f"/repos/{owner}/{repo}/pulls/{pr_number}/merge",
-            {"Do": method, "head_commit_id": head_sha},
-        )
+        last_err: RuntimeError | None = None
+        actual_head = ""
+        for attempt in range(8):
+            pr = self._req("GET", f"/repos/{owner}/{repo}/pulls/{pr_number}")
+            actual_head = str(((pr.get("head") or {}).get("sha")) or "")
+            if actual_head != head_sha:
+                raise ValueError(f"PR_HEAD_MISMATCH: expected {head_sha}, actual {actual_head}")
+            try:
+                self._req(
+                    "POST",
+                    f"/repos/{owner}/{repo}/pulls/{pr_number}/merge",
+                    {"Do": method, "head_commit_id": head_sha},
+                )
+                last_err = None
+                break
+            except RuntimeError as exc:
+                if "(405)" in str(exc) and "Please try again later" in str(exc) and attempt < 7:
+                    last_err = exc
+                    time.sleep(0.5)
+                    continue
+                raise
+        if last_err is not None:
+            raise last_err
         merged_pr = self._req("GET", f"/repos/{owner}/{repo}/pulls/{pr_number}")
         return {
             "merged": bool(merged_pr.get("merged")),

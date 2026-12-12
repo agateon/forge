@@ -35,7 +35,7 @@ tasks:
   - id: T903
     milestone: M3
     title: "Integrate Bare Git & Gitea into Unified Lifecycle and Complete Offline Engineering Closure (I-C1, I-C2, I-C3)"
-    status: TODO
+    status: DONE
     clauses:
       - F9-C1
       - F9-C2

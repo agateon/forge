@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "f9-t903-worker",
-  "task_id": "T903",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 125,
-  "acquired_at": "2026-12-12T08:18:17Z",
-  "heartbeat_at": "2026-12-12T08:18:17Z",
-  "expire_at": "2026-12-12T09:03:17Z",
-  "base_sha": "5ad7d1b96147c1fb88b103570101bda4182138ae"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
