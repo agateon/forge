@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "delivery_type": "implement",
+  "verdict": "READY_FOR_REVIEW",
+  "task_id": "T1101",
+  "owner": "live-connector-worker",
+  "epoch": 135,
+  "base_sha": "d266e7f566418dd25d3bd9a41174cab86d052448",
+  "summary": "Recorded v0.4.7 release/controller SHAs and live GitHub Connector trusted-tx verification in docs/research/README.md."
+}
