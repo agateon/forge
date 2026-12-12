@@ -41,7 +41,7 @@ sys.dont_write_bytecode = True
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
-from forge_lib import auto_exec, config_policy, research_evidence  # noqa: E402
+from forge_lib import auto_exec, config_policy, hosting, research_evidence  # noqa: E402
 
 VALID_LOCK_STATUSES = {"unlocked", "locked", "releasing", "completed", "halted"}
 VALID_TASK_STATUSES = {"TODO", "IN_PROGRESS", "IN_REVIEW", "DONE", "BLOCKED", "DEFERRED"}
@@ -3244,7 +3244,13 @@ def build_dispatch_plan(
     """Compute a deterministic SubAgent / child-process dispatch packet unified over compute_project_decision."""
     anomaly = detect_pre_claim_anomaly(repo_root)
     base_owner = _slug_token(owner)
-    resolved_adapter = (adapter or os.environ.get("FORGE_ADAPTER", "")).strip()
+    cfg_pre = load_config(repo_root)
+    default_adapter_cfg = str(
+        ((cfg_pre.get("protocol") or {}).get("default_adapter") if isinstance(cfg_pre.get("protocol"), dict) else "")
+        or cfg_pre.get("default_adapter")
+        or ""
+    ).strip()
+    resolved_adapter = (adapter or os.environ.get("FORGE_ADAPTER", "") or default_adapter_cfg).strip()
     adapter_path = ""
     if resolved_adapter:
         candidate_adapter = repo_root / ".agents/adapters" / f"{resolved_adapter}.md"
@@ -3407,6 +3413,11 @@ def build_dispatch_plan(
         fail_count=fail_count,
         review_rounds=review_rounds,
     )
+    execution_contract["delivery_contract"] = {
+        "driver_owned_state": sorted(auto_exec.AUTHORITATIVE_STATE_FILES),
+        "default_result_file": ".tmp/worker-result.json",
+        "valid_delivery_types": sorted(auto_exec.VALID_DELIVERY_TYPES),
+    }
 
     if action == "DISPATCH":
         nl = chr(10)
@@ -3537,9 +3548,8 @@ def build_dispatch_plan(
                 )
             else:
                 sandbox_note = (
-                    " Follow `.agents/adapters/gemini-task-sandbox.md`: ONE standalone command per bash/Git call "
-                    "and separate sequential turns for add/commit/push, preserving remote CAS & Fencing."
-                    if resolved_adapter == "gemini-task-sandbox"
+                    f" Follow `{adapter_path}` for environment execution constraints."
+                    if adapter_path
                     else ""
                 )
                 worker_prompt = (
@@ -5536,6 +5546,399 @@ def cmd_validate_external_source(
     return 0
 
 
+
+def _set_task_fields_in_yaml(
+    tasks_path: Path,
+    task_id: str,
+    *,
+    status: str | None = None,
+    fail_count_delta: int = 0,
+    review_rounds_delta: int = 0,
+) -> dict[str, Any]:
+    """Update a single task's status / fail_count / review_rounds in TASKS.yaml safely."""
+    raw = tasks_path.read_text(encoding="utf-8")
+    lines = raw.splitlines(keepends=True)
+    in_target = False
+    found = False
+    updated_info: dict[str, Any] = {"task_id": task_id}
+    out: list[str] = []
+    for line in lines:
+        m_id = re.match(r"^(\s*-\s+id:\s*)([^\s#]+)", line)
+        if m_id:
+            in_target = (m_id.group(2).strip().strip("'\"") == task_id)
+            if in_target:
+                found = True
+            out.append(line)
+            continue
+        if in_target:
+            if status is not None and re.match(r"^\s+status:\s*", line):
+                indent = re.match(r"^(\s+)", line).group(1)
+                out.append(f"{indent}status: {status}\n")
+                updated_info["status"] = status
+                continue
+            if fail_count_delta and re.match(r"^\s+fail_count:\s*(\d+)", line):
+                m_fc = re.match(r"^(\s+fail_count:\s*)(\d+)", line)
+                new_fc = max(0, int(m_fc.group(2)) + fail_count_delta)
+                out.append(f"{m_fc.group(1)}{new_fc}\n")
+                updated_info["fail_count"] = new_fc
+                continue
+            if review_rounds_delta and re.match(r"^\s+review_rounds:\s*(\d+)", line):
+                m_rr = re.match(r"^(\s+review_rounds:\s*)(\d+)", line)
+                new_rr = max(0, int(m_rr.group(2)) + review_rounds_delta)
+                out.append(f"{m_rr.group(1)}{new_rr}\n")
+                updated_info["review_rounds"] = new_rr
+                continue
+        out.append(line)
+    if not found:
+        raise ValueError(f"Task {task_id!r} not found in {tasks_path}")
+    tasks_path.write_text("".join(out), encoding="utf-8")
+    return updated_info
+
+
+def _append_handoff_note(repo_root: Path, task_id: str, owner: str, epoch: int, delivery_type: str, summary: str, handoff_notes: str) -> None:
+    hp = repo_root / ".agents/current/HANDOFF.md"
+    hp.parent.mkdir(parents=True, exist_ok=True)
+    header = hp.read_text(encoding="utf-8") if hp.is_file() else "# Handoff\n\n"
+    note_line = f"- [{task_id} | epoch {epoch} | {delivery_type} | {owner}] {summary}"
+    if handoff_notes:
+        note_line += f" — {handoff_notes}"
+    hp.write_text(header.rstrip() + "\n" + note_line + "\n", encoding="utf-8")
+
+
+def _git_dirty_paths(repo_root: Path) -> set[str]:
+    dirty: set[str] = set()
+    p1 = subprocess.run(["git", "diff", "--name-only", "HEAD", "--"], cwd=repo_root, capture_output=True, text=True)
+    if p1.returncode == 0:
+        dirty.update(x.strip() for x in p1.stdout.splitlines() if x.strip())
+    p2 = subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=repo_root, capture_output=True, text=True)
+    if p2.returncode == 0:
+        dirty.update(x.strip() for x in p2.stdout.splitlines() if x.strip())
+    return dirty
+
+
+def _git_committed_tampered_paths(
+    repo_root: Path,
+    *,
+    base_sha: str,
+    active_owner: str,
+    active_task_id: str,
+    active_epoch: int,
+) -> set[str]:
+    """Detect authoritative protocol files modified in commits made after the Driver lock commit."""
+    tampered: set[str] = set()
+    if not base_sha:
+        return tampered
+    p_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_root, capture_output=True, text=True)
+    if p_head.returncode != 0:
+        return tampered
+    head_sha = p_head.stdout.strip()
+    if not head_sha or head_sha == base_sha:
+        return tampered
+
+    # Verify base_sha is an ancestor of HEAD; if history was rewritten, flag lock.json as tampered.
+    p_anc = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", base_sha, head_sha],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    if p_anc.returncode != 0:
+        return {".agents/lock.json"}
+
+    # Check if base_sha itself is already the Driver lock commit (e.g. caller passed lock commit SHA).
+    def _is_matching_lock_commit(rev: str) -> bool:
+        ps = subprocess.run(
+            ["git", "show", f"{rev}:.agents/lock.json"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+        )
+        if ps.returncode != 0:
+            return False
+        try:
+            ldata = json.loads(ps.stdout)
+        except ValueError:
+            return False
+        return (
+            isinstance(ldata, dict)
+            and ldata.get("status") == "locked"
+            and str(ldata.get("owner") or "").strip() == active_owner
+            and str(ldata.get("task_id") or "").strip() == active_task_id
+            and int(ldata.get("fencing_token", 0) or 0) == int(active_epoch)
+        )
+
+    lock_commit = base_sha if _is_matching_lock_commit(base_sha) else ""
+    if not lock_commit:
+        p_revs = subprocess.run(
+            ["git", "rev-list", "--first-parent", "--reverse", f"{base_sha}..{head_sha}"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+        )
+        revs = [r.strip() for r in p_revs.stdout.splitlines() if r.strip()] if p_revs.returncode == 0 else []
+        if revs:
+            first_rev = revs[0]
+            if _is_matching_lock_commit(first_rev):
+                lock_commit = first_rev
+                # Guard against amending the lock commit with non-lock authoritative files.
+                p_first_files = subprocess.run(
+                    ["git", "diff-tree", "--no-commit-id", "--name-only", "-r", first_rev],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                )
+                if p_first_files.returncode == 0:
+                    forbidden_in_lock = {
+                        ".agents/current/PROGRESS.jsonl",
+                        ".agents/current/HANDOFF.md",
+                        ".agents/current/RELEASE.json",
+                    }
+                    for rel in p_first_files.stdout.splitlines():
+                        rel = rel.strip()
+                        if rel in forbidden_in_lock:
+                            tampered.add(rel)
+
+    diff_base = lock_commit or base_sha
+    if diff_base and diff_base != head_sha:
+        p_diff = subprocess.run(
+            ["git", "diff", "--name-only", f"{diff_base}..{head_sha}"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+        )
+        if p_diff.returncode == 0:
+            for rel in p_diff.stdout.splitlines():
+                rel = rel.strip()
+                if rel in auto_exec.AUTHORITATIVE_STATE_FILES:
+                    tampered.add(rel)
+    return tampered
+
+
+def cmd_deliver_result(
+    repo_root: Path,
+    *,
+    result_file: Path,
+    owner: str,
+    expected_epoch: int,
+    base_sha: str = "",
+    run_verify: bool = True,
+    unlock: bool = True,
+    write_commit_msg: Path | None = None,
+    as_json: bool = False,
+) -> int:
+    """Driver-owned post-worker settlement (Forge v0.4.5 §4 / I-C4)."""
+    lock_path = repo_root / ".agents/lock.json"
+    tasks_path = repo_root / ".agents/current/TASKS.yaml"
+    prog_path = repo_root / ".agents/current/PROGRESS.jsonl"
+
+    def _emit(ok: bool, data: dict[str, Any], code: int) -> int:
+        data["ok"] = ok
+        if as_json:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        else:
+            status_word = "OK" if ok else "FAIL"
+            msg = data.get("summary") or "; ".join(data.get("errors") or [])
+            print(f"[proto] deliver-result {status_word}: {msg}")
+        return code
+
+    if not lock_path.is_file():
+        return _emit(False, {"errors": ["Missing .agents/lock.json"]}, 1)
+    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    if lock.get("status") != "locked":
+        return _emit(False, {"errors": [f"Active lock required for deliver-result (status={lock.get('status')!r})"]}, 1)
+
+    active_task_id = str(lock.get("task_id") or "").strip()
+    active_owner = str(lock.get("owner") or "").strip()
+    active_epoch = int(lock.get("fencing_token", 0) or 0)
+    active_base = base_sha or str(lock.get("base_sha") or "").strip()
+
+    if active_owner != owner or active_epoch != int(expected_epoch):
+        return _emit(
+            False,
+            {"errors": [f"LOCK_MISMATCH: active=({active_owner}, epoch={active_epoch}) vs requested=({owner}, epoch={expected_epoch})"]},
+            3,
+        )
+
+    dirty_paths = _git_dirty_paths(repo_root) | _git_committed_tampered_paths(
+        repo_root,
+        base_sha=active_base,
+        active_owner=active_owner,
+        active_task_id=active_task_id,
+        active_epoch=active_epoch,
+    )
+    if not result_file.is_file():
+        return _emit(False, {"errors": [f"MISSING_DELIVERY_RESULT: result file not found: {result_file}"]}, 1)
+    try:
+        payload = json.loads(result_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return _emit(False, {"errors": [f"INVALID_DELIVERY_JSON: {exc}"]}, 1)
+
+    ok_val, val_errors, norm = auto_exec.validate_worker_delivery(
+        payload,
+        expected_task_id=active_task_id,
+        expected_owner=owner,
+        expected_epoch=active_epoch,
+        expected_base_sha=active_base,
+        dirty_paths=dirty_paths,
+    )
+    if not ok_val:
+        return _emit(False, {"errors": val_errors, "task_id": active_task_id, "epoch": active_epoch}, 1)
+
+    _hp = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_root, capture_output=True, text=True)
+    head_sha = (_hp.stdout.strip() if _hp.returncode == 0 else "") or active_base or "pending"
+    dtype = norm["delivery_type"]
+    now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    if dtype == "implement":
+        if run_verify:
+            vrc = cmd_run_verify(repo_root, task_id=active_task_id)
+            if vrc != 0:
+                _set_task_fields_in_yaml(tasks_path, active_task_id, fail_count_delta=1)
+                return _emit(
+                    False,
+                    {
+                        "errors": [f"VERIFY_CMD_FAILED: verify_cmd failed for {active_task_id} (exit={vrc})"],
+                        "task_id": active_task_id,
+                        "epoch": active_epoch,
+                        "delivery_type": dtype,
+                    },
+                    1,
+                )
+        next_status = "DONE" if active_task_id == "T000" else "IN_REVIEW"
+        _set_task_fields_in_yaml(tasks_path, active_task_id, status=next_status)
+        ev = {
+            "ts": now_iso,
+            "node": owner,
+            "epoch": active_epoch,
+            "task_id": active_task_id,
+            "action": "implement",
+            "commit": head_sha[:12],
+            "verify_exit": 0,
+            "summary": norm["summary"],
+        }
+        with open(prog_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(ev, ensure_ascii=False) + "\n")
+        _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["handoff_notes"])
+
+    elif dtype == "review":
+        rc_rev = cmd_record_review(
+            repo_root,
+            task_id=active_task_id,
+            node=owner,
+            commit=head_sha[:12],
+            summary=norm["summary"],
+            findings_json=json.dumps(norm["findings"], ensure_ascii=False),
+            required_obligations_passed=norm["required_obligations_passed"] and (norm["verdict"] == "APPROVE"),
+            epoch=active_epoch,
+            as_json=False,
+        )
+        if rc_rev != 0:
+            return _emit(False, {"errors": [f"REVIEW_RECORD_FAILED: record-review rejected delivery for {active_task_id}"]}, 1)
+        if norm["verdict"] == "APPROVE":
+            if run_verify:
+                vrc = cmd_run_verify(repo_root, task_id=active_task_id)
+                if vrc != 0:
+                    return _emit(False, {"errors": [f"REVIEW_VERIFY_FAILED: verify_cmd failed during review approval for {active_task_id} (exit={vrc})"]}, 1)
+            _set_task_fields_in_yaml(tasks_path, active_task_id, status="DONE")
+        else:
+            _set_task_fields_in_yaml(tasks_path, active_task_id, status="TODO", review_rounds_delta=1)
+        _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["handoff_notes"])
+
+    elif dtype == "blocked":
+        fc_delta = 0 if norm["block_kind"] == "environment" else 1
+        _set_task_fields_in_yaml(tasks_path, active_task_id, status="BLOCKED", fail_count_delta=fc_delta)
+        ev = {
+            "ts": now_iso,
+            "node": owner,
+            "epoch": active_epoch,
+            "task_id": active_task_id,
+            "action": "blocked",
+            "commit": head_sha[:12],
+            "verify_exit": 0,
+            "block_kind": norm["block_kind"],
+            "recovery_condition": norm["recovery_condition"],
+            "summary": norm["summary"],
+        }
+        with open(prog_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(ev, ensure_ascii=False) + "\n")
+        _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["recovery_condition"])
+
+    elif dtype == "accept":
+        if norm["release_obligations"] is not None:
+            rel_path = repo_root / ".agents/current/RELEASE.json"
+            rel_doc = {
+                "schema_version": 1,
+                "goal_id": parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")).get("goal_id", ""),
+                "candidate": head_sha,
+                "verifier_node": owner,
+                "verified_at": now_iso,
+                "results": norm["release_obligations"],
+            }
+            rel_path.write_text(json.dumps(rel_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        if run_verify:
+            vrc = cmd_run_verify(repo_root, task_id=active_task_id)
+            if vrc != 0:
+                return _emit(False, {"errors": [f"ACCEPT_VERIFY_FAILED: verify_cmd failed for {active_task_id} (exit={vrc})"]}, 1)
+        old_tasks_doc = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
+        old_task_status = next(
+            (str(t.get("status", "")) for t in old_tasks_doc.get("tasks", []) if str(t.get("id", "")) == active_task_id),
+            "",
+        )
+        next_status = "DONE" if norm["verdict"] in {"PASS", "APPROVE"} else "BLOCKED"
+        _set_task_fields_in_yaml(tasks_path, active_task_id, status=next_status)
+        if next_status == "DONE":
+            accept_action = "review_pass" if old_task_status == "IN_REVIEW" else "implement"
+            accept_verify_exit = 0
+        else:
+            accept_action = "blocked"
+            accept_verify_exit = 1
+        ev = {
+            "ts": now_iso,
+            "node": owner,
+            "epoch": active_epoch,
+            "task_id": active_task_id,
+            "action": accept_action,
+            "commit": head_sha[:12],
+            "verify_exit": accept_verify_exit,
+            "evidence_refs": norm["evidence_refs"],
+            "summary": norm["summary"],
+        }
+        with open(prog_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(ev, ensure_ascii=False) + "\n")
+        _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["handoff_notes"])
+
+    if unlock:
+        urc = cmd_unlock(repo_root, write_commit_msg=write_commit_msg)
+        if urc != 0:
+            return _emit(False, {"errors": [f"UNLOCK_FAILED: proto.py unlock failed (exit={urc})"]}, 1)
+
+    return _emit(
+        True,
+        {
+            "task_id": active_task_id,
+            "owner": owner,
+            "epoch": active_epoch,
+            "delivery_type": dtype,
+            "verdict": norm["verdict"],
+            "unlocked": bool(unlock),
+            "summary": norm["summary"],
+        },
+        0,
+    )
+
+
+def cmd_inspect_authority(repo_root: Path, *, remote: str = "origin", as_json: bool = False) -> int:
+    cfg = load_config(repo_root)
+    info = hosting.detect_git_authority(repo_root, remote=remote, config=cfg)
+    if as_json:
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] authority provider={info['provider']} transport={info['transport']} "
+            f"remote={info['remote']} slug={info['repo_slug']} integration={info['integration_branch']}"
+        )
+    return 0
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
     parser.add_argument(
@@ -5787,6 +6190,20 @@ def main(argv: list[str] | None = None) -> int:
     p_vext.add_argument("--locator", default="", help="Source locator (URL, file path, or citation)")
     p_vext.add_argument("--trust-tier", default="untrusted_external", choices=["local_fact", "authoritative_external", "untrusted_external"], help="Source trust tier")
     p_vext.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_deliv = sub.add_parser("deliver-result", help="Driver-owned post-worker settlement via structured delivery contract")
+    p_deliv.add_argument("--result-file", required=True, help="Path to Worker structured JSON delivery result")
+    p_deliv.add_argument("--owner", required=True, help="Expected active lock owner")
+    p_deliv.add_argument("--expected-epoch", required=True, type=int, help="Expected active lock fencing_token")
+    p_deliv.add_argument("--base-sha", default="", help="Optional expected base SHA")
+    p_deliv.add_argument("--skip-verify", action="store_true", help="Skip running verify_cmd (only for non-verify paths)")
+    p_deliv.add_argument("--no-unlock", action="store_true", help="Materialize state without calling unlock")
+    p_deliv.add_argument("--write-commit-msg", default=None, help="Optional path to write unlock commit message")
+    p_deliv.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_auth = sub.add_parser("inspect-authority", help="Inspect hosting-neutral Git authority metadata")
+    p_auth.add_argument("--remote", default="origin", help="Git remote name (default: origin)")
+    p_auth.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
@@ -6092,6 +6509,26 @@ def main(argv: list[str] | None = None) -> int:
             counterexamples_json=args.counterexample_json,
             network_status=args.network_status,
             fail_on_stale=args.fail_on_stale,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "inspect-authority":
+        return cmd_inspect_authority(repo_root, remote=args.remote, as_json=args.as_json)
+
+    if args.cmd == "deliver-result":
+        rf = Path(args.result_file)
+        if not rf.is_absolute():
+            rf = repo_root / rf
+        wcm = Path(args.write_commit_msg) if args.write_commit_msg else None
+        return cmd_deliver_result(
+            repo_root,
+            result_file=rf,
+            owner=args.owner,
+            expected_epoch=args.expected_epoch,
+            base_sha=args.base_sha,
+            run_verify=not args.skip_verify,
+            unlock=not args.no_unlock,
+            write_commit_msg=wcm,
             as_json=args.as_json,
         )
 
