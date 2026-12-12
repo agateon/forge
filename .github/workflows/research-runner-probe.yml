@@ -14,11 +14,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Run isolated release-source identity experiment
-        run: python3 docs/research/experiments/runner_source_identity.py
+        run: |
+          python3 docs/research/experiments/runner_source_identity.py
+          python3 docs/research/experiments/source_identity_regression.py
       - name: Preserve experimental evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: forge-experiment-${{ github.run_id }}
-          path: experiment-evidence.json
+          name: forge-experiment-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            experiment-evidence.json
+            regression-evidence.json
           retention-days: 7
