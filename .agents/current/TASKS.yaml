@@ -1,2 +1,91 @@
-goal_id: ""
-tasks: []
+goal_id: F9
+tasks:
+  - id: T901
+    milestone: M1
+    title: "Fix Trusted Transaction Permission Boundary & Connector Structured Delivery (I-C2, I-C4)"
+    status: TODO
+    clauses:
+      - F9-C2
+      - F9-C4
+    write_scope:
+      - runtime/scripts/connector_turn.py
+      - .github/workflows/ci.yml
+      - templates/.github/workflows/ci.yml
+      - tests/unit/test_v045_trusted_tx.py
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit/test_v045_trusted_tx.py
+  - id: T902
+    milestone: M2
+    title: Complete Driver-Worker Contract for Native Harnesses & Natural Entry (I-C4)
+    status: TODO
+    clauses:
+      - F9-C4
+    write_scope:
+      - runtime/scripts/forge-loop.sh
+      - runtime/scripts/proto.py
+      - runtime/skills/autodev-protocol/SKILL.md
+      - tests/unit/test_v045_control_inversion.py
+      - tests/unit/test_forge_adoption.py
+    depends_on: [T901]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit/test_v045_control_inversion.py tests/unit/test_forge_adoption.py
+  - id: T903
+    milestone: M3
+    title: "Integrate Bare Git & Gitea into Unified Lifecycle and Complete Offline Engineering Closure (I-C1, I-C2, I-C3)"
+    status: TODO
+    clauses:
+      - F9-C1
+      - F9-C2
+      - F9-C3
+    write_scope:
+      - runtime/scripts/forge_lib/hosting.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/proto.py
+      - tests/unit/test_v045_hosting_neutrality.py
+      - tests/unit/test_v045_offline_and_recovery.py
+    depends_on: [T902]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit/test_v045_hosting_neutrality.py tests/unit/test_v045_offline_and_recovery.py
+  - id: T998
+    milestone: M4
+    title: "Convergence, Research Index Unification, Release Metadata v0.4.6 & Full Regression"
+    status: TODO
+    clauses:
+      - F9-C1
+      - F9-C2
+      - F9-C3
+      - F9-C4
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+      - docs/research/v0.4.5-unified-runtime-architecture.md
+      - runtime/PROTOCOL.md
+      - runtime/RELEASE-ACCEPTANCE.md
+    depends_on: [T903]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q -n auto --dist worksteal --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit
+  - id: T999
+    milestone: M4
+    title: Independent L3 Verification & Honest I-C1..I-C4 Release Acceptance Seal
+    status: TODO
+    clauses:
+      - F9-C1
+      - F9-C2
+      - F9-C3
+      - F9-C4
+    write_scope:
+      - .agents/current/RELEASE.json
+      - .agents/current/evidence/**
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
