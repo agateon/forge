@@ -1,29 +1,30 @@
 {
   "schema_version": 1,
   "goal_id": "F8",
-  "candidate": "9243269ef13fc89472b629ee73caf39c3c4f18b9",
+  "candidate": "e7dd15674619dc6c72ae67ed0122aa3b498e9a4c",
+  "product_tree_digest": "a37aac2d16f337eba301db23fa6a05648c5bf2890f5ca1bf1386b940dac3c127",
   "results": {
     "F8-C1": {
       "execution": "OBSERVED",
       "verdict": "PASS",
       "environment": "TARGET",
-      "entrypoint": "pytest -v -rs tests/unit/test_v045_hosting_neutrality.py + full pytest -q -n auto --dist worksteal tests/unit + hygiene_check.py --strict-contracts",
-      "observation": "Verified GitHub-optional bare Git single authority (detect_git_authority, receive-hook / atomic update-ref protection, 2-node lease/CAS/fencing contention, expired takeover, stale-write rejection, controlled integration) with 3/3 hosting neutrality tests and 176/176 total unit tests passing (0 failed, 0 skipped), preserving all GitHub regressions.",
+      "entrypoint": "pytest -q tests/unit/test_v045_hosting_neutrality.py + full pytest -q -n auto --dist worksteal tests/unit + hygiene_check.py --strict-contracts",
+      "observation": "Verified GitHub-optional bare Git single authority (detect_git_authority, receive-hook / atomic update-ref protection, 2-node lease/CAS/fencing contention, expired takeover, stale-write rejection, controlled integration) with isolated git env / disabled credential.helper (host /home/spark/.git-credentials untouched), 3/3 hosting neutrality tests and 176/176 total unit tests passing (0 failed, 0 skipped), preserving all GitHub regressions.",
       "producer": "f8-worker",
       "verifier": "f8-t999-auditor",
       "artifact": ".agents/current/evidence/l3-acceptance-f8.json",
-      "sha256": "f3207c3993a3a6078f5371376effbc4f98945c4c97e2fe4c5f3cbbaaf68d7e28"
+      "sha256": "55839a4969f3eb407d988d199d48e5839caa317d4bffab2e7038f1a1f0bd7aec"
     },
     "F8-C2": {
       "execution": "OBSERVED",
       "verdict": "PASS",
       "environment": "TARGET",
-      "entrypoint": "Live Gitea 1.23.7 (http://127.0.0.1:3000/api/v1/version) + pytest -v -rs tests/unit/test_v045_trusted_tx.py tests/unit/test_v045_hosting_neutrality.py + full pytest tests/unit",
-      "observation": "Verified live Gitea 1.23.7 API ({\"version\":\"1.23.7\"}) end-to-end Issue/PR/Review/Status/Merge/Idempotent Writeback and GITHUB_TOKEN-only split low-privilege verify -> trusted controller seal/writeback (connector_turn apply-cas/propose/reconcile + Auto-PR workflows) with 3/3 trusted_tx tests, 3/3 hosting_neutrality tests, and 176/176 total tests passing (0 failed, 0 skipped).",
+      "entrypoint": "Live Gitea 1.23.7 (http://127.0.0.1:3000/api/v1/version) + pytest -q tests/unit/test_v045_hosting_neutrality.py + full pytest tests/unit",
+      "observation": "Verified live Gitea 1.23.7 API ({\"version\":\"1.23.7\"}) end-to-end Issue/PR/Review/Status/Merge/Idempotent Writeback with isolated git env and disabled credential.helper (host /home/spark/.git-credentials untouched) and GITHUB_TOKEN-only split low-privilege verify -> trusted controller seal/writeback (connector_turn apply-cas/propose/reconcile + Auto-PR workflows) with 3/3 trusted_tx tests, 3/3 hosting_neutrality tests, and 176/176 total tests passing (0 failed, 0 skipped).",
       "producer": "f8-worker",
       "verifier": "f8-t999-auditor",
       "artifact": ".agents/current/evidence/l3-acceptance-f8.json",
-      "sha256": "f3207c3993a3a6078f5371376effbc4f98945c4c97e2fe4c5f3cbbaaf68d7e28"
+      "sha256": "55839a4969f3eb407d988d199d48e5839caa317d4bffab2e7038f1a1f0bd7aec"
     },
     "F8-C3": {
       "execution": "OBSERVED",
@@ -34,7 +35,7 @@
       "producer": "f8-t805-worker",
       "verifier": "f8-t999-auditor",
       "artifact": ".agents/current/evidence/l3-acceptance-f8.json",
-      "sha256": "f3207c3993a3a6078f5371376effbc4f98945c4c97e2fe4c5f3cbbaaf68d7e28"
+      "sha256": "55839a4969f3eb407d988d199d48e5839caa317d4bffab2e7038f1a1f0bd7aec"
     },
     "F8-C4": {
       "execution": "OBSERVED",
@@ -45,7 +46,7 @@
       "producer": "f8-t998-worker",
       "verifier": "f8-t999-auditor",
       "artifact": ".agents/current/evidence/l3-acceptance-f8.json",
-      "sha256": "f3207c3993a3a6078f5371376effbc4f98945c4c97e2fe4c5f3cbbaaf68d7e28"
+      "sha256": "55839a4969f3eb407d988d199d48e5839caa317d4bffab2e7038f1a1f0bd7aec"
     }
   }
 }

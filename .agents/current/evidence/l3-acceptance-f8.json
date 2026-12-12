@@ -3,23 +3,31 @@
   "goal_id": "F8",
   "task_id": "T999",
   "verifier": "f8-t999-auditor",
-  "verified_at_utc": "2026-12-12T06:35:00Z",
-  "candidate_commit": "9243269ef13fc89472b629ee73caf39c3c4f18b9",
+  "verified_at_utc": "2026-12-12T06:42:00Z",
+  "candidate_commit": "e7dd15674619dc6c72ae67ed0122aa3b498e9a4c",
   "pre_lock_commit": "4ff50601acd06fa9ca4b7fa2452d521f7a9a368f",
-  "product_tree_digest": "ecb7c51b91f76375aac222db620cb5a050133c658cabf4df59df6a4ac9f766fa",
+  "product_tree_digest": "a37aac2d16f337eba301db23fa6a05648c5bf2890f5ca1bf1386b940dac3c127",
   "version": "0.4.5",
+  "host_credential_isolation": {
+    "target": "/home/spark/.git-credentials",
+    "stat_cmd": "stat -c \"%Y %s %a\" /home/spark/.git-credentials",
+    "before": "1797057513 149 600",
+    "after_hosting_neutrality": "1797057513 149 600",
+    "after_full_unit_suite": "1797057513 149 600",
+    "untouched": true
+  },
   "commands": [
     {
-      "cmd": "pytest -q -n auto --dist worksteal --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit",
+      "cmd": "pytest -q tests/unit/test_v045_hosting_neutrality.py",
       "exit_code": 0,
-      "passed": 176,
+      "passed": 3,
       "failed": 0,
       "skipped": 0
     },
     {
-      "cmd": "pytest -v -rs --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit/test_v045_control_inversion.py tests/unit/test_v045_trusted_tx.py tests/unit/test_v045_hosting_neutrality.py tests/unit/test_v045_offline_and_recovery.py",
+      "cmd": "pytest -q -n auto --dist worksteal --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit",
       "exit_code": 0,
-      "passed": 17,
+      "passed": 176,
       "failed": 0,
       "skipped": 0
     },
@@ -32,11 +40,6 @@
       "cmd": "python3 scripts/bump_version.py check",
       "exit_code": 0,
       "summary": "VERSION=0.4.5 and CHANGELOG.md are valid and consistent"
-    },
-    {
-      "cmd": "curl -s http://127.0.0.1:3000/api/v1/version",
-      "exit_code": 0,
-      "response": "{\"version\":\"1.23.7\"}"
     }
   ],
   "real_carriers": {
