@@ -233,10 +233,250 @@ def seal(root: Path, candidate: str) -> dict:
             "changes": [file_entry(root, LOCK), file_entry(root, receipt_rel)]}
 
 
+
+
+def _ref_sha(root: Path, ref: str) -> str:
+    p = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", ref], capture_output=True, text=True)
+    return p.stdout.strip() if p.returncode == 0 else ""
+
+
+def reconcile(
+    root: Path,
+    *,
+    remote: str = "origin",
+    branch: str = "",
+    expected_epoch: int | None = None,
+    candidate: str = "",
+) -> dict:
+    """Reconcile live remote integration branch state before retrying or confirming a transaction."""
+    cfg = json.loads((root / ".agents/config.json").read_text(encoding="utf-8"))
+    target_branch = branch or cfg["integration_branch"]
+    require(target_branch != cfg["default_branch"], "integration branch cannot be default branch")
+    subprocess.run(
+        ["git", "-C", str(root), "fetch", "--no-tags", remote, f"refs/heads/{target_branch}"],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    remote_head = _ref_sha(root, "FETCH_HEAD")
+    require(bool(remote_head), f"could not resolve {remote}/{target_branch}")
+    lock = json.loads(at(root, remote_head, LOCK))
+    remote_cfg = json.loads(at(root, remote_head, ".agents/config.json"))
+    policy = remote_cfg.get("project_policy") or {}
+    revoked = bool(policy.get("explicit_stop") or policy.get("authorization_revoked"))
+
+    status = "PENDING"
+    if revoked:
+        status = "REVOKED"
+    elif candidate and (
+        remote_head == candidate
+        or subprocess.run(
+            ["git", "-C", str(root), "merge-base", "--is-ancestor", candidate, remote_head],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode == 0
+    ):
+        status = "APPLIED"
+    elif expected_epoch is not None and int(lock.get("fencing_token", 0) or 0) > int(expected_epoch):
+        status = "STALE_EPOCH"
+    elif lock.get("status") == "locked":
+        exp = str(lock.get("expire_at") or "")
+        if exp:
+            expiry = datetime.fromisoformat(exp.replace("Z", "+00:00"))
+            if datetime.now(timezone.utc) >= expiry:
+                status = "EXPIRED_LEASE"
+
+    return {
+        "status": status,
+        "remote": remote,
+        "branch": target_branch,
+        "remote_head": remote_head,
+        "lock_status": lock.get("status", ""),
+        "fencing_token": int(lock.get("fencing_token", 0) or 0),
+        "owner": lock.get("owner", ""),
+        "task_id": lock.get("task_id", ""),
+        "revoked": revoked,
+    }
+
+
+def propose(root: Path, candidate: str, *, owner: str, task_id: str) -> dict:
+    """Evaluate a single-step unleased staging proposal (Forge v0.4.5 §5).
+
+    An unleased proposal has zero authoritative write eligibility. It is only
+    eligible for trusted-executor re-claim + verification if it does not touch
+    lock.json or protected files, policy is not stopped/revoked, and base has
+    no active non-expired lease held by another node.
+    """
+    clean(root, candidate)
+    base = parent(root, candidate)
+    paths = changed(root, base, candidate)
+    if LOCK in paths:
+        return {"decision": "PROPOSAL_REJECTED", "reason": "LOCK_TAMPERED", "candidate_sha": candidate, "base_sha": base}
+    if any(p in PROTECTED_FILES or p.startswith(PROTECTED) for p in paths):
+        return {"decision": "PROPOSAL_REJECTED", "reason": "PROTECTED_FILE_TOUCHED", "candidate_sha": candidate, "base_sha": base}
+
+    base_cfg = json.loads(at(root, base, ".agents/config.json"))
+    policy = base_cfg.get("project_policy") or {}
+    if policy.get("explicit_stop") or policy.get("authorization_revoked"):
+        return {"decision": "PROPOSAL_REJECTED", "reason": "STOP_REVOKED", "candidate_sha": candidate, "base_sha": base}
+
+    base_lock = json.loads(at(root, base, LOCK))
+    if base_lock.get("status") == "locked":
+        exp = str(base_lock.get("expire_at") or "")
+        is_expired = True
+        if exp:
+            expiry = datetime.fromisoformat(exp.replace("Z", "+00:00"))
+            is_expired = datetime.now(timezone.utc) >= expiry
+        if not is_expired and base_lock.get("owner") != owner:
+            return {
+                "decision": "PROPOSAL_REJECTED",
+                "reason": "ACTIVE_LEASE_CONFLICT",
+                "active_owner": base_lock.get("owner"),
+                "candidate_sha": candidate,
+                "base_sha": base,
+            }
+
+    return {
+        "decision": "PROPOSAL_ELIGIBLE",
+        "requires_trusted_reclaim": True,
+        "authoritative_write_granted": False,
+        "candidate_sha": candidate,
+        "base_sha": base,
+        "owner": owner,
+        "task_id": task_id,
+        "changed_paths": sorted(paths),
+    }
+
+
+def apply_cas(
+    root: Path,
+    candidate: str,
+    *,
+    tx_action: str,
+    remote: str = "origin",
+    branch: str = "",
+    push: bool = False,
+) -> dict:
+    """Trusted transaction executor: verify/seal candidate and atomically advance remote ref via expected-head CAS."""
+    require(tx_action in {"prepare", "seal"}, f"unsupported tx_action: {tx_action}")
+    if tx_action == "seal":
+        cfg_pre = json.loads(at(root, candidate, ".agents/config.json"))
+        pre_branch = branch or cfg_pre["integration_branch"]
+        pre_rec = reconcile(root, remote=remote, branch=pre_branch, candidate=candidate)
+        if pre_rec["revoked"]:
+            raise ValueError("STOP_REVOKED: remote policy is stopped or revoked")
+        if pre_rec["status"] == "APPLIED":
+            return {
+                "status": "ALREADY_APPLIED",
+                "tx_action": tx_action,
+                "remote": remote,
+                "branch": pre_branch,
+                "remote_head": pre_rec["remote_head"],
+                "candidate_sha": candidate,
+            }
+    if tx_action == "prepare":
+        tx = prepare(root, candidate)
+        target_branch = branch or tx["branch"]
+        expected_remote_head = tx["base_sha"]
+        commit_parent = tx["base_sha"]
+        commit_msg = f"chore: trusted-tx prepare {tx.get('owner', '')} epoch {tx.get('lock', {}).get('fencing_token', '')}"
+        changes = tx.get("changes") or []
+    else:
+        tx = seal(root, candidate)
+        cfg = json.loads(at(root, candidate, ".agents/config.json"))
+        target_branch = branch or cfg["integration_branch"]
+        expected_remote_head = tx["held_sha"]
+        commit_parent = candidate
+        commit_msg = f"chore: trusted-tx seal {tx.get('owner', '')} epoch {tx.get('epoch', '')}"
+        changes = tx.get("changes") or []
+
+    # Reconcile live remote first for idempotency & stale-head protection
+    rec = reconcile(root, remote=remote, branch=target_branch, candidate=candidate if tx_action == "seal" else "")
+    if rec["revoked"]:
+        raise ValueError("STOP_REVOKED: remote policy is stopped or revoked")
+    if rec["status"] == "APPLIED":
+        return {
+            "status": "ALREADY_APPLIED",
+            "tx_action": tx_action,
+            "remote": remote,
+            "branch": target_branch,
+            "remote_head": rec["remote_head"],
+            "candidate_sha": candidate,
+        }
+    if rec["remote_head"] != expected_remote_head:
+        raise ValueError(
+            f"STALE_REMOTE_HEAD: remote {remote}/{target_branch} is at {rec['remote_head']}, expected {expected_remote_head}"
+        )
+    if not changes:
+        return {
+            "status": "NO_CHANGES",
+            "tx_action": tx_action,
+            "decision": tx.get("decision", ""),
+            "remote": remote,
+            "branch": target_branch,
+            "remote_head": rec["remote_head"],
+        }
+
+    with tempfile.TemporaryDirectory(prefix="forge-trusted-tx-") as directory:
+        checkout = Path(directory) / "repo"
+        subprocess.run(["git", "clone", "--shared", "--no-checkout", str(root), str(checkout)],
+                       check=True, stdout=subprocess.DEVNULL)
+        remote_url = git(root, "remote", "get-url", remote)
+        git(checkout, "remote", "set-url", "origin", remote_url)
+        git(checkout, "config", "user.name", "Forge Trusted Executor")
+        git(checkout, "config", "user.email", "forge-trusted-executor@users.noreply.github.com")
+        git(checkout, "checkout", "-B", target_branch, commit_parent)
+        for ch in changes:
+            fp = checkout / ch["path"]
+            fp.parent.mkdir(parents=True, exist_ok=True)
+            fp.write_text(ch["content"], encoding="utf-8")
+            git(checkout, "add", ch["path"])
+        git(checkout, "commit", "-m", commit_msg)
+        new_sha = git(checkout, "rev-parse", "HEAD")
+        pushed = False
+        confirmed_head = ""
+        if push:
+            git(
+                checkout,
+                "push",
+                f"--force-with-lease=refs/heads/{target_branch}:{expected_remote_head}",
+                "origin",
+                f"HEAD:refs/heads/{target_branch}",
+            )
+            pushed = True
+            subprocess.run(
+                ["git", "-C", str(checkout), "fetch", "--no-tags", "origin", f"refs/heads/{target_branch}"],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            confirmed_head = _ref_sha(checkout, "FETCH_HEAD")
+            require(confirmed_head == new_sha, f"post-push readback mismatch: {confirmed_head} != {new_sha}")
+
+        return {
+            "status": "APPLIED" if pushed else "READY_TO_PUSH",
+            "tx_action": tx_action,
+            "remote": remote,
+            "branch": target_branch,
+            "expected_remote_head": expected_remote_head,
+            "new_sha": new_sha,
+            "pushed": pushed,
+            "confirmed_head": confirmed_head,
+            "candidate_sha": candidate,
+        }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["prepare", "verify", "seal"])
-    parser.add_argument("--candidate", required=True)
+    parser.add_argument("action", choices=["prepare", "verify", "seal", "apply-cas", "propose", "reconcile"])
+    parser.add_argument("--candidate", default="")
+    parser.add_argument("--tx-action", choices=["prepare", "seal"], default="seal")
+    parser.add_argument("--remote", default="origin")
+    parser.add_argument("--branch", default="")
+    parser.add_argument("--push", action="store_true")
+    parser.add_argument("--owner", default="")
+    parser.add_argument("--task-id", default="")
+    parser.add_argument("--expected-epoch", type=int, default=None)
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[2])
     args = parser.parse_args()
     root = args.repo_root.resolve()
@@ -246,8 +486,27 @@ def main() -> int:
         elif args.action == "verify":
             verify(root, args.candidate)
             result = {"candidate_sha": args.candidate, "verified": True}
-        else:
+        elif args.action == "seal":
             result = seal(root, args.candidate)
+        elif args.action == "apply-cas":
+            result = apply_cas(
+                root,
+                args.candidate,
+                tx_action=args.tx_action,
+                remote=args.remote,
+                branch=args.branch,
+                push=args.push,
+            )
+        elif args.action == "propose":
+            result = propose(root, args.candidate, owner=args.owner, task_id=args.task_id)
+        else:
+            result = reconcile(
+                root,
+                remote=args.remote,
+                branch=args.branch,
+                expected_epoch=args.expected_epoch,
+                candidate=args.candidate,
+            )
         print(MARKER + json.dumps(result, ensure_ascii=True, separators=(",", ":")))
         return 0
     except (ValueError, KeyError, TypeError, OSError, StopIteration, subprocess.SubprocessError) as exc:

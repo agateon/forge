@@ -30,7 +30,7 @@ tasks:
   - id: T802
     milestone: M2
     title: "M2: Independent Trusted Transaction Executor & GITHUB_TOKEN Split Workflow (I-C2)"
-    status: TODO
+    status: DONE
     write_scope:
       - runtime/scripts/connector_turn.py
       - runtime/scripts/proto.py
