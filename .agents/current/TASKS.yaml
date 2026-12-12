@@ -3,7 +3,7 @@ tasks:
   - id: T1101
     milestone: M1
     title: "Record live GitHub Connector trusted-tx verification on promoted v0.4.7 controller"
-    status: IN_REVIEW
+    status: DONE
     write_scope:
       - docs/research/README.md
     depends_on: []
