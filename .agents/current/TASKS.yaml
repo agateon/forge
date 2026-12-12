@@ -53,7 +53,7 @@ tasks:
   - id: T998
     milestone: M4
     title: "Convergence, Research Index Unification, Release Metadata v0.4.6 & Full Regression"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - F9-C1
       - F9-C2
