@@ -6249,12 +6249,17 @@ def cmd_integrate_bare(
             old_sha = cur_proc.stdout.strip()
         result = hosting.controlled_bare_integrate(
             bare_path,
-            source_ref=source_ref,
+            source_ref=source_sha,
             target_branch=target_branch,
             expected_old_sha=old_sha,
         )
+        if result.get("confirmed_sha") != source_sha:
+            raise RuntimeError(
+                f"IMMUTABLE_SHA_MISMATCH: integrated {result.get('confirmed_sha')} != verified {source_sha}"
+            )
         result["bare_repo"] = str(bare_path)
         result["source_ref"] = source_ref
+        result["source_sha"] = source_sha
         result["candidate"] = candidate_sha
         result["product_tree_digest"] = product_tree_digest
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:

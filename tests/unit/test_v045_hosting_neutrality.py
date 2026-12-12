@@ -1034,6 +1034,7 @@ def test_integrate_bare_and_gitea_reject_unverified_descendant_commits(tmp_path:
     assert p_ok.returncode == 0, f"Valid integrate-bare failed:\n{p_ok.stdout}\n{p_ok.stderr}"
     ok_res = json.loads(p_ok.stdout)
     assert ok_res["status"] == "INTEGRATED"
+    assert ok_res["source_sha"] == sealed_head
     assert ok_res["confirmed_sha"] == sealed_head
     assert len(ok_res["product_tree_digest"]) == 64
 
@@ -1049,3 +1050,67 @@ def test_ci_workflow_trusted_tx_split_boundary_contract():
     assert "ref: ${{ github.event.repository.default_branch }}" in ci_text
     assert "apply-cas --tx-action seal" in ci_text
     assert "--sealed-payload /tmp/forge-sealed-tx.json --push" in ci_text
+
+
+def test_integrate_bare_passes_immutable_verified_sha_not_mutable_ref(tmp_path: Path, monkeypatch):
+    """Ensure cmd_integrate_bare passes the immutable 40-char verified source_sha to
+    controlled_bare_integrate rather than the mutable source_ref name (eliminates TOCTOU)."""
+    import proto as proto_mod
+
+    git_env = _isolated_git_env(tmp_path)
+    bare, node_a, _ = _bootstrap_bare_authority(tmp_path)
+
+    (node_a / "work.txt").write_text("ok\n", encoding="utf-8")
+    tasks_path = node_a / ".agents/current/TASKS.yaml"
+    tasks_path.write_text(
+        tasks_path.read_text(encoding="utf-8").replace(
+            "id: T101\n    milestone: M1\n    title: Bare task\n    status: TODO",
+            "id: T101\n    milestone: M1\n    title: Bare task\n    status: DONE",
+        ),
+        encoding="utf-8",
+    )
+    subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "run-verify", "--task-id", "T101"],
+        cwd=node_a,
+        env=git_env,
+        check=True,
+        capture_output=True,
+    )
+    _git(node_a, "add", "-A", env=git_env)
+    _git(node_a, "commit", "-m", "feat: complete T101", env=git_env)
+    candidate_sha = _git(node_a, "rev-parse", "HEAD", env=git_env).stdout.strip()
+
+    sealed_head = _seal_release(
+        node_a,
+        goal_id="G1",
+        clause_id="G1-C1",
+        candidate_sha=candidate_sha,
+        evidence_rel=".agents/current/evidence/immutable-sha.txt",
+        verifier="immutable-sha-verifier",
+        env=git_env,
+    )
+    _git(node_a, "push", "origin", "dev/auto-dev", env=git_env)
+
+    captured: dict[str, str] = {}
+    real_integrate = proto_mod.hosting.controlled_bare_integrate
+
+    def spy_integrate(bare_repo, *, source_ref, target_branch="main", expected_old_sha):
+        captured["source_ref_arg"] = str(source_ref)
+        return real_integrate(
+            bare_repo,
+            source_ref=source_ref,
+            target_branch=target_branch,
+            expected_old_sha=expected_old_sha,
+        )
+
+    monkeypatch.setattr(proto_mod.hosting, "controlled_bare_integrate", spy_integrate)
+    rc = proto_mod.cmd_integrate_bare(
+        node_a,
+        bare_repo=bare,
+        source_ref="refs/heads/dev/auto-dev",
+        target_branch="main",
+        as_json=True,
+    )
+    assert rc == 0
+    assert captured["source_ref_arg"] == sealed_head
+    assert not captured["source_ref_arg"].startswith("refs/")
