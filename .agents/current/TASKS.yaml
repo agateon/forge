@@ -76,7 +76,7 @@ tasks:
   - id: T999
     milestone: M4
     title: Independent L3 Verification & Honest I-C1..I-C4 Release Acceptance Seal
-    status: TODO
+    status: DONE
     clauses:
       - F9-C1
       - F9-C2
