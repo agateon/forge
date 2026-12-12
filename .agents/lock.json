@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 128,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "connector-worker-f10",
+  "task_id": "T1001",
+  "fencing_token": 129,
+  "acquired_at": "2026-12-12T09:20:41Z",
+  "heartbeat_at": "2026-12-12T09:20:41Z",
+  "expire_at": "2026-12-12T10:05:41Z",
+  "base_sha": "c121a7e48fda8b4261de3b5374da123ed5d1172c"
 }
