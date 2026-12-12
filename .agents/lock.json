@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "u5-coord-e138-implement-T000",
-  "task_id": "T000",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 138,
-  "acquired_at": "2026-12-12T15:37:39Z",
-  "heartbeat_at": "2026-12-12T15:37:39Z",
-  "expire_at": "2026-12-12T16:22:39Z",
-  "base_sha": "d84814cc9d5cadcee9347989e802eecb191d3b3c"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
