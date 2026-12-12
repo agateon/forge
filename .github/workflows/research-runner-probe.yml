@@ -1,0 +1,24 @@
+name: Isolated Forge engineering experiment
+on:
+  push:
+    branches: ["research/runner-evidence-probe"]
+permissions:
+  contents: read
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run isolated release-source identity experiment
+        run: python3 docs/research/experiments/runner_source_identity.py
+      - name: Preserve experimental evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-experiment-${{ github.run_id }}
+          path: experiment-evidence.json
+          retention-days: 7

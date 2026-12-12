@@ -1,0 +1,3 @@
+# Isolated Runner research experiment
+
+Research only; do not merge this branch. No Goal, release, authority state or production workflow changes. Branch-specific read-only workflow, five-minute maximum, temporary local directories, no external model or secrets. Baseline v0.4.6 release e5c44e3. The probe compares clean release checkout installation with a benign modified source file retaining the same Git HEAD. The experiment records observed outcomes rather than treating an expected negative outcome as a failed CI job. This is a mechanism observation, not a formal product verdict. No actual network isolation is claimed.
