@@ -19,7 +19,7 @@ tasks:
   - id: T902
     milestone: M2
     title: Complete Driver-Worker Contract for Native Harnesses & Natural Entry (I-C4)
-    status: TODO
+    status: DONE
     clauses:
       - F9-C4
     write_scope:

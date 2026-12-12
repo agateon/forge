@@ -3240,6 +3240,7 @@ def build_dispatch_plan(
     fetch_github: bool | None = None,
     allow_any_branch: bool = False,
     fixed_owner: bool = False,
+    driver_managed: bool = False,
 ) -> dict[str, Any]:
     """Compute a deterministic SubAgent / child-process dispatch packet unified over compute_project_decision."""
     anomaly = detect_pre_claim_anomaly(repo_root)
@@ -3414,6 +3415,7 @@ def build_dispatch_plan(
         review_rounds=review_rounds,
     )
     execution_contract["delivery_contract"] = {
+        "driver_managed": bool(driver_managed),
         "driver_owned_state": sorted(auto_exec.AUTHORITATIVE_STATE_FILES),
         "default_result_file": ".tmp/worker-result.json",
         "valid_delivery_types": sorted(auto_exec.VALID_DELIVERY_TYPES),
@@ -3546,6 +3548,28 @@ def build_dispatch_plan(
                     f"--owner {worker_owner}{caps_flag} --expected-epoch {cur_epoch} "
                     f"--max-rounds 1 --sleep 0"
                 )
+            elif driver_managed:
+                sandbox_note = (
+                    f" Follow `{adapter_path}` for environment execution constraints."
+                    if adapter_path
+                    else ""
+                )
+                worker_prompt = (
+                    f"Execute ONE Driver-managed Forge slice on `{exp_branch}` as `{worker_owner}`.{nl}"
+                    f"- Decision: {decision} | Mode: {mode or decision} | Target: {task_id or 'release'} | Claimed epoch: {next_epoch} | Base SHA: {head_sha}"
+                    f"{extra_context}{nl}"
+                    f"Driver-Managed Contract:{sandbox_note} "
+                    f"The Driver owns the lease, `verify_cmd`, `deliver-result`, `unlock`, `commit`, and `push`. "
+                    f"Do NOT run `proto.py lock`/`unlock`, `git commit`, or `git push`, and do NOT edit `.agents/lock.json` or `.agents/current/{{TASKS.yaml,PROGRESS.jsonl,HANDOFF.md}}`. "
+                    f"Perform `{mode or decision}` for `{task_id or 'release'}` within `write_scope` and write the structured JSON delivery result to `$FORGE_RESULT_FILE` "
+                    f"(`schema_version: 1`, `delivery_type`, `verdict`, `task_id`, `owner`, `epoch`, `summary`, optional `evidence_refs`)."
+                )
+                exp_task_flag = f" --expected-task-id {task_id}" if task_id else ""
+                child_process_cmd = (
+                    f"sh .agents/scripts/forge-loop.sh --driver-managed --harness {_slug_token(harness)}{adapter_flag} "
+                    f"--owner {worker_owner}{caps_flag} --expected-epoch {cur_epoch}{exp_task_flag} "
+                    f"--max-rounds 1 --sleep 0"
+                )
             else:
                 sandbox_note = (
                     f" Follow `{adapter_path}` for environment execution constraints."
@@ -3589,6 +3613,7 @@ def build_dispatch_plan(
     }
     return {
         "action": action,
+        "driver_managed": bool(driver_managed),
         "execution_mode": exec_mode,
         "execution_contract": execution_contract,
         "instruction_bytes": instruction_bytes,
@@ -3634,6 +3659,7 @@ def cmd_dispatch(
     as_json: bool = False,
     allow_any_branch: bool = False,
     fixed_owner: bool = False,
+    driver_managed: bool = False,
 ) -> int:
     plan = build_dispatch_plan(
         repo_root,
@@ -3645,6 +3671,7 @@ def cmd_dispatch(
         fetch_github=fetch_github,
         allow_any_branch=allow_any_branch,
         fixed_owner=fixed_owner,
+        driver_managed=driver_managed,
     )
     if as_json:
         print(json.dumps(plan, ensure_ascii=False, indent=2))
@@ -5972,6 +5999,7 @@ def main(argv: list[str] | None = None) -> int:
     p_dispatch.add_argument("--adapter", default="", help="Optional runtime adapter ID under .agents/adapters/<id>.md (defaults to FORGE_ADAPTER)")
     p_dispatch.add_argument("--inputs-file", default=None, help="Optional JSON feed file of external Issue/PR Review inputs")
     p_dispatch.add_argument("--fetch-github", action="store_true", default=None, help="Also query live GitHub Issues/PRs for origin repo")
+    p_dispatch.add_argument("--driver-managed", action="store_true", help="Emit Driver-managed worker contract (Driver owns lease, verify, settlement, commit, push)")
     p_dispatch.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
     p_dispatch.add_argument("--allow-any-branch", action="store_true", help="Skip integration_branch guard")
 
@@ -6241,6 +6269,7 @@ def main(argv: list[str] | None = None) -> int:
             as_json=args.as_json,
             allow_any_branch=args.allow_any_branch,
             fixed_owner=args.fixed_owner,
+            driver_managed=args.driver_managed,
         )
 
     if args.cmd == "lock":
