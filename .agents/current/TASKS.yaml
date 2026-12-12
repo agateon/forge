@@ -80,7 +80,7 @@ tasks:
   - id: T805
     milestone: M4
     title: "M4 Remediation: Fix Independent Review P0/P1/P2 Findings (Control Inversion, Contract Markers, Regression Alignment)"
-    status: TODO
+    status: DONE
     write_scope:
       - runtime/scripts/proto.py
       - runtime/scripts/forge_lib/auto_exec.py

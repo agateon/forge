@@ -1560,7 +1560,7 @@ def test_unified_dispatch_forgel_loop_skill_and_gemini_sandbox_lock_commit_push_
     assert "proto.py unlock --write-commit-msg" in wp1
     assert "push the lock commit" not in wp1
 
-    # 2. gemini-task-sandbox dispatch embeds single-command & separate-turn commit -F discipline + preserves CAS/Fencing
+    # 2. gemini-task-sandbox dispatch stays platform-neutral in core proto.py and delegates sandbox rules to the adapter file
     d2 = subprocess.run(
         [
             sys.executable,
@@ -1579,11 +1579,11 @@ def test_unified_dispatch_forgel_loop_skill_and_gemini_sandbox_lock_commit_push_
     assert d2.returncode == 0, d2.stderr + d2.stdout
     p2 = json.loads(d2.stdout)
     assert p2["adapter"] == "gemini-task-sandbox"
+    assert p2["adapter_path"] == ".agents/adapters/gemini-task-sandbox.md"
     wp2 = p2["worker_prompt"]
     assert ".agents/adapters/gemini-task-sandbox.md" in wp2
-    assert "ONE standalone command per bash/Git call" in wp2
-    assert "separate sequential turns" in wp2
-    assert "remote CAS" in wp2 and "Fencing" in wp2
+    assert "git commit -F" in wp2
+    assert "non-force `git push`" in wp2
     assert "local_only" not in wp2
     assert "per_milestone" not in wp2
 
@@ -1598,8 +1598,10 @@ def test_unified_dispatch_forgel_loop_skill_and_gemini_sandbox_lock_commit_push_
     assert "git commit -F <commit_msg_file>` -> non-force `git push`" in skill_txt
     assert "no `local_only` or deferred `per_milestone` skipping" in skill_txt
 
+    # Platform-specific single-command & separate-turn commit -F discipline lives cleanly in gemini-task-sandbox.md
     adapter_txt = (REPO_ROOT / "runtime/adapters/gemini-task-sandbox.md").read_text(encoding="utf-8")
-    assert "`proto.py lock` 与 `proto.py unlock` 均仅修改本地状态" in adapter_txt
+    assert "单条独立命令" in adapter_txt
+    assert "git commit -F <msg_file>" in adapter_txt
+    assert "严格拆为独立工具轮次" in adapter_txt
     assert "严禁未 commit 直接 push" in adapter_txt
     assert "逐切片远端 CAS/Fencing 持久化" in adapter_txt
-    assert "严禁引入 `local_only` 或跳过中间远端 CAS 推送的 `per_milestone` 开关" in adapter_txt

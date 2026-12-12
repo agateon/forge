@@ -12,7 +12,12 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-OFFLINE_MODEL = Path("/working_dir/c_ffdbb8588e7088de/forge_env/models/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf")
+OFFLINE_MODEL = Path(
+    os.environ.get(
+        "FORGE_OFFLINE_MODEL_PATH",
+        "/working_dir/c_ffdbb8588e7088de/forge_env/models/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+    )
+)
 
 
 def _has_unshare_rn() -> bool:
@@ -123,6 +128,7 @@ tasks:
     return bare, repo
 
 
+# contract: F8-C3
 def test_air_gapped_offline_install_upgrade_rollback_and_sha_rejection(tmp_path: Path):
     """I-C3: Real unshare -rn air-gapped offline install, upgrade, atomic rollback, and SHA verification."""
     use_unshare = _has_unshare_rn()
@@ -202,6 +208,7 @@ def test_air_gapped_offline_install_upgrade_rollback_and_sha_rejection(tmp_path:
     assert id_after["commit_sha"] == sha_v2
 
 
+# contract: F8-C3
 def test_bounded_recovery_timeout_unknown_no_logic_fail_count_increment(tmp_path: Path):
     """I-C3: Worker timeout/hang -> UNKNOWN_TIMEOUT, clean lease release, zero logic fail_count increment."""
     _, repo = _bootstrap_host_repo(
@@ -244,6 +251,8 @@ def test_bounded_recovery_timeout_unknown_no_logic_fail_count_increment(tmp_path
     assert "fail_count: 0" in tasks_text
 
 
+# contract: F8-C3
+# contract: F8-C4
 def test_real_offline_local_llm_harness_implement_and_review_under_unshare(tmp_path: Path):
     """I-C3 & I-C4: Real offline Qwen2.5-Coder-1.5B-Instruct-GGUF inside unshare -rn completes IMPLEMENT + independent REVIEW."""
     if not OFFLINE_MODEL.is_file():

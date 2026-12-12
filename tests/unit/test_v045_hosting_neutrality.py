@@ -131,6 +131,7 @@ def test_detect_git_authority_providers(tmp_path: Path):
     assert info["integration_branch"] == "dev/auto-dev"
 
 
+# contract: F8-C1
 def test_bare_git_two_node_contention_expired_takeover_and_controlled_integration(tmp_path: Path):
     """I-C1: Real non-GitHub shared bare Git contention, stale-write rejection, hook guard, and atomic update-ref integration."""
     bare, node_a, node_b = _bootstrap_bare_authority(tmp_path)
@@ -191,7 +192,12 @@ def test_bare_git_two_node_contention_expired_takeover_and_controlled_integratio
 
 
 def _gitea_live_creds() -> dict | None:
-    creds_path = Path("/working_dir/c_ffdbb8588e7088de/forge_env/gitea_creds.json")
+    creds_path = Path(
+        os.environ.get(
+            "FORGE_GITEA_CREDS_PATH",
+            "/working_dir/c_ffdbb8588e7088de/forge_env/gitea_creds.json",
+        )
+    )
     if not creds_path.is_file():
         return None
     try:
@@ -204,6 +210,7 @@ def _gitea_live_creds() -> dict | None:
     return None
 
 
+# contract: F8-C2
 def test_real_gitea_instance_end_to_end_collaboration(tmp_path: Path):
     """I-C2: Real local Gitea 1.23.7 instance end-to-end Issue -> PR -> Commit Status -> Independent Review -> Merge -> Idempotent Writeback."""
     creds = _gitea_live_creds()

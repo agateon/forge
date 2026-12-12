@@ -116,6 +116,7 @@ tasks:
     return host, bare
 
 
+# contract: F8-C2
 def test_trusted_executor_apply_cas_prepare_and_seal_and_idempotent_replay(tmp_path: Path):
     """Worker hands off staging commit and exits; trusted executor atomically advances remote via CAS and handles replay idempotently."""
     host, bare = _init_connector_host(tmp_path)
@@ -232,6 +233,7 @@ def test_propose_single_step_and_negative_guards(tmp_path: Path):
     assert res_bad["reason"] == "LOCK_TAMPERED"
 
 
+# contract: F8-C2
 def test_github_workflows_enforce_split_privilege_and_explicit_dispatch():
     """Verify GITHUB_TOKEN-only split privilege CI and explicit workflow_dispatch Auto-PR handoff."""
     for rel in ("templates/.github/workflows/ci.yml", ".github/workflows/ci.yml"):

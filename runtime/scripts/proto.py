@@ -5616,6 +5616,104 @@ def _git_dirty_paths(repo_root: Path) -> set[str]:
     return dirty
 
 
+def _git_committed_tampered_paths(
+    repo_root: Path,
+    *,
+    base_sha: str,
+    active_owner: str,
+    active_task_id: str,
+    active_epoch: int,
+) -> set[str]:
+    """Detect authoritative protocol files modified in commits made after the Driver lock commit."""
+    tampered: set[str] = set()
+    if not base_sha:
+        return tampered
+    p_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_root, capture_output=True, text=True)
+    if p_head.returncode != 0:
+        return tampered
+    head_sha = p_head.stdout.strip()
+    if not head_sha or head_sha == base_sha:
+        return tampered
+
+    # Verify base_sha is an ancestor of HEAD; if history was rewritten, flag lock.json as tampered.
+    p_anc = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", base_sha, head_sha],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    if p_anc.returncode != 0:
+        return {".agents/lock.json"}
+
+    # Check if base_sha itself is already the Driver lock commit (e.g. caller passed lock commit SHA).
+    def _is_matching_lock_commit(rev: str) -> bool:
+        ps = subprocess.run(
+            ["git", "show", f"{rev}:.agents/lock.json"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+        )
+        if ps.returncode != 0:
+            return False
+        try:
+            ldata = json.loads(ps.stdout)
+        except ValueError:
+            return False
+        return (
+            isinstance(ldata, dict)
+            and ldata.get("status") == "locked"
+            and str(ldata.get("owner") or "").strip() == active_owner
+            and str(ldata.get("task_id") or "").strip() == active_task_id
+            and int(ldata.get("fencing_token", 0) or 0) == int(active_epoch)
+        )
+
+    lock_commit = base_sha if _is_matching_lock_commit(base_sha) else ""
+    if not lock_commit:
+        p_revs = subprocess.run(
+            ["git", "rev-list", "--first-parent", "--reverse", f"{base_sha}..{head_sha}"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+        )
+        revs = [r.strip() for r in p_revs.stdout.splitlines() if r.strip()] if p_revs.returncode == 0 else []
+        if revs:
+            first_rev = revs[0]
+            if _is_matching_lock_commit(first_rev):
+                lock_commit = first_rev
+                # Guard against amending the lock commit with non-lock authoritative files.
+                p_first_files = subprocess.run(
+                    ["git", "diff-tree", "--no-commit-id", "--name-only", "-r", first_rev],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                )
+                if p_first_files.returncode == 0:
+                    forbidden_in_lock = {
+                        ".agents/current/PROGRESS.jsonl",
+                        ".agents/current/HANDOFF.md",
+                        ".agents/current/RELEASE.json",
+                    }
+                    for rel in p_first_files.stdout.splitlines():
+                        rel = rel.strip()
+                        if rel in forbidden_in_lock:
+                            tampered.add(rel)
+
+    diff_base = lock_commit or base_sha
+    if diff_base and diff_base != head_sha:
+        p_diff = subprocess.run(
+            ["git", "diff", "--name-only", f"{diff_base}..{head_sha}"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+        )
+        if p_diff.returncode == 0:
+            for rel in p_diff.stdout.splitlines():
+                rel = rel.strip()
+                if rel in auto_exec.AUTHORITATIVE_STATE_FILES:
+                    tampered.add(rel)
+    return tampered
+
+
 def cmd_deliver_result(
     repo_root: Path,
     *,
@@ -5661,7 +5759,13 @@ def cmd_deliver_result(
             3,
         )
 
-    dirty_paths = _git_dirty_paths(repo_root)
+    dirty_paths = _git_dirty_paths(repo_root) | _git_committed_tampered_paths(
+        repo_root,
+        base_sha=active_base,
+        active_owner=active_owner,
+        active_task_id=active_task_id,
+        active_epoch=active_epoch,
+    )
     if not result_file.is_file():
         return _emit(False, {"errors": [f"MISSING_DELIVERY_RESULT: result file not found: {result_file}"]}, 1)
     try:
@@ -5765,26 +5869,37 @@ def cmd_deliver_result(
             rel_doc = {
                 "schema_version": 1,
                 "goal_id": parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")).get("goal_id", ""),
+                "candidate": head_sha,
                 "verifier_node": owner,
                 "verified_at": now_iso,
-                "candidate_sha": head_sha,
-                "obligations": norm["release_obligations"],
+                "results": norm["release_obligations"],
             }
             rel_path.write_text(json.dumps(rel_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         if run_verify:
             vrc = cmd_run_verify(repo_root, task_id=active_task_id)
             if vrc != 0:
                 return _emit(False, {"errors": [f"ACCEPT_VERIFY_FAILED: verify_cmd failed for {active_task_id} (exit={vrc})"]}, 1)
+        old_tasks_doc = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
+        old_task_status = next(
+            (str(t.get("status", "")) for t in old_tasks_doc.get("tasks", []) if str(t.get("id", "")) == active_task_id),
+            "",
+        )
         next_status = "DONE" if norm["verdict"] in {"PASS", "APPROVE"} else "BLOCKED"
         _set_task_fields_in_yaml(tasks_path, active_task_id, status=next_status)
+        if next_status == "DONE":
+            accept_action = "review_pass" if old_task_status == "IN_REVIEW" else "implement"
+            accept_verify_exit = 0
+        else:
+            accept_action = "blocked"
+            accept_verify_exit = 1
         ev = {
             "ts": now_iso,
             "node": owner,
             "epoch": active_epoch,
             "task_id": active_task_id,
-            "action": "accept",
+            "action": accept_action,
             "commit": head_sha[:12],
-            "verify_exit": 0,
+            "verify_exit": accept_verify_exit,
             "evidence_refs": norm["evidence_refs"],
             "summary": norm["summary"],
         }

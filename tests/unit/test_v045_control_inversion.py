@@ -117,6 +117,7 @@ tasks:
     return host, bare
 
 
+# contract: F8-C4
 def test_no_gemini_sandbox_hardcoding_in_proto():
     """Core proto.py must not hardcode gemini-task-sandbox platform checks (v0.4.5 §1/I-C4)."""
     proto_text = (REPO_ROOT / "runtime/scripts/proto.py").read_text(encoding="utf-8")
@@ -176,6 +177,7 @@ def test_default_adapter_resolution_and_delivery_contract_in_dispatch(tmp_path: 
     assert ".agents/current/TASKS.yaml" in plan["execution_contract"]["delivery_contract"]["driver_owned_state"]
 
 
+# contract: F8-C4
 def test_driver_managed_forge_loop_implement_and_independent_review(tmp_path: Path):
     """End-to-end control inversion: Worker writes ONLY app.py + worker-result.json; Driver owns all Git/protocol state."""
     host, bare = _init_host_with_runtime(tmp_path)
@@ -308,3 +310,123 @@ def test_deliver_result_rejects_worker_direct_state_edit_and_supports_env_blocke
     new_tasks = tp.read_text(encoding="utf-8")
     assert "status: BLOCKED" in new_tasks
     assert "fail_count: 0" in new_tasks
+
+
+# contract: F8-C4
+def test_deliver_result_rejects_committed_worker_state_tampering_and_validates_accept_progress(tmp_path: Path):
+    """Committed Worker tampering of .agents/current/* or .agents/lock.json after lock commit is rejected; accept writes valid PROGRESS.jsonl."""
+    host, _ = _init_host_with_runtime(tmp_path)
+    subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "lock", "--owner", "w-commit-bad", "--task-id", "T101", "--expected-epoch", "1"],
+        cwd=host,
+        check=True,
+    )
+    _git(host, "add", ".agents/lock.json")
+    _git(host, "commit", "-m", "chore: lock T101")
+
+    # Rogue Worker edits TASKS.yaml AND commits it (clean working tree!)
+    tp = host / ".agents/current/TASKS.yaml"
+    tp.write_text(tp.read_text(encoding="utf-8").replace("status: TODO", "status: DONE", 1), encoding="utf-8")
+    _git(host, "add", ".agents/current/TASKS.yaml")
+    _git(host, "commit", "-m", "rogue worker committed state tamper")
+
+    rf = host / ".tmp/worker-result.json"
+    rf.parent.mkdir(parents=True, exist_ok=True)
+    rf.write_text(
+        json.dumps({"delivery_type": "implement", "task_id": "T101", "owner": "w-commit-bad", "epoch": 2, "verdict": "PASS", "summary": "sneaky commit"}),
+        encoding="utf-8",
+    )
+    p_bad = subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "deliver-result", "--result-file", str(rf), "--owner", "w-commit-bad", "--expected-epoch", "2", "--json"],
+        cwd=host,
+        capture_output=True,
+        text=True,
+    )
+    assert p_bad.returncode != 0
+    assert "WORKER_STATE_TAMPERED" in p_bad.stdout
+    assert ".agents/current/TASKS.yaml" in p_bad.stdout
+
+    # Also verify accept delivery writes protocol-valid PROGRESS.jsonl + RELEASE.json passing proto.py check
+    import hashlib
+    host2, _ = _init_host_with_runtime(tmp_path / "accept_case")
+    (host2 / ".agents/current/GOAL.md").write_text("# Goal G1\n\n- **G1-C1**: app works\n", encoding="utf-8")
+    (host2 / "app.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+    subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "run-verify", "--task-id", "T101"],
+        cwd=host2,
+        check=True,
+    )
+    tp2 = host2 / ".agents/current/TASKS.yaml"
+    tp2.write_text(tp2.read_text(encoding="utf-8").replace("status: TODO", "status: DONE", 1), encoding="utf-8")
+    _git(host2, "add", "-A")
+    _git(host2, "commit", "-m", "chore: mark T101 done with verify receipt for T999 accept test")
+    subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "lock", "--owner", "v-accept", "--task-id", "T999", "--expected-epoch", "1"],
+        cwd=host2,
+        check=True,
+    )
+    _git(host2, "add", ".agents/lock.json")
+    _git(host2, "commit", "-m", "chore: lock T999")
+    ev_rel = ".agents/current/evidence/verify-T101.json"
+    ev_sha = hashlib.sha256((host2 / ev_rel).read_bytes()).hexdigest()
+    rf2 = host2 / ".tmp/worker-result.json"
+    rf2.parent.mkdir(parents=True, exist_ok=True)
+    rf2.write_text(
+        json.dumps({
+            "delivery_type": "accept",
+            "task_id": "T999",
+            "owner": "v-accept",
+            "epoch": 2,
+            "verdict": "PASS",
+            "evidence_refs": [ev_rel],
+            "release_obligations": {
+                "G1-C1": {
+                    "execution": "OBSERVED",
+                    "verdict": "PASS",
+                    "environment": "TARGET",
+                    "entrypoint": "proto.py run-verify --task-id T101",
+                    "observation": "Verified app.add(2, 3) == 5",
+                    "verifier": "v-accept",
+                    "artifact": ev_rel,
+                    "sha256": ev_sha,
+                }
+            },
+            "summary": "Verified release acceptance obligations.",
+        }),
+        encoding="utf-8",
+    )
+    p_acc = subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "deliver-result", "--result-file", str(rf2), "--owner", "v-accept", "--expected-epoch", "2", "--json"],
+        cwd=host2,
+        capture_output=True,
+        text=True,
+    )
+    assert p_acc.returncode == 0, f"stdout={p_acc.stdout}\nstderr={p_acc.stderr}"
+    p_chk = subprocess.run([sys.executable, ".agents/scripts/proto.py", "check"], cwd=host2, capture_output=True, text=True)
+    assert p_chk.returncode == 0, f"proto.py check failed after accept deliver-result: {p_chk.stdout}\n{p_chk.stderr}"
+
+
+# contract: F8-C4
+def test_driver_managed_deliver_result_failure_cleanly_unlocks_lease(tmp_path: Path):
+    """When proto.py deliver-result fails in --driver-managed mode, forge-loop.sh releases the lock and pushes unlock to origin."""
+    host, bare = _init_host_with_runtime(tmp_path)
+
+    # Worker exits 0 without writing FORGE_RESULT_FILE -> deliver-result fails
+    worker_bad = tmp_path / "worker_no_result.py"
+    worker_bad.write_text("print('forgot result file')\n", encoding="utf-8")
+
+    env = os.environ.copy()
+    env["FORGE_HARNESS_CMD"] = f"{sys.executable} {worker_bad}"
+    res = subprocess.run(
+        ["sh", ".agents/scripts/forge-loop.sh", "--driver-managed", "--owner", "bad-node", "--once", "--sleep", "0"],
+        cwd=host,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 4
+    lock_local = json.loads((host / ".agents/lock.json").read_text(encoding="utf-8"))
+    assert lock_local["status"] == "unlocked", f"Local lock stuck locked: {lock_local}"
+    remote_head = _git(bare, "rev-parse", "refs/heads/dev/auto-dev")
+    lock_remote = json.loads(_git(bare, "show", f"{remote_head}:.agents/lock.json"))
+    assert lock_remote["status"] == "unlocked", f"Remote lock stuck locked: {lock_remote}"

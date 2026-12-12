@@ -89,6 +89,17 @@ has_origin() {
   git remote get-url origin >/dev/null 2>&1
 }
 
+driver_release_lock() {
+  UNLOCK_MSG_FILE="$REPO_ROOT/.tmp/driver-failure-unlock-msg.txt"
+  "$PYTHON_BIN" .agents/scripts/proto.py unlock --write-commit-msg "$UNLOCK_MSG_FILE" >/dev/null 2>&1 || true
+  git add .agents/lock.json >/dev/null 2>&1 || true
+  git commit --only -F "$UNLOCK_MSG_FILE" -- .agents/lock.json >/dev/null 2>&1 || true
+  if has_origin; then
+    INTEGRATION_BRANCH="$("$PYTHON_BIN" -c 'import json; from pathlib import Path; p=Path(".agents/config.json"); print((json.loads(p.read_text()) if p.is_file() else {}).get("integration_branch", "dev/auto-dev"))')"
+    git push origin "HEAD:refs/heads/$INTEGRATION_BRANCH" >/dev/null 2>&1 || true
+  fi
+}
+
 sync_integration() {
   INTEGRATION_BRANCH="$("$PYTHON_BIN" -c 'import json; from pathlib import Path
 p=Path(".agents/config.json")
@@ -378,17 +389,13 @@ except Exception:
           printf '[forge:driver] UNKNOWN_TIMEOUT %s\n' "$PROJECT_ACTION"
           # Bounded recovery: release driver-held lease cleanly without incrementing logic fail_count
           if [ "$DRIVER_CLAIMED" = "1" ]; then
-            UNLOCK_MSG_FILE="$REPO_ROOT/.tmp/driver-timeout-unlock-msg.txt"
-            "$PYTHON_BIN" .agents/scripts/proto.py unlock --write-commit-msg "$UNLOCK_MSG_FILE" >/dev/null 2>&1 || true
-            git add .agents/lock.json
-            git commit -F "$UNLOCK_MSG_FILE" >/dev/null 2>&1 || true
-            if has_origin; then
-              INTEGRATION_BRANCH="$("$PYTHON_BIN" -c 'import json; from pathlib import Path; p=Path(".agents/config.json"); print((json.loads(p.read_text()) if p.is_file() else {}).get("integration_branch", "dev/auto-dev"))')"
-              git push origin "HEAD:refs/heads/$INTEGRATION_BRANCH" >/dev/null 2>&1 || true
-            fi
+            driver_release_lock
           fi
         else
           printf '[forge:driver] HARNESS_FAILED %s\n' "$PROJECT_ACTION"
+          if [ "$DRIVER_CLAIMED" = "1" ]; then
+            driver_release_lock
+          fi
         fi
         LAST_HARNESS_RC="$HARNESS_RC"
         CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
@@ -406,6 +413,10 @@ except Exception:
           UNLOCK_MSG_FILE="$REPO_ROOT/.tmp/driver-unlock-msg.txt"
           if ! "$PYTHON_BIN" .agents/scripts/proto.py deliver-result --result-file "$RESULT_FILE" --owner "$WORKER_OWNER" --expected-epoch "$CLAIMED_EPOCH" --write-commit-msg "$UNLOCK_MSG_FILE" --json; then
             echo "[forge:loop] ERROR: Driver post-settlement deliver-result failed for $TASK_ID." >&2
+            rm -f "$RESULT_FILE"
+            if [ "$DRIVER_CLAIMED" = "1" ]; then
+              driver_release_lock
+            fi
             LAST_HARNESS_RC=4
             CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
             if [ "$MAX_ROUNDS" -eq 1 ]; then

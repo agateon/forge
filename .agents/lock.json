@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "f8-t805-worker",
-  "task_id": "T805",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 129,
-  "acquired_at": "2026-12-12T06:06:58Z",
-  "heartbeat_at": "2026-12-12T06:06:58Z",
-  "expire_at": "2026-12-12T06:51:58Z",
-  "base_sha": "7e373583e77cc660e72a01a02977bffe8a5187bc"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
