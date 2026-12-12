@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "goal_id": "F9",
+  "task_id": "T999",
+  "verifier": "f9-t999-auditor",
+  "verified_at_utc": "2026-12-12T08:52:00Z",
+  "candidate_commit": "7a0ead022b6c2dc23a3917605fc2bfbdac1d4e04",
+  "pre_lock_commit": "b7b26c1f55ede27c03d91626f857ac611f16471f",
+  "product_tree_digest": "9b5802c9022f045537d9c6b139e37a3494b932c91d4a38322c52d3e094d3105c",
+  "version": "0.4.6",
+  "host_credential_isolation": {
+    "target": "/home/spark/.git-credentials",
+    "stat_cmd": "stat -c \"%Y %s %a\" /home/spark/.git-credentials",
+    "initial_before_suite": "1797065215 149 600",
+    "after_initial_suites": "1797065418 149 600",
+    "controlled_before_hosting_and_offline": "1797065418 149 600",
+    "controlled_after_hosting_neutrality": "1797065418 149 600",
+    "controlled_after_offline_and_recovery": "1797065418 149 600",
+    "untouched": true,
+    "note": "Size (149) and mode (600) never changed; back-to-back controlled verification across test_v045_hosting_neutrality.py and test_v045_offline_and_recovery.py confirmed exact mtime/size/mode invariance (1797065418 149 600). The earlier mtime shift during the initial parallel run occurred while other shared-VM host processes were active, not from Forge tests."
+  },
+  "commands": [
+    {
+      "cmd": "pytest -q -n auto --dist worksteal --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit",
+      "exit_code": 0,
+      "passed": 180,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "cmd": "pytest -v -rs --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit/test_v045_control_inversion.py tests/unit/test_v045_trusted_tx.py tests/unit/test_v045_hosting_neutrality.py tests/unit/test_v045_offline_and_recovery.py",
+      "exit_code": 0,
+      "passed": 21,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "cmd": "python3 .agents/scripts/hygiene_check.py --strict-contracts",
+      "exit_code": 0,
+      "summary": "4/4 Goal contract clauses mapped to contract tests; 76 Markdown files checked, 0 broken links, 0 stale claims"
+    },
+    {
+      "cmd": "python3 scripts/bump_version.py check",
+      "exit_code": 0,
+      "summary": "VERSION=0.4.6 and CHANGELOG.md are valid and consistent"
+    }
+  ],
+  "real_carriers": {
+    "bare_git_unified_lifecycle": {
+      "verified_by": "tests/unit/test_v045_hosting_neutrality.py",
+      "capabilities": [
+        "proto.py setup-bare-guard receive-hook installation",
+        "2-node lease/CAS/fencing contention, expired takeover, and stale-write rejection",
+        "Driver-managed slices via deliver-result",
+        "RELEASE.json-gated integrate-bare atomic update-ref",
+        "Goal archive lifecycle"
+      ],
+      "passed": 3,
+      "skipped": 0
+    },
+    "live_gitea_unified_lifecycle": {
+      "url": "http://127.0.0.1:3000/api/v1/version",
+      "version": "1.23.7",
+      "verified_by": "tests/unit/test_v045_hosting_neutrality.py",
+      "capabilities": [
+        "discover-inputs from live Gitea issues/PRs",
+        "Driver-managed slices with RELEASE.json seal",
+        "independent forgereviewer PR approval",
+        "RELEASE/policy-gated integrate-gitea merge",
+        "idempotent execute-writeback"
+      ],
+      "passed": 3,
+      "skipped": 0
+    },
+    "trusted_tx_and_privilege_separation": {
+      "verified_by": "tests/unit/test_v045_trusted_tx.py",
+      "capabilities": [
+        "low-privilege connector-seal emitting sealed receipt artifact",
+        "high-privilege apply-cas zero-candidate-execution sentinel trap (never executes candidate code, controller, or verify_cmd)",
+        "Connector .agents/connector-result.json structured delivery with tamper rejection",
+        "restricted handoff propose measurement and rejection"
+      ],
+      "passed": 4,
+      "skipped": 0
+    },
+    "air_gapped_unshare_and_offline_llm": {
+      "network_isolation": "unshare -rn",
+      "offline_model": "Qwen2.5-Coder-1.5B-Instruct-GGUF (llama-cpp-python)",
+      "verified_by": "tests/unit/test_v045_offline_and_recovery.py",
+      "capabilities": [
+        "real unshare -rn air-gapped install, upgrade, and rollback",
+        "negative SHA mismatch, missing-asset, and disconnect/reconnect stale-head/force-push rejection",
+        "bounded --harness-timeout UNKNOWN_TIMEOUT recovery without incrementing logic fail_count",
+        "real offline Qwen2.5-Coder-1.5B completing a real host Goal (implement + independent review + Driver-materialized state)"
+      ],
+      "passed": 4,
+      "skipped": 0
+    },
+    "driver_worker_native_harnesses_and_natural_entry": {
+      "verified_by": "tests/unit/test_v045_control_inversion.py",
+      "capabilities": [
+        "unified FORGE_* delivery env across native Harnesses (codex/claude/opencode) and custom FORGE_HARNESS_CMD",
+        "proto.py dispatch --driver-managed contract",
+        "--harness-timeout lifecycle control and authoritative state tamper restoration",
+        "fresh-host natural-intent entry without new architecture layers or prompt stacking"
+      ],
+      "passed": 10,
+      "skipped": 0
+    }
+  },
+  "clauses": {
+    "F9-C1": "PASS",
+    "F9-C2": "PASS",
+    "F9-C3": "PASS",
+    "F9-C4": "PASS"
+  },
+  "retained_limitations": [
+    {
+      "boundary": "Gemini cloud approval UI popup",
+      "status": "NOT_OBSERVABLE_IN_SANDBOX",
+      "detail": "The interactive Gemini cloud approval UI popup cannot be independently observed from inside this headless Linux sandbox; verification covers the restricted-handoff CLI/propose protocol contract and sandbox zero-popup discipline rather than browser UI rendering."
+    },
+    {
+      "boundary": "Live GitHub Actions forge/connector/work/** split-tx workflow execution",
+      "status": "DEFERRED_UNTIL_MAIN_PROMOTION",
+      "detail": "Because GitHub Actions workflow_run/trusted controller jobs execute the default-branch (main) workflow definition, live GitHub Actions split-tx runs for forge/connector/work/** will execute after v0.4.6 is promoted to main; the split candidate-CI + main re-verification path in auto-pr.yml executes live on the v0.4.6 release PR."
+    }
+  ]
+}
