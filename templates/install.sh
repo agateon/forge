@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Install or upgrade Agateon Forge runtime assets into a host repository using
 # staged atomic replacement, automatic rollback on failure, immutable SHA
-# resolution, and .agents/forge-install.json identity tracking.
+# resolution, air-gapped offline bundle support, and .agents/forge-install.json identity tracking.
 set -eu
 
 TARGET_DIR=""
@@ -9,9 +9,14 @@ SOURCE_DIR=""
 WITH_CI=0
 WITH_AUTO_PR=0
 REQUIRE_SHA=0
+OFFLINE=0
+EXPECTED_SHA=""
 REF_EXPLICIT=0
 if [ "${FORGE_REF+x}" = "x" ] && [ -n "${FORGE_REF}" ]; then
   REF_EXPLICIT=1
+fi
+if [ "${FORGE_OFFLINE:-0}" = "1" ] || [ "${FORGE_OFFLINE:-}" = "true" ]; then
+  OFFLINE=1
 fi
 FORGE_REF="${FORGE_REF:-main}"
 FORGE_GIT_URL="${FORGE_GIT_URL:-https://github.com/agateon/forge.git}"
@@ -22,6 +27,16 @@ while [ $# -gt 0 ]; do
     --with-ci) WITH_CI=1; shift ;;
     --with-auto-pr) WITH_CI=1; WITH_AUTO_PR=1; shift ;;
     --require-sha) REQUIRE_SHA=1; shift ;;
+    --offline) OFFLINE=1; shift ;;
+    --expected-sha)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        echo "ERROR: --expected-sha requires a 40-character commit SHA" >&2
+        exit 2
+      fi
+      EXPECTED_SHA="$2"
+      REQUIRE_SHA=1
+      shift 2
+      ;;
     --source-dir)
       if [ $# -lt 2 ] || [ -z "$2" ]; then
         echo "ERROR: --source-dir requires a local Forge directory path" >&2
@@ -48,8 +63,8 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     -h|--help)
-      echo "Usage: sh install.sh [TARGET_DIR] [--source-dir <path>] [--ref <branch|tag|sha>] [--require-sha] [--repo-url <git-url>] [--with-ci] [--with-auto-pr]"
-      echo "Env:   FORGE_REF=<branch|tag|sha> (default: main; when piping, pass after '|': curl ... | FORGE_REF=v0.3.0 bash -s -- .)"
+      echo "Usage: sh install.sh [TARGET_DIR] [--source-dir <path>] [--offline] [--ref <branch|tag|sha>] [--require-sha] [--expected-sha <sha40>] [--repo-url <git-url>] [--with-ci] [--with-auto-pr]"
+      echo "Env:   FORGE_REF=<branch|tag|sha> FORGE_OFFLINE=1"
       exit 0
       ;;
     -*)
@@ -86,12 +101,17 @@ if [ -n "$SOURCE_DIR" ]; then
     exit 1
   fi
   FORGE_ROOT="$(CDPATH= cd -- "$SOURCE_DIR" && pwd)"
-elif [ -f "${0:-}" ]; then
+elif [ "$OFFLINE" -eq 0 ] && [ -f "${0:-}" ]; then
   SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
   CANDIDATE_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
   if [ -f "$CANDIDATE_ROOT/runtime/manifest.json" ] && [ -f "$CANDIDATE_ROOT/templates/install.sh" ]; then
     FORGE_ROOT="$CANDIDATE_ROOT"
   fi
+fi
+
+if [ "$OFFLINE" -eq 1 ] && [ -z "$FORGE_ROOT" ]; then
+  echo "[forge:install] ERROR: OFFLINE_SOURCE_REQUIRED: --offline requires --source-dir <local-checkout-or-bundle>; public network fallback is disabled." >&2
+  exit 1
 fi
 
 TARGET_ABS="$(CDPATH= cd -- "$TARGET_DIR" && pwd)"
@@ -103,6 +123,8 @@ export FORGE_INSTALL_REF_EXPLICIT="$REF_EXPLICIT"
 export FORGE_INSTALL_WITH_CI="$WITH_CI"
 export FORGE_INSTALL_WITH_AUTO_PR="$WITH_AUTO_PR"
 export FORGE_INSTALL_REQUIRE_SHA="$REQUIRE_SHA"
+export FORGE_INSTALL_OFFLINE="$OFFLINE"
+export FORGE_INSTALL_EXPECTED_SHA="$EXPECTED_SHA"
 export FORGE_INSTALL_GIT_URL="$FORGE_GIT_URL"
 export FORGE_INSTALL_RAW_BASE="$FORGE_RAW_BASE"
 
@@ -153,18 +175,36 @@ def _git_cmd(args: list[str], cwd: Path | None = None) -> subprocess.CompletedPr
 
 
 def _resolve_local_provenance(
-    source_root: Path, requested_ref: str, ref_explicit: bool, require_sha: bool
+    source_root: Path, requested_ref: str, ref_explicit: bool, require_sha: bool, expected_sha: str = ""
 ) -> tuple[str | None, str, str, bool]:
-    """Resolve local checkout commit SHA, ref, provenance, and dirty status."""
+    """Resolve local checkout or offline bundle commit SHA, ref, provenance, and dirty status."""
+    bundle_meta_path = source_root / "bundle-meta.json"
     in_git = _git_cmd(["rev-parse", "--is-inside-work-tree"], cwd=source_root)
     if in_git.returncode != 0 or in_git.stdout.strip() != "true":
+        if bundle_meta_path.is_file():
+            meta = json.loads(bundle_meta_path.read_text(encoding="utf-8"))
+            bundle_sha = str(meta.get("commit_sha") or "").strip().lower()
+            bundle_ref = str(meta.get("ref") or meta.get("version") or "offline-bundle").strip()
+            if require_sha and not HEX40_RE.match(bundle_sha):
+                raise RuntimeError(
+                    f"--require-sha set, but offline bundle-meta.json lacks valid 40-char commit_sha: {source_root}"
+                )
+            if expected_sha and bundle_sha != expected_sha.lower():
+                raise RuntimeError(
+                    f"SHA_MISMATCH: offline bundle commit_sha ({bundle_sha or 'none'}) != --expected-sha ({expected_sha.lower()})"
+                )
+            if ref_explicit and requested_ref not in (bundle_ref, bundle_sha):
+                raise RuntimeError(
+                    f"Requested --ref {requested_ref!r} does not match offline bundle ref {bundle_ref!r}"
+                )
+            return (bundle_sha or None), bundle_ref, f"offline-bundle:{source_root}", False
         if ref_explicit:
             raise RuntimeError(
                 f"Cannot verify requested --ref {requested_ref!r} against non-git local directory: {source_root}"
             )
         if require_sha:
             raise RuntimeError(
-                f"--require-sha set, but local source directory is not a Git repository: {source_root}"
+                f"--require-sha set, but local source directory is not a Git repository or signed bundle: {source_root}"
             )
         return None, "local-unversioned", f"local:{source_root}", False
 
@@ -175,6 +215,10 @@ def _resolve_local_provenance(
         return None, "local-unversioned", f"local:{source_root}", False
 
     head_sha = head_res.stdout.strip().lower()
+    if expected_sha and head_sha != expected_sha.lower():
+        raise RuntimeError(
+            f"SHA_MISMATCH: local checkout HEAD ({head_sha}) != --expected-sha ({expected_sha.lower()})"
+        )
     if ref_explicit:
         ref_res = _git_cmd(["rev-parse", "--verify", f"{requested_ref}^{{commit}}"], cwd=source_root)
         if ref_res.returncode != 0:
@@ -242,6 +286,7 @@ def _fetch_file(
     raw_base: str,
     fetch_ref: str,
     optional: bool = False,
+    offline: bool = False,
 ) -> bool:
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     if source_root is not None:
@@ -252,6 +297,9 @@ def _fetch_file(
             raise FileNotFoundError(f"Missing required source asset: {src_path}")
         shutil.copy2(src_path, dst_path)
         return True
+
+    if offline:
+        raise RuntimeError("OFFLINE_MODE_VIOLATION: Attempted remote network fetch while --offline is active.")
 
     url = f"{raw_base.rstrip('/')}/{fetch_ref}/{rel_src}"
     res = subprocess.run(["curl", "-fsSL", url, "-o", str(dst_path)], capture_output=True, text=True)
@@ -340,22 +388,36 @@ def main() -> int:
     with_ci = os.environ["FORGE_INSTALL_WITH_CI"] == "1"
     with_auto_pr = os.environ["FORGE_INSTALL_WITH_AUTO_PR"] == "1"
     require_sha = os.environ["FORGE_INSTALL_REQUIRE_SHA"] == "1"
+    offline = os.environ.get("FORGE_INSTALL_OFFLINE", "0") == "1"
+    expected_sha = os.environ.get("FORGE_INSTALL_EXPECTED_SHA", "").strip().lower()
+    if expected_sha and not HEX40_RE.match(expected_sha):
+        raise ValueError(f"--expected-sha must be a 40-char hex SHA, got: {expected_sha!r}")
     git_url = os.environ.get("FORGE_INSTALL_GIT_URL", "")
     raw_base = os.environ.get("FORGE_INSTALL_RAW_BASE", "https://raw.githubusercontent.com/agateon/forge")
     fail_after_swaps_raw = os.environ.get("FORGE_INSTALL_FAIL_AFTER_N_SWAPS", "").strip()
     fail_after_swaps = int(fail_after_swaps_raw) if fail_after_swaps_raw else None
 
+    if offline and source_root is None:
+        raise RuntimeError(
+            "OFFLINE_SOURCE_REQUIRED: --offline requires --source-dir; public network fallback is disabled."
+        )
+
     if source_root is not None:
         commit_sha, source_ref, source_origin, source_dirty = _resolve_local_provenance(
-            source_root, requested_ref, ref_explicit, require_sha
+            source_root, requested_ref, ref_explicit, require_sha, expected_sha=expected_sha
         )
         fetch_ref = commit_sha or source_ref
+        mode_label = "offline local source" if offline else "local checkout"
         print(
-            f"[forge:install] Installing from local checkout: {source_root} "
+            f"[forge:install] Installing from {mode_label}: {source_root} "
             f"(source: runtime/, ref: {source_ref}, sha: {commit_sha or 'unversioned'})"
         )
     else:
         commit_sha, fetch_ref = _resolve_remote_sha(git_url, requested_ref, require_sha)
+        if expected_sha and (commit_sha or "").lower() != expected_sha:
+            raise RuntimeError(
+                f"SHA_MISMATCH: resolved remote commit ({commit_sha or 'none'}) != --expected-sha ({expected_sha})"
+            )
         source_ref = requested_ref
         source_origin = f"remote:{raw_base.rstrip('/')}"
         source_dirty = False
@@ -374,13 +436,13 @@ def main() -> int:
     try:
         # Phase 1: Stage manifest, VERSION, and all required assets
         manifest_staged = stage_root / "manifest.json"
-        _fetch_file("runtime/manifest.json", manifest_staged, source_root, raw_base, fetch_ref)
+        _fetch_file("runtime/manifest.json", manifest_staged, source_root, raw_base, fetch_ref, offline=offline)
         manifest = json.loads(manifest_staged.read_text(encoding="utf-8"))
         _validate_manifest(manifest)
         manifest_sha256 = _sha256(manifest_staged)
 
         version_staged = stage_root / "VERSION"
-        if _fetch_file("VERSION", version_staged, source_root, raw_base, fetch_ref, optional=True):
+        if _fetch_file("VERSION", version_staged, source_root, raw_base, fetch_ref, optional=True, offline=offline):
             installed_version = version_staged.read_text(encoding="utf-8").strip() or source_ref
         else:
             installed_version = source_ref
@@ -391,7 +453,7 @@ def main() -> int:
             src = _safe_rel(item["src"], "runtime_assets.src")
             dst = _safe_rel(item["dst"], "runtime_assets.dst")
             executable = bool(item.get("executable", False))
-            _fetch_file(src, stage_files_dir / dst, source_root, raw_base, fetch_ref)
+            _fetch_file(src, stage_files_dir / dst, source_root, raw_base, fetch_ref, offline=offline)
             planned.append((dst, True, executable, True))
 
         for item in manifest.get("init_templates", []):
@@ -400,7 +462,7 @@ def main() -> int:
             target_path = target_dir / dst
             if dst in POINTER_MERGE_TARGETS:
                 tpl_stage = stage_root / "pointer_templates" / dst
-                _fetch_file(src, tpl_stage, source_root, raw_base, fetch_ref)
+                _fetch_file(src, tpl_stage, source_root, raw_base, fetch_ref, offline=offline)
                 tpl_text = tpl_stage.read_text(encoding="utf-8")
                 staged_dst = stage_files_dir / dst
                 staged_dst.parent.mkdir(parents=True, exist_ok=True)
@@ -416,7 +478,7 @@ def main() -> int:
                 continue
             if target_path.exists():
                 continue
-            _fetch_file(src, stage_files_dir / dst, source_root, raw_base, fetch_ref)
+            _fetch_file(src, stage_files_dir / dst, source_root, raw_base, fetch_ref, offline=offline)
             planned.append((dst, False, False, False))
 
         # Programmatic fresh-host initialization (install != Goal init; never overwrites existing host state)
@@ -491,7 +553,7 @@ def main() -> int:
                 dst = _safe_rel(item["dst"], "with_ci.dst")
                 if (target_dir / dst).exists():
                     continue
-                _fetch_file(src, stage_files_dir / dst, source_root, raw_base, fetch_ref)
+                _fetch_file(src, stage_files_dir / dst, source_root, raw_base, fetch_ref, offline=offline)
                 planned.append((dst, False, False, False))
         if with_auto_pr:
             for item in opt.get("with_auto_pr", []):
@@ -499,7 +561,7 @@ def main() -> int:
                 dst = _safe_rel(item["dst"], "with_auto_pr.dst")
                 if (target_dir / dst).exists():
                     continue
-                _fetch_file(src, stage_files_dir / dst, source_root, raw_base, fetch_ref)
+                _fetch_file(src, stage_files_dir / dst, source_root, raw_base, fetch_ref, offline=offline)
                 planned.append((dst, False, False, False))
 
         # Validate stage completeness, integrity, and syntax before touching target_dir
@@ -525,6 +587,7 @@ def main() -> int:
             "source_ref": source_ref,
             "source_origin": source_origin,
             "source_dirty": source_dirty,
+            "offline": offline,
             "installed_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "manifest_sha256": manifest_sha256,
             "assets": runtime_digests,
@@ -609,7 +672,7 @@ def main() -> int:
         print(
             f"[forge:install] Done (version={installed_version}, "
             f"sha={commit_sha[:12] if commit_sha else 'unversioned'}, "
-            f"assets={len(runtime_digests)}). Verify with: python3 .agents/scripts/proto.py check"
+            f"offline={offline}, assets={len(runtime_digests)}). Verify with: python3 .agents/scripts/proto.py check"
         )
         return 0
     finally:

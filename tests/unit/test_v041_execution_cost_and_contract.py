@@ -422,13 +422,13 @@ def test_decisions_and_cognition_doc_record_per_slice_remote_cas_evaluation() ->
 # contract: F5-C3
 # contract: F5-C4
 def test_runtime_manifest_18_assets_4_templates_integrity() -> None:
-    """runtime/manifest.json registers exactly 18 runtime_assets and 4 init_templates, all existing on disk."""
+    """runtime/manifest.json registers exactly 19 runtime_assets (including hosting.py) and 4 init_templates, all existing on disk."""
     manifest_path = REPO_ROOT / "runtime/manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     runtime_assets = manifest.get("runtime_assets") or []
     init_templates = manifest.get("init_templates") or []
-    assert len(runtime_assets) == 18, f"expected 18 runtime_assets, got {len(runtime_assets)}"
+    assert len(runtime_assets) == 19, f"expected 19 runtime_assets, got {len(runtime_assets)}"
     assert len(init_templates) == 4, f"expected 4 init_templates, got {len(init_templates)}"
 
     seen_src: set[str] = set()
@@ -441,6 +441,7 @@ def test_runtime_manifest_18_assets_4_templates_integrity() -> None:
         seen_src.add(src)
         seen_dst.add(dst)
         assert (REPO_ROOT / src).is_file(), f"missing manifest source file on disk: {src}"
+    assert "runtime/scripts/forge_lib/hosting.py" in seen_src
 
 
 # contract: F5-C4

@@ -35,6 +35,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             ".agents/project-state.json",
         ],
         "state_files_prefix": ".agents/current/",
+        "default_adapter": "",
     },
     "hygiene": {
         "stale_patterns": [],

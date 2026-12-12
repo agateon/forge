@@ -108,6 +108,12 @@
       "dst": ".agents/scripts/forge_lib/research_evidence.py",
       "overwrite": true,
       "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/hosting.py",
+      "dst": ".agents/scripts/forge_lib/hosting.py",
+      "overwrite": true,
+      "executable": false
     }
   ],
   "init_templates": [

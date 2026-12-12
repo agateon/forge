@@ -6,6 +6,12 @@ on:
     paths-ignore:
       - ".agents/lock.json"
       - ".agents/archive/**"
+  workflow_dispatch:
+    inputs:
+      head_branch:
+        description: "Explicit branch to open/merge PR for (used when GITHUB_TOKEN push cannot trigger recursive push workflows)"
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -30,7 +36,7 @@ jobs:
         id: candidate
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HEAD_BRANCH: ${{ github.ref_name }}
+          HEAD_BRANCH: ${{ inputs.head_branch || github.ref_name }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
