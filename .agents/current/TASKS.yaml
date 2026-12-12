@@ -1,2 +1,244 @@
-goal_id: ""
-tasks: []
+goal_id: U5
+tasks:
+  - id: T000
+    milestone: U5
+    title: Verify baseline environment and test suite
+    status: TODO
+    context_files:
+      - .agents/PLAYBOOK.md
+      - docs/research/v0.5-unified-product-architecture.md
+      - docs/research/consolidation-provenance.md
+      - .agents/archive/F12/evidence/f12-abort-findings.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: U5
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: TODO
+    context_files:
+      - .agents/current/GOAL.md
+      - .agents/current/TASKS.yaml
+      - docs/research/v0.5-unified-product-architecture.md
+      - docs/research/consolidation-provenance.md
+      - .agents/archive/F12/evidence/f12-abort-findings.md
+    write_scope:
+      - .agents/current/GOAL.md
+      - .agents/current/TASKS.yaml
+      - .agents/current/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T501
+    milestone: M1-v0.5.0
+    title: "Unified Authoritative State (.agents/coordination.json + goals/), Zero-Dual-State v0.4.8 Migration, Six-Tuple Trusted Identity & Obligation-Inheritance Guard (U5-C1, U5-C2, U5-C3)"
+    status: TODO
+    clauses:
+      - U5-C1
+      - U5-C2
+      - U5-C3
+    write_scope:
+      - runtime/scripts/forge_lib/coordination.py
+      - runtime/scripts/proto.py
+      - runtime/manifest.json
+      - tests/unit/test_v050_unified_foundation.py
+      - tests/unit/test_v041_execution_cost_and_contract.py
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v050_unified_foundation.py tests/unit/test_v041_execution_cost_and_contract.py
+  - id: T502
+    milestone: M1-v0.5.0
+    title: "Multi-Party Capability Ensemble Admission, Dual-Phase External Artifact Verification, Isolated Run Handles & Progress-Aware Adaptive Circuit Breaker (U5-C1, U5-C2, U5-C4, U5-C5)"
+    status: TODO
+    clauses:
+      - U5-C1
+      - U5-C2
+      - U5-C4
+      - U5-C5
+    write_scope:
+      - runtime/scripts/forge_lib/coordination.py
+      - runtime/scripts/proto.py
+      - tests/unit/test_v050_unified_foundation.py
+    depends_on: [T501]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v050_unified_foundation.py
+  - id: T503
+    milestone: M1-v0.5.0
+    title: "Harden templates/install.sh Out-of-Band Source Identity (Closing DIRTY_SOURCE_ACCEPTED & .tmp/ Parent-Git Leak), Natural Entrypoints & v0.5.0 Docs Convergence (U5-C2, U5-C6)"
+    status: TODO
+    clauses:
+      - U5-C2
+      - U5-C6
+    write_scope:
+      - templates/install.sh
+      - templates/AGENTS.md
+      - AGENTS.md
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+      - runtime/PROTOCOL.md
+      - runtime/RELEASE-ACCEPTANCE.md
+      - runtime/skills/autodev-protocol/SKILL.md
+      - tests/unit/test_v050_unified_foundation.py
+      - tests/unit/test_v045_offline_and_recovery.py
+      - tests/unit/test_forge_adoption.py
+    depends_on: [T502]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+  - id: T504
+    milestone: M1-v0.5.0
+    title: "Stage 1 (v0.5.0) Real Migration/Upgrade/Rollback & Regression Discriminability Verification, v0.5.0 Release & Controller Promotion (U5-C1, U5-C2, U5-C5, U5-C6)"
+    status: TODO
+    clauses:
+      - U5-C1
+      - U5-C2
+      - U5-C5
+      - U5-C6
+    write_scope:
+      - .agents/current/evidence/**
+      - .agents/controller-version.json
+      - .github/workflows/ci.yml
+    depends_on: [T503]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T505
+    milestone: M2-v0.5.1
+    title: "Activate Bounded Same-Goal Concurrency (Per-Work-Unit Lease CLI), Artifact-Driven DAG Early Release/Invalidation Freeze & Controlled Plan Revision (U5-C3, U5-C4)"
+    status: TODO
+    clauses:
+      - U5-C3
+      - U5-C4
+    write_scope:
+      - runtime/scripts/forge_lib/coordination.py
+      - runtime/scripts/proto.py
+      - tests/unit/test_v051_concurrency_and_dag.py
+    depends_on: [T504]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v051_concurrency_and_dag.py
+  - id: T506
+    milestone: M2-v0.5.1
+    title: "Optimistic Prepare + verification_input_digest Equivalence CAS, Bounded Fair Ordering, committed_tx_ids Crash Recovery & Conflict Classification/Degradation (U5-C4)"
+    status: TODO
+    clauses:
+      - U5-C4
+    write_scope:
+      - runtime/scripts/forge_lib/coordination.py
+      - runtime/scripts/proto.py
+      - tests/unit/test_v051_concurrency_and_dag.py
+    depends_on: [T505]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v051_concurrency_and_dag.py
+  - id: T507
+    milestone: M2-v0.5.1
+    title: "Stage 2 (v0.5.1) Real Multi-Worktree Bare-Git Concurrent Stress & Counterexample Verification, v0.5.1 Docs/Release & Controller Promotion (U5-C3, U5-C4, U5-C6)"
+    status: TODO
+    clauses:
+      - U5-C3
+      - U5-C4
+      - U5-C6
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - runtime/PROTOCOL.md
+      - runtime/RELEASE-ACCEPTANCE.md
+      - runtime/skills/autodev-protocol/SKILL.md
+      - tests/unit/test_v051_concurrency_and_dag.py
+      - .agents/current/evidence/**
+    depends_on: [T506]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+  - id: T508
+    milestone: M3-v0.5.2
+    title: "Activate Multi-Independent-Goal & Shared umbrella_ref Auto-Continuation/Top-Level Acceptance and Anti-Piggyback Release Gate UNACCEPTED_GOAL_PIGGYBACK (U5-C3, U5-C4)"
+    status: TODO
+    clauses:
+      - U5-C3
+      - U5-C4
+    write_scope:
+      - runtime/scripts/forge_lib/coordination.py
+      - runtime/scripts/proto.py
+      - tests/unit/test_v052_multigoal_and_convergence.py
+    depends_on: [T507]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v052_multigoal_and_convergence.py
+  - id: T509
+    milestone: M3-v0.5.2
+    title: "Real-Host End-to-End U5-C1..U5-C6 Observation-Improvement-Regression Loop, Forge Attribution Economics, v0.4.8->v0.5.2 Upgrade/Rollback & v0.5.2 Docs Convergence (U5-C1, U5-C2, U5-C5, U5-C6)"
+    status: TODO
+    clauses:
+      - U5-C1
+      - U5-C2
+      - U5-C5
+      - U5-C6
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+      - docs/research/v0.5-unified-product-architecture.md
+      - runtime/PROTOCOL.md
+      - runtime/RELEASE-ACCEPTANCE.md
+      - runtime/skills/autodev-protocol/SKILL.md
+      - tests/unit/test_v052_multigoal_and_convergence.py
+      - .agents/current/evidence/**
+    depends_on: [T508]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+  - id: T998
+    milestone: M3-v0.5.2
+    title: "Holistic 4-Axis Integration Audit, Contract Hygiene & Historical Unobserved Ledger Check for Forge v0.5 (U5-C1..U5-C6)"
+    status: TODO
+    clauses:
+      - U5-C1
+      - U5-C2
+      - U5-C3
+      - U5-C4
+      - U5-C5
+      - U5-C6
+    write_scope:
+      - .agents/current/evidence/**
+    depends_on: [T509]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
+  - id: T999
+    milestone: M3-v0.5.2
+    title: "Full Forge v0.5 (U5-C1..U5-C6) Joint Release Acceptance Seal, v0.5.2 Release & Final Controller Promotion"
+    status: TODO
+    clauses:
+      - U5-C1
+      - U5-C2
+      - U5-C3
+      - U5-C4
+      - U5-C5
+      - U5-C6
+    write_scope:
+      - .agents/current/RELEASE.json
+      - .agents/current/evidence/**
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
