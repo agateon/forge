@@ -1,0 +1,9 @@
+# Goal F12 Premature Initialization Archive & Preserved Findings
+
+- **Archived Reason**: Premature Goal initialization (`F12`) paraphrased and weakened formal obligations `U5-C1`–`U5-C6` from `docs/research/v0.5-unified-product-architecture.md` into `F12-C1`–`F12-C4`, used `--unlock` prior to independent kickoff review (`T001`), and followed an initial workflow bypass (`feat/release-v0.5.0`) + single-session execution deviation.
+- **Preserved Real Baseline Findings from `T000` (`init.sh` + `verify-T000.json`)**:
+  1. **`templates/install.sh` parent-Git leak under `.tmp/`**: When `install.sh` runs against a non-Git offline directory placed inside a Git working tree (e.g., `pytest --basetemp=.tmp/...` invoked by `./.agents/scripts/init.sh`), `git -C "$SOURCE_DIR" rev-parse HEAD` walks up to the parent repository's `.git`, causing `test_install_sh_host_asset_boundary_identity_and_local_ref_guard` and `test_air_gapped_offline_install_upgrade_rollback_and_negative_checks` to fail. Must be fixed in `v0.5.0` by checking that `git -C "$SOURCE_DIR" rev-parse --show-toplevel` matches `SOURCE_DIR` itself.
+  2. **Orphan Markdown file (`hygiene_check.py`)**: `docs/research/experiments/README.md` is currently unreferenced by any tracked doc (`hygiene_check.py` `INFO`). Must be linked in `docs/research/README.md` (alongside `consolidation-provenance.md` nit cleanup).
+  3. **Two Real Process/Mechanism Counterexamples Recorded for Root-Cause Analysis & v0.5 Integration**:
+     - Counterexample A: Receiving a full authorized development goal without naturally entering Forge (`dev/auto-dev` + `.agents/`).
+     - Counterexample B: Entering Forge (`proto.py init-goal`) and paraphrasing/weakening formal authority obligations (`U5-C1`–`U5-C6` -> `F12-C1`–`F12-C4`) while immediately unlocking (`--unlock`) before independent kickoff review.
