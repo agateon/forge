@@ -23,6 +23,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable
 
+try:
+    from . import coordination
+except ImportError:  # pragma: no cover
+    import coordination  # type: ignore[no-redef]
+
 STOP_PROJECT_ACTIONS = {
     "WRONG_BRANCH",
     "STOP_REVOKED",
@@ -2284,7 +2289,9 @@ def validate_worker_delivery(
     """
     errors: list[str] = []
     dirty = set(dirty_paths or ())
-    tampered = sorted(p for p in dirty if p in AUTHORITATIVE_STATE_FILES)
+    tampered = sorted(
+        p for p in dirty if p in AUTHORITATIVE_STATE_FILES or coordination.is_authoritative_state_path(p)
+    )
     if tampered:
         errors.append(
             f"WORKER_STATE_TAMPERED: Worker directly modified authoritative protocol files: {', '.join(tampered)}"

@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "u5-coord-e141-implement-T501",
-  "task_id": "T501",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 141,
-  "acquired_at": "2026-12-12T15:48:17Z",
-  "heartbeat_at": "2026-12-12T15:48:17Z",
-  "expire_at": "2026-12-12T16:33:17Z",
-  "base_sha": "b9426b759d2d121393728ef276add99d1489bc1b"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }

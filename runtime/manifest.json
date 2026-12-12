@@ -114,6 +114,12 @@
       "dst": ".agents/scripts/forge_lib/hosting.py",
       "overwrite": true,
       "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/coordination.py",
+      "dst": ".agents/scripts/forge_lib/coordination.py",
+      "overwrite": true,
+      "executable": false
     }
   ],
   "init_templates": [
@@ -166,6 +172,8 @@
     ".agents/lock.json",
     ".agents/project-state.json",
     ".agents/current/",
-    ".agents/archive/"
+    ".agents/archive/",
+    ".agents/coordination.json",
+    ".agents/goals/"
   ]
 }
