@@ -1,2 +1,119 @@
-goal_id: ""
-tasks: []
+goal_id: F12
+tasks:
+  - id: T000
+    milestone: F12
+    title: Verify baseline environment and test suite
+    status: TODO
+    context_files:
+      - .agents/PLAYBOOK.md
+      - docs/research/v0.5-unified-product-architecture.md
+      - docs/research/consolidation-provenance.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: F12
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: TODO
+    context_files:
+      - .agents/current/GOAL.md
+      - .agents/current/TASKS.yaml
+      - docs/research/v0.5-unified-product-architecture.md
+      - docs/research/consolidation-provenance.md
+    write_scope:
+      - .agents/current/GOAL.md
+      - .agents/current/TASKS.yaml
+      - .agents/current/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T1201
+    milestone: M1
+    title: "Implement Unified Authoritative State, Trusted Identity, Ensemble Admission, Adaptive Breaker & Run Handle CLI (F12-C1, F12-C2, F12-C3)"
+    status: TODO
+    clauses:
+      - F12-C1
+      - F12-C2
+      - F12-C3
+    write_scope:
+      - runtime/scripts/forge_lib/coordination.py
+      - runtime/scripts/proto.py
+      - runtime/manifest.json
+      - tests/unit/test_v050_unified_foundation.py
+      - tests/unit/test_v041_execution_cost_and_contract.py
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v050_unified_foundation.py tests/unit/test_v041_execution_cost_and_contract.py
+  - id: T1202
+    milestone: M1
+    title: "Harden templates/install.sh Source Identity Verification Closing DIRTY_SOURCE_ACCEPTED (F12-C1, F12-C4)"
+    status: TODO
+    clauses:
+      - F12-C1
+      - F12-C4
+    write_scope:
+      - templates/install.sh
+      - tests/unit/test_v050_unified_foundation.py
+      - tests/unit/test_v045_offline_and_recovery.py
+    depends_on: [T1201]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v050_unified_foundation.py tests/unit/test_v045_offline_and_recovery.py
+  - id: T1203
+    milestone: M2
+    title: "Converge Forge v0.5.0 Versioning, Protocol/Adoption/Research Docs & Full Regression Suite (F12-C4)"
+    status: TODO
+    clauses:
+      - F12-C4
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+      - runtime/PROTOCOL.md
+      - runtime/RELEASE-ACCEPTANCE.md
+      - runtime/skills/autodev-protocol/SKILL.md
+    depends_on: [T1202]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+  - id: T998
+    milestone: M2
+    title: Holistic 4-Axis Integration Audit & Contract Hygiene Check for F12
+    status: TODO
+    clauses:
+      - F12-C1
+      - F12-C2
+      - F12-C3
+      - F12-C4
+    write_scope:
+      - .agents/current/evidence/**
+    depends_on: [T1203]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
+  - id: T999
+    milestone: M2
+    title: Release Acceptance Seal for Forge v0.5.0 (Goal F12)
+    status: TODO
+    clauses:
+      - F12-C1
+      - F12-C2
+      - F12-C3
+      - F12-C4
+    write_scope:
+      - .agents/current/RELEASE.json
+      - .agents/current/evidence/**
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
