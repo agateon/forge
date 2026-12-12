@@ -607,3 +607,81 @@ def test_github_workflows_enforce_split_privilege_and_explicit_dispatch():
         txt = (REPO_ROOT / rel).read_text(encoding="utf-8")
         assert "workflow_dispatch:" in txt
         assert "inputs.head_branch" in txt
+
+
+# contract: F10-C2
+def test_connector_ci_repo_root_pytest_env_and_extraheader_propagation(tmp_path: Path):
+    """Verify CI workflows pass --repo-root . on all 4 connector_turn.py commands, connector-seal installs pytest, and apply_cas propagates http.*.extraheader silently."""
+    # 1. Verify CI workflows pass --repo-root . on prepare/verify/seal/apply-cas and connector-seal installs pytest
+    for rel in (".github/workflows/ci.yml", "templates/.github/workflows/ci.yml"):
+        txt = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        connector_lines = [line.strip() for line in txt.splitlines() if "connector_turn.py" in line]
+        assert len(connector_lines) == 4, f"{rel}: expected 4 connector_turn.py lines, got {len(connector_lines)}"
+        for action in ("prepare", "verify", "seal", "apply-cas"):
+            matched = [l for l in connector_lines if f"connector_turn.py {action} " in l]
+            assert len(matched) == 1, f"{rel}: expected 1 line for {action}, got {matched}"
+            assert "--repo-root ." in matched[0], f"{rel}: missing --repo-root . on {action}: {matched[0]}"
+
+    repo_ci = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    seal_block = repo_ci.split("connector-seal:", 1)[1].split("trusted-tx-writeback:", 1)[0]
+    assert "pip-pytest-xdist-${{ runner.os }}-py311-v1" in seal_block
+    assert "pip install --disable-pip-version-check -q pytest pytest-xdist" in seal_block
+
+    # 2. Verify apply_cas silently propagates local http.*.extraheader to its temporary push clone without leaking it
+    host, bare, env = _init_connector_host(tmp_path)
+    base_sha = _git(host, env, "rev-parse", "HEAD")
+    claim_req_sha = _stage_claim(host, env, base_sha, owner="header-worker", branch="forge/connector/claim/hdr1")
+
+    secret_header = "AUTHORIZATION: basic c2VjcmV0LXRva2VuLXYwNDc="
+    header_key = "http.https://github.com/.extraheader"
+    _git(host, env, "config", "--local", header_key, secret_header)
+
+    real_git = shutil.which("git")
+    assert real_git is not None
+    capture_file = tmp_path / "captured_extraheader.txt"
+    wrapper_dir = tmp_path / "git_wrapper"
+    wrapper_dir.mkdir()
+    wrapper_git = wrapper_dir / "git"
+    wrapper_git.write_text(
+        f"""#!{sys.executable}
+import os, subprocess, sys
+real_git = {real_git!r}
+capture_file = {str(capture_file)!r}
+args = sys.argv[1:]
+if "push" in args and "-C" in args:
+    idx = args.index("-C")
+    if idx + 1 < len(args):
+        repo_dir = args[idx + 1]
+        out = subprocess.run(
+            [real_git, "-C", repo_dir, "config", "--local", "--get-regexp", r"^http\\..*\\.extraheader$"],
+            capture_output=True, text=True, check=False,
+        )
+        with open(capture_file, "w", encoding="utf-8") as fh:
+            fh.write(out.stdout)
+os.execv(real_git, [real_git] + args)
+""",
+        encoding="utf-8",
+    )
+    wrapper_git.chmod(0o755)
+    wrapped_env = dict(env)
+    wrapped_env["PATH"] = f"{wrapper_dir}{os.pathsep}{env.get('PATH', '')}"
+
+    proc = subprocess.run(
+        [sys.executable, str(TRUSTED_CONNECTOR), "apply-cas", "--tx-action", "prepare",
+         "--candidate", claim_req_sha, "--repo-root", str(host), "--push"],
+        cwd=host,
+        env=wrapped_env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    res = _parse_marker(proc.stdout)
+    assert res["status"] == "APPLIED"
+    assert capture_file.is_file()
+    captured = capture_file.read_text(encoding="utf-8")
+    assert header_key in captured
+    assert secret_header in captured
+    assert secret_header not in proc.stdout
+    assert secret_header not in proc.stderr
+    assert "c2VjcmV0LXRva2VuLXYwNDc=" not in proc.stdout
+    assert "c2VjcmV0LXRva2VuLXYwNDc=" not in proc.stderr

@@ -1,0 +1,5 @@
+Forge v0.4.7 Maintenance Closure Evidence (Goal F10)
+Candidate SHA: d0e344fd52b2f20011b0588d375f3cf43b34afab
+F10-C1: runtime/scripts/proto.py _verify_integration_candidate_binding enforces product_tree_digest, post-candidate release-seal metadata allowlist, and RELEASE.json byte equality on both integrate-bare and integrate-gitea. Verified via tests/unit/test_v045_hosting_neutrality.py (5 passed, including Bare Git and live Gitea 1.23.7 negative descendant-commit tests) and independent review (1f00298).
+F10-C2: Live GitHub Connector staging test (Run 48957534224, forge/connector/work/f10-t1001 73da4e70) exposed 3 real production CI/CAS gaps (--repo-root . on all 4 connector_turn.py calls in ci.yml and templates/.github/workflows/ci.yml, pytest installation in low-priv connector-seal, and silent local http.*.extraheader propagation in apply_cas). All 3 fixed in 36f6643, verified via full pytest suite (verify-T1002.json exit=0) and independent review (d0e344f). Live green GitHub Connector trusted-tx end-to-end execution follows immediately after v0.4.7 controller promotion.
+Honest boundary: Gemini cloud approval UI remains explicitly UNOBSERVED.

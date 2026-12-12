@@ -749,6 +749,41 @@ result_file.write_text(json.dumps(payload, indent=2) + "\\n", encoding="utf-8")
     rev = reviewer.submit_pr_review(owner, repo_name, pr_num, event="APPROVED", body="Independent Gitea review passed.")
     assert rev.get("state") == "APPROVED"
 
+    # 4b. Unverified post-candidate commit sharing ancestry MUST be rejected by integrate-gitea BEFORE any status/merge
+    _git(work, "checkout", "-b", "unverified-gitea-sneak", head_sha, env=git_env)
+    (work / "hello.py").write_text("def greet():\n    return 'sneaky unverified change'\n", encoding="utf-8")
+    _git(work, "add", "hello.py", env=git_env)
+    _git(work, "commit", "-m", "feat: unverified post-candidate change", env=git_env)
+    sneak_gitea_sha = _git(work, "rev-parse", "HEAD", env=git_env).stdout.strip()
+    _git(work, "checkout", "dev/auto-dev", env=git_env)
+
+    p_gitea_sneak = subprocess.run(
+        [
+            sys.executable,
+            ".agents/scripts/proto.py",
+            "integrate-gitea",
+            "--url",
+            creds["url"],
+            "--repo",
+            f"{owner}/{repo_name}",
+            "--pr-number",
+            str(pr_num),
+            "--head-sha",
+            sneak_gitea_sha,
+            "--status-context",
+            "forge/protocol-gate",
+            "--json",
+        ],
+        cwd=work,
+        env=gitea_env,
+        capture_output=True,
+        text=True,
+    )
+    assert p_gitea_sneak.returncode != 0
+    gitea_sneak_res = json.loads(p_gitea_sneak.stdout)
+    assert gitea_sneak_res["status"] == "REJECTED"
+    assert "CANDIDATE_CONTENT_MISMATCH" in gitea_sneak_res["reason"]
+
     # 5. Run unified proto.py integrate-gitea (validates RELEASE.json, posts commit status, merges bound to head_sha)
     p_ig = subprocess.run(
         [
@@ -858,3 +893,159 @@ result_file.write_text(json.dumps(payload, indent=2) + "\\n", encoding="utf-8")
     assert ewb2["remote_comment_id"] == ewb1["remote_comment_id"]
     comments = admin.list_issue_comments(owner, repo_name, issue_num)
     assert len(comments) == 1
+
+
+# contract: F10-C1
+def test_integrate_bare_and_gitea_reject_unverified_descendant_commits(tmp_path: Path):
+    """F10-C1: Both integrate-bare and integrate-gitea must strictly bind the integrated commit
+    to RELEASE.json's candidate product_tree_digest and release-seal metadata allowlist, rejecting
+    unverified post-candidate product or protected-config changes even when candidate is an ancestor."""
+    git_env = _isolated_git_env(tmp_path)
+    bare, node_a, _ = _bootstrap_bare_authority(tmp_path)
+
+    # Complete T101 with trusted verify receipt and seal RELEASE.json
+    (node_a / "work.txt").write_text("ok\n", encoding="utf-8")
+    tasks_path = node_a / ".agents/current/TASKS.yaml"
+    tasks_path.write_text(
+        tasks_path.read_text(encoding="utf-8").replace(
+            "id: T101\n    milestone: M1\n    title: Bare task\n    status: TODO",
+            "id: T101\n    milestone: M1\n    title: Bare task\n    status: DONE",
+        ),
+        encoding="utf-8",
+    )
+    subprocess.run(
+        [sys.executable, ".agents/scripts/proto.py", "run-verify", "--task-id", "T101"],
+        cwd=node_a,
+        env=git_env,
+        check=True,
+        capture_output=True,
+    )
+    _git(node_a, "add", "-A", env=git_env)
+    _git(node_a, "commit", "-m", "feat: complete T101", env=git_env)
+    candidate_sha = _git(node_a, "rev-parse", "HEAD", env=git_env).stdout.strip()
+
+    sealed_head = _seal_release(
+        node_a,
+        goal_id="G1",
+        clause_id="G1-C1",
+        candidate_sha=candidate_sha,
+        evidence_rel=".agents/current/evidence/f10-c1.txt",
+        verifier="f10-verifier",
+        env=git_env,
+    )
+    _git(node_a, "push", "origin", "dev/auto-dev", env=git_env)
+
+    # 1. Unverified descendant commit modifying product file `work.txt` (candidate IS its ancestor!)
+    _git(node_a, "checkout", "-b", "sneak-product", sealed_head, env=git_env)
+    (node_a / "work.txt").write_text("unverified-post-candidate-mutation\n", encoding="utf-8")
+    _git(node_a, "add", "work.txt", env=git_env)
+    _git(node_a, "commit", "-m", "feat: sneak unverified product change after release seal", env=git_env)
+    sneak_product_sha = _git(node_a, "rev-parse", "HEAD", env=git_env).stdout.strip()
+    _git(node_a, "push", "origin", "sneak-product", env=git_env)
+
+    # 2. Unverified descendant commit modifying protected `.agents/config.json` (same product_tree_digest!)
+    _git(node_a, "checkout", "-b", "sneak-config", sealed_head, env=git_env)
+    cfg_path = node_a / ".agents/config.json"
+    cfg_doc = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg_doc["project_name"] = "TamperedAfterRelease"
+    cfg_path.write_text(json.dumps(cfg_doc, indent=2) + "\n", encoding="utf-8")
+    _git(node_a, "add", ".agents/config.json", env=git_env)
+    _git(node_a, "commit", "-m", "chore: sneak protected config change after release seal", env=git_env)
+    sneak_config_sha = _git(node_a, "rev-parse", "HEAD", env=git_env).stdout.strip()
+    _git(node_a, "push", "origin", "sneak-config", env=git_env)
+
+    # Return to validated sealed_head on dev/auto-dev
+    _git(node_a, "checkout", "dev/auto-dev", env=git_env)
+    main_before = _git(bare, "rev-parse", "refs/heads/main", env=git_env).stdout.strip()
+
+    # 3. integrate-bare MUST reject both unverified descendant refs
+    for bad_ref in ("refs/heads/sneak-product", "refs/heads/sneak-config"):
+        p_bad = subprocess.run(
+            [
+                sys.executable,
+                ".agents/scripts/proto.py",
+                "integrate-bare",
+                "--bare-repo",
+                str(bare),
+                "--source-ref",
+                bad_ref,
+                "--target-branch",
+                "main",
+                "--json",
+            ],
+            cwd=node_a,
+            env=git_env,
+            capture_output=True,
+            text=True,
+        )
+        assert p_bad.returncode != 0, f"Expected integrate-bare to reject {bad_ref}"
+        bad_res = json.loads(p_bad.stdout)
+        assert bad_res["status"] == "REJECTED"
+        assert "CANDIDATE_CONTENT_MISMATCH" in bad_res["reason"]
+        assert _git(bare, "rev-parse", "refs/heads/main", env=git_env).stdout.strip() == main_before
+
+    # 4. integrate-gitea MUST reject both unverified descendant SHAs BEFORE touching Gitea HTTP API
+    fake_gitea_env = {**git_env, "FORGE_GITEA_TOKEN": "dummy-offline-token"}
+    for bad_sha in (sneak_product_sha, sneak_config_sha):
+        p_gitea_bad = subprocess.run(
+            [
+                sys.executable,
+                ".agents/scripts/proto.py",
+                "integrate-gitea",
+                "--url",
+                "http://127.0.0.1:9",
+                "--repo",
+                "owner/demo",
+                "--pr-number",
+                "1",
+                "--head-sha",
+                bad_sha,
+                "--json",
+            ],
+            cwd=node_a,
+            env=fake_gitea_env,
+            capture_output=True,
+            text=True,
+        )
+        assert p_gitea_bad.returncode != 0, f"Expected integrate-gitea to reject {bad_sha}"
+        gbad_res = json.loads(p_gitea_bad.stdout)
+        assert gbad_res["status"] == "REJECTED"
+        assert "CANDIDATE_CONTENT_MISMATCH" in gbad_res["reason"]
+
+    # 5. Valid sealed dev/auto-dev still integrates cleanly and reports product_tree_digest
+    p_ok = subprocess.run(
+        [
+            sys.executable,
+            ".agents/scripts/proto.py",
+            "integrate-bare",
+            "--bare-repo",
+            str(bare),
+            "--source-ref",
+            "refs/heads/dev/auto-dev",
+            "--target-branch",
+            "main",
+            "--json",
+        ],
+        cwd=node_a,
+        env=git_env,
+        capture_output=True,
+        text=True,
+    )
+    assert p_ok.returncode == 0, f"Valid integrate-bare failed:\n{p_ok.stdout}\n{p_ok.stderr}"
+    ok_res = json.loads(p_ok.stdout)
+    assert ok_res["status"] == "INTEGRATED"
+    assert ok_res["confirmed_sha"] == sealed_head
+    assert len(ok_res["product_tree_digest"]) == 64
+
+
+# contract: F10-C2
+def test_ci_workflow_trusted_tx_split_boundary_contract():
+    """F10-C2: Verify GitHub Actions ci.yml enforces low-priv connector-seal -> high-priv trusted-tx-writeback
+    split boundary (checks out default_branch, never candidate code, applies sealed payload via GITHUB_TOKEN)."""
+    ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "connector-seal:" in ci_text
+    assert "trusted-tx-writeback:" in ci_text
+    assert "needs: [protocol-gate, unit-tests, connector-seal]" in ci_text
+    assert "ref: ${{ github.event.repository.default_branch }}" in ci_text
+    assert "apply-cas --tx-action seal" in ci_text
+    assert "--sealed-payload /tmp/forge-sealed-tx.json --push" in ci_text
