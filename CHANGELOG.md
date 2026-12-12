@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-12
+### Added
+- **Driver-Worker Control Inversion & `deliver-result` Settlement Contract (`F8-C4`)**: Added `proto.py deliver-result` and `forge-loop.sh --driver-managed` so the Driver owns pre-claim CAS (`proto.py lock`), spawns isolated Workers restricted to product/test edits emitting structured delivery JSON (`FORGE_RESULT_FILE`), and settles authoritative state (`TASKS.yaml`, `PROGRESS.jsonl`, `HANDOFF.md`, `lock.json`, `RELEASE.json`) deterministically while checking committed-state tampering, rejecting stale epochs, and safely unlocking on delivery failures.
+- **Independent Trusted Transaction Executor & `GITHUB_TOKEN`-Only Split Workflows (`F8-C2`)**: Extended `runtime/scripts/connector_turn.py` with `propose`, `apply-cas`, and `reconcile` trusted transaction execution (with idempotent replay and negative guards), and converged CI and Auto-PR workflows (`.github/workflows/ci.yml`, `.github/workflows/auto-pr.yml`, and `templates/.github/workflows/`) onto `GITHUB_TOKEN`-only split verification and seal/merge boundaries.
+- **Hosting Neutrality, Bare Git Authority & Real Gitea 1.23.7 Adapter (`F8-C1`, `F8-C2`)**: Added `runtime/scripts/forge_lib/hosting.py` (registered 19/19 in `runtime/manifest.json`) providing `detect_git_authority`, `install_bare_receive_hook`, `controlled_bare_integrate`, and `GiteaClient`, wired `proto.py inspect-authority --json`, and verified bare Git 2-node contention/receive-hook/atomic `update-ref` integration plus real Gitea 1.23.7 end-to-end Issue → PR → Status → Independent Review → Merge → Idempotent Writeback.
+- **Air-Gapped Offline Install & Bounded `UNKNOWN_TIMEOUT` Recovery (`F8-C3`, `F8-C4`)**: Hardened `templates/install.sh` with `--offline`, `--source-dir`, `--expected-sha`, and offline `bundle-meta.json` validation (zero public network fallback and staged atomic rollback on failure), and added `--harness-timeout` bounded `UNKNOWN_TIMEOUT` non-logic recovery to `runtime/scripts/forge-loop.sh` (verified under `unshare -rn` network isolation and a real offline `Qwen2.5-Coder-1.5B` implement+review loop).
+
+### Changed
+- **Platform-Neutral Dispatch, Asset Convergence & Release Docs (`F8-C1`–`F8-C4`)**: Removed `gemini-task-sandbox` hardcoding from `runtime/scripts/proto.py`, aligned runtime assets (`SKILL.md`, `TEMPLATES.md`, `adapters/README.md`, `adapters/gemini-task-sandbox.md`, `adapters/local-cli.md`, `adapters/connector-3d.md`), and converged `runtime/PROTOCOL.md`, `runtime/RELEASE-ACCEPTANCE.md`, `README.md`, `README.zh-CN.md`, and `docs/ADOPTION-GUIDE.md` for `v0.4.5`.
+
 ## [0.4.4] - 2026-12-12
 ### Changed
 - **Dual-Job Parallel CI & Strict Contract Hygiene (`.github/workflows/ci.yml`, `.github/workflows/auto-pr.yml`)**: Split Forge CI into parallel `protocol-gate` (pure Python 3.11 stdlib, zero `pip install`, enforcing `hygiene_check.py --strict-contracts`) and `unit-tests` (cached `pip` environment + `pytest -q -n auto --dist worksteal`), plus a gated `connector-seal` job depending on both; aligned `auto-pr.yml` `REQUIRED_JOBS` to `["protocol-gate","unit-tests"]`.
@@ -137,7 +147,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.4.4...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.4.5...HEAD
+[0.4.5]: https://github.com/agateon/forge/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/agateon/forge/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/agateon/forge/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/agateon/forge/compare/v0.4.1...v0.4.2
