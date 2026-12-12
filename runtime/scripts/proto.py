@@ -41,7 +41,7 @@ sys.dont_write_bytecode = True
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
-from forge_lib import auto_exec, config_policy, research_evidence  # noqa: E402
+from forge_lib import auto_exec, config_policy, hosting, research_evidence  # noqa: E402
 
 VALID_LOCK_STATUSES = {"unlocked", "locked", "releasing", "completed", "halted"}
 VALID_TASK_STATUSES = {"TODO", "IN_PROGRESS", "IN_REVIEW", "DONE", "BLOCKED", "DEFERRED"}
@@ -5811,6 +5811,19 @@ def cmd_deliver_result(
         0,
     )
 
+
+def cmd_inspect_authority(repo_root: Path, *, remote: str = "origin", as_json: bool = False) -> int:
+    cfg = load_config(repo_root)
+    info = hosting.detect_git_authority(repo_root, remote=remote, config=cfg)
+    if as_json:
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] authority provider={info['provider']} transport={info['transport']} "
+            f"remote={info['remote']} slug={info['repo_slug']} integration={info['integration_branch']}"
+        )
+    return 0
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
     parser.add_argument(
@@ -6072,6 +6085,10 @@ def main(argv: list[str] | None = None) -> int:
     p_deliv.add_argument("--no-unlock", action="store_true", help="Materialize state without calling unlock")
     p_deliv.add_argument("--write-commit-msg", default=None, help="Optional path to write unlock commit message")
     p_deliv.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_auth = sub.add_parser("inspect-authority", help="Inspect hosting-neutral Git authority metadata")
+    p_auth.add_argument("--remote", default="origin", help="Git remote name (default: origin)")
+    p_auth.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
@@ -6379,6 +6396,9 @@ def main(argv: list[str] | None = None) -> int:
             fail_on_stale=args.fail_on_stale,
             as_json=args.as_json,
         )
+
+    if args.cmd == "inspect-authority":
+        return cmd_inspect_authority(repo_root, remote=args.remote, as_json=args.as_json)
 
     if args.cmd == "deliver-result":
         rf = Path(args.result_file)

@@ -46,7 +46,7 @@ tasks:
   - id: T803
     milestone: M3
     title: "M3: Hosting Neutrality, Bare Git Authority & Real Gitea 1.23.7 Adapter (I-C1, I-C2)"
-    status: TODO
+    status: DONE
     write_scope:
       - runtime/scripts/forge_lib/hosting.py
       - runtime/scripts/proto.py
