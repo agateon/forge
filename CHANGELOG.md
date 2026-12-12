@@ -7,15 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-12
+### Fixed
+- **Immutable Verified SHA Integration (`proto.py integrate-bare`)**: Passed the resolved immutable 40-char `source_sha` (instead of mutable `source_ref`) into `controlled_bare_integrate` and verified `confirmed_sha == source_sha` (`IMMUTABLE_SHA_MISMATCH`), closing the TOCTOU window between content-binding verification and `git update-ref`.
+
+### Changed
+- **Promoted Live GitHub Connector Trusted-Tx Evidence (Run `48972221201`)**: Recorded end-to-end verification on the promoted `v0.4.7` controller (`c72c9ce`, `aa94674`) — staging `forge/connector/work/v047-live-tx` (`79bf86d3`) -> low-privilege `protocol-gate`/`unit-tests`/`connector-seal` (`ci.trusted` receipt `77d06f999eaa`) -> high-privilege `trusted-tx-writeback` (`Forge Trusted Executor` commit `cf00a761` on `dev/auto-dev`, archived in `F11`).
+- **CI Guardrails & Docs Hygiene**: Added explicit `timeout-minutes` bounds to all jobs in `.github/workflows/ci.yml` and `.github/workflows/auto-pr.yml`, aligned pinned release install docs (`README.md`, `README.zh-CN.md`, `docs/ADOPTION-GUIDE.md`) to `v0.4.8`, and cleaned up superseded temporary dev/staging branches while preserving `research/*` branches.
+
 ## [0.4.7] - 2026-12-12
 ### Fixed
 - **Strict Bare Git & Gitea Candidate Content Binding (`F10-C1`)**: Enforced `product_tree_digest` validation, release-seal allowlist checks, and `RELEASE.json` matching across Bare Git (`integrate-bare`) and Gitea (`integrate-gitea`) integration paths.
 - **Live GitHub Connector CI/CAS Gaps (`F10-C2`)**: Passed `--repo-root .` on all four `connector_turn.py` invocations in `.github/workflows/ci.yml` and `templates/.github/workflows/ci.yml`, added cached `pytest`/`pytest-xdist` setup to `.github/workflows/ci.yml`'s low-privilege `connector-seal` job, updated `connector_turn.py` `--repo-root` default resolution to fall back to `Path.cwd()` when extracted outside a `.git` checkout, and silently propagated local `http.*.extraheader` Git config into `apply_cas`'s temporary push clone without leaking credentials.
-
-### Post-Promotion Delivery Wrap-Up
-- **Immutable Verified SHA Integration (`proto.py integrate-bare`)**: Passed the resolved immutable 40-char `source_sha` (instead of mutable `source_ref`) into `controlled_bare_integrate` and verified `confirmed_sha == source_sha`, closing the TOCTOU window between content-binding verification and `git update-ref`.
-- **Promoted Live GitHub Connector Trusted-Tx Evidence (Run `48972221201`)**: Verified end-to-end on promoted `v0.4.7` controller (`c72c9ce`, `aa94674`) — staging `forge/connector/work/v047-live-tx` (`79bf86d3`) -> low-privilege `protocol-gate`/`unit-tests`/`connector-seal` (`ci.trusted` receipt `77d06f999eaa`) -> high-privilege `trusted-tx-writeback` (`Forge Trusted Executor` commit `cf00a761` on `dev/auto-dev`, archived in `F11`).
-- **CI Guardrails & Docs Hygiene**: Added explicit `timeout-minutes` bounds to all jobs in `.github/workflows/ci.yml` and `.github/workflows/auto-pr.yml`, aligned `docs/ADOPTION-GUIDE.md` examples to `v0.4.7`, and cleaned up superseded temporary dev/staging branches while preserving `research/*` branches.
 
 ## [0.4.6] - 2026-12-12
 ### Added
@@ -170,7 +173,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.4.7...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.4.8...HEAD
+[0.4.8]: https://github.com/agateon/forge/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/agateon/forge/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/agateon/forge/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/agateon/forge/compare/v0.4.4...v0.4.5
