@@ -42,7 +42,7 @@ tasks:
   - id: T501
     milestone: M1-v0.5.0
     title: "Unified Authoritative State (.agents/coordination.json + goals/), Zero-Dual-State v0.4.8 Migration, Six-Tuple Trusted Identity & Obligation-Inheritance Guard (U5-C1, U5-C2, U5-C3)"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - U5-C1
       - U5-C2
