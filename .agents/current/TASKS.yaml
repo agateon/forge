@@ -3,7 +3,7 @@ tasks:
   - id: T1001
     milestone: M1
     title: "Enforce Strict Candidate Content Binding in Bare Git & Gitea Integration (F10-C1)"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - F10-C1
     write_scope:

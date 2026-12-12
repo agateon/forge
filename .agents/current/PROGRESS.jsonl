@@ -1,0 +1,1 @@
+{"ts": "2026-12-12T09:27:53Z", "node": "connector-worker-f10", "epoch": 129, "task_id": "T1001", "action": "implement", "commit": "d8886d115dd7", "verify_exit": 0, "summary": "Enforced strict candidate content binding (product_tree_digest, release-seal allowlist, RELEASE.json match) in integrate-bare and integrate-gitea with negative tests."}
