@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "goal_id": "F10",
+  "candidate": "9db50c2e5b7421e62411339244443f98bdcc27b0",
+  "results": {
+    "F10-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit/test_v045_hosting_neutrality.py",
+      "observation": "Both integrate-bare and integrate-gitea reject unverified post-candidate product and protected-config commits sharing ancestry with CANDIDATE_CONTENT_MISMATCH on Bare Git and live Gitea 1.23.7 (5 passed; independent review 1f00298).",
+      "verifier": "release-verifier-f10",
+      "artifact": ".agents/current/evidence/f10-closure-evidence.txt",
+      "sha256": "d16224099b6e68b322e0bf45c9309b4ba3f3ce4494e828830720dc84ac981f13"
+    },
+    "F10-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q -n auto --dist worksteal --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit",
+      "observation": "Live GitHub Connector test (Run 48957534224) caught and fixed 3 CI/CAS gaps (--repo-root ., connector-seal pytest, silent extraheader propagation in apply_cas); full unit regression passed (verify-T1002.json exit=0; independent review d0e344f); live green Connector trusted-tx follows v0.4.7 controller promotion.",
+      "verifier": "release-verifier-f10",
+      "artifact": ".agents/current/evidence/f10-closure-evidence.txt",
+      "sha256": "d16224099b6e68b322e0bf45c9309b4ba3f3ce4494e828830720dc84ac981f13"
+    }
+  }
+}

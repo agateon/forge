@@ -37,7 +37,7 @@ tasks:
   - id: T999
     milestone: M2
     title: "Release Acceptance Seal for Forge v0.4.7 Maintenance Closure"
-    status: TODO
+    status: DONE
     clauses:
       - F10-C1
       - F10-C2

@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "release-verifier-f10",
-  "task_id": "T999",
+  "status": "completed",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 134,
-  "acquired_at": "2026-12-12T11:33:53Z",
-  "heartbeat_at": "2026-12-12T11:33:53Z",
-  "expire_at": "2026-12-12T12:18:53Z",
-  "base_sha": "d0e344fd52b2f20011b0588d375f3cf43b34afab"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
