@@ -10,7 +10,7 @@
 
 | 用户意图 | 直接对 Agent 说 |
 | :--- | :--- |
-| **新项目接入** | `用 https://github.com/agateon/forge（稳定版 v0.4.5）接入本项目并验证可用性` |
+| **新项目接入** | `用 https://github.com/agateon/forge（稳定版 v0.4.6）接入本项目并验证可用性` |
 | **启用与配置** | `按 Forge 为 <owner/repo> 配置持续维护并探测实际触发能力` |
 | **调整策略 / 目标** | `调整 Forge 运行策略（如切换模式或补充需求 X），保留既有验收义务` |
 | **看真实进度** | `按 Forge 看下当前进度` |
@@ -24,16 +24,16 @@
 
 1. **接入与配置（每项目一次）**：在线运行安装脚本，或在离线气隙环境通过 `--offline --source-dir <本地包> --require-sha --expected-sha <sha40>` 安装（也可直接让 Agent 接入）。全新安装默认进入干净的 `halted` + 空任务就绪态（不预写伪造的 `G1` Goal），由单一真源 `config_policy.DEFAULT_CONFIG` 生成 `.agents/config.json`，并以非破坏式 `<!-- FORGE:BEGIN -->` ... `<!-- FORGE:END -->` 区块合并 `AGENTS.md`/`CLAUDE.md` 指针（**不覆盖**项目原有规则）。随后运行 `python3 .agents/scripts/proto.py configure`、`python3 .agents/scripts/proto.py probe-capabilities --json` 与 `python3 .agents/scripts/proto.py inspect-authority --json` 生成可验证回执，补齐 `.agents/PLAYBOOK.md` 与 CI（`project-tests`），切出集成分支（默认 `dev/auto-dev`）并通过基线检查。
 2. **立项与规划（每 Goal 一次）**：在 `.agents/current/GOAL.md` 写清编号验收条款（`G1-C1..Cn`）与 `Authority Refs`，通过 `proto.py init-goal --from-json <spec.json>` 生成 `TASKS.yaml`（默认自动带入 `T001` 立项独立审查、`T998` 收敛审计与 `T999` 真实环境验收；指定 `--acceptance-mode none` 时自动省略 `T999` 并通过全部不变量检查）。
-3. **确定性优先切片迭代（循环推进）**：程序可执行动作（`AUTO`：预检、归档、幂等回写、认领前脏锁恢复）由 `proto.py run-auto` 直接完成，不唤醒 LLM；需要智能判断的切片（`AGENT`）基于统一结构化 `execution_contract`（`per_slice_remote_cas`）在集成分支上推进——支持 **Driver–Worker 控制反转模式**（`forge-loop.sh --driver-managed` + `proto.py deliver-result`）或直接执行 `next → lock → 实施/独立评审 → 本地门禁 → unlock & push`；业务代码、测试、CI 或受保护文档强制经由全新上下文独立评审后方可置 `DONE`。
-4. **收敛审计与发布合流（`T998` → `T999`）**：全部功能任务 `DONE` 后，`T998` 做目标缺口与文档卫生审计（有缺口自动追加回补任务）；`T999` 在真实目标环境逐条核验 `ACCEPTANCE.json` 并落盘 `RELEASE.json`，通过后走 `releasing` → 仅依赖 `GITHUB_TOKEN` 的拆分式 CI / Auto-PR 合入 `main`（或 Gitea PR / bare Git 原子 `update-ref` 合流）→ 主干验绿 → 置 `completed` 优雅停机。
+3. **确定性优先切片迭代（循环推进）**：程序可执行动作（`AUTO`：预检、归档、幂等回写、认领前脏锁恢复）由 `proto.py run-auto` 直接完成，不唤醒 LLM；需要智能判断的切片（`AGENT`）基于统一结构化 `execution_contract`（`per_slice_remote_cas`）在集成分支上推进——支持 **Driver–Worker 控制反转模式**（`forge-loop.sh --driver-managed` + `proto.py dispatch --driver-managed` + `proto.py deliver-result`，统一覆盖原生 `codex`/`claude`/`opencode` 与自定义 Harness，Connector 节点采用 `.agents/connector-result.json` 结构化交付）或直接执行 `next → lock → 实施/独立评审 → 本地门禁 → unlock & push`；业务代码、测试、CI 或受保护文档强制经由全新上下文独立评审后方可置 `DONE`。
+4. **收敛审计与发布合流（`T998` → `T999`）**：全部功能任务 `DONE` 后，`T998` 做目标缺口与文档卫生审计（有缺口自动追加回补任务）；`T999` 在真实目标环境逐条核验 `ACCEPTANCE.json` 并落盘 `RELEASE.json`，通过后走 `releasing` → 仅依赖 `GITHUB_TOKEN` 的严格权限拆分 CI（低权限 `connector-seal` → 高权限 `trusted-tx-writeback`）/ Auto-PR 合入 `main`（或统一生命周期命令 `proto.py integrate-gitea` / `proto.py integrate-bare` 原子 `update-ref` 合流）→ 主干验绿 → 置 `completed` 优雅停机。
 5. **归档开新期（滚动演进）**：新目标启动前先把 `main` 合回集成分支，运行 `proto.py archive` 将 `.agents/current/` 整盒只读归档至 `.agents/archive/<goal-id>/`，再 `init-goal` 开启下一期，保持宿主仓库长期整洁。
 
 ## 手动安装与存量升级
 
-推荐使用最新稳定版本标签（如 `v0.4.5`）配合 `--ref` / `FORGE_REF` 与 `--require-sha` / `--expected-sha <sha40>` 锁定安装；对已接入的存量项目重复执行同一命令即可安全升级协议与脚本（分阶段原子替换，部分失败时自动回滚），并幂等更新 `AGENTS.md`/`CLAUDE.md` 中的 Forge 指针区块，**不会覆盖**项目私有的 `config.json`、`PLAYBOOK.md`、既有 `AGENTS.md`/`CLAUDE.md` 自定义内容或活动 Goal 状态：
+推荐使用最新稳定版本标签（如 `v0.4.6`）配合 `--ref` / `FORGE_REF` 与 `--require-sha` / `--expected-sha <sha40>` 锁定安装；对已接入的存量项目重复执行同一命令即可安全升级协议与脚本（分阶段原子替换，部分失败时自动回滚），并幂等更新 `AGENTS.md`/`CLAUDE.md` 中的 Forge 指针区块，**不会覆盖**项目私有的 `config.json`、`PLAYBOOK.md`、既有 `AGENTS.md`/`CLAUDE.md` 自定义内容或活动 Goal 状态：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.4.5/templates/install.sh | FORGE_REF=v0.4.5 bash -s -- . --ref v0.4.5 --require-sha --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.4.6/templates/install.sh | FORGE_REF=v0.4.6 bash -s -- . --ref v0.4.6 --require-sha --with-ci
 ```
 
 **气隙 / 离线包安装**（禁用任何公网回退，强制校验本地 `bundle-meta.json` 与 `--expected-sha`）：
@@ -46,7 +46,7 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 
 **首次接入 3 步检查清单**：
 1. 运行 `python3 .agents/scripts/proto.py configure --mode single_goal --json`（或 `--mode continuous --github-repo <owner/repo> --enable-github --json`）、`python3 .agents/scripts/proto.py probe-capabilities --json` 与 `python3 .agents/scripts/proto.py inspect-authority --json` 校验配置默认值、诚实探测触发能力并识别 Git 托管权威，随后补齐 `.agents/PLAYBOOK.md`（技术栈与本地构建/测试命令）。
-2. 在 `.github/workflows/ci.yml`（或 Gitea / bare Git 钩子）的 `project-tests` 中填入项目真实构建与测试命令（避免仅靠协议门禁放行合流）。
+2. 在 `.github/workflows/ci.yml`（或通过 `proto.py setup-bare-guard` / Gitea CI 钩子）的 `project-tests` 中填入项目真实构建与测试命令（避免仅靠协议门禁放行合流）。
 3. 切出集成分支（如 `git checkout -b dev/auto-dev`），运行 `python3 .agents/scripts/proto.py check` 与 `python3 .agents/scripts/hygiene_check.py`；若存量项目有特定目录需免检，按脚本提示配置 `.agents/config.json` 的 `hygiene.ignore_globs` 或 `standard_entrypoints`。
 
 完整接入规范、离线包部署、非 GitHub 托管、可复用协议门禁工作流与多端混用细则见：[docs/ADOPTION-GUIDE.md](docs/ADOPTION-GUIDE.md)。
@@ -54,7 +54,7 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 ## 自主运行驱动（按优先级）与 Git 传输方式
 
 1. **连续自驱模式与 Driver–Worker 控制反转（外部循环，本地/离线无人值守首选）**：
-   运行 `.agents/scripts/forge-loop.sh --driver-managed --harness-timeout 600 --harness codex`（支持 `codex`、`claude`、`opencode`、`dsh` 或自定义 `FORGE_HARNESS_CMD`，包括本地离线 LLM）。先直接执行确定性 `AUTO` 动作（不唤醒模型），由 Driver 独占抢锁（`proto.py lock`），仅在 `AGENT` 切片时拉起**全新独立 Worker** 并限制其仅编辑产品/测试文件、输出结构化交付 JSON（`FORGE_RESULT_FILE`），再由 Driver 统一调用 `proto.py deliver-result` 校验防篡改与纪元后结算权威状态；超时挂起归类为非逻辑故障 `UNKNOWN_TIMEOUT` 并执行有限边界恢复（不递增逻辑 `fail_count`）。
+   运行 `.agents/scripts/forge-loop.sh --driver-managed --harness-timeout 600 --harness codex`（统一支持原生 `codex`、`claude`、`opencode`、`dsh` 或自定义 `FORGE_HARNESS_CMD`，包括本地离线 LLM）。先直接执行确定性 `AUTO` 动作（不唤醒模型），由 Driver 独占抢锁（`proto.py lock`），通过 `proto.py dispatch --driver-managed` 注入统一 `FORGE_*` 交付环境变量，仅在 `AGENT` 切片时拉起**全新独立 Worker** 并限制其仅编辑产品/测试文件、输出结构化交付 JSON（`FORGE_RESULT_FILE`），再由 Driver 统一调用 `proto.py deliver-result` 校验防篡改与纪元后结算权威状态（释放锁时自动恢复被篡改的权威文件）；超时挂起归类为非逻辑故障 `UNKNOWN_TIMEOUT` 并执行有限边界恢复（不递增逻辑 `fail_count`）。
 2. **主控派发模式（SubAgent / 子进程串行编排，交互式 Harness 首选）**：
    主会话保持极轻上下文，不读大段业务代码，只循环调用 `python3 .agents/scripts/proto.py dispatch --owner <SLOT_ID> --json` 获取确定性切片指令、统一 `execution_contract` 与独立 `worker_owner`，**每次串行派发 1 个全新 SubAgent**（无原生 SubAgent 时执行返回的 `child_process_cmd` 委派子进程），完成后再派下一个。既防主会话上下文膨胀，又天然隔离实施者与独立评审者。
 3. **定时无人值守模式（定时器驱动）**：
@@ -62,17 +62,17 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 4. **单会话交互接续模式（兜底）**：
    仅在无已验证后台触发能力时使用；遇代码 `IN_REVIEW` 必须交接给新会话/其他节点，严禁自审。
 
-Native Git（支持 GitHub、自托管 Gitea 或共享 bare Git）与 [Connector 适配](.agents/adapters/connector-3d.md)（`connector_turn.py propose/apply-cas/reconcile` 配合仅使用 `GITHUB_TOKEN` 的拆分式 CI/Auto-PR 工作流）是独立于运行驱动的传输方式，共用同一工程协议。仅 Connector 的节点通过真实 CI 候选及非强制 CAS 参与协作，须先完成项目接入与能力验证。
+Native Git（支持 GitHub、自托管 Gitea 或共享 bare Git）与 [Connector 适配](.agents/adapters/connector-3d.md)（`.agents/connector-result.json` 结构化交付 + 低权限 `connector-seal` → 高权限 `trusted-tx-writeback` 仅使用 `GITHUB_TOKEN` 的拆分式 CI/Auto-PR 工作流，写回作业零候选代码执行）是独立于运行驱动的传输方式，共用同一工程协议。仅 Connector 的节点通过真实 CI 候选及非强制 CAS 参与协作，须先完成项目接入与能力验证。
 
 ## 核心能力
 
-- **托管中立与气隙离线支持**：`forge_lib/hosting.py` 与 `proto.py inspect-authority --json` 统一支持 GitHub、自托管 Gitea（`GiteaClient`）与共享 bare Git（`receive-hook` + 原子 `update-ref` 受控合流）；`install.sh --offline --source-dir <bundle> --expected-sha <sha40>` 支持零公网回退离线安装/升级与自动回滚。
-- **Driver–Worker 控制反转与有限超时恢复**：`forge-loop.sh --driver-managed` 与 `proto.py deliver-result` 将非受控产品/测试编辑与确定性协议状态结算隔离；`--harness-timeout` 将挂起归类为非逻辑 `UNKNOWN_TIMEOUT` 并安全释放锁。
-- **独立可信事务执行器与 `GITHUB_TOKEN` 拆分工作流**：`connector_turn.py`（`propose` / `apply-cas` / `reconcile` / `seal`）与拆分式 `ci.yml` / `auto-pr.yml` 将校验与仅使用 `GITHUB_TOKEN` 的封板/合流边界解耦，无需在 Worker 作业中注入长效 PAT。
+- **托管中立与 Bare Git / Gitea 统一生命周期集成**：`forge_lib/hosting.py` 与 `proto.py`（`inspect-authority` / `setup-bare-guard` / `integrate-bare` / `integrate-gitea` / `discover-inputs` / `execute-writeback`）将 GitHub、自托管 Gitea 与共享 bare Git 直接纳入统一 Forge 生命周期；`install.sh --offline --source-dir <bundle> --expected-sha <sha40>` 支持零公网回退离线安装/升级与自动回滚。
+- **统一原生 Harness 与 Connector 的 Driver–Worker 契约**：`forge-loop.sh --driver-managed`、`proto.py dispatch --driver-managed`、`proto.py deliver-result` 与 Connector `.agents/connector-result.json` 在 `codex`/`claude`/`opencode`、自定义 Harness 与 Connector 间统一实施防篡改交付边界；`--harness-timeout` 将挂起归类为非逻辑 `UNKNOWN_TIMEOUT` 并安全释放锁。
+- **严格拆分权限的可信事务边界（`connector-seal` → `trusted-tx-writeback`）**：`connector_turn.py`（`seal --output-json` / `apply-cas --sealed-payload` / `propose` / `reconcile`）与拆分式 `ci.yml` / `auto-pr.yml` 将低权限只读候选校验（使用可信同级 `proto.py`/`hygiene_check.py`）与高权限 `GITHUB_TOKEN` 写回隔离，写回作业仅在固定主干可信控制器上运行，零候选代码、零候选控制器与零候选 `verify_cmd` 执行。
 - **意图原生自发现与权威资产收敛**：自包含的 `.agents/skills/autodev-protocol/SKILL.md`、安装与立项分离（`halted` 空任务就绪态）、单一真源 `config_policy.DEFAULT_CONFIG`、统一 `AGENTS.md`/`CLAUDE.md` 指针合并、可验证的 `proto.py configure` 与诚实 4 级 `proto.py probe-capabilities`。
 - **工程认知与可验证调研证据**：面向复合制品质量属性与网络/隐私边界的风险自适应调研，支持基于变更触发的失效判定（`proto.py record-research` / `check-research-freshness` 与诚实 `DEGRADED_OFFLINE` 降级）及严格的证据与授权分离校验（`proto.py validate-external-source`）。
 - **Goal 驱动契约与统一 `execution_contract`**：通过 `.agents/current/GOAL.md` 声明编号验收条款，复用项目原生测试体系与语言无关契约标记绑定真实证据，并在 `dispatch`、`forge-loop.sh`、`SKILL.md`、`TEMPLATES.md` 与各 Adapter 间共享单一结构化 `execution_contract`。
-- **确定性状态机与可观测成本指标（`proto.py`）**：零第三方依赖的 Python 3.11+ CLI（`status` / `next` / `dispatch` / `deliver-result` / `inspect-authority` / `project-decide` / `run-auto` / `run-verify` / `metrics` / `configure` / `probe-capabilities` / `lock` / `unlock` / `check` / `verify-diff` / `verify-history` / `archive` / `init-goal`），强制校验硬不变量，并输出可观测的 `engineering_cost` 指标（不编造节省百分比）。
+- **确定性状态机与可观测成本指标（`proto.py`）**：零第三方依赖的 Python 3.11+ CLI（`status` / `next` / `dispatch` / `deliver-result` / `inspect-authority` / `setup-bare-guard` / `integrate-bare` / `integrate-gitea` / `discover-inputs` / `execute-writeback` / `project-decide` / `run-auto` / `run-verify` / `metrics` / `configure` / `probe-capabilities` / `lock` / `unlock` / `check` / `verify-diff` / `verify-history` / `archive` / `init-goal`），强制校验硬不变量，并输出可观测的 `engineering_cost` 指标（不编造节省百分比）。
 - **仓库卫生与契约门禁（`hygiene_check.py`）**：全仓 Markdown 断链扫描、配置化陈旧词检测、孤儿文档、`.tmp/` 误提交阻断、大体积证据提醒与语言无关契约覆盖率校验。
 - **跨会话记忆与恢复**：追加式 `DECISIONS.md`（建议约 80 行软上限）、覆写式交接快照 `HANDOFF.md`、审计账本 `PROGRESS.jsonl` 与历史归档 `archive/`。
 
