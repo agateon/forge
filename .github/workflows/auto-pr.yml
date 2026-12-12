@@ -25,6 +25,7 @@ concurrency:
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       number: ${{ steps.candidate.outputs.number }}
       base: ${{ steps.candidate.outputs.base }}
@@ -74,6 +75,7 @@ jobs:
 
   merge:
     needs: [prepare, candidate-ci]
+    timeout-minutes: 15
     concurrency:
       group: auto-pr-merge-${{ needs.prepare.outputs.base }}
       cancel-in-progress: false
