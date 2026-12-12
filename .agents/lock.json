@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "reviewer-f10",
-  "task_id": "T1001",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 130,
-  "acquired_at": "2026-12-12T09:28:56Z",
-  "heartbeat_at": "2026-12-12T09:28:56Z",
-  "expire_at": "2026-12-12T10:13:56Z",
-  "base_sha": "cccc8603f7e40dea39690ef43698c1742bd5461a"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
