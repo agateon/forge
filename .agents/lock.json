@@ -1,11 +1,11 @@
 {
   "schema_version": 2,
   "status": "locked",
-  "owner": "f8-remediation-worker",
+  "owner": "f8-t805-worker",
   "task_id": "T805",
-  "fencing_token": 128,
-  "acquired_at": "2026-12-12T04:17:24Z",
-  "heartbeat_at": "2026-12-12T04:17:24Z",
-  "expire_at": "2026-12-12T05:02:24Z",
-  "base_sha": "56f8e920a4514538c46029917cfb72fbbbfc32e6"
+  "fencing_token": 129,
+  "acquired_at": "2026-12-12T06:06:58Z",
+  "heartbeat_at": "2026-12-12T06:06:58Z",
+  "expire_at": "2026-12-12T06:51:58Z",
+  "base_sha": "7e373583e77cc660e72a01a02977bffe8a5187bc"
 }

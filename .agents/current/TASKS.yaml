@@ -94,7 +94,7 @@ tasks:
       - tests/unit/test_v045_hosting_neutrality.py
       - tests/unit/test_v045_offline_and_recovery.py
     depends_on: [T804]
-    fail_count: 0
+    fail_count: 1
     review_rounds: 0
     verify_cmd: pytest -q -n auto --dist worksteal --basetemp=/working_dir/c_ffdbb8588e7088de/pytest_tmp tests/unit
   - id: T998
