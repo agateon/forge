@@ -3,7 +3,7 @@ tasks:
   - id: T901
     milestone: M1
     title: "Fix Trusted Transaction Permission Boundary & Connector Structured Delivery (I-C2, I-C4)"
-    status: TODO
+    status: DONE
     clauses:
       - F9-C2
       - F9-C4
