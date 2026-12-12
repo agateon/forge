@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "u5-coord-e140-review-T001",
-  "task_id": "T001",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 140,
-  "acquired_at": "2026-12-12T15:45:33Z",
-  "heartbeat_at": "2026-12-12T15:45:33Z",
-  "expire_at": "2026-12-12T16:30:33Z",
-  "base_sha": "ec5c6bab385d8b019be2cae4f3067375772bb499"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
