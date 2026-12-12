@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """Run the existing Forge FSM and turn gates on exact Connector staging commits.
 
-The runner has a real Git checkout. It never writes a remote ref or grants a
-lease. The caller must publish the returned changes with non-force CAS.
+Strict privilege boundary:
+- Low-privilege `prepare`, `verify`, and `seal` run with read-only credentials.
+  Only `seal` executes the claimed task's `verify_cmd` (via the trusted sibling
+  `proto.py`), producing a candidate-bound sealed payload JSON.
+- High-privilege `apply-cas` NEVER executes candidate code, candidate controller
+  scripts, or `verify_cmd`. For `seal`, it verifies the sealed payload and its
+  cryptographic/tree-digest receipt purely against Git objects, then atomically
+  advances the integration branch via expected-head CAS.
 """
 from __future__ import annotations
 
@@ -19,10 +25,18 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import proto
 
+TRUSTED_SCRIPT_DIR = Path(__file__).resolve().parent
+TRUSTED_PROTO = TRUSTED_SCRIPT_DIR / "proto.py"
+TRUSTED_HYGIENE = TRUSTED_SCRIPT_DIR / "hygiene_check.py"
+
 REQUEST = ".agents/connector-request.json"
+RESULT = ".agents/connector-result.json"
 LOCK = ".agents/lock.json"
 TASKS = ".agents/current/TASKS.yaml"
 PROGRESS = ".agents/current/PROGRESS.jsonl"
+HANDOFF = ".agents/current/HANDOFF.md"
+RELEASE = ".agents/current/RELEASE.json"
+AUTHORITATIVE_STATE = {LOCK, TASKS, PROGRESS, HANDOFF}
 MARKER = "FORGE_CONNECTOR_RESULT="
 PROTECTED = (".agents/scripts/", ".agents/skills/", ".agents/adapters/", ".github/workflows/")
 PROTECTED_FILES = {REQUEST, ".agents/config.json", ".agents/PROTOCOL.md",
@@ -49,8 +63,14 @@ def require(condition: bool, message: str) -> None:
         raise ValueError(message)
 
 
-def clean(root: Path, candidate: str) -> None:
+def valid_commit(root: Path, candidate: str) -> None:
     require(bool(re.fullmatch(r"[0-9a-f]{40,64}", candidate)), "full candidate SHA required")
+    resolved = git(root, "rev-parse", "--verify", f"{candidate}^{{commit}}")
+    require(resolved == candidate, "candidate commit not found in local git object store")
+
+
+def clean(root: Path, candidate: str) -> None:
+    valid_commit(root, candidate)
     require(git(root, "rev-parse", "HEAD") == candidate, "wrong checkout candidate")
     require(not git(root, "status", "--porcelain", "--untracked-files=normal"),
             "candidate checkout is dirty")
@@ -63,8 +83,12 @@ def parent(root: Path, commit: str) -> str:
 
 
 def run(root: Path, *args: str) -> None:
-    subprocess.run([sys.executable, ".agents/scripts/proto.py", *args],
-                   cwd=root, check=True)
+    """Invoke the trusted sibling proto.py (NEVER candidate .agents/scripts/proto.py)."""
+    subprocess.run(
+        [sys.executable, str(TRUSTED_PROTO), "--repo-root", str(root), *args],
+        cwd=root,
+        check=True,
+    )
 
 
 def entries(raw: str) -> list[dict]:
@@ -88,8 +112,11 @@ def file_entry(root: Path, path: str) -> dict:
             "blob_sha": git(root, "hash-object", "--no-filters", path)}
 
 
-def prepare(root: Path, candidate: str) -> dict:
-    clean(root, candidate)
+def prepare(root: Path, candidate: str, *, require_checkout: bool = True) -> dict:
+    if require_checkout:
+        clean(root, candidate)
+    else:
+        valid_commit(root, candidate)
     base = parent(root, candidate)
     require(changed(root, base, candidate) == {REQUEST}, "claim request must be the only change")
     require(git(root, "ls-tree", base, "--", REQUEST) == "", "request already exists in base")
@@ -115,13 +142,13 @@ def prepare(root: Path, candidate: str) -> dict:
         git(checkout, "checkout", "-B", branch, base)
         run(checkout, "check")
         plan = json.loads(subprocess.check_output(
-            [sys.executable, ".agents/scripts/proto.py", "next", "--json",
-             "--capabilities", cap_arg], cwd=checkout, text=True))
+            [sys.executable, str(TRUSTED_PROTO), "--repo-root", str(checkout),
+             "next", "--json", "--capabilities", cap_arg], cwd=checkout, text=True))
         result.update(plan=plan, decision=plan["decision"], changes=[])
         if plan["decision"] != "CLAIM":
             return result
-        rc = subprocess.run([sys.executable, ".agents/scripts/proto.py", "lock",
-                             "--owner", owner, "--capabilities", cap_arg], cwd=checkout).returncode
+        rc = subprocess.run([sys.executable, str(TRUSTED_PROTO), "--repo-root", str(checkout),
+                             "lock", "--owner", owner, "--capabilities", cap_arg], cwd=checkout).returncode
         require(rc in (0, 2), "FSM did not grant a claim")
         run(checkout, "check")
         paths = set(filter(None, git(checkout, "diff", "--name-only", "-z", "HEAD", "--").split("\0")))
@@ -140,8 +167,16 @@ def prepare(root: Path, candidate: str) -> dict:
         return result
 
 
-def turn_context(root: Path, candidate: str) -> tuple[str, dict, dict]:
-    clean(root, candidate)
+def turn_context(
+    root: Path,
+    candidate: str,
+    *,
+    require_checkout: bool = True,
+) -> tuple[str, dict, dict, dict | None]:
+    if require_checkout:
+        clean(root, candidate)
+    else:
+        valid_commit(root, candidate)
     held = parent(root, candidate)
     lock = json.loads(at(root, held, LOCK))
     require(lock.get("status") == "locked" and lock.get("owner") and lock.get("task_id"),
@@ -169,41 +204,87 @@ def turn_context(root: Path, candidate: str) -> tuple[str, dict, dict]:
     old_tasks = proto.parse_tasks_yaml(at(root, held, TASKS))["tasks"]
     task = next((t for t in old_tasks if t["id"] == lock["task_id"]), None)
     require(task is not None, "claimed task missing")
+
     old_progress = at(root, held, PROGRESS)
-    new_progress = at(root, candidate, PROGRESS)
-    require(new_progress.startswith(old_progress), "progress must be append-only")
-    events = entries(new_progress[len(old_progress):])
-    require(any(e.get("node") == lock["owner"] and e.get("epoch") == lock["fencing_token"]
-                and e.get("task_id") == lock["task_id"] and e.get("verify_exit") == 0
-                for e in events), "missing current-turn progress record")
+    structured_delivery: dict | None = None
+    if RESULT in paths:
+        require(git(root, "ls-tree", held, "--", RESULT) == "",
+                "connector-result.json already exists in held parent")
+        require(git(root, "ls-tree", candidate, "--", RESULT).startswith("100644 blob "),
+                "connector-result.json must be a regular file")
+        tampered = sorted(paths & AUTHORITATIVE_STATE)
+        require(
+            not tampered,
+            f"WORKER_STATE_TAMPERED: structured connector delivery cannot directly modify {', '.join(tampered)}",
+        )
+        raw_result = json.loads(at(root, candidate, RESULT))
+        ok_val, val_errs, norm = proto.auto_exec.validate_worker_delivery(
+            raw_result,
+            expected_task_id=lock["task_id"],
+            expected_owner=lock["owner"],
+            expected_epoch=lock["fencing_token"],
+            expected_base_sha=base,
+            dirty_paths=paths,
+        )
+        require(ok_val, f"invalid connector-result.json: {'; '.join(val_errs)}")
+        structured_delivery = norm
+    else:
+        new_progress = at(root, candidate, PROGRESS)
+        require(new_progress.startswith(old_progress), "progress must be append-only")
+        events = entries(new_progress[len(old_progress):])
+        require(any(e.get("node") == lock["owner"] and e.get("epoch") == lock["fencing_token"]
+                    and e.get("task_id") == lock["task_id"] and e.get("verify_exit") == 0
+                    for e in events), "missing current-turn progress record")
+
     if task["status"] == "IN_REVIEW":
         author = last_author(old_progress, task["id"])
         require(bool(author and author != lock["owner"]), "review requires a different implementing node")
-    return held, lock, task
+    return held, lock, task, structured_delivery
 
 
-def verify(root: Path, candidate: str) -> None:
-    _, lock, _ = turn_context(root, candidate)
-    run(root, "check")
-    # Connector staging candidates do not execute verify_cmd on the unprivileged worker;
-    # trusted CI runs verify_cmd and generates the candidate-bound receipt in `seal`.
-    vdiff_errs = proto.verify_diff(
+def _verify_diff_for_candidate(
+    root: Path,
+    candidate: str,
+    lock: dict,
+    *,
+    structured: bool,
+) -> list[str]:
+    errs = proto.verify_diff(
         root,
         base_ref=lock["base_sha"],
+        target_ref=candidate,
         task_id=lock["task_id"],
         strict_scope=True,
         require_verify_proof=False,
     )
+    if structured:
+        # `.agents/connector-result.json` is an ephemeral structured delivery envelope
+        # removed by the trusted controller during `seal` / `apply-cas`.
+        errs = [e for e in errs if f"modified '{RESULT}' outside" not in e]
+    return errs
+
+
+def verify(root: Path, candidate: str) -> None:
+    _, lock, _, structured = turn_context(root, candidate, require_checkout=True)
+    run(root, "check")
+    # Connector staging candidates do not execute verify_cmd on the unprivileged worker;
+    # trusted CI runs verify_cmd and generates the candidate-bound receipt in `seal`.
+    vdiff_errs = _verify_diff_for_candidate(root, candidate, lock, structured=structured is not None)
     if vdiff_errs:
         for err in vdiff_errs:
             print(f"  - {err}", file=sys.stderr)
-        raise subprocess.CalledProcessError(1, [sys.executable, ".agents/scripts/proto.py", "verify-diff"])
-    subprocess.run([sys.executable, ".agents/scripts/hygiene_check.py"], cwd=root, check=True)
+        raise subprocess.CalledProcessError(1, [sys.executable, str(TRUSTED_PROTO), "verify-diff"])
+    subprocess.run(
+        [sys.executable, str(TRUSTED_HYGIENE), "--repo-root", str(root)],
+        cwd=root,
+        check=True,
+    )
     clean(root, candidate)
 
 
-def seal(root: Path, candidate: str) -> dict:
-    held, lock, task = turn_context(root, candidate)
+def seal(root: Path, candidate: str, *, output_json: Path | None = None) -> dict:
+    """Low-privilege sealing phase: executes verify_cmd and emits sealed payload + receipt."""
+    held, lock, task, structured = turn_context(root, candidate, require_checkout=True)
     command = task.get("verify_cmd")
     require(isinstance(command, str) and bool(command.strip()), "task has no verify_cmd")
     cand_tasks = proto.parse_tasks_yaml(at(root, candidate, TASKS))["tasks"]
@@ -211,28 +292,171 @@ def seal(root: Path, candidate: str) -> dict:
     require(cand_task is not None and str(cand_task.get("verify_cmd") or "").strip() == command.strip(),
             "connector turn cannot alter claimed task verify_cmd")
     verify(root, candidate)
-    # Execute claimed task's exact verify_cmd via proto.py run-verify to emit candidate-bound receipt.
-    run(root, "run-verify", "--task-id", lock["task_id"])
+
     receipt_rel = f".agents/current/evidence/verify-{lock['task_id']}.json"
     receipt_path = root / receipt_rel
-    require(receipt_path.is_file(), "run-verify did not produce verification receipt")
-    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-    receipt["execution_source"] = "ci.trusted"
-    receipt["receipt_sha256"] = proto.compute_verify_receipt_digest(receipt)
-    receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    run(root, "unlock")
-    run(root, "check")
-    modified = set(filter(None, git(root, "diff", "--name-only", "HEAD", "--").splitlines()))
-    untracked = set(filter(None, git(root, "ls-files", "--others", "--exclude-standard").splitlines()))
-    changed_after = modified | untracked
-    require(LOCK in changed_after and receipt_rel in changed_after and changed_after <= {LOCK, receipt_rel},
-            f"unlock changed unexpected files: {sorted(changed_after)}")
-    return {"candidate_sha": candidate, "held_sha": held,
-            "owner": lock["owner"], "epoch": lock["fencing_token"],
-            "expire_at": lock["expire_at"],
-            "changes": [file_entry(root, LOCK), file_entry(root, receipt_rel)]}
+    receipt_sha256 = ""
+
+    if structured is not None:
+        # Driver-owned materialization from `.agents/connector-result.json` via trusted proto.py.
+        run(
+            root,
+            "deliver-result",
+            "--result-file",
+            str(root / RESULT),
+            "--owner",
+            str(lock["owner"]),
+            "--expected-epoch",
+            str(lock["fencing_token"]),
+            "--base-sha",
+            str(lock["base_sha"]),
+            "--no-unlock",
+        )
+        if receipt_path.is_file():
+            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+            receipt["execution_source"] = "ci.trusted"
+            receipt["head_sha"] = candidate
+            receipt["receipt_sha256"] = proto.compute_verify_receipt_digest(receipt)
+            receipt_sha256 = receipt["receipt_sha256"]
+            receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        # Remove ephemeral delivery envelope before unlocking & check
+        if (root / RESULT).exists():
+            (root / RESULT).unlink()
+        run(root, "unlock")
+        run(root, "check")
+
+        modified = set(filter(None, git(root, "diff", "--name-only", "HEAD", "--").splitlines()))
+        untracked = set(filter(None, git(root, "ls-files", "--others", "--exclude-standard").splitlines()))
+        changed_after = (modified | untracked) - {RESULT}
+        allowed_after = {LOCK, TASKS, PROGRESS, HANDOFF, receipt_rel, RELEASE}
+        require(LOCK in changed_after and changed_after <= allowed_after,
+                f"structured seal changed unexpected files: {sorted(changed_after)}")
+        changes = [file_entry(root, p) for p in sorted(changed_after)]
+        changes.append({"path": RESULT, "action": "delete"})
+    else:
+        # Legacy mode: execute claimed task's exact verify_cmd via trusted proto.py run-verify.
+        run(root, "run-verify", "--task-id", lock["task_id"])
+        require(receipt_path.is_file(), "run-verify did not produce verification receipt")
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        receipt["execution_source"] = "ci.trusted"
+        receipt["head_sha"] = candidate
+        receipt["receipt_sha256"] = proto.compute_verify_receipt_digest(receipt)
+        receipt_sha256 = receipt["receipt_sha256"]
+        receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        run(root, "unlock")
+        run(root, "check")
+        modified = set(filter(None, git(root, "diff", "--name-only", "HEAD", "--").splitlines()))
+        untracked = set(filter(None, git(root, "ls-files", "--others", "--exclude-standard").splitlines()))
+        changed_after = modified | untracked
+        require(LOCK in changed_after and receipt_rel in changed_after and changed_after <= {LOCK, receipt_rel},
+                f"unlock changed unexpected files: {sorted(changed_after)}")
+        changes = [file_entry(root, LOCK), file_entry(root, receipt_rel)]
+
+    product_tree_digest = proto.compute_product_tree_digest(root, ref=candidate)
+    payload = {
+        "schema_version": 1,
+        "candidate_sha": candidate,
+        "held_sha": held,
+        "owner": lock["owner"],
+        "epoch": lock["fencing_token"],
+        "expire_at": lock["expire_at"],
+        "task_id": lock["task_id"],
+        "product_tree_digest": product_tree_digest,
+        "receipt_path": receipt_rel if receipt_path.is_file() else "",
+        "receipt_sha256": receipt_sha256,
+        "structured_delivery": structured is not None,
+        "changes": changes,
+    }
+    if output_json is not None:
+        output_json.parent.mkdir(parents=True, exist_ok=True)
+        output_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return payload
 
 
+def _verify_sealed_payload(root: Path, candidate: str, payload: dict) -> tuple[str, dict, list[dict]]:
+    """Independently verify a low-privilege sealed payload against Git objects.
+
+    NEVER executes candidate code, candidate controller scripts, or verify_cmd.
+    """
+    require(isinstance(payload, dict), "sealed payload must be a JSON object")
+    require(payload.get("candidate_sha") == candidate,
+            f"sealed payload candidate_sha mismatch: {payload.get('candidate_sha')!r} != {candidate!r}")
+
+    held, lock, task, structured = turn_context(root, candidate, require_checkout=False)
+    require(payload.get("held_sha") == held,
+            f"sealed payload held_sha mismatch: {payload.get('held_sha')!r} != {held!r}")
+    require(payload.get("owner") == lock["owner"], "sealed payload owner mismatch")
+    require(int(payload.get("epoch", -1)) == int(lock["fencing_token"]), "sealed payload epoch mismatch")
+    if payload.get("task_id"):
+        require(payload.get("task_id") == lock["task_id"], "sealed payload task_id mismatch")
+
+    command = task.get("verify_cmd")
+    require(isinstance(command, str) and bool(command.strip()), "task has no verify_cmd")
+    cand_tasks = proto.parse_tasks_yaml(at(root, candidate, TASKS))["tasks"]
+    cand_task = next((t for t in cand_tasks if t["id"] == lock["task_id"]), None)
+    require(cand_task is not None and str(cand_task.get("verify_cmd") or "").strip() == command.strip(),
+            "connector turn cannot alter claimed task verify_cmd")
+
+    vdiff_errs = _verify_diff_for_candidate(root, candidate, lock, structured=structured is not None)
+    require(not vdiff_errs, f"verify_diff failed in trusted writeback: {'; '.join(vdiff_errs)}")
+
+    changes = payload.get("changes")
+    require(isinstance(changes, list) and len(changes) > 0, "sealed payload missing changes")
+    receipt_rel = f".agents/current/evidence/verify-{lock['task_id']}.json"
+    allowed_paths = (
+        {LOCK, TASKS, PROGRESS, HANDOFF, receipt_rel, RELEASE, RESULT}
+        if structured is not None
+        else {LOCK, receipt_rel}
+    )
+
+    by_path: dict[str, dict] = {}
+    for ch in changes:
+        require(isinstance(ch, dict) and isinstance(ch.get("path"), str), "malformed change entry in sealed payload")
+        p = ch["path"]
+        require(p in allowed_paths, f"disallowed path in sealed payload changes: {p!r}")
+        if ch.get("action") == "delete":
+            require(p == RESULT, f"only {RESULT} may be deleted by sealed payload")
+        else:
+            require(isinstance(ch.get("content"), str), f"missing string content for change {p!r}")
+        by_path[p] = ch
+
+    require(LOCK in by_path and by_path[LOCK].get("action") != "delete", "sealed payload missing unlocked lock.json")
+    new_lock = json.loads(by_path[LOCK]["content"])
+    require(new_lock.get("status") == "unlocked", "sealed payload lock.json must be unlocked")
+    require(int(new_lock.get("fencing_token", -1)) == int(lock["fencing_token"]),
+            "sealed payload lock fencing_token mismatch")
+
+    requires_receipt = (
+        structured is None
+        or structured["delivery_type"] in {"implement", "accept"}
+        or (structured["delivery_type"] == "review" and structured["verdict"] == "APPROVE")
+    )
+    if requires_receipt:
+        require(receipt_rel in by_path and by_path[receipt_rel].get("action") != "delete",
+                f"sealed payload missing verification receipt {receipt_rel}")
+        receipt = json.loads(by_path[receipt_rel]["content"])
+        require(isinstance(receipt, dict), "verification receipt must be a JSON object")
+        require(receipt.get("exit_code") == 0, f"verification receipt has non-zero exit_code: {receipt.get('exit_code')!r}")
+        require(receipt.get("execution_source") == "ci.trusted",
+                f"verification receipt execution_source must be 'ci.trusted', got {receipt.get('execution_source')!r}")
+        require(receipt.get("head_sha") == candidate,
+                f"verification receipt head_sha mismatch: {receipt.get('head_sha')!r} != {candidate!r}")
+        require(receipt.get("task_id") == lock["task_id"],
+                f"verification receipt task_id mismatch: {receipt.get('task_id')!r} != {lock['task_id']!r}")
+        expected_rec_sha = proto.compute_verify_receipt_digest(receipt)
+        require(receipt.get("receipt_sha256") == expected_rec_sha,
+                "verification receipt_sha256 digest mismatch (tampered receipt)")
+        if payload.get("receipt_sha256"):
+            require(payload.get("receipt_sha256") == expected_rec_sha,
+                    "sealed payload receipt_sha256 does not match receipt content")
+        actual_tree_digest = proto.compute_product_tree_digest(root, ref=candidate)
+        require(receipt.get("product_tree_digest") == actual_tree_digest,
+                "verification receipt product_tree_digest does not match candidate Git tree")
+        if payload.get("product_tree_digest"):
+            require(payload.get("product_tree_digest") == actual_tree_digest,
+                    "sealed payload product_tree_digest does not match candidate Git tree")
+
+    return held, lock, changes
 
 
 def _ref_sha(root: Path, ref: str) -> str:
@@ -249,7 +473,13 @@ def reconcile(
     candidate: str = "",
 ) -> dict:
     """Reconcile live remote integration branch state before retrying or confirming a transaction."""
-    cfg = json.loads((root / ".agents/config.json").read_text(encoding="utf-8"))
+    cfg_path = root / ".agents/config.json"
+    if cfg_path.is_file():
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    elif candidate:
+        cfg = json.loads(at(root, candidate, ".agents/config.json"))
+    else:
+        raise ValueError("missing .agents/config.json")
     target_branch = branch or cfg["integration_branch"]
     require(target_branch != cfg["default_branch"], "integration branch cannot be default branch")
     subprocess.run(
@@ -356,10 +586,20 @@ def apply_cas(
     remote: str = "origin",
     branch: str = "",
     push: bool = False,
+    sealed_payload_path: Path | None = None,
+    sealed_payload: dict | None = None,
 ) -> dict:
-    """Trusted transaction executor: verify/seal candidate and atomically advance remote ref via expected-head CAS."""
+    """High-privilege trusted transaction executor.
+
+    NEVER executes candidate code, candidate controller scripts, or verify_cmd.
+    For `seal`, requires a verified `--sealed-payload` produced by the low-privilege
+    `seal` job, validates it purely against Git objects, and atomically advances
+    the remote integration branch via expected-head CAS + post-push readback.
+    """
     require(tx_action in {"prepare", "seal"}, f"unsupported tx_action: {tx_action}")
+    decision = ""
     if tx_action == "seal":
+        valid_commit(root, candidate)
         cfg_pre = json.loads(at(root, candidate, ".agents/config.json"))
         pre_branch = branch or cfg_pre["integration_branch"]
         pre_rec = reconcile(root, remote=remote, branch=pre_branch, candidate=candidate)
@@ -374,20 +614,27 @@ def apply_cas(
                 "remote_head": pre_rec["remote_head"],
                 "candidate_sha": candidate,
             }
-    if tx_action == "prepare":
-        tx = prepare(root, candidate)
+        payload = sealed_payload
+        if payload is None:
+            require(
+                sealed_payload_path is not None and sealed_payload_path.is_file(),
+                "MISSING_SEALED_PAYLOAD: high-privilege apply-cas --tx-action seal requires "
+                "--sealed-payload from the low-privilege seal job (never executes candidate verify_cmd)",
+            )
+            payload = json.loads(sealed_payload_path.read_text(encoding="utf-8"))
+        held, lock, changes = _verify_sealed_payload(root, candidate, payload)
+        target_branch = pre_branch
+        expected_remote_head = held
+        commit_parent = candidate
+        commit_msg = f"chore: trusted-tx seal {lock.get('owner', '')} epoch {lock.get('fencing_token', '')}"
+    else:
+        # Pure trusted controller claim preparation (zero candidate code execution).
+        tx = prepare(root, candidate, require_checkout=False)
+        decision = tx.get("decision", "")
         target_branch = branch or tx["branch"]
         expected_remote_head = tx["base_sha"]
         commit_parent = tx["base_sha"]
         commit_msg = f"chore: trusted-tx prepare {tx.get('owner', '')} epoch {tx.get('lock', {}).get('fencing_token', '')}"
-        changes = tx.get("changes") or []
-    else:
-        tx = seal(root, candidate)
-        cfg = json.loads(at(root, candidate, ".agents/config.json"))
-        target_branch = branch or cfg["integration_branch"]
-        expected_remote_head = tx["held_sha"]
-        commit_parent = candidate
-        commit_msg = f"chore: trusted-tx seal {tx.get('owner', '')} epoch {tx.get('epoch', '')}"
         changes = tx.get("changes") or []
 
     # Reconcile live remote first for idempotency & stale-head protection
@@ -411,7 +658,7 @@ def apply_cas(
         return {
             "status": "NO_CHANGES",
             "tx_action": tx_action,
-            "decision": tx.get("decision", ""),
+            "decision": decision,
             "remote": remote,
             "branch": target_branch,
             "remote_head": rec["remote_head"],
@@ -428,9 +675,15 @@ def apply_cas(
         git(checkout, "checkout", "-B", target_branch, commit_parent)
         for ch in changes:
             fp = checkout / ch["path"]
-            fp.parent.mkdir(parents=True, exist_ok=True)
-            fp.write_text(ch["content"], encoding="utf-8")
-            git(checkout, "add", ch["path"])
+            if ch.get("action") == "delete":
+                if fp.exists() or fp.is_symlink():
+                    fp.unlink()
+                git(checkout, "rm", "-f", "--ignore-unmatch", ch["path"])
+            else:
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                fp.write_text(ch["content"], encoding="utf-8")
+                git(checkout, "add", ch["path"])
+        run(checkout, "check")
         git(checkout, "commit", "-m", commit_msg)
         new_sha = git(checkout, "rev-parse", "HEAD")
         pushed = False
@@ -477,6 +730,8 @@ def main() -> int:
     parser.add_argument("--owner", default="")
     parser.add_argument("--task-id", default="")
     parser.add_argument("--expected-epoch", type=int, default=None)
+    parser.add_argument("--output-json", type=Path, default=None)
+    parser.add_argument("--sealed-payload", type=Path, default=None)
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[2])
     args = parser.parse_args()
     root = args.repo_root.resolve()
@@ -487,7 +742,7 @@ def main() -> int:
             verify(root, args.candidate)
             result = {"candidate_sha": args.candidate, "verified": True}
         elif args.action == "seal":
-            result = seal(root, args.candidate)
+            result = seal(root, args.candidate, output_json=args.output_json)
         elif args.action == "apply-cas":
             result = apply_cas(
                 root,
@@ -496,6 +751,7 @@ def main() -> int:
                 remote=args.remote,
                 branch=args.branch,
                 push=args.push,
+                sealed_payload_path=args.sealed_payload,
             )
         elif args.action == "propose":
             result = propose(root, args.candidate, owner=args.owner, task_id=args.task_id)

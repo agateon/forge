@@ -4,7 +4,7 @@ This guide explains how to adopt **Forge (AutoDev Protocol)** in any Git reposit
 
 ## 1. Quick Start (Install -> Ready State -> Init Goal)
 
-Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.4.5`):
+Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.4.6`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/agateon/forge/<FORGE_TAG>/templates/install.sh | FORGE_REF=<FORGE_TAG> sh -s -- . --ref <FORGE_TAG> --require-sha --with-auto-pr
@@ -35,7 +35,7 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
 - Generates `.agents/config.json` from the single authoritative `forge_lib/config_policy.py` `DEFAULT_CONFIG`.
 - Initializes a **genuine ready state** (`status: "halted"`, empty `TASKS.yaml`, no fake `G1` Goal, no fake `ACCEPTANCE.json`) that passes `python3 .agents/scripts/proto.py check` immediately.
 - Non-destructively merges delimited `<!-- FORGE:BEGIN -->`...`<!-- FORGE:END -->` pointers into `AGENTS.md` and `CLAUDE.md`.
-- On **upgrade** (e.g. `v0.4.4` -> `v0.4.5`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/current/*`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and `.agents/lock.json`.
+- On **upgrade** (e.g. `v0.4.5` -> `v0.4.6`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/current/*`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and `.agents/lock.json`.
 
 ## 2. Configure Your Repository
 
@@ -62,9 +62,9 @@ For lightweight non-release-gated maintenance Goals, pass `--acceptance-mode non
 
 ## 4. CI Integration & Non-GitHub Hosting
 
-### GitHub Actions (`GITHUB_TOKEN`-Only Split Workflows)
+### GitHub Actions (Split-Privilege `connector-seal` → `trusted-tx-writeback`)
 
-`--with-ci` / `--with-auto-pr` installs `.github/workflows/ci.yml` and `auto-pr.yml` using a `GITHUB_TOKEN`-only split verification and seal/merge boundary (no long-lived PATs required in worker jobs). `ci.yml` calls Forge's Reusable Workflow pinned to an immutable release tag or commit SHA:
+`--with-ci` / `--with-auto-pr` installs `.github/workflows/ci.yml` and `auto-pr.yml` using a strict `GITHUB_TOKEN`-only split-privilege boundary (no long-lived PATs required in worker jobs): low-privilege `connector-seal` (`contents: read`) validates candidate refs using trusted sibling `proto.py`/`hygiene_check.py` and emits a sealed JSON artifact (`connector_turn.py seal --output-json`), while high-privilege `trusted-tx-writeback` (`contents: write`) runs exclusively on the pinned default-branch trusted controller (`connector_turn.py apply-cas --sealed-payload`) with expected-head CAS and zero candidate code, candidate controller, or candidate `verify_cmd` execution. `ci.yml` calls Forge's Reusable Workflow pinned to an immutable release tag or commit SHA:
 
 ```yaml
 jobs:
@@ -83,12 +83,12 @@ Keep your project's own test job (`project-tests`) separate from `protocol-gate`
 
 Forge does not require GitHub. Run `python3 .agents/scripts/proto.py inspect-authority --json` to detect the active Git hosting authority (`github`, `gitea`, or `bare_git`):
 
-- **Self-Hosted Gitea**: Configure your Gitea remote as `origin` and use `forge_lib/hosting.py` (`GiteaClient`) for native Issue discovery, Pull Requests, commit statuses, independent reviews, merges, and idempotent writebacks.
-- **Shared Bare Git Repositories**: Use `forge_lib/hosting.py` (`install_bare_receive_hook` and `controlled_bare_integrate`) to enforce non-force CAS / protocol gates on the bare remote and atomically advance refs via `git update-ref` without any hosted web forge.
+- **Self-Hosted Gitea**: Configure your Gitea remote as `origin` and use the unified lifecycle commands `proto.py discover-inputs`, `proto.py integrate-gitea` (RELEASE/policy-gated PR, status, review, and merge), and idempotent `proto.py execute-writeback` backed by `forge_lib/hosting.py` (`GiteaClient`).
+- **Shared Bare Git Repositories**: Run `proto.py setup-bare-guard` to install the non-force CAS / protocol receive-hook guard on the bare remote and `proto.py integrate-bare` for RELEASE/policy-gated atomic `git update-ref` integration without any hosted web forge.
 
 ## 5. Autonomous Execution
 
-- **Local / Offline Driver with Control Inversion (Preferred)**: Run `sh .agents/scripts/forge-loop.sh --driver-managed --harness-timeout 600 --once --owner <node-name>` (or set `FORGE_HARNESS_CMD` for your CLI harness: Claude Code, Codex, OpenCode, Gemini CLI, or a local offline LLM). In `--driver-managed` mode, the Driver owns `proto.py lock` and settles authoritative state exclusively via `proto.py deliver-result`, while `--harness-timeout` classifies hung workers as non-logic `UNKNOWN_TIMEOUT` with safe lock release.
+- **Local / Offline Driver with Control Inversion (Preferred)**: Run `sh .agents/scripts/forge-loop.sh --driver-managed --harness-timeout 600 --once --owner <node-name>` (unified across native `codex`, `claude`, `opencode`, `dsh`, or custom `FORGE_HARNESS_CMD` including local offline LLMs). In `--driver-managed` mode, the Driver owns `proto.py lock`, dispatches via `proto.py dispatch --driver-managed` with unified `FORGE_*` delivery env vars, and settles authoritative state exclusively via `proto.py deliver-result` (Connector workers use `.agents/connector-result.json` with tamper rejection), while `--harness-timeout` classifies hung workers as non-logic `UNKNOWN_TIMEOUT` with safe lock release and authoritative-state restoration.
 - **Scheduled Agent Platforms**: Use the thin wake pointer in `.agents/TEMPLATES.md` and the platform adapter in `.agents/adapters/`.
 - **Verification, Status, Authority & Metrics**:
   - `python3 .agents/scripts/proto.py run-verify --task-id <ID>` (records candidate-bound `verify_cmd` proof under `.agents/current/evidence/verify-<ID>.json`)

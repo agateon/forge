@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "goal_id": "F9",
+  "candidate": "7a0ead022b6c2dc23a3917605fc2bfbdac1d4e04",
+  "product_tree_digest": "9b5802c9022f045537d9c6b139e37a3494b932c91d4a38322c52d3e094d3105c",
+  "results": {
+    "F9-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -v -rs tests/unit/test_v045_hosting_neutrality.py + full pytest -q -n auto --dist worksteal tests/unit + hygiene_check.py --strict-contracts",
+      "observation": "Verified Bare Git single authority integrated into the unified Forge lifecycle (setup-bare-guard receive-hook installation, 2-node lease/CAS/fencing contention, expired takeover, stale-write rejection, Driver-managed slices, RELEASE.json-gated integrate-bare atomic update-ref, and archive) while preserving all GitHub regressions; 3/3 hosting_neutrality tests and 180/180 full unit tests passed (0 failed, 0 skipped), with controlled host /home/spark/.git-credentials stat invariance (1797065418 149 600).",
+      "producer": "f9-t903-worker",
+      "verifier": "f9-t999-auditor",
+      "artifact": ".agents/current/evidence/l3-acceptance-f9.json",
+      "sha256": "5d3c3e1a9142d3caf2e3722cf5d8e597bcf591b7dff19caf7f103335abdbc1a0"
+    },
+    "F9-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Live Gitea 1.23.7 (http://127.0.0.1:3000/api/v1/version) + pytest -v -rs tests/unit/test_v045_trusted_tx.py tests/unit/test_v045_hosting_neutrality.py + full pytest tests/unit",
+      "observation": "Verified strict privilege separation (low-priv connector-seal artifact -> high-priv default-branch apply-cas with zero-candidate-execution sentinel trap, pinned controller, and expected-head CAS), Connector .agents/connector-result.json structured delivery with tamper rejection, restricted handoff propose measurement/rejection, and live Gitea 1.23.7 unified lifecycle (discover-inputs, Driver-managed slices, RELEASE.json seal, independent forgereviewer PR approval, integrate-gitea, idempotent execute-writeback); 4/4 trusted_tx, 3/3 hosting_neutrality, and 180/180 total tests passed (0 failed, 0 skipped). Retained limitation honestly documented: live GitHub Actions forge/connector/work/** split-tx executes once v0.4.6 controller is promoted on main, while auto-pr.yml split candidate-CI + main re-verification runs live on the v0.4.6 release PR.",
+      "producer": "f9-t901-worker",
+      "verifier": "f9-t999-auditor",
+      "artifact": ".agents/current/evidence/l3-acceptance-f9.json",
+      "sha256": "5d3c3e1a9142d3caf2e3722cf5d8e597bcf591b7dff19caf7f103335abdbc1a0"
+    },
+    "F9-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Real unshare -rn network isolation + offline Qwen2.5-Coder-1.5B-Instruct-GGUF via pytest -v -rs tests/unit/test_v045_offline_and_recovery.py + full pytest tests/unit",
+      "observation": "Verified real unshare -rn air-gapped install/upgrade/rollback, negative SHA/missing-asset/disconnect-reconnect stale-head and force-push checks, bounded --harness-timeout UNKNOWN_TIMEOUT recovery without incrementing logic fail_count, and real offline Qwen2.5-Coder-1.5B completing a real host Goal (implement + independent review + Driver-materialized state); 4/4 offline_and_recovery tests and 180/180 total tests passed (0 failed, 0 skipped), with controlled host /home/spark/.git-credentials stat invariance (1797065418 149 600).",
+      "producer": "f9-t903-worker",
+      "verifier": "f9-t999-auditor",
+      "artifact": ".agents/current/evidence/l3-acceptance-f9.json",
+      "sha256": "5d3c3e1a9142d3caf2e3722cf5d8e597bcf591b7dff19caf7f103335abdbc1a0"
+    },
+    "F9-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -v -rs tests/unit/test_v045_control_inversion.py + hygiene_check.py --strict-contracts + bump_version.py check + full pytest tests/unit",
+      "observation": "Verified complete Driver-Worker contract across native Harnesses (codex/claude/opencode + custom FORGE_HARNESS_CMD receiving unified FORGE_* delivery env, proto.py dispatch --driver-managed, and --harness-timeout lifecycle control with authoritative state tamper restoration), Connector structured delivery, restricted handoff, and fresh-host natural-intent entry without new architecture layers or prompt stacking; 10/10 control_inversion tests, 4/4 mapped contract clauses (76 Markdown files, 0 broken links, 0 stale claims), VERSION=0.4.6 consistency, and 180/180 total tests passed (0 failed, 0 skipped). Retained limitation honestly documented: Gemini cloud approval UI popup is not independently observable from this headless sandbox.",
+      "producer": "f9-t902-worker",
+      "verifier": "f9-t999-auditor",
+      "artifact": ".agents/current/evidence/l3-acceptance-f9.json",
+      "sha256": "5d3c3e1a9142d3caf2e3722cf5d8e597bcf591b7dff19caf7f103335abdbc1a0"
+    }
+  }
+}
