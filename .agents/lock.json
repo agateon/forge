@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "f8-t999-auditor",
-  "task_id": "T999",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 132,
-  "acquired_at": "2026-12-12T06:32:28Z",
-  "heartbeat_at": "2026-12-12T06:32:28Z",
-  "expire_at": "2026-12-12T07:17:28Z",
-  "base_sha": "4ff50601acd06fa9ca4b7fa2452d521f7a9a368f"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }

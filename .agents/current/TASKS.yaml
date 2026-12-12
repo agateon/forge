@@ -116,7 +116,7 @@ tasks:
   - id: T999
     milestone: M5
     title: Independent Verification & Release Acceptance Seal (I-C1..I-C4)
-    status: TODO
+    status: DONE
     write_scope:
       - .agents/current/RELEASE.json
       - .agents/current/evidence/**
