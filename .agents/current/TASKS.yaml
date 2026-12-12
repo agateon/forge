@@ -100,7 +100,7 @@ tasks:
   - id: T998
     milestone: M5
     title: "Overall Convergence, Release Metadata v0.4.5 & Full Regression"
-    status: IN_REVIEW
+    status: DONE
     write_scope:
       - VERSION
       - CHANGELOG.md
