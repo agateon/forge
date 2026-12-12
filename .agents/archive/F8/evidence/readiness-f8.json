@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "goal_id": "F8",
+  "probed_at_utc": "2026-12-12T02:22:11Z",
+  "baseline_code_tag": "v0.4.4",
+  "baseline_code_sha": "66fe266dff9b39c0568f98a995b2b222d2542687",
+  "controller_promoted_sha": "fd9fc23c9b887346c25f322509b6bc90f10ab22b",
+  "carriers": {
+    "github_reference_repo": {
+      "status": "READY",
+      "repo": "agateon/forge",
+      "branch": "dev/auto-dev",
+      "workflows": [".github/workflows/ci.yml", ".github/workflows/auto-pr.yml"]
+    },
+    "non_github_hosting_instance": {
+      "status": "READY",
+      "provider": "gitea",
+      "version": "1.23.7",
+      "url": "http://127.0.0.1:3000",
+      "accounts": ["forgeadmin", "forgereviewer"]
+    },
+    "air_gapped_offline_harness": {
+      "status": "READY",
+      "network_isolation": "unshare -rn (verified outbound https://github.com blocked)",
+      "runtime": "llama-cpp-python 0.3.38",
+      "model": "Qwen2.5-Coder-1.5B-Instruct-GGUF (q4_k_m, 1117320768 bytes)",
+      "verified_infer_sec": 3.14
+    },
+    "programmatic_driver_and_bare_git": {
+      "status": "READY",
+      "python": "3.11.2",
+      "git": "2.39.5",
+      "driver": "runtime/scripts/forge-loop.sh"
+    }
+  }
+}

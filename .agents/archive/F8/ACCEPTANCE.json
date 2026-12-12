@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "goal_id": "F8",
+  "obligations": {
+    "F8-C1": {
+      "criterion": "[I-C1] GitHub is optional; single Git authority and existing distributed coordination (lease/CAS/fencing, expired takeover, stale-write rejection, controlled integration/archive) work cleanly on non-GitHub shared bare Git with receive-hook / atomic update-ref protection while preserving GitHub regressions.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "F8-C2": {
+      "criterion": "[I-C2] Optional collaboration facilities are reused natively without blocking no-PR/no-CI workflows; GitHub reference path uses GITHUB_TOKEN-only split low-privilege verify -> trusted controller seal/writeback with explicit Auto-PR handoff and single-step restricted handoff evaluation; real local Gitea 1.23.7 instance verifies Issue/PR/Review/Status/Merge/Writeback end-to-end.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "F8-C3": {
+      "criterion": "[I-C3] Trusted air-gapped install/upgrade/rollback from local release/bundle with zero public-network fallback, verified inside real unshare -rn network isolation; bounded recovery distinguishes timeout/hang as UNKNOWN without incrementing logic fail_count; real local offline Qwen2.5-Coder-1.5B Harness completes a real host task and independent review offline.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "F8-C4": {
+      "criterion": "[I-C4] Intent-native entry and Driver-Worker control inversion: programmatic Driver owns pre/post deterministic transactions and sole authoritative state writes (TASKS.yaml, PROGRESS.jsonl, HANDOFF.md, lock.json) via structured Worker delivery contract across implement, IN_REVIEW, BLOCKED, and T998/T999; rejects direct Worker state tampering or missing/stale verdicts; removes platform-specific core hardcoding while preserving all existing automation.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    }
+  }
+}

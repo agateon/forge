@@ -29,7 +29,7 @@ permissions:
   contents: read
 
 env:
-  TRUSTED_CONTROLLER_SHA: 66fe266dff9b39c0568f98a995b2b222d2542687
+  TRUSTED_CONTROLLER_SHA: b82dc467794d87258cf2a10d44702094723a3bea
 
 jobs:
   protocol-gate:
@@ -50,7 +50,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Extract pinned trusted controller (v0.4.4) & verify root .agents integrity
+      - name: Extract pinned trusted controller (v0.4.5) & verify root .agents integrity
         run: |
           rm -rf /tmp/forge-trusted-controller
           mkdir -p /tmp/forge-trusted-controller

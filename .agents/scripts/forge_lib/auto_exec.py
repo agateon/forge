@@ -1798,6 +1798,34 @@ def classify_failure(
             "matched_signals": conflict_signals,
         }
 
+    timeout_signals = [
+        sig
+        for sig in (
+            "timed out",
+            "timeout",
+            "lease expired",
+            "approval wait",
+            "hung",
+            "unresponsive",
+            "sigterm",
+            "sigkill",
+        )
+        if sig in combined
+    ]
+    if int(exit_code) in (124, 137, 143) or timeout_signals:
+        if int(exit_code) in (124, 137, 143) and f"exit_code=={int(exit_code)}" not in timeout_signals:
+            timeout_signals.append(f"exit_code=={int(exit_code)}")
+        return {
+            "failure_class": "unknown_timeout",
+            "execution_outcome": "UNKNOWN",
+            "increment_logic_fail_count": False,
+            "retryable": True,
+            "max_retries": 2,
+            "recommended_action": "RECONCILE_AND_BOUNDED_BACKOFF",
+            "exit_code": int(exit_code),
+            "matched_signals": timeout_signals,
+        }
+
     env_signals = [
         sig
         for sig in (
@@ -2227,3 +2255,124 @@ def build_recovery_context(
         "git_fencing_protects_external_api": False,
         "external_side_effect_guard": "intent_first_and_remote_reconciliation",
     }
+
+
+AUTHORITATIVE_STATE_FILES = frozenset({
+    ".agents/lock.json",
+    ".agents/current/TASKS.yaml",
+    ".agents/current/PROGRESS.jsonl",
+    ".agents/current/HANDOFF.md",
+    ".agents/current/RELEASE.json",
+})
+VALID_DELIVERY_TYPES = frozenset({"implement", "review", "blocked", "accept"})
+
+
+def validate_worker_delivery(
+    payload: Any,
+    *,
+    expected_task_id: str,
+    expected_owner: str,
+    expected_epoch: int,
+    expected_base_sha: str = "",
+    dirty_paths: set[str] | list[str] | None = None,
+) -> tuple[bool, list[str], dict[str, Any]]:
+    """Validate structured Driver-Worker delivery contract (Forge v0.4.5 §4 / I-C4).
+
+    Driver is the sole authoritative writer of protocol state files. Any direct
+    Worker edit to AUTHORITATIVE_STATE_FILES or missing/stale/mismatched verdict
+    is rejected deterministically.
+    """
+    errors: list[str] = []
+    dirty = set(dirty_paths or ())
+    tampered = sorted(p for p in dirty if p in AUTHORITATIVE_STATE_FILES)
+    if tampered:
+        errors.append(
+            f"WORKER_STATE_TAMPERED: Worker directly modified authoritative protocol files: {', '.join(tampered)}"
+        )
+
+    if not isinstance(payload, dict):
+        errors.append("INVALID_DELIVERY_PAYLOAD: Worker delivery result must be a JSON object.")
+        return False, errors, {}
+
+    delivery_type = str(payload.get("delivery_type") or "").strip().lower()
+    if delivery_type not in VALID_DELIVERY_TYPES:
+        errors.append(
+            f"INVALID_DELIVERY_TYPE: expected one of {sorted(VALID_DELIVERY_TYPES)}, got {delivery_type!r}"
+        )
+
+    task_id = str(payload.get("task_id") or "").strip()
+    if task_id != str(expected_task_id).strip():
+        errors.append(
+            f"TASK_ID_MISMATCH: expected {expected_task_id!r}, got {task_id!r}"
+        )
+
+    owner = str(payload.get("owner") or "").strip()
+    if owner != str(expected_owner).strip():
+        errors.append(
+            f"OWNER_MISMATCH: expected {expected_owner!r}, got {owner!r}"
+        )
+
+    try:
+        epoch = int(payload.get("epoch"))
+    except (TypeError, ValueError):
+        epoch = -1
+    if epoch != int(expected_epoch):
+        errors.append(
+            f"STALE_EPOCH: expected {expected_epoch}, got {payload.get('epoch')!r}"
+        )
+
+    base_sha = str(payload.get("base_sha") or "").strip()
+    if expected_base_sha and base_sha and base_sha != expected_base_sha:
+        errors.append(
+            f"STALE_BASE_SHA: expected {expected_base_sha}, got {base_sha}"
+        )
+
+    summary = str(payload.get("summary") or "").strip()
+    if not summary:
+        errors.append("MISSING_SUMMARY: Worker delivery result requires a non-empty summary.")
+
+    verdict = str(payload.get("verdict") or "").strip().upper()
+    evidence_refs = payload.get("evidence_refs") or []
+    if not isinstance(evidence_refs, list):
+        errors.append("INVALID_EVIDENCE_REFS: evidence_refs must be a list of strings.")
+        evidence_refs = []
+    evidence_refs = [str(x).strip() for x in evidence_refs if str(x).strip()]
+
+    if delivery_type == "implement":
+        if verdict not in {"PASS", "READY_FOR_REVIEW", "DONE"}:
+            errors.append(f"INVALID_IMPLEMENT_VERDICT: got {verdict!r}")
+    elif delivery_type == "review":
+        if verdict not in {"APPROVE", "REJECT"}:
+            errors.append(f"INVALID_REVIEW_VERDICT: expected APPROVE or REJECT, got {verdict!r}")
+        findings = payload.get("findings")
+        if findings is not None and not isinstance(findings, list):
+            errors.append("INVALID_FINDINGS: findings must be a list.")
+    elif delivery_type == "blocked":
+        if verdict not in {"BLOCKED"}:
+            errors.append(f"INVALID_BLOCKED_VERDICT: expected BLOCKED, got {verdict!r}")
+        block_kind = str(payload.get("block_kind") or "engineering").strip().lower()
+        if block_kind not in {"engineering", "environment"}:
+            errors.append(f"INVALID_BLOCK_KIND: expected engineering or environment, got {block_kind!r}")
+    elif delivery_type == "accept":
+        if verdict not in {"PASS", "APPROVE", "REJECT", "BLOCKED"}:
+            errors.append(f"INVALID_ACCEPT_VERDICT: got {verdict!r}")
+        if verdict in {"PASS", "APPROVE"} and not evidence_refs:
+            errors.append("MISSING_ACCEPT_EVIDENCE: accept PASS/APPROVE requires non-empty evidence_refs (self-reported PASS forbidden).")
+
+    normalized = {
+        "delivery_type": delivery_type,
+        "task_id": task_id,
+        "owner": owner,
+        "epoch": epoch,
+        "base_sha": base_sha or expected_base_sha,
+        "verdict": verdict,
+        "summary": summary,
+        "evidence_refs": evidence_refs,
+        "handoff_notes": str(payload.get("handoff_notes") or "").strip(),
+        "findings": list(payload.get("findings") or []) if isinstance(payload.get("findings"), list) else [],
+        "required_obligations_passed": bool(payload.get("required_obligations_passed", verdict == "APPROVE")),
+        "block_kind": str(payload.get("block_kind") or "engineering").strip().lower(),
+        "recovery_condition": str(payload.get("recovery_condition") or "").strip(),
+        "release_obligations": payload.get("release_obligations") if isinstance(payload.get("release_obligations"), dict) else None,
+    }
+    return (len(errors) == 0), errors, normalized
