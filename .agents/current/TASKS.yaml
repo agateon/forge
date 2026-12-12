@@ -16,7 +16,7 @@ tasks:
   - id: T801
     milestone: M1
     title: "M1: Driver-Worker Delivery Contract & Control Inversion (I-C4)"
-    status: TODO
+    status: DONE
     write_scope:
       - runtime/scripts/proto.py
       - runtime/scripts/forge-loop.sh

@@ -20,6 +20,7 @@ MAX_FAILURES="${FORGE_MAX_CONSECUTIVE_FAILURES:-3}"
 EXPECTED_EPOCH=""
 EXPECTED_TASK_ID=""
 DRY_RUN=0
+DRIVER_MANAGED="${FORGE_DRIVER_MANAGED:-0}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -35,6 +36,7 @@ while [ $# -gt 0 ]; do
     --expected-epoch) EXPECTED_EPOCH="$2"; shift 2 ;;
     --expected-task-id) EXPECTED_TASK_ID="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
+    --driver-managed) DRIVER_MANAGED=1; shift ;;
     -h|--help)
       echo "Usage: sh .agents/scripts/forge-loop.sh [--harness codex|claude|opencode|dsh|custom] [--adapter ID] [--owner ID] [--capabilities CAPS] [--inputs-file PATH] [--fetch-github] [--max-rounds N | --once] [--sleep SEC] [--expected-epoch N] [--expected-task-id ID] [--dry-run]"
       exit 0
@@ -283,6 +285,26 @@ except Exception:
       fi
 
       BEFORE_SNAP="$($PYTHON_BIN .agents/scripts/proto.py snapshot-state --json)"
+      RESULT_FILE="$REPO_ROOT/.tmp/worker-result.json"
+      CLAIMED_EPOCH="$DISPATCH_EPOCH"
+      if [ "$DRIVER_MANAGED" = "1" ] && [ "$PROJECT_ACTION" = "EXECUTE_SLICE" ] && [ -n "$TASK_ID" ]; then
+        rm -f "$RESULT_FILE"
+        LOCK_MSG_FILE="$REPO_ROOT/.tmp/driver-lock-msg.txt"
+        if ! "$PYTHON_BIN" .agents/scripts/proto.py lock --owner "$WORKER_OWNER" --task-id "$TASK_ID" --expected-epoch "$DISPATCH_EPOCH" --write-commit-msg "$LOCK_MSG_FILE"; then
+          echo "[forge:loop] ERROR: Driver pre-claim lock failed for $TASK_ID (expected epoch $DISPATCH_EPOCH)." >&2
+          exit 3
+        fi
+        git add .agents/lock.json
+        git commit -F "$LOCK_MSG_FILE"
+        if has_origin; then
+          INTEGRATION_BRANCH="$("$PYTHON_BIN" -c 'import json; from pathlib import Path; p=Path(".agents/config.json"); print((json.loads(p.read_text()) if p.is_file() else {}).get("integration_branch", "dev/auto-dev"))')"
+          if ! git push origin "HEAD:refs/heads/$INTEGRATION_BRANCH"; then
+            echo "[forge:loop] ERROR: Driver pre-claim CAS push failed." >&2
+            exit 3
+          fi
+        fi
+        CLAIMED_EPOCH="$($PYTHON_BIN -c 'import json; from pathlib import Path; print(int(json.loads(Path(".agents/lock.json").read_text()).get("fencing_token", 0)))')"
+      fi
 
       HARNESS_RC=0
       if [ -n "${FORGE_HARNESS_CMD:-}" ]; then
@@ -302,6 +324,9 @@ except Exception:
         FORGE_EXPECTED_TASK_ID="$TASK_ID" \
         FORGE_EXECUTION_CONTRACT="$EXECUTION_CONTRACT_JSON" \
         FORGE_LOCK_MODE="$LOCK_MODE" \
+        FORGE_DRIVER_MANAGED="$DRIVER_MANAGED" \
+        FORGE_RESULT_FILE="$RESULT_FILE" \
+        FORGE_CLAIMED_EPOCH="$CLAIMED_EPOCH" \
         sh -c "$FORGE_HARNESS_CMD" || HARNESS_RC=$?
       else
         case "$HARNESS" in
@@ -334,6 +359,28 @@ except Exception:
           exit 1
         fi
       else
+        if [ "$DRIVER_MANAGED" = "1" ] && [ "$PROJECT_ACTION" = "EXECUTE_SLICE" ] && [ -n "$TASK_ID" ]; then
+          UNLOCK_MSG_FILE="$REPO_ROOT/.tmp/driver-unlock-msg.txt"
+          if ! "$PYTHON_BIN" .agents/scripts/proto.py deliver-result --result-file "$RESULT_FILE" --owner "$WORKER_OWNER" --expected-epoch "$CLAIMED_EPOCH" --write-commit-msg "$UNLOCK_MSG_FILE" --json; then
+            echo "[forge:loop] ERROR: Driver post-settlement deliver-result failed for $TASK_ID." >&2
+            LAST_HARNESS_RC=4
+            CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
+            if [ "$MAX_ROUNDS" -eq 1 ]; then
+              exit 4
+            fi
+            continue
+          fi
+          rm -f "$RESULT_FILE"
+          git add -A
+          git commit -F "$UNLOCK_MSG_FILE"
+          if has_origin; then
+            INTEGRATION_BRANCH="$("$PYTHON_BIN" -c 'import json; from pathlib import Path; p=Path(".agents/config.json"); print((json.loads(p.read_text()) if p.is_file() else {}).get("integration_branch", "dev/auto-dev"))')"
+            if ! git push origin "HEAD:refs/heads/$INTEGRATION_BRANCH"; then
+              echo "[forge:loop] ERROR: Driver post-settlement CAS push failed." >&2
+              exit 3
+            fi
+          fi
+        fi
         PROG_RC=0
         if has_origin; then
           $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --task-id "$TASK_ID" --owner "$WORKER_OWNER" --require-remote --json >/dev/null 2>&1 || PROG_RC=$?
