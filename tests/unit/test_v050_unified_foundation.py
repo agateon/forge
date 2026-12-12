@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -24,7 +25,8 @@ if str(RUNTIME_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(RUNTIME_SCRIPTS))
 
 import connector_turn  # type: ignore[import-not-found]
-from forge_lib import auto_exec, coordination  # type: ignore[import-not-found]
+import proto  # type: ignore[import-not-found]
+from forge_lib import auto_exec, coordination, research_evidence  # type: ignore[import-not-found]
 
 
 def _clean_env() -> dict[str, str]:
@@ -536,3 +538,495 @@ def test_counterexample_b_obligation_inheritance_kickoff_gate_and_delivery_contr
     assert dc["valid_implement_verdicts"] == ["DONE", "PASS", "READY_FOR_REVIEW"]
     assert dc["valid_review_verdicts"] == ["APPROVE", "REJECT"]
     assert ".agents/coordination.json" in dc["driver_owned_state"]
+
+
+# contract: U5-C1
+def test_multi_party_capability_ensemble_admission_and_counterexamples(tmp_path: Path) -> None:
+    """Multi-party capability ensemble admits 3 heterogeneous participants where no single node
+    covers all 4 predicate dimensions, and rejects missing capability, unverified/blocked probes,
+    broken/illegal handoff connectivity, and unavailable mutex resources."""
+    repo = _seed_v048_repo(tmp_path, "ens-repo", goal_id="G52", fencing_token=7)
+    assert _proto(repo, "migrate-v05", "--json").returncode == 0
+
+    required = {
+        "intelligence": ["fresh_independent_context", "vision_eval"],
+        "execution_env": ["os:linux", "browser:playwright"],
+        "observation_channels": ["screenshot_read"],
+        "permissions_and_resources": ["trusted_tx_write", "resource:db_migration"],
+    }
+    participants = [
+        {
+            "id": "cloud-harness",
+            "authorized": True,
+            "probes": {
+                "fresh_independent_context": "verified_available",
+                "vision_eval": "verified_available",
+                "screenshot_read": "verified_available",
+            },
+        },
+        {
+            "id": "ci-runner",
+            "authorized": True,
+            "probes": {
+                "os:linux": "verified_available",
+                "browser:playwright": "verified_available",
+                "resource:db_migration": "verified_available",
+            },
+        },
+        {
+            "id": "trusted-exec",
+            "authorized": True,
+            "probes": {
+                "trusted_tx_write": "verified_available",
+            },
+        },
+    ]
+    legal_edges = [
+        {"from": "ci-runner", "to": "cloud-harness", "channel": "artifact_digest"},
+        {"from": "cloud-harness", "to": "trusted-exec", "channel": "trusted_tx_boundary"},
+    ]
+
+    # Prove no single participant covers all required predicates
+    all_req = {p for vals in required.values() for p in vals}
+    assert all(not all_req.issubset(set(node["probes"].keys())) for node in participants)
+
+    # 1. Positive: 3-party ensemble admitted via API & CLI
+    res_ok = coordination.admit_capability_ensemble(required, participants, legal_edges)
+    assert res_ok["admitted"] is True
+    assert res_ok["status"] == "ADMITTED"
+    assert res_ok["reason"] == "ENSEMBLE_ADMITTED"
+    assert res_ok["handoff_connected"] is True
+    assert set(res_ok["used_participants"]) == {"ci-runner", "cloud-harness", "trusted-exec"}
+
+    spec_file = tmp_path / "ensemble_ok.json"
+    spec_file.write_text(
+        json.dumps(
+            {
+                "required_predicates": required,
+                "participants": participants,
+                "handoff_edges": legal_edges,
+            }
+        ),
+        encoding="utf-8",
+    )
+    cli_ok = _proto(repo, "check-ensemble", "--from-json", str(spec_file), "--json")
+    assert cli_ok.returncode == 0, cli_ok.stdout + cli_ok.stderr
+    assert json.loads(cli_ok.stdout)["admitted"] is True
+
+    # 2. Negative: Missing required capability (vision_eval absent -> no DOM fallback)
+    no_vision = [
+        {
+            "id": "text-harness",
+            "authorized": True,
+            "probes": {
+                "fresh_independent_context": "verified_available",
+                "screenshot_read": "verified_available",
+            },
+        },
+        participants[1],
+        participants[2],
+    ]
+    res_missing = coordination.admit_capability_ensemble(
+        required,
+        no_vision,
+        [
+            {"from": "ci-runner", "to": "text-harness", "channel": "artifact_digest"},
+            {"from": "text-harness", "to": "trusted-exec", "channel": "trusted_tx_boundary"},
+        ],
+    )
+    assert res_missing["admitted"] is False
+    assert res_missing["reason"] == "MISSING_CAPABILITY"
+    assert "vision_eval" in res_missing["missing_capabilities"]
+
+    # 3. Negative: Unverified / discovered / configured / blocked probe rejected
+    for non_verified in ("discovered", "configured", "blocked"):
+        unver_nodes = [
+            {
+                "id": "cloud-harness",
+                "authorized": True,
+                "probes": {
+                    "fresh_independent_context": "verified_available",
+                    "vision_eval": non_verified,
+                    "screenshot_read": "verified_available",
+                },
+            },
+            participants[1],
+            participants[2],
+        ]
+        res_unver = coordination.admit_capability_ensemble(required, unver_nodes, legal_edges)
+        assert res_unver["admitted"] is False
+        assert res_unver["reason"] == "UNVERIFIED_OR_BLOCKED_PROBE"
+        assert any(
+            u["predicate"] == "vision_eval" and u["status"] == non_verified
+            for u in res_unver["unverified_probes"]
+        )
+
+    # 4. Negative: Broken handoff connectivity & illegal handoff channel rejected
+    bad_edges = [
+        {"from": "ci-runner", "to": "cloud-harness", "channel": "raw_shell"},
+        {"from": "cloud-harness", "to": "trusted-exec", "channel": "trusted_tx_boundary"},
+    ]
+    res_broken = coordination.admit_capability_ensemble(required, participants, bad_edges)
+    assert res_broken["admitted"] is False
+    assert res_broken["reason"] == "BROKEN_HANDOFF_CONNECTIVITY"
+    assert res_broken["handoff_connected"] is False
+    assert res_broken["disconnected_participants"]
+    assert any(e["reason"] == "ILLEGAL_HANDOFF_CHANNEL" for e in res_broken["rejected_handoff_edges"])
+
+    # 5. Negative: Mutex resource held in coordination.json blocks admission
+    coord_path = repo / ".agents" / "coordination.json"
+    coord = json.loads(coord_path.read_text(encoding="utf-8"))
+    coord["resources"]["db_migration"] = "other-worker"
+    coord_path.write_text(json.dumps(coord, indent=2) + "\n", encoding="utf-8")
+
+    cli_mutex = _proto(
+        repo,
+        "check-ensemble",
+        "--from-json",
+        str(spec_file),
+        "--use-repo-resources",
+        "--owner",
+        "worker-1",
+        "--json",
+    )
+    assert cli_mutex.returncode == 1
+    mutex_out = json.loads(cli_mutex.stdout)
+    assert mutex_out["admitted"] is False
+    assert mutex_out["reason"] == "MUTEX_RESOURCE_UNAVAILABLE"
+
+    # 6. Positive: Simple CLI task with no extra predicates admitted without unnecessary ceremony
+    simple_res = coordination.admit_capability_ensemble({}, [])
+    assert simple_res["admitted"] is True
+    assert simple_res["status"] == "ADMITTED"
+
+
+# contract: U5-C2
+def test_dual_phase_external_artifact_verification_and_research_alignment(tmp_path: Path) -> None:
+    """Dual-phase verify_evidence_artifact & _release_artifact verify real bytes at acceptance,
+    reject tampered/expired/unreadable/wrong-env artifacts, preserve sealed archived artifacts
+    after remote expiry, and forbid reusing expired artifacts for new candidates."""
+    repo = _seed_v048_repo(tmp_path, "art-repo", goal_id="G53", fencing_token=9)
+    cand_a = "a" * 40
+    cand_b = "b" * 40
+
+    # Stage an external large artifact file outside .agents/current/evidence
+    ext_file = tmp_path / "ci-artifacts" / "trace-bundle.tar.gz"
+    ext_file.parent.mkdir(parents=True, exist_ok=True)
+    raw_bytes = b"real-external-trace-bytes-v0.5"
+    ext_file.write_bytes(raw_bytes)
+    real_sha = hashlib.sha256(raw_bytes).hexdigest()
+
+    # Validate research_evidence.py helper alignment (stdlib-only)
+    ext_meta = research_evidence.build_external_artifact_metadata(
+        uri="https://ci.example.invalid/runs/9001/artifacts/trace-bundle.tar.gz",
+        local_path=str(ext_file),
+        sha256=real_sha,
+        candidate_sha=cand_a,
+        run_id="9001",
+        run_attempt=1,
+        env_fingerprint="linux-x86_64-py311",
+        expired=False,
+        sealed=False,
+    )
+    assert research_evidence.validate_external_artifact_metadata(ext_meta)["ok"] is True
+
+    evidence_payload = {"external_artifact": ext_meta}
+
+    # 1. Acceptance phase: valid bytes + matching identity -> PASS (API, _release_artifact, CLI)
+    v_ok = coordination.verify_evidence_artifact(
+        repo,
+        evidence_payload,
+        phase="acceptance",
+        expected_candidate_sha=cand_a,
+        expected_run_id="9001",
+        expected_run_attempt=1,
+        expected_env_fingerprint="linux-x86_64-py311",
+    )
+    assert v_ok["ok"] is True
+    assert v_ok["verdict"] == "PASS"
+    assert proto._release_artifact(
+        repo,
+        evidence_payload,
+        phase="acceptance",
+        expected_candidate_sha=cand_a,
+        expected_env_fingerprint="linux-x86_64-py311",
+    ) is True
+
+    ev_json = tmp_path / "ext_ev.json"
+    ev_json.write_text(json.dumps(evidence_payload), encoding="utf-8")
+    cli_ok = _proto(
+        repo,
+        "verify-artifact",
+        "--from-json",
+        str(ev_json),
+        "--phase",
+        "acceptance",
+        "--candidate-sha",
+        cand_a,
+        "--env-fingerprint",
+        "linux-x86_64-py311",
+        "--json",
+    )
+    assert cli_ok.returncode == 0, cli_ok.stdout + cli_ok.stderr
+    assert json.loads(cli_ok.stdout)["verdict"] == "PASS"
+
+    # 2. Negative acceptance: wrong env_fingerprint -> FAIL
+    v_env = coordination.verify_evidence_artifact(
+        repo,
+        evidence_payload,
+        phase="acceptance",
+        expected_candidate_sha=cand_a,
+        expected_env_fingerprint="macos-arm64-py312",
+    )
+    assert v_env["ok"] is False
+    assert v_env["verdict"] == "FAIL"
+    assert v_env["reason"] == "ENV_FINGERPRINT_MISMATCH"
+
+    # 3. Negative acceptance: tampered bytes -> FAIL
+    ext_file.write_bytes(raw_bytes + b"-tampered")
+    v_tamper = coordination.verify_evidence_artifact(
+        repo, evidence_payload, phase="acceptance", expected_candidate_sha=cand_a
+    )
+    assert v_tamper["ok"] is False
+    assert v_tamper["verdict"] == "FAIL"
+    assert v_tamper["reason"] == "ARTIFACT_SHA256_MISMATCH"
+    assert proto._release_artifact(repo, evidence_payload, phase="acceptance", expected_candidate_sha=cand_a) is False
+
+    # 4. Negative acceptance: unreadable / missing local bytes -> UNKNOWN
+    ext_file.unlink()
+    v_unreadable = coordination.verify_evidence_artifact(
+        repo, evidence_payload, phase="acceptance", expected_candidate_sha=cand_a
+    )
+    assert v_unreadable["ok"] is False
+    assert v_unreadable["verdict"] == "UNKNOWN"
+    assert v_unreadable["reason"] == "EXTERNAL_ARTIFACT_UNREADABLE"
+
+    # 5. Negative acceptance: expired external artifact -> FAIL
+    expired_payload = {"external_artifact": {**ext_meta, "expired": True, "sealed": True}}
+    v_exp_acc = coordination.verify_evidence_artifact(
+        repo, expired_payload, phase="acceptance", expected_candidate_sha=cand_a
+    )
+    assert v_exp_acc["ok"] is False
+    assert v_exp_acc["verdict"] == "FAIL"
+    assert v_exp_acc["reason"] == "EXTERNAL_ARTIFACT_EXPIRED"
+
+    # 6. Positive archive phase: sealed artifact remains valid after remote expiry for its own candidate
+    exp_json = tmp_path / "ext_expired_sealed.json"
+    exp_json.write_text(json.dumps(expired_payload), encoding="utf-8")
+    cli_arch_ok = _proto(
+        repo,
+        "verify-artifact",
+        "--from-json",
+        str(exp_json),
+        "--phase",
+        "archive",
+        "--candidate-sha",
+        cand_a,
+        "--sealed",
+        "--json",
+    )
+    assert cli_arch_ok.returncode == 0, cli_arch_ok.stdout + cli_arch_ok.stderr
+    arch_ok = json.loads(cli_arch_ok.stdout)
+    assert arch_ok["ok"] is True
+    assert arch_ok["verdict"] == "PASS"
+    assert arch_ok["reason"] == "ARCHIVED_SEALED_ARTIFACT_VALID"
+    assert arch_ok["remote_expired"] is True
+
+    # 7. Negative archive phase: reusing expired sealed artifact for NEW candidate cand_b is forbidden
+    cli_reuse_bad = _proto(
+        repo,
+        "verify-artifact",
+        "--from-json",
+        str(exp_json),
+        "--phase",
+        "archive",
+        "--candidate-sha",
+        cand_b,
+        "--sealed",
+        "--json",
+    )
+    assert cli_reuse_bad.returncode == 1
+    reuse_bad = json.loads(cli_reuse_bad.stdout)
+    assert reuse_bad["ok"] is False
+    assert reuse_bad["verdict"] == "FAIL"
+    assert reuse_bad["reason"] == "EXPIRED_ARTIFACT_REUSE_FORBIDDEN"
+
+    # 8. Controlled local evidence artifact still works via _release_artifact
+    local_ev = repo / ".agents" / "current" / "evidence" / "baseline.json"
+    local_sha = hashlib.sha256(local_ev.read_bytes()).hexdigest()
+    assert proto._release_artifact(
+        repo,
+        {"artifact": ".agents/current/evidence/baseline.json", "sha256": local_sha},
+    ) is True
+
+
+# contract: U5-C5
+def test_isolated_exploration_run_handles_and_branch_prefix_guard(tmp_path: Path) -> None:
+    """Run Handles persist under .agents/research/run-handles/ with no write lease and zero
+    mutation of authoritative state, while strictly rejecting auto-PR branch prefixes."""
+    repo = _seed_v048_repo(tmp_path, "rh-repo", goal_id="G54", fencing_token=11)
+    lock_before = (repo / ".agents" / "lock.json").read_text(encoding="utf-8")
+    tasks_before = (repo / ".agents" / "current" / "TASKS.yaml").read_text(encoding="utf-8")
+
+    # 1. Positive: allowed exploration prefixes persist cleanly via CLI without write lease
+    for idx, br in enumerate(("research/visual-probe", "probe/linux-gpu", "exp/perf-baseline"), start=1):
+        rec = _proto(
+            repo,
+            "record-run-handle",
+            "--branch",
+            br,
+            "--commit-sha",
+            f"{idx}" * 40,
+            "--provider",
+            "github_actions",
+            "--run-id",
+            f"49000{idx}",
+            "--run-attempt",
+            "1",
+            "--summary",
+            f"Probe {idx}",
+            "--json",
+        )
+        assert rec.returncode == 0, rec.stdout + rec.stderr
+        data = json.loads(rec.stdout)
+        assert data["ok"] is True
+        assert data["requires_write_lease"] is False
+        assert data["mutates_authoritative_state"] is False
+        assert data["path"].startswith(".agents/research/run-handles/")
+        assert (repo / data["path"]).is_file()
+
+    # Authoritative state remained completely untouched
+    assert (repo / ".agents" / "lock.json").read_text(encoding="utf-8") == lock_before
+    assert (repo / ".agents" / "current" / "TASKS.yaml").read_text(encoding="utf-8") == tasks_before
+    assert not (repo / ".agents" / "coordination.json").exists()
+
+    # List & filter via CLI
+    listed = _proto(repo, "list-run-handles", "--branch", "probe/linux-gpu", "--json")
+    assert listed.returncode == 0, listed.stdout + listed.stderr
+    listed_data = json.loads(listed.stdout)
+    assert listed_data["count"] == 1
+    assert listed_data["handles"][0]["run_id"] == "490002"
+
+    # 2. Negative: auto-PR branch prefixes strictly rejected
+    for forbidden_branch in (
+        "feat/new-ui",
+        "fix/bug-123",
+        "chore/bump-deps",
+        "refactor/core",
+        "docs/update-readme",
+    ):
+        bad = _proto(
+            repo,
+            "record-run-handle",
+            "--branch",
+            forbidden_branch,
+            "--commit-sha",
+            "c" * 40,
+            "--run-id",
+            "99999",
+            "--json",
+        )
+        assert bad.returncode == 1, f"Expected rejection for {forbidden_branch}"
+        err_payload = json.loads(bad.stdout)
+        assert err_payload["ok"] is False
+        assert "FORBIDDEN_AUTO_PR_BRANCH_PREFIX" in err_payload["error"]
+
+    # 3. Negative: non-exploration branch (main / dev/auto-dev) rejected
+    bad_main = _proto(
+        repo,
+        "record-run-handle",
+        "--branch",
+        "dev/auto-dev",
+        "--commit-sha",
+        "d" * 40,
+        "--run-id",
+        "99998",
+        "--json",
+    )
+    assert bad_main.returncode == 1
+    assert "INVALID_EXPLORATION_BRANCH_PREFIX" in json.loads(bad_main.stdout)["error"]
+
+
+# contract: U5-C4
+def test_progress_aware_adaptive_circuit_breaker_and_cli(tmp_path: Path) -> None:
+    """Adaptive circuit breaker has no fixed rework round cap: allows 5-round verified convergence,
+    while tripping immediately on repeated identical failure signatures with zero progress,
+    explicit resource budget exhaustion, or unrecoverable capability/auth blocks."""
+    repo = _seed_v048_repo(tmp_path, "brk-repo", goal_id="G55", fencing_token=12)
+
+    # 1. Positive: 5 rounds of genuine verified progress converges without hitting any fixed cap
+    converging_attempts = [
+        {"open_defects": 5, "failure_signature": "layout-overflow", "cost_units": 10, "wall_seconds": 20},
+        {"open_defects": 3, "failure_signature": "contrast-low", "cost_units": 10, "wall_seconds": 20},
+        {"open_defects": 2, "failure_signature": "focus-trap", "cost_units": 10, "wall_seconds": 20},
+        {"open_defects": 1, "failure_signature": "aria-label-missing", "cost_units": 10, "wall_seconds": 20},
+        {"open_defects": 0, "failure_signature": "", "cost_units": 10, "wall_seconds": 20},
+    ]
+    conv_file = tmp_path / "conv.json"
+    conv_file.write_text(
+        json.dumps({"attempts": converging_attempts, "max_cost_units": 100, "max_wall_seconds": 300}),
+        encoding="utf-8",
+    )
+    cli_conv = _proto(repo, "check-breaker", "--from-json", str(conv_file), "--json")
+    assert cli_conv.returncode == 0, cli_conv.stdout + cli_conv.stderr
+    conv = json.loads(cli_conv.stdout)
+    assert conv["status"] == "CONVERGED"
+    assert conv["tripped"] is False
+    assert conv["round"] == 5
+    assert conv["fixed_round_cap"] is None
+
+    # 2. Positive: ongoing multi-round progress (4 rounds, still converging) -> CONTINUE
+    ongoing = coordination.evaluate_adaptive_circuit_breaker(
+        converging_attempts[:4],
+        max_cost_units=100,
+    )
+    assert ongoing["status"] == "CONTINUE"
+    assert ongoing["tripped"] is False
+    assert ongoing["round"] == 4
+    assert ongoing["fixed_round_cap"] is None
+
+    # 3. Negative: repeated identical failure root-cause signature with zero progress -> TRIPS at round 2
+    stuck_file = tmp_path / "stuck.json"
+    stuck_file.write_text(
+        json.dumps(
+            {
+                "attempts": [
+                    {"open_defects": 2, "failure_signature": "timeout-connect-db", "cost_units": 10},
+                    {"open_defects": 2, "failure_signature": "timeout-connect-db", "cost_units": 10},
+                    {"open_defects": 2, "failure_signature": "timeout-connect-db", "cost_units": 10},
+                ],
+                "max_cost_units": 100,
+            }
+        ),
+        encoding="utf-8",
+    )
+    cli_stuck = _proto(repo, "check-breaker", "--from-json", str(stuck_file), "--json")
+    assert cli_stuck.returncode == 1
+    stuck = json.loads(cli_stuck.stdout)
+    assert stuck["status"] == "TRIPPED"
+    assert stuck["tripped"] is True
+    assert stuck["reason"] == "NO_PROGRESS_REPEAT_FAILURE"
+    assert stuck["round"] == 2
+    assert stuck["repeated_failure_signature"] == "timeout-connect-db"
+
+    # 4. Negative: explicit resource budget exhaustion -> TRIPS immediately
+    budget_res = coordination.evaluate_adaptive_circuit_breaker(
+        converging_attempts,
+        max_cost_units=25,
+    )
+    assert budget_res["status"] == "TRIPPED"
+    assert budget_res["reason"] == "RESOURCE_BUDGET_EXCEEDED"
+    assert budget_res["round"] == 3
+    assert budget_res["exceeded_budgets"][0]["budget"] == "cost_units"
+
+    # 5. Negative: unrecoverable capability/auth block -> TRIPS immediately
+    block_res = coordination.evaluate_adaptive_circuit_breaker(
+        [
+            {"open_defects": 2, "failure_signature": "token-401", "failure_category": "auth_revoked", "cost_units": 5},
+        ],
+        max_cost_units=100,
+    )
+    assert block_res["status"] == "TRIPPED"
+    assert block_res["reason"] == "UNRECOVERABLE_CAPABILITY_OR_AUTH_BLOCK"
+    assert block_res["action"] == "BLOCK_OR_ESCALATE"
+    assert block_res["round"] == 1

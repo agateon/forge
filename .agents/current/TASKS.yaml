@@ -67,7 +67,7 @@ tasks:
   - id: T502
     milestone: M1-v0.5.0
     title: "Multi-Party Capability Ensemble Admission, Dual-Phase External Artifact Verification, Isolated Run Handles & Progress-Aware Adaptive Circuit Breaker (U5-C1, U5-C2, U5-C4, U5-C5)"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - U5-C1
       - U5-C2
