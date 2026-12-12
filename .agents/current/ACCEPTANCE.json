@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "goal_id": "F10",
+  "obligations": {
+    "F10-C1": {
+      "criterion": "Bare Git (integrate-bare) and Gitea (integrate-gitea) actual integrated commits are strictly content-bound to the accepted RELEASE.json candidate (product_tree_digest + release-seal metadata allowlist + RELEASE.json match), rejecting unverified post-candidate commits that share ancestry.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "F10-C2": {
+      "criterion": "Real live GitHub Connector trusted transaction executed end-to-end on agateon/forge (low-privilege verification & seal artifact -> high-privilege trusted-tx-writeback atomic CAS writeback without checking out candidate code or running verify_cmd), dev/auto-dev protocol-gate green, and main/dev/auto-dev/delivery index synchronized.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    }
+  }
+}

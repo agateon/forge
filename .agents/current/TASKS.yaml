@@ -1,2 +1,46 @@
-goal_id: ""
-tasks: []
+goal_id: F10
+tasks:
+  - id: T1001
+    milestone: M1
+    title: "Enforce Strict Candidate Content Binding in Bare Git & Gitea Integration (F10-C1)"
+    status: TODO
+    clauses:
+      - F10-C1
+    write_scope:
+      - runtime/scripts/proto.py
+      - tests/unit/test_v045_hosting_neutrality.py
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v045_hosting_neutrality.py
+  - id: T1002
+    milestone: M2
+    title: "Live GitHub Connector Trusted-Tx Closure, v0.4.7 Metadata & Delivery Index Sync (F10-C1, F10-C2)"
+    status: TODO
+    clauses:
+      - F10-C1
+      - F10-C2
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+      - docs/research/README.md
+      - runtime/scripts/connector_turn.py
+      - tests/unit/test_v045_trusted_tx.py
+    depends_on: [T1001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+  - id: T999
+    milestone: M2
+    title: "Release Acceptance Seal for Forge v0.4.7 Maintenance Closure"
+    status: TODO
+    clauses:
+      - F10-C1
+      - F10-C2
+    write_scope:
+      - .agents/current/RELEASE.json
+      - .agents/current/evidence/**
+    depends_on: [T1002]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
