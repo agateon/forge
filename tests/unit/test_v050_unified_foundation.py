@@ -1030,3 +1030,336 @@ def test_progress_aware_adaptive_circuit_breaker_and_cli(tmp_path: Path) -> None
     assert block_res["reason"] == "UNRECOVERABLE_CAPABILITY_OR_AUTH_BLOCK"
     assert block_res["action"] == "BLOCK_OR_ESCALATE"
     assert block_res["round"] == 1
+
+
+def _build_signed_offline_bundle(
+    dst: Path, *, version: str = "0.5.0", commit_sha: str = "e" * 40
+) -> tuple[Path, str]:
+    """Copy runtime/ + templates/ into a non-Git offline bundle with bundle-meta.json asset_sha256."""
+    import shutil
+
+    dst.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(REPO_ROOT / "runtime", dst / "runtime")
+    shutil.copytree(REPO_ROOT / "templates", dst / "templates")
+    (dst / "VERSION").write_text(f"{version}\n", encoding="utf-8")
+
+    manifest = json.loads((dst / "runtime" / "manifest.json").read_text(encoding="utf-8"))
+    manifest_sha = hashlib.sha256((dst / "runtime" / "manifest.json").read_bytes()).hexdigest()
+    asset_sha256: dict[str, str] = {"runtime/manifest.json": manifest_sha}
+    for item in manifest["runtime_assets"]:
+        src = item["src"]
+        asset_sha256[src] = hashlib.sha256((dst / src).read_bytes()).hexdigest()
+
+    meta_bytes = (
+        json.dumps(
+            {
+                "version": version,
+                "ref": f"v{version}",
+                "commit_sha": commit_sha,
+                "manifest_sha256": manifest_sha,
+                "asset_sha256": asset_sha256,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n"
+    ).encode("utf-8")
+    (dst / "bundle-meta.json").write_bytes(meta_bytes)
+    oob_manifest_sha256 = hashlib.sha256(meta_bytes).hexdigest()
+    return dst, oob_manifest_sha256
+
+
+# contract: U5-C2
+def test_install_sh_five_cell_out_of_band_source_identity_and_v05_upgrade_preservation(tmp_path: Path) -> None:
+    """5-cell install.sh source identity matrix closing DIRTY_SOURCE_ACCEPTED plus v0.5 unified-state upgrade preservation:
+    1. Clean Git checkout with --expected-sha -> PASS
+    2. Dirty Git working tree asset (same HEAD) with --expected-sha -> REJECTED (SOURCE_IDENTITY_REJECTED, zero residue)
+    3. Offline bundle with valid out-of-band --expected-manifest-sha256 -> PASS
+    4. Offline bundle with tampered asset -> REJECTED (SOURCE_IDENTITY_REJECTED, zero residue)
+    5. Offline bundle with tampered asset + tampered bundle-meta.json -> REJECTED (UNTRUSTED_OR_TAMPERED_MANIFEST, zero residue)
+    """
+    import shutil
+
+    # Build a clean local Git Forge checkout
+    git_src = tmp_path / "forge-git-src"
+    git_src.mkdir()
+    _git(git_src, "init", "-b", "main")
+    _git(git_src, "config", "user.name", "Forge Tester")
+    _git(git_src, "config", "user.email", "tester@example.com")
+    shutil.copytree(REPO_ROOT / "runtime", git_src / "runtime")
+    shutil.copytree(REPO_ROOT / "templates", git_src / "templates")
+    shutil.copy2(REPO_ROOT / "VERSION", git_src / "VERSION")
+    _git(git_src, "add", ".")
+    _git(git_src, "commit", "-m", "clean forge release snapshot")
+    clean_sha = _git(git_src, "rev-parse", "HEAD").stdout.strip().lower()
+
+    install_sh = str(git_src / "templates" / "install.sh")
+
+    # Cell 1: Clean Git source with --expected-sha -> PASS
+    host1 = tmp_path / "host-cell1"
+    host1.mkdir()
+    r1 = subprocess.run(
+        ["sh", install_sh, str(host1), "--source-dir", str(git_src), "--expected-sha", clean_sha],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert r1.returncode == 0, r1.stdout + r1.stderr
+    assert json.loads((host1 / ".agents" / "forge-install.json").read_text(encoding="utf-8"))["commit_sha"] == clean_sha
+
+    # Cell 2: Dirty Git working tree asset (same HEAD) -> REJECTED with zero target residue
+    tpl_path = git_src / "runtime" / "TEMPLATES.md"
+    orig_tpl = tpl_path.read_text(encoding="utf-8")
+    tpl_path.write_text(orig_tpl + "\n<!-- dirty-uncommitted-tamper -->\n", encoding="utf-8")
+
+    host2 = tmp_path / "host-cell2"
+    host2.mkdir()
+    r2 = subprocess.run(
+        ["sh", install_sh, str(host2), "--source-dir", str(git_src), "--expected-sha", clean_sha],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert r2.returncode != 0
+    assert "SOURCE_IDENTITY_REJECTED" in r2.stderr
+    assert not (host2 / ".agents").exists()
+    assert not list(host2.glob(".forge-install-stage-*"))
+    tpl_path.write_text(orig_tpl, encoding="utf-8")
+
+    # Cell 3: Offline bundle with valid out-of-band --expected-manifest-sha256 -> PASS
+    bundle_sha = "f" * 40
+    bundle_dir, oob_sha256 = _build_signed_offline_bundle(tmp_path / "offline-bundle", version="0.5.0", commit_sha=bundle_sha)
+    host3 = tmp_path / "host-cell3"
+    host3.mkdir()
+    r3 = subprocess.run(
+        [
+            "sh",
+            str(bundle_dir / "templates" / "install.sh"),
+            str(host3),
+            "--offline",
+            "--source-dir",
+            str(bundle_dir),
+            "--expected-sha",
+            bundle_sha,
+            "--expected-manifest-sha256",
+            oob_sha256,
+        ],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert r3.returncode == 0, r3.stdout + r3.stderr
+    ident3 = json.loads((host3 / ".agents" / "forge-install.json").read_text(encoding="utf-8"))
+    assert ident3["commit_sha"] == bundle_sha
+    assert ident3["offline"] is True
+
+    # Cell 4: Offline bundle with tampered asset -> REJECTED (SOURCE_IDENTITY_REJECTED, zero residue)
+    b_tpl = bundle_dir / "runtime" / "TEMPLATES.md"
+    b_tpl.write_text(b_tpl.read_text(encoding="utf-8") + "\n<!-- offline-tamper -->\n", encoding="utf-8")
+    host4 = tmp_path / "host-cell4"
+    host4.mkdir()
+    r4 = subprocess.run(
+        [
+            "sh",
+            str(bundle_dir / "templates" / "install.sh"),
+            str(host4),
+            "--offline",
+            "--source-dir",
+            str(bundle_dir),
+            "--expected-sha",
+            bundle_sha,
+            "--expected-manifest-sha256",
+            oob_sha256,
+        ],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert r4.returncode != 0
+    assert "SOURCE_IDENTITY_REJECTED" in r4.stderr
+    assert not (host4 / ".agents").exists()
+    assert not list(host4.glob(".forge-install-stage-*"))
+
+    # Cell 5: Offline bundle with tampered asset AND tampered bundle-meta.json -> REJECTED against out-of-band digest
+    meta_path = bundle_dir / "bundle-meta.json"
+    tampered_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    tampered_meta["asset_sha256"]["runtime/TEMPLATES.md"] = hashlib.sha256(b_tpl.read_bytes()).hexdigest()
+    meta_path.write_text(json.dumps(tampered_meta, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    host5 = tmp_path / "host-cell5"
+    host5.mkdir()
+    r5 = subprocess.run(
+        [
+            "sh",
+            str(bundle_dir / "templates" / "install.sh"),
+            str(host5),
+            "--offline",
+            "--source-dir",
+            str(bundle_dir),
+            "--expected-sha",
+            bundle_sha,
+            "--expected-manifest-sha256",
+            oob_sha256,
+        ],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert r5.returncode != 0
+    assert "UNTRUSTED_OR_TAMPERED_MANIFEST" in r5.stderr
+    assert not (host5 / ".agents").exists()
+    assert not list(host5.glob(".forge-install-stage-*"))
+
+    # Bonus: Upgrading a v0.5 unified-state host preserves .agents/coordination.json and .agents/goals/ without re-creating legacy lock/current
+    v05_host = _seed_v048_repo(tmp_path, "v05-upgrade-host", goal_id="G60", fencing_token=14)
+    assert _proto(v05_host, "migrate-v05", "--json").returncode == 0
+    coord_before = (v05_host / ".agents" / "coordination.json").read_text(encoding="utf-8")
+    goal_before = (v05_host / ".agents" / "goals" / "G60" / "GOAL.md").read_text(encoding="utf-8")
+    r_upg = subprocess.run(
+        ["sh", install_sh, str(v05_host), "--source-dir", str(git_src), "--expected-sha", clean_sha],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert r_upg.returncode == 0, r_upg.stdout + r_upg.stderr
+    assert (v05_host / ".agents" / "coordination.json").read_text(encoding="utf-8") == coord_before
+    assert (v05_host / ".agents" / "goals" / "G60" / "GOAL.md").read_text(encoding="utf-8") == goal_before
+    assert not (v05_host / ".agents" / "lock.json").exists()
+    assert not (v05_host / ".agents" / "current").exists()
+
+
+# contract: U5-C2
+def test_install_sh_tmp_subdir_does_not_leak_parent_git_head(tmp_path: Path) -> None:
+    """Regression for F12 .tmp/ parent-.git leak: a non-Git offline bundle inside a Git repo
+    subdirectory MUST NOT inherit the parent repository's HEAD."""
+    import shutil
+
+    parent_repo = tmp_path / "parent-git-repo"
+    parent_repo.mkdir()
+    _git(parent_repo, "init", "-b", "main")
+    _git(parent_repo, "config", "user.name", "Parent Dev")
+    _git(parent_repo, "config", "user.email", "parent@example.com")
+    (parent_repo / "README.md").write_text("# Parent Repo\n", encoding="utf-8")
+    _git(parent_repo, "add", ".")
+    _git(parent_repo, "commit", "-m", "parent commit")
+    parent_head = _git(parent_repo, "rev-parse", "HEAD").stdout.strip().lower()
+
+    # 1. Plain non-Git copy placed under parent_repo/.tmp/offline-forge (no bundle-meta.json)
+    nested_unversioned = parent_repo / ".tmp" / "offline-forge"
+    nested_unversioned.mkdir(parents=True)
+    shutil.copytree(REPO_ROOT / "runtime", nested_unversioned / "runtime")
+    shutil.copytree(REPO_ROOT / "templates", nested_unversioned / "templates")
+    shutil.copy2(REPO_ROOT / "VERSION", nested_unversioned / "VERSION")
+
+    target_a = tmp_path / "host-unversioned"
+    target_a.mkdir()
+    # --require-sha must fail rather than inheriting parent_head
+    r_req = subprocess.run(
+        [
+            "sh",
+            str(nested_unversioned / "templates" / "install.sh"),
+            str(target_a),
+            "--source-dir",
+            str(nested_unversioned),
+            "--require-sha",
+        ],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert r_req.returncode != 0
+    assert "--require-sha" in r_req.stderr
+
+    r_ok = subprocess.run(
+        [
+            "sh",
+            str(nested_unversioned / "templates" / "install.sh"),
+            str(target_a),
+            "--source-dir",
+            str(nested_unversioned),
+        ],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert r_ok.returncode == 0, r_ok.stdout + r_ok.stderr
+    ident_a = json.loads((target_a / ".agents" / "forge-install.json").read_text(encoding="utf-8"))
+    assert ident_a["commit_sha"] is None
+    assert ident_a["commit_sha"] != parent_head
+    assert ident_a["source_ref"] == "local-unversioned"
+
+    # 2. Signed offline bundle placed under parent_repo/.tmp/signed-bundle uses bundle-meta.json SHA, not parent_head
+    bundle_sha = "1" * 40
+    assert bundle_sha != parent_head
+    nested_bundle, oob_sha256 = _build_signed_offline_bundle(
+        parent_repo / ".tmp" / "signed-bundle", version="0.5.0", commit_sha=bundle_sha
+    )
+    target_b = tmp_path / "host-signed"
+    target_b.mkdir()
+    r_b = subprocess.run(
+        [
+            "sh",
+            str(nested_bundle / "templates" / "install.sh"),
+            str(target_b),
+            "--offline",
+            "--source-dir",
+            str(nested_bundle),
+            "--expected-sha",
+            bundle_sha,
+            "--expected-manifest-sha256",
+            oob_sha256,
+        ],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert r_b.returncode == 0, r_b.stdout + r_b.stderr
+    ident_b = json.loads((target_b / ".agents" / "forge-install.json").read_text(encoding="utf-8"))
+    assert ident_b["commit_sha"] == bundle_sha
+    assert ident_b["source_origin"].startswith("offline-bundle:")
+
+
+# contract: U5-C6
+def test_counterexample_a_concise_natural_entrypoints_and_host_injection(tmp_path: Path) -> None:
+    """Executable Counterexample A verification: root AGENTS.md and templates/{AGENTS,CLAUDE}.md
+    stay <= 12 lines with the Forge natural entrypoint, and install.sh injects/preserves it cleanly."""
+    root_agents = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    tpl_agents = (REPO_ROOT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
+    tpl_claude = (REPO_ROOT / "templates" / "CLAUDE.md").read_text(encoding="utf-8")
+
+    assert tpl_agents == tpl_claude, "templates/AGENTS.md and templates/CLAUDE.md must stay identical"
+    for label, content in (
+        ("AGENTS.md", root_agents),
+        ("templates/AGENTS.md", tpl_agents),
+        ("templates/CLAUDE.md", tpl_claude),
+    ):
+        lines = content.splitlines()
+        assert len(lines) <= 12, f"{label} exceeds 12 lines ({len(lines)})"
+        assert "Forge" in content and "autonomous engineering" in content, f"{label} missing Forge identity"
+        assert "integration_branch" in content, f"{label} missing integration_branch entrypoint"
+        assert "proto.py project-decide --json" in content, f"{label} missing project-decide entrypoint"
+        assert ".agents/skills/autodev-protocol/SKILL.md" in content, f"{label} missing SKILL.md entrypoint"
+
+    # Fresh host receives pointer block; existing host preserves custom user rules idempotently
+    host = tmp_path / "ce-a-host"
+    host.mkdir()
+    _git(host, "init", "-b", "main")
+    custom_rules = "# My Host Repo\n\nAlways run make lint before pushing.\n"
+    (host / "AGENTS.md").write_text(custom_rules, encoding="utf-8")
+
+    for _ in range(2):
+        res = subprocess.run(
+            ["sh", str(REPO_ROOT / "templates" / "install.sh"), str(host), "--source-dir", str(REPO_ROOT)],
+            env=_clean_env(),
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 0, res.stdout + res.stderr
+
+    merged_agents = (host / "AGENTS.md").read_text(encoding="utf-8")
+    created_claude = (host / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "Always run make lint before pushing." in merged_agents
+    assert "<!-- FORGE:BEGIN -->" in merged_agents and "<!-- FORGE:END -->" in merged_agents
+    assert "proto.py project-decide --json" in merged_agents
+    assert "<!-- FORGE:BEGIN -->" in created_claude and "proto.py project-decide --json" in created_claude
+    assert merged_agents.count("<!-- FORGE:BEGIN -->") == 1

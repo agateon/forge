@@ -11,6 +11,7 @@ WITH_AUTO_PR=0
 REQUIRE_SHA=0
 OFFLINE=0
 EXPECTED_SHA=""
+EXPECTED_MANIFEST_SHA256=""
 REF_EXPLICIT=0
 if [ "${FORGE_REF+x}" = "x" ] && [ -n "${FORGE_REF}" ]; then
   REF_EXPLICIT=1
@@ -35,6 +36,14 @@ while [ $# -gt 0 ]; do
       fi
       EXPECTED_SHA="$2"
       REQUIRE_SHA=1
+      shift 2
+      ;;
+    --expected-manifest-sha256)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        echo "ERROR: --expected-manifest-sha256 requires a 64-character SHA-256 hex digest" >&2
+        exit 2
+      fi
+      EXPECTED_MANIFEST_SHA256="$2"
       shift 2
       ;;
     --source-dir)
@@ -63,7 +72,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     -h|--help)
-      echo "Usage: sh install.sh [TARGET_DIR] [--source-dir <path>] [--offline] [--ref <branch|tag|sha>] [--require-sha] [--expected-sha <sha40>] [--repo-url <git-url>] [--with-ci] [--with-auto-pr]"
+      echo "Usage: sh install.sh [TARGET_DIR] [--source-dir <path>] [--offline] [--ref <branch|tag|sha>] [--require-sha] [--expected-sha <sha40>] [--expected-manifest-sha256 <sha256>] [--repo-url <git-url>] [--with-ci] [--with-auto-pr]"
       echo "Env:   FORGE_REF=<branch|tag|sha> FORGE_OFFLINE=1"
       exit 0
       ;;
@@ -125,6 +134,7 @@ export FORGE_INSTALL_WITH_AUTO_PR="$WITH_AUTO_PR"
 export FORGE_INSTALL_REQUIRE_SHA="$REQUIRE_SHA"
 export FORGE_INSTALL_OFFLINE="$OFFLINE"
 export FORGE_INSTALL_EXPECTED_SHA="$EXPECTED_SHA"
+export FORGE_INSTALL_EXPECTED_MANIFEST_SHA256="$EXPECTED_MANIFEST_SHA256"
 export FORGE_INSTALL_GIT_URL="$FORGE_GIT_URL"
 export FORGE_INSTALL_RAW_BASE="$FORGE_RAW_BASE"
 
@@ -144,6 +154,7 @@ import tempfile
 from pathlib import Path
 
 HEX40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 def _sha256(path: Path) -> str:
@@ -174,13 +185,36 @@ def _git_cmd(args: list[str], cwd: Path | None = None) -> subprocess.CompletedPr
     )
 
 
-def _resolve_local_provenance(
-    source_root: Path, requested_ref: str, ref_explicit: bool, require_sha: bool, expected_sha: str = ""
-) -> tuple[str | None, str, str, bool]:
-    """Resolve local checkout or offline bundle commit SHA, ref, provenance, and dirty status."""
-    bundle_meta_path = source_root / "bundle-meta.json"
+def _git_cmd_bytes(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[bytes]:
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    return subprocess.run(
+        ["git", *args],
+        cwd=str(cwd) if cwd else None,
+        env=env,
+        capture_output=True,
+    )
+
+
+def _is_git_repo_root(source_root: Path) -> bool:
+    """Return True ONLY if source_root itself is the Git repository toplevel (closes .tmp/ parent-.git leak)."""
     in_git = _git_cmd(["rev-parse", "--is-inside-work-tree"], cwd=source_root)
     if in_git.returncode != 0 or in_git.stdout.strip() != "true":
+        return False
+    top = _git_cmd(["rev-parse", "--show-toplevel"], cwd=source_root)
+    if top.returncode != 0 or not top.stdout.strip():
+        return False
+    try:
+        return Path(top.stdout.strip()).resolve() == source_root.resolve()
+    except OSError:
+        return False
+
+
+def _resolve_local_provenance(
+    source_root: Path, requested_ref: str, ref_explicit: bool, require_sha: bool, expected_sha: str = ""
+) -> tuple[str | None, str, str, bool, bool]:
+    """Resolve local checkout or offline bundle commit SHA, ref, provenance, dirty status, and is_git_source."""
+    bundle_meta_path = source_root / "bundle-meta.json"
+    if not _is_git_repo_root(source_root):
         if bundle_meta_path.is_file():
             meta = json.loads(bundle_meta_path.read_text(encoding="utf-8"))
             bundle_sha = str(meta.get("commit_sha") or "").strip().lower()
@@ -197,7 +231,7 @@ def _resolve_local_provenance(
                 raise RuntimeError(
                     f"Requested --ref {requested_ref!r} does not match offline bundle ref {bundle_ref!r}"
                 )
-            return (bundle_sha or None), bundle_ref, f"offline-bundle:{source_root}", False
+            return (bundle_sha or None), bundle_ref, f"offline-bundle:{source_root}", False, False
         if ref_explicit:
             raise RuntimeError(
                 f"Cannot verify requested --ref {requested_ref!r} against non-git local directory: {source_root}"
@@ -206,13 +240,13 @@ def _resolve_local_provenance(
             raise RuntimeError(
                 f"--require-sha set, but local source directory is not a Git repository or signed bundle: {source_root}"
             )
-        return None, "local-unversioned", f"local:{source_root}", False
+        return None, "local-unversioned", f"local:{source_root}", False, False
 
     head_res = _git_cmd(["rev-parse", "HEAD"], cwd=source_root)
     if head_res.returncode != 0 or not HEX40_RE.match(head_res.stdout.strip()):
         if require_sha:
             raise RuntimeError(f"--require-sha set, but could not resolve HEAD SHA in {source_root}")
-        return None, "local-unversioned", f"local:{source_root}", False
+        return None, "local-unversioned", f"local:{source_root}", False, True
 
     head_sha = head_res.stdout.strip().lower()
     if expected_sha and head_sha != expected_sha.lower():
@@ -242,7 +276,7 @@ def _resolve_local_provenance(
 
     dirty_res = _git_cmd(["status", "--porcelain"], cwd=source_root)
     is_dirty = bool(dirty_res.stdout.strip()) if dirty_res.returncode == 0 else False
-    return head_sha, resolved_ref, f"local:{source_root}", is_dirty
+    return head_sha, resolved_ref, f"local:{source_root}", is_dirty, True
 
 
 def _resolve_remote_sha(git_url: str, ref: str, require_sha: bool) -> tuple[str | None, str]:
@@ -325,7 +359,12 @@ def _validate_manifest(manifest: dict) -> None:
             raise ValueError(f"Host asset boundary violation: runtime_assets src must start with runtime/: {src}")
         if not dst.startswith(".agents/"):
             raise ValueError(f"Host asset boundary violation: runtime_assets dst must start with .agents/: {dst}")
-        if dst.startswith(".agents/current/") or dst.startswith(".agents/archive/"):
+        if (
+            dst.startswith(".agents/current/")
+            or dst.startswith(".agents/archive/")
+            or dst.startswith(".agents/goals/")
+            or dst == ".agents/coordination.json"
+        ):
             raise ValueError(f"Host state protection violation: runtime_assets cannot target {dst}")
     for item in manifest.get("init_templates", []):
         src = _safe_rel(str(item.get("src", "")), "init_templates.src")
@@ -339,6 +378,137 @@ def _validate_manifest(manifest: dict) -> None:
             _safe_rel(str(item.get("dst", "")), f"optional_ci_templates.{group}.dst")
             if not src.startswith("templates/"):
                 raise ValueError(f"Host asset boundary violation: {group} src must start with templates/: {src}")
+
+
+def _verify_trusted_source_identity(
+    *,
+    source_root: Path | None,
+    is_git_source: bool,
+    expected_sha: str,
+    expected_manifest_sha256: str,
+    manifest: dict,
+    manifest_staged: Path,
+    manifest_sha256: str,
+    stage_files_dir: Path,
+) -> None:
+    """Verify source bytes against an out-of-band trusted root before touching target_dir.
+
+    Closes DIRTY_SOURCE_ACCEPTED:
+    - Git source with --expected-sha: verifies runtime/manifest.json and every runtime_assets file
+      byte-for-byte against `git show <expected_sha>:<src>`, rejecting dirty/tampered working trees
+      with SOURCE_IDENTITY_REJECTED.
+    - Non-Git offline bundle with --expected-manifest-sha256 (or bundle-meta.json asset_sha256):
+      verifies the bundle manifest digest against --expected-manifest-sha256 and verifies every
+      runtime asset against authenticated asset_sha256, rejecting tampering with
+      UNTRUSTED_OR_TAMPERED_MANIFEST / SOURCE_IDENTITY_REJECTED.
+    """
+    if source_root is not None and is_git_source:
+        if expected_manifest_sha256 and manifest_sha256 != expected_manifest_sha256:
+            raise RuntimeError(
+                f"UNTRUSTED_OR_TAMPERED_MANIFEST: runtime/manifest.json sha256 ({manifest_sha256}) "
+                f"!= --expected-manifest-sha256 ({expected_manifest_sha256})"
+            )
+        if expected_sha:
+            git_manifest = _git_cmd_bytes(["show", f"{expected_sha}:runtime/manifest.json"], cwd=source_root)
+            if git_manifest.returncode != 0 or git_manifest.stdout != manifest_staged.read_bytes():
+                raise RuntimeError(
+                    f"SOURCE_IDENTITY_REJECTED: working tree runtime/manifest.json differs from "
+                    f"trusted Git tree {expected_sha}"
+                )
+            for item in manifest["runtime_assets"]:
+                src = _safe_rel(item["src"], "runtime_assets.src")
+                dst = _safe_rel(item["dst"], "runtime_assets.dst")
+                git_asset = _git_cmd_bytes(["show", f"{expected_sha}:{src}"], cwd=source_root)
+                staged_bytes = (stage_files_dir / dst).read_bytes()
+                if git_asset.returncode != 0 or git_asset.stdout != staged_bytes:
+                    raise RuntimeError(
+                        f"SOURCE_IDENTITY_REJECTED: working tree asset {src} differs from "
+                        f"trusted Git tree {expected_sha}"
+                    )
+        return
+
+    if source_root is not None and not is_git_source:
+        bundle_meta_path = source_root / "bundle-meta.json"
+        if expected_manifest_sha256:
+            if not bundle_meta_path.is_file():
+                raise RuntimeError(
+                    f"UNTRUSTED_OR_TAMPERED_MANIFEST: --expected-manifest-sha256 requires "
+                    f"bundle-meta.json in offline bundle {source_root}"
+                )
+            meta_bytes = bundle_meta_path.read_bytes()
+            actual_meta_sha256 = hashlib.sha256(meta_bytes).hexdigest()
+            meta = json.loads(meta_bytes.decode("utf-8"))
+            asset_digests = meta.get("asset_sha256")
+            if not isinstance(asset_digests, dict) or not asset_digests:
+                raise RuntimeError(
+                    f"UNTRUSTED_OR_TAMPERED_MANIFEST: bundle-meta.json missing non-empty asset_sha256 "
+                    f"in offline bundle {source_root}"
+                )
+            meta_bound = actual_meta_sha256 == expected_manifest_sha256
+            manifest_binds_meta = (
+                manifest_sha256 == expected_manifest_sha256
+                and str(manifest.get("bundle_meta_sha256") or "").strip().lower() == actual_meta_sha256
+            )
+            if not (meta_bound or manifest_binds_meta):
+                raise RuntimeError(
+                    f"UNTRUSTED_OR_TAMPERED_MANIFEST: offline bundle manifest digest mismatch "
+                    f"(bundle-meta.json={actual_meta_sha256}, runtime/manifest.json={manifest_sha256}, "
+                    f"expected={expected_manifest_sha256})"
+                )
+            pinned_manifest_sha = str(
+                meta.get("manifest_sha256") or asset_digests.get("runtime/manifest.json") or ""
+            ).strip().lower()
+            if pinned_manifest_sha and pinned_manifest_sha != manifest_sha256:
+                raise RuntimeError(
+                    f"UNTRUSTED_OR_TAMPERED_MANIFEST: runtime/manifest.json sha256 ({manifest_sha256}) "
+                    f"!= bundle-meta.json expected ({pinned_manifest_sha})"
+                )
+            for item in manifest["runtime_assets"]:
+                src = _safe_rel(item["src"], "runtime_assets.src")
+                dst = _safe_rel(item["dst"], "runtime_assets.dst")
+                expected_asset_sha = str(asset_digests.get(src) or "").strip().lower()
+                if not HEX64_RE.match(expected_asset_sha):
+                    raise RuntimeError(
+                        f"SOURCE_IDENTITY_REJECTED: offline bundle-meta.json missing valid sha256 for {src}"
+                    )
+                actual_asset_sha = _sha256(stage_files_dir / dst)
+                if actual_asset_sha != expected_asset_sha:
+                    raise RuntimeError(
+                        f"SOURCE_IDENTITY_REJECTED: tampered offline asset {src} "
+                        f"(actual={actual_asset_sha}, expected={expected_asset_sha})"
+                    )
+            return
+
+        if bundle_meta_path.is_file():
+            meta = json.loads(bundle_meta_path.read_text(encoding="utf-8"))
+            asset_digests = meta.get("asset_sha256")
+            if isinstance(asset_digests, dict) and asset_digests:
+                pinned_manifest_sha = str(
+                    meta.get("manifest_sha256") or asset_digests.get("runtime/manifest.json") or ""
+                ).strip().lower()
+                if pinned_manifest_sha and pinned_manifest_sha != manifest_sha256:
+                    raise RuntimeError(
+                        f"UNTRUSTED_OR_TAMPERED_MANIFEST: runtime/manifest.json sha256 ({manifest_sha256}) "
+                        f"!= bundle-meta.json expected ({pinned_manifest_sha})"
+                    )
+                for item in manifest["runtime_assets"]:
+                    src = _safe_rel(item["src"], "runtime_assets.src")
+                    dst = _safe_rel(item["dst"], "runtime_assets.dst")
+                    if src in asset_digests:
+                        expected_asset_sha = str(asset_digests[src] or "").strip().lower()
+                        actual_asset_sha = _sha256(stage_files_dir / dst)
+                        if actual_asset_sha != expected_asset_sha:
+                            raise RuntimeError(
+                                f"SOURCE_IDENTITY_REJECTED: tampered offline asset {src} "
+                                f"(actual={actual_asset_sha}, expected={expected_asset_sha})"
+                            )
+        return
+
+    if expected_manifest_sha256 and manifest_sha256 != expected_manifest_sha256:
+        raise RuntimeError(
+            f"UNTRUSTED_OR_TAMPERED_MANIFEST: remote runtime/manifest.json sha256 ({manifest_sha256}) "
+            f"!= --expected-manifest-sha256 ({expected_manifest_sha256})"
+        )
 
 
 FORGE_POINTER_BEGIN = "<!-- FORGE:BEGIN -->"
@@ -392,6 +562,11 @@ def main() -> int:
     expected_sha = os.environ.get("FORGE_INSTALL_EXPECTED_SHA", "").strip().lower()
     if expected_sha and not HEX40_RE.match(expected_sha):
         raise ValueError(f"--expected-sha must be a 40-char hex SHA, got: {expected_sha!r}")
+    expected_manifest_sha256 = os.environ.get("FORGE_INSTALL_EXPECTED_MANIFEST_SHA256", "").strip().lower()
+    if expected_manifest_sha256 and not HEX64_RE.match(expected_manifest_sha256):
+        raise ValueError(
+            f"--expected-manifest-sha256 must be a 64-char hex SHA-256, got: {expected_manifest_sha256!r}"
+        )
     git_url = os.environ.get("FORGE_INSTALL_GIT_URL", "")
     raw_base = os.environ.get("FORGE_INSTALL_RAW_BASE", "https://raw.githubusercontent.com/agateon/forge")
     fail_after_swaps_raw = os.environ.get("FORGE_INSTALL_FAIL_AFTER_N_SWAPS", "").strip()
@@ -402,8 +577,9 @@ def main() -> int:
             "OFFLINE_SOURCE_REQUIRED: --offline requires --source-dir; public network fallback is disabled."
         )
 
+    is_git_source = False
     if source_root is not None:
-        commit_sha, source_ref, source_origin, source_dirty = _resolve_local_provenance(
+        commit_sha, source_ref, source_origin, source_dirty, is_git_source = _resolve_local_provenance(
             source_root, requested_ref, ref_explicit, require_sha, expected_sha=expected_sha
         )
         fetch_ref = commit_sha or source_ref
@@ -456,6 +632,21 @@ def main() -> int:
             _fetch_file(src, stage_files_dir / dst, source_root, raw_base, fetch_ref, offline=offline)
             planned.append((dst, True, executable, True))
 
+        _verify_trusted_source_identity(
+            source_root=source_root,
+            is_git_source=is_git_source,
+            expected_sha=expected_sha,
+            expected_manifest_sha256=expected_manifest_sha256,
+            manifest=manifest,
+            manifest_staged=manifest_staged,
+            manifest_sha256=manifest_sha256,
+            stage_files_dir=stage_files_dir,
+        )
+
+        is_v05_unified_host = (target_dir / ".agents/coordination.json").exists() or (
+            target_dir / ".agents/goals"
+        ).is_dir()
+
         for item in manifest.get("init_templates", []):
             src = _safe_rel(item["src"], "init_templates.src")
             dst = _safe_rel(item["dst"], "init_templates.dst")
@@ -475,6 +666,8 @@ def main() -> int:
                 else:
                     staged_dst.write_text(_build_pointer_block(tpl_text), encoding="utf-8")
                     planned.append((dst, False, False, False))
+                continue
+            if is_v05_unified_host and dst.startswith(".agents/current/"):
                 continue
             if target_path.exists():
                 continue
@@ -538,7 +731,7 @@ def main() -> int:
                 "",
             ),
         ]
-        for rel_dst, content in ready_state_files:
+        for rel_dst, content in ([] if is_v05_unified_host else ready_state_files):
             if (target_dir / rel_dst).exists() or (stage_files_dir / rel_dst).exists():
                 continue
             staged_dst = stage_files_dir / rel_dst

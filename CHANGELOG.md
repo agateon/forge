@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+### Added
+- **Unified Authoritative State & Zero-Dual-State Migration (`U5-C3`, `proto.py migrate-v05`)**: Added `runtime/scripts/forge_lib/coordination.py` (registered 20/20 in `runtime/manifest.json`) supporting one-time idempotent migration from legacy `.agents/current/` + `.agents/lock.json` to `.agents/coordination.json` + `.agents/goals/<goal_id>/` (default `max_concurrency: 1`), dual-state detection (`DUAL_STATE_DETECTED`), and authoritative-state tamper guards across `auto_exec.py`, `connector_turn.py`, and `hygiene_check.py`.
+- **Six-Tuple Trusted Identity, `verification-digest` & Out-of-Band Source Verification (`U5-C2`)**: Added `proto.py verification-digest` (deterministic evidence reuse on coordination-only churn vs. fresh observation for product drift or non-deterministic/experiential obligations) and hardened `templates/install.sh` with `--expected-manifest-sha256` and `_verify_trusted_source_identity` (closing `DIRTY_SOURCE_ACCEPTED` across Git trees and offline bundles with zero target residue).
+- **Multi-Party Capability Ensemble, Dual-Phase External Artifact Verification, Isolated Run Handles & Adaptive Circuit Breaker (`U5-C1`, `U5-C2`, `U5-C4`, `U5-C5`)**: Added `proto.py check-ensemble`, `proto.py verify-artifact`, `proto.py record-run-handle` / `list-run-handles` (under `.agents/research/run-handles/` with zero write lease and auto-PR branch prefix guard), `proto.py check-breaker` (progress-aware breaker with no fixed round cap), and `KICKOFF_REVIEW_REQUIRED` / authority obligation inheritance enforcement on `proto.py init-goal`.
+
+### Fixed
+- **`.tmp/` Parent-`.git` Leak in `templates/install.sh` (`U5-C2`, `U5-C6`)**: Restricted Git repository detection in `templates/install.sh` to exact `git rev-parse --show-toplevel == source_root` resolution so non-Git offline bundles placed inside a Git repository subdirectory (such as `.tmp/` during `pytest --basetemp=.tmp/...`) never inherit parent HEAD.
+- **Research Index Hygiene (`docs/research/README.md`)**: Linked `consolidation-provenance.md` and `experiments/README.md` cleanly and removed stale cleanup phrasing.
+
+### Changed
+- **Concise Natural Entrypoints & `v0.5.0` Docs Convergence (`U5-C6`)**: Aligned root `AGENTS.md`, `templates/AGENTS.md`, and `templates/CLAUDE.md` (<= 12 lines each) with the one-line Forge natural entrypoint (`integration_branch` + `proto.py project-decide --json` / `status` + `SKILL.md`), preserved `.agents/coordination.json` and `.agents/goals/` on `install.sh` upgrades, and converged `README.md`, `README.zh-CN.md`, `docs/ADOPTION-GUIDE.md`, `runtime/PROTOCOL.md`, `runtime/RELEASE-ACCEPTANCE.md`, and `runtime/skills/autodev-protocol/SKILL.md` for `v0.5.0`.
+
 ## [0.4.8] - 2026-12-12
 ### Fixed
 - **Immutable Verified SHA Integration (`proto.py integrate-bare`)**: Passed the resolved immutable 40-char `source_sha` (instead of mutable `source_ref`) into `controlled_bare_integrate` and verified `confirmed_sha == source_sha` (`IMMUTABLE_SHA_MISMATCH`), closing the TOCTOU window between content-binding verification and `git update-ref`.
@@ -173,7 +186,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.4.8...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/agateon/forge/compare/v0.4.8...v0.5.0
 [0.4.8]: https://github.com/agateon/forge/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/agateon/forge/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/agateon/forge/compare/v0.4.5...v0.4.6
