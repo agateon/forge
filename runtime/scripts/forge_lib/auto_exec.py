@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -26,7 +27,14 @@ from typing import Any, Callable
 try:
     from . import coordination
 except ImportError:  # pragma: no cover
-    import coordination  # type: ignore[no-redef]
+    _coord_spec = importlib.util.spec_from_file_location(
+        "forge_lib.coordination",
+        Path(__file__).resolve().with_name("coordination.py"),
+    )
+    if _coord_spec is None or _coord_spec.loader is None:
+        raise
+    coordination = importlib.util.module_from_spec(_coord_spec)
+    _coord_spec.loader.exec_module(coordination)
 
 STOP_PROJECT_ACTIONS = {
     "WRONG_BRANCH",

@@ -1,11 +1,10 @@
 {
   "schema_version": 2,
-  "status": "locked",
-  "owner": "u5-coord-e143-rework-T501",
-  "task_id": "T501",
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
   "fencing_token": 143,
-  "acquired_at": "2026-12-12T23:05:42Z",
-  "heartbeat_at": "2026-12-12T23:05:42Z",
-  "expire_at": "2026-12-12T23:50:42Z",
-  "base_sha": "faba6cdac4528b419d27bf0554dc8a2db5f998a9"
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
 }
