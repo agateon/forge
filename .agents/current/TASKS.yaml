@@ -23,6 +23,8 @@ tasks:
     write_scope:
       - VERSION
       - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
       - docs/research/README.md
       - runtime/scripts/connector_turn.py
       - .github/workflows/ci.yml
