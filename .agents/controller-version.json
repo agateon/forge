@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "controller_version": "0.4.7",
-  "controller_sha": "c72c9ce9ac8f8573614c86633bd88480af50cb46",
+  "controller_version": "0.4.8",
+  "controller_sha": "018bebc9d0906b2f79b007a100cd30ce51aeba26",
   "controller_source_prefix": "runtime/",
-  "notes": "Controlled post-release promotion to official Forge v0.4.6 (e5c44e34a1c134b7e803843da16aa299fea37198).",
+  "notes": "Controlled post-release promotion to official Forge v0.4.8 (018bebc9d0906b2f79b007a100cd30ce51aeba26).",
   "assets": {
     ".agents/PROTOCOL.md": "26b8cd447e1e2e99f8796e729644238d1d058a9ec704eda4a1d94a1d879320da",
     ".agents/RELEASE-ACCEPTANCE.md": "caf08c67d04138317c7172fb106bf17dc9dce7cc7ef3e4b1efa9c4cb41403d16",
@@ -14,7 +14,7 @@
     ".agents/adapters/local-cli.md": "6c0dc0eb2b90a95098dd24e7bee3d1f7b417c8663c1922169aaaaea403121cd9",
     ".agents/adapters/connector-3d.md": "045673c2c7955d39b7776995a4c7b06ebcabdffd6f907c9e78a3641987cf24cf",
     ".agents/skills/autodev-protocol/SKILL.md": "131a892deb2bb0d2eadab3f4badeec753f7dc89eff3da5d1dc7deac7c0597047",
-    ".agents/scripts/proto.py": "6ed3d36f66a7aab3c40a9c25b7e1356972cca025024691e1587de9ef7eefcc7c",
+    ".agents/scripts/proto.py": "c473e578346945c98ea088a661b1a11820fe836fce698c1c8751893dd1d65db0",
     ".agents/scripts/connector_turn.py": "81614a5bfa0383ee71af9f299108b74bd9f65b6362570bf1f44b8bbe47b4a2a0",
     ".agents/scripts/hygiene_check.py": "fea9d82d7cff31741c45be436076068be68c45f19db606e20c99aa98e9ea043e",
     ".agents/scripts/init.sh": "cfb1881490a6936de6a034ce2f0dc523900dcdb917a10359fa6667a92fefa6ba",
@@ -25,6 +25,6 @@
     ".agents/scripts/forge_lib/research_evidence.py": "3ec5769467bda74c474bd109d5d31693f644fc42ae99e1292eebaaefcc8368ab",
     ".agents/scripts/forge_lib/hosting.py": "a202b9cdd5e190b2e65bdbd037c2bfc6280bdb56ec14e032492ecdbdd19377c0"
   },
-  "controller_ref": "v0.4.7",
-  "promoted_at": "2026-12-12T11:56:28Z"
+  "controller_ref": "v0.4.8",
+  "promoted_at": "2026-12-12T12:31:17Z"
 }
