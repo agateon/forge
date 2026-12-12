@@ -89,10 +89,10 @@ jobs:
           EOF
       - name: Prepare Connector claim
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/claim/')
-        run: python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py prepare --candidate "$GITHUB_SHA"
+        run: python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py prepare --candidate "$GITHUB_SHA" --repo-root .
       - name: Verify Connector work candidate
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
-        run: python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py verify --candidate "$GITHUB_SHA"
+        run: python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py verify --candidate "$GITHUB_SHA" --repo-root .
       - name: Protocol, strict-contracts hygiene & version gates (trusted controller)
         run: |
           python3 /tmp/forge-trusted-controller/runtime/scripts/proto.py --repo-root . check
@@ -174,12 +174,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-pytest-xdist-${{ runner.os }}-py311-v1
+      - name: Install pytest & xdist
+        run: pip install --disable-pip-version-check -q pytest pytest-xdist
       - name: Seal verified Connector turn (low-privilege)
         run: |
           rm -rf /tmp/forge-trusted-controller
           mkdir -p /tmp/forge-trusted-controller
           git archive "${TRUSTED_CONTROLLER_SHA}" runtime | tar -x -C /tmp/forge-trusted-controller
-          python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py seal --candidate "$GITHUB_SHA" --output-json /tmp/forge-sealed-tx.json
+          python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py seal --candidate "$GITHUB_SHA" --output-json /tmp/forge-sealed-tx.json --repo-root .
       - name: Upload sealed transaction artifact
         uses: actions/upload-artifact@v4
         with:
@@ -213,4 +219,4 @@ jobs:
           mkdir -p /tmp/forge-trusted-controller
           git fetch --no-tags origin "$GITHUB_SHA"
           git archive "${TRUSTED_CONTROLLER_SHA}" runtime | tar -x -C /tmp/forge-trusted-controller
-          python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py apply-cas --tx-action seal --candidate "$GITHUB_SHA" --sealed-payload /tmp/forge-sealed-tx.json --push
+          python3 /tmp/forge-trusted-controller/runtime/scripts/connector_turn.py apply-cas --tx-action seal --candidate "$GITHUB_SHA" --sealed-payload /tmp/forge-sealed-tx.json --push --repo-root .

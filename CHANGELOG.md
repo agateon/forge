@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-12
+### Fixed
+- **Strict Bare Git & Gitea Candidate Content Binding (`F10-C1`)**: Enforced `product_tree_digest` validation, release-seal allowlist checks, and `RELEASE.json` matching across Bare Git (`integrate-bare`) and Gitea (`integrate-gitea`) integration paths.
+- **Live GitHub Connector CI/CAS Gaps (`F10-C2`)**: Passed `--repo-root .` on all four `connector_turn.py` invocations in `.github/workflows/ci.yml` and `templates/.github/workflows/ci.yml`, added cached `pytest`/`pytest-xdist` setup to `.github/workflows/ci.yml`'s low-privilege `connector-seal` job, updated `connector_turn.py` `--repo-root` default resolution to fall back to `Path.cwd()` when extracted outside a `.git` checkout, and silently propagated local `http.*.extraheader` Git config into `apply_cas`'s temporary push clone without leaking credentials.
+
 ## [0.4.6] - 2026-12-12
 ### Added
 - **Connector Structured Delivery & Tamper Rejection (`F9-C4`, `I-C4`)**: Added `.agents/connector-result.json` structured delivery handling to `runtime/scripts/connector_turn.py` with authoritative-state tamper rejection so Connector Workers follow the same Driver–Worker delivery boundary without directly mutating authoritative protocol state.
@@ -160,7 +165,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.4.6...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.4.7...HEAD
+[0.4.7]: https://github.com/agateon/forge/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/agateon/forge/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/agateon/forge/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/agateon/forge/compare/v0.4.3...v0.4.4
