@@ -205,7 +205,7 @@ tasks:
   - id: T508
     milestone: M3-v0.5.2
     title: "Activate Multi-Independent-Goal & Shared umbrella_ref Auto-Continuation/Top-Level Acceptance and Anti-Piggyback Release Gate UNACCEPTED_GOAL_PIGGYBACK (U5-C3, U5-C4)"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - U5-C3
       - U5-C4
