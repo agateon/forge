@@ -7125,17 +7125,21 @@ def cmd_deliver_result(
                 "results": norm["release_obligations"],
             }
             rel_path.write_text(json.dumps(rel_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        if run_verify:
-            vrc = cmd_run_verify(repo_root, task_id=active_task_id)
-            if vrc != 0:
-                return _emit(False, {"errors": [f"ACCEPT_VERIFY_FAILED: verify_cmd failed for {active_task_id} (exit={vrc})"]}, 1)
-        old_tasks_doc = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
+        old_tasks_raw = tasks_path.read_text(encoding="utf-8")
+        old_tasks_doc = parse_tasks_yaml(old_tasks_raw)
         old_task_status = next(
             (str(t.get("status", "")) for t in old_tasks_doc.get("tasks", []) if str(t.get("id", "")) == active_task_id),
             "",
         )
         next_status = "DONE" if norm["verdict"] in {"PASS", "APPROVE"} else "BLOCKED"
         _set_task_fields_in_yaml(tasks_path, active_task_id, status=next_status)
+        if run_verify:
+            vrc = cmd_run_verify(repo_root, task_id=active_task_id)
+            if vrc != 0:
+                tasks_path.write_text(old_tasks_raw, encoding="utf-8")
+                return _emit(False, {"errors": [f"ACCEPT_VERIFY_FAILED: verify_cmd failed for {active_task_id} (exit={vrc})"]}, 1)
+        if active_task_id == "T999" and next_status == "DONE":
+            mark_goal_accepted = True
         if next_status == "DONE":
             accept_action = "review_pass" if old_task_status == "IN_REVIEW" else "implement"
             accept_verify_exit = 0
