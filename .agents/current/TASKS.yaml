@@ -122,7 +122,7 @@ tasks:
   - id: T504
     milestone: M1-v0.5.0
     title: "Stage 1 (v0.5.0) Real Migration/Upgrade/Rollback, Agateon/Recteon Real-Host Closed-Loop & 4-Cell Regression Verification (Pre-Promotion Gate; Post-Release Tag & Controller Promotion Executed Separately on main) (U5-C1, U5-C2, U5-C5, U5-C6)"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - U5-C1
       - U5-C2
