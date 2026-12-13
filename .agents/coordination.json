@@ -13,21 +13,7 @@
   "fencing_token": 162,
   "frozen_units": {},
   "integration_queue": [],
-  "leases": {
-    "U5/T998": {
-      "acquired_at": "2026-12-13T03:30:54Z",
-      "base_sha": "954f250be130711012e02ca1f86f31c7d3ed5ea8",
-      "expires_at": "2026-12-13T04:15:54Z",
-      "goal_id": "U5",
-      "heartbeat_at": "2026-12-13T03:30:54Z",
-      "lease_epoch": 162,
-      "owner": "u5-coord-e162-review-T998",
-      "plan_revision": 1,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T998"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
   "plan_revision": 1,
   "plan_revisions": [],
