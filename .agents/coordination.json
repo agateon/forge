@@ -1,8 +1,8 @@
 {
   "active_goals": {
-    "U5": {
-      "goal_dir": ".agents/goals/U5",
-      "status": "ACCEPTED",
+    "U6": {
+      "goal_dir": ".agents/goals/U6",
+      "status": "ACTIVE",
       "umbrella_ref": null
     }
   },
@@ -10,7 +10,7 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 166,
+  "fencing_token": 167,
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
