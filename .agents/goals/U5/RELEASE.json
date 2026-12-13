@@ -1,0 +1,253 @@
+{
+  "schema_version": 1,
+  "goal_id": "U5",
+  "version": "0.5.2",
+  "candidate": "2a95f9464a9729b6332306f0e8c5b6a86e92a62d",
+  "candidate_sha": "2a95f9464a9729b6332306f0e8c5b6a86e92a62d",
+  "product_tree_digest": "ceaa402a11adbe6958a77b321b15424c41a80deeee069417bc4607a77e199569",
+  "sealed_at_utc": "2026-12-13T03:35:00Z",
+  "sealed_by": "u5-coord-e163-implement-T999",
+  "pre_promotion_gate": true,
+  "architecture_baseline": {
+    "path": "docs/research/v0.5-unified-product-architecture.md",
+    "baseline_commit": "354ec94",
+    "sha256": "890cf1e08aa40c055616066824250c8a4f9eb3e2f8d250017c588f5bc6464609",
+    "git_diff_354ec94_to_head_lines": 0,
+    "immutable": true
+  },
+  "stage_milestones": {
+    "M1-v0.5.0": {
+      "version": "0.5.0",
+      "tasks": ["T501", "T502", "T503", "T504"],
+      "obligations_covered": ["U5-C1", "U5-C2", "U5-C5", "U5-C6"],
+      "commits": ["58c7f0a", "19c821e", "99abc30", "a31f7ec", "a203d75"],
+      "status": "DONE"
+    },
+    "M2-v0.5.1": {
+      "version": "0.5.1",
+      "tasks": ["T505", "T506", "T507"],
+      "obligations_covered": ["U5-C3", "U5-C4", "U5-C6"],
+      "commits": ["c97e011", "a4dd793", "143ed77", "f2753d2", "e6a33de", "6136baa", "f00f137"],
+      "status": "DONE"
+    },
+    "M3-v0.5.2": {
+      "version": "0.5.2",
+      "tasks": ["T508", "T509", "T998", "T999"],
+      "obligations_covered": ["U5-C1", "U5-C2", "U5-C3", "U5-C4", "U5-C5", "U5-C6"],
+      "commits": ["bef88c8", "f5cee8e", "11d8b14", "45edbfe", "e1ec6e2", "954f250", "2a95f94"],
+      "status": "PRE_PROMOTION_GATE_SEALED"
+    }
+  },
+  "historical_unobserved_ledger": {
+    "preserve_unobserved_and_unknown": true,
+    "forbid_retroactive_fabrication": true,
+    "entries": {
+      "gemini_cloud_approval_ui": {
+        "status": "UNOBSERVED",
+        "reason": "Gemini cloud approval UI popup is not directly observable from this headless CLI sandbox."
+      },
+      "live_local_gitea_server": {
+        "status": "UNOBSERVED_IN_SANDBOX",
+        "reason": "test_real_gitea_instance_unified_lifecycle_end_to_end skipped because no live local Gitea server is running in this runner environment (mock Gitea & Bare Git suites pass)."
+      },
+      "agateon_external_host": {
+        "status": "UNOBSERVED_IN_SANDBOX",
+        "reason": "External Agateon repository and live browser are not mounted in /working_dir/c_1141b197ee610ff2."
+      },
+      "recteon_external_host": {
+        "status": "UNOBSERVED_IN_SANDBOX",
+        "reason": "External Recteon repository and live browser are not mounted in /working_dir/c_1141b197ee610ff2."
+      },
+      "llm_token_usage": {
+        "status": "UNKNOWN",
+        "reason": "LLM token billing telemetry is unavailable in the local sandbox."
+      },
+      "cloud_ci_billing_minutes": {
+        "status": "UNKNOWN",
+        "reason": "External cloud CI billing minutes are unavailable in the local sandbox."
+      },
+      "external_host_wall_time": {
+        "status": "UNKNOWN",
+        "reason": "External Agateon/Recteon host wall times are unavailable in the local sandbox."
+      }
+    },
+    "preserved_historical_refs": [
+      {
+        "path": "docs/research/consolidation-provenance.md",
+        "sha256": "b063ef9e128ada47b20046f9c8aad05313603b5ddf0d1a9cf8194f344f32084c"
+      },
+      {
+        "path": ".agents/archive/F12/evidence/f12-abort-findings.md",
+        "sha256": "41ca5246bddf0e655033293bf505ae2bfe062adc2d6d2cf79f0a3aeb7f6a1ecc"
+      }
+    ]
+  },
+  "results": {
+    "U5-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "candidate_sha": "2a95f9464a9729b6332306f0e8c5b6a86e92a62d",
+      "entrypoint": "pytest -q tests/unit/test_u5_contract_baseline.py tests/unit/test_v050_unified_foundation.py && python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts",
+      "observation": "Verified verbatim authority obligation inheritance via goal_obligation_digest and KICKOFF_REVIEW_REQUIRED gate (closing Counterexample B), multi-party capability ensemble admission across 3 heterogeneous nodes with missing-capability and broken-handoff rejection (proto.py check-ensemble), and concise simple-CLI non-bloat; Forge admission/probe attribution separated from underlying host tools. External Agateon/Recteon repos remain honestly marked UNOBSERVED_IN_SANDBOX.",
+      "producer": "u5-coord-e145-implement-T502",
+      "verifier": "u5-coord-e163-implement-T999",
+      "artifact": ".agents/goals/U5/evidence/t999-release-acceptance-seal.md",
+      "sha256": "2ae9467917c54c77c142c80f2a47add7bfd20267b12171365c27a52cd298b2af",
+      "evidence_files": [
+        ".agents/goals/U5/ACCEPTANCE.json",
+        ".agents/goals/U5/evidence/v050-source-identity-and-discriminability.json",
+        ".agents/goals/U5/evidence/v050-stage1-host-loop-and-gate.md",
+        ".agents/goals/U5/evidence/v052-end-to-end-closed-loop-and-economics.json",
+        ".agents/goals/U5/evidence/t998-holistic-4axis-audit.json",
+        ".agents/goals/U5/evidence/t999-release-acceptance-seal.md"
+      ],
+      "tests": [
+        "tests/unit/test_u5_contract_baseline.py::test_u5_c1_verbatim_inheritance_and_acceptance_schema",
+        "tests/unit/test_v050_unified_foundation.py::test_counterexample_b_obligation_inheritance_kickoff_gate_and_delivery_contract",
+        "tests/unit/test_v050_unified_foundation.py::test_multi_party_capability_ensemble_admission_and_counterexamples"
+      ],
+      "commits": ["b9426b7", "58c7f0a", "99abc30", "a203d75", "e1ec6e2", "2a95f94"]
+    },
+    "U5-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "candidate_sha": "2a95f9464a9729b6332306f0e8c5b6a86e92a62d",
+      "entrypoint": "pytest -q tests/unit/test_u5_contract_baseline.py tests/unit/test_v050_unified_foundation.py tests/unit/test_v052_multigoal_and_convergence.py",
+      "observation": "Verified dual-phase local/external artifact verification (proto.py verify-artifact rejecting tampered/expired/unreadable/wrong-env external artifacts at acceptance while preserving sealed archived artifacts), 5-cell install.sh out-of-band source identity (--expected-sha git show byte-for-byte, --expected-manifest-sha256, and exact git rev-parse --show-toplevel closing DIRTY_SOURCE_ACCEPTED and .tmp/ parent-.git leak), and Forge dogfooding observation-discovery-fix-reverify-review closed loops (91c2213 -> 631f1e9 -> c97e011 -> f00f137, T501 R1 19c821e, post-v0.5.1 11d8b14). External Agateon/Recteon repos remain honestly marked UNOBSERVED_IN_SANDBOX.",
+      "producer": "u5-coord-e147-implement-T503",
+      "verifier": "u5-coord-e163-implement-T999",
+      "artifact": ".agents/goals/U5/evidence/t999-release-acceptance-seal.md",
+      "sha256": "2ae9467917c54c77c142c80f2a47add7bfd20267b12171365c27a52cd298b2af",
+      "evidence_files": [
+        ".agents/goals/U5/evidence/v050-source-identity-and-discriminability.json",
+        ".agents/goals/U5/evidence/v050-stage1-host-loop-and-gate.md",
+        ".agents/goals/U5/evidence/v052-end-to-end-closed-loop-and-economics.json",
+        ".agents/goals/U5/evidence/v052-stage3-attribution-report.md",
+        ".agents/goals/U5/evidence/t998-holistic-4axis-audit.json",
+        ".agents/goals/U5/evidence/t999-release-acceptance-seal.md"
+      ],
+      "tests": [
+        "tests/unit/test_u5_contract_baseline.py::test_u5_c2_real_host_closed_loop_and_offline_anchor_non_weakening",
+        "tests/unit/test_v050_unified_foundation.py::test_dual_phase_external_artifact_verification_and_research_alignment",
+        "tests/unit/test_v050_unified_foundation.py::test_install_sh_five_cell_out_of_band_source_identity_and_v05_upgrade_preservation",
+        "tests/unit/test_v050_unified_foundation.py::test_install_sh_tmp_subdir_does_not_leak_parent_git_head"
+      ],
+      "commits": ["b9426b7", "58c7f0a", "99abc30", "a31f7ec", "a203d75", "e1ec6e2", "2a95f94"]
+    },
+    "U5-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "candidate_sha": "2a95f9464a9729b6332306f0e8c5b6a86e92a62d",
+      "entrypoint": "pytest -q tests/unit/test_u5_contract_baseline.py tests/unit/test_v050_unified_foundation.py tests/unit/test_v051_concurrency_and_dag.py tests/unit/test_v052_multigoal_and_convergence.py",
+      "observation": "Verified zero-dual-state v0.4.8->v0.5 migration running live on .agents/coordination.json + .agents/goals/U5/ (legacy .agents/lock.json and .agents/current/ absent), bounded same-goal concurrency with >=2 real multi-worktree overlapping workers and a 3rd worker unlocked via verified artifact_deps early release, rejection of unverified/invalidated early release and cross-edge DAG cycles, single-winner concurrent claim, natural serial degradation, and multi-independent-goal plus shared umbrella_ref auto-continuation and top-level acceptance.",
+      "producer": "u5-coord-e157-implement-T508",
+      "verifier": "u5-coord-e163-implement-T999",
+      "artifact": ".agents/goals/U5/evidence/t999-release-acceptance-seal.md",
+      "sha256": "2ae9467917c54c77c142c80f2a47add7bfd20267b12171365c27a52cd298b2af",
+      "evidence_files": [
+        ".agents/goals/U5/evidence/v050-migration-upgrade-rollback.json",
+        ".agents/goals/U5/evidence/v052-end-to-end-closed-loop-and-economics.json",
+        ".agents/goals/U5/evidence/t998-holistic-4axis-audit.json",
+        ".agents/goals/U5/evidence/t999-release-acceptance-seal.md"
+      ],
+      "tests": [
+        "tests/unit/test_u5_contract_baseline.py::test_u5_c3_tasks_dag_acyclicity_and_post_migration_write_scope",
+        "tests/unit/test_v050_unified_foundation.py::test_v048_to_v05_migration_zero_dual_state_idempotent_hygiene_and_tamper_guard",
+        "tests/unit/test_v051_concurrency_and_dag.py::test_unified_layout_full_lifecycle_regression_no_dual_state",
+        "tests/unit/test_v051_concurrency_and_dag.py::test_bounded_concurrency_single_winner_mutex_renew_and_seal_cli",
+        "tests/unit/test_v051_concurrency_and_dag.py::test_artifact_deps_early_release_and_atomic_invalidation_freeze",
+        "tests/unit/test_v051_concurrency_and_dag.py::test_cross_edge_dag_cycle_detection_rejected",
+        "tests/unit/test_v051_concurrency_and_dag.py::test_real_multi_worktree_bare_git_concurrent_stress_and_counterexamples",
+        "tests/unit/test_v052_multigoal_and_convergence.py::test_multi_independent_goals_auto_continuation_api_and_cli",
+        "tests/unit/test_v052_multigoal_and_convergence.py::test_shared_umbrella_ref_continuation_and_top_level_acceptance_gate"
+      ],
+      "commits": ["b9426b7", "58c7f0a", "a4dd793", "6136baa", "f00f137", "f5cee8e", "2a95f94"]
+    },
+    "U5-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "candidate_sha": "2a95f9464a9729b6332306f0e8c5b6a86e92a62d",
+      "entrypoint": "pytest -q tests/unit/test_u5_contract_baseline.py tests/unit/test_v050_unified_foundation.py tests/unit/test_v051_concurrency_and_dag.py tests/unit/test_v052_multigoal_and_convergence.py",
+      "observation": "Verified six-tuple trusted identity and verification_input_digest equivalence CAS (reusing deterministic verification on unrelated coordination churn while rejecting product/contract drift, stale lease_epoch, stale plan_revision, and frozen units), progress-aware adaptive circuit breaker, bounded fair CAS ordering (FAIRNESS_YIELD), idempotent lost-confirmation crash recovery (committed_tx_ids / confirm-tx), disjoint-file shared-contract semantic conflict detection with automatic serial degradation, and anti-piggyback release gate (UNACCEPTED_GOAL_PIGGYBACK) with clean worktree candidate extraction.",
+      "producer": "u5-coord-e153-implement-T506",
+      "verifier": "u5-coord-e163-implement-T999",
+      "artifact": ".agents/goals/U5/evidence/t999-release-acceptance-seal.md",
+      "sha256": "2ae9467917c54c77c142c80f2a47add7bfd20267b12171365c27a52cd298b2af",
+      "evidence_files": [
+        ".agents/goals/U5/evidence/v050-source-identity-and-discriminability.json",
+        ".agents/goals/U5/evidence/v052-end-to-end-closed-loop-and-economics.json",
+        ".agents/goals/U5/evidence/t998-holistic-4axis-audit.json",
+        ".agents/goals/U5/evidence/t999-release-acceptance-seal.md"
+      ],
+      "tests": [
+        "tests/unit/test_u5_contract_baseline.py::test_u5_c4_pre_promotion_gate_separation_and_anti_piggyback_anchor",
+        "tests/unit/test_v050_unified_foundation.py::test_six_tuple_trusted_identity_verification_digest_and_reuse_rules",
+        "tests/unit/test_v050_unified_foundation.py::test_progress_aware_adaptive_circuit_breaker_and_cli",
+        "tests/unit/test_v051_concurrency_and_dag.py::test_controlled_plan_revision_invalidates_older_seals",
+        "tests/unit/test_v051_concurrency_and_dag.py::test_integrate_unit_reuses_verification_on_coordination_churn_and_preserves_siblings",
+        "tests/unit/test_v051_concurrency_and_dag.py::test_integrate_unit_rejects_drift_stale_epoch_stale_revision_and_frozen_unit",
+        "tests/unit/test_v051_concurrency_and_dag.py::test_bounded_fair_cas_ordering_prevents_starvation_under_continuous_contention",
+        "tests/unit/test_v051_concurrency_and_dag.py::test_committed_tx_ids_crash_recovery_and_idempotent_replay_zero_duplicate_merges",
+        "tests/unit/test_v051_concurrency_and_dag.py::test_conflict_classifier_shared_contract_semantic_conflict_and_auto_serial_degradation",
+        "tests/unit/test_v052_multigoal_and_convergence.py::test_real_bare_git_anti_piggyback_and_clean_candidate_extraction"
+      ],
+      "commits": ["b9426b7", "99abc30", "a4dd793", "f2753d2", "6136baa", "f5cee8e", "2a95f94"]
+    },
+    "U5-C5": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "candidate_sha": "2a95f9464a9729b6332306f0e8c5b6a86e92a62d",
+      "entrypoint": "pytest -q tests/unit/test_u5_contract_baseline.py tests/unit/test_v050_unified_foundation.py tests/unit/test_v052_multigoal_and_convergence.py",
+      "observation": "Verified isolated exploration Run Handles rejecting auto-PR branch prefixes and precipitation of 7 real discovered counterexamples (CE-A, CE-B, F12-TMP-GIT-LEAK, DIRTY_SOURCE_ACCEPTED, T501-R1-BARE-IMPORT, STAGE1-LIVE-MIGRATION-PROTO-LIFECYCLE, MULTI-WORKTREE-CONCURRENCY-AND-PIGGYBACK) into zero-model-cost deterministic regression tests with zero global regression and no unverified log promotion.",
+      "producer": "u5-coord-e159-implement-T509",
+      "verifier": "u5-coord-e163-implement-T999",
+      "artifact": ".agents/goals/U5/evidence/t999-release-acceptance-seal.md",
+      "sha256": "2ae9467917c54c77c142c80f2a47add7bfd20267b12171365c27a52cd298b2af",
+      "evidence_files": [
+        ".agents/goals/U5/evidence/v050-source-identity-and-discriminability.json",
+        ".agents/goals/U5/evidence/v050-stage1-host-loop-and-gate.md",
+        ".agents/goals/U5/evidence/v052-end-to-end-closed-loop-and-economics.json",
+        ".agents/goals/U5/evidence/v052-stage3-attribution-report.md",
+        ".agents/goals/U5/evidence/t998-holistic-4axis-audit.json",
+        ".agents/goals/U5/evidence/t999-release-acceptance-seal.md"
+      ],
+      "tests": [
+        "tests/unit/test_u5_contract_baseline.py::test_u5_c5_f12_counterexample_evidence_and_regression_tracking",
+        "tests/unit/test_v050_unified_foundation.py::test_isolated_exploration_run_handles_and_branch_prefix_guard",
+        "tests/unit/test_v052_multigoal_and_convergence.py::test_u5_dogfooding_counterexamples_precipitated_as_deterministic_regressions"
+      ],
+      "commits": ["b9426b7", "99abc30", "a203d75", "e1ec6e2", "2a95f94"]
+    },
+    "U5-C6": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "candidate_sha": "2a95f9464a9729b6332306f0e8c5b6a86e92a62d",
+      "entrypoint": "pytest -q -n auto --dist worksteal tests/unit && python3 scripts/bump_version.py check && python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts",
+      "observation": "Verified concise <=12-line natural Forge entrypoints, timed multi-worktree serial-vs-parallel early-release benchmark (1864.8ms vs 784.7ms, 2.376x speedup, 0 human touches) with explicit Forge vs host/tool attribution, real v0.4.8->v0.5.2->v0.4.8 upgrade/rollback E2E, full regression suite (217 passed, 1 skipped live Gitea absent, 0 failed), VERSION=0.5.2 consistency, immutable architecture baseline (SHA-256 890cf1e08aa40c055616066824250c8a4f9eb3e2f8d250017c588f5bc6464609), and controlled v0.5.0->v0.5.1->v0.5.2 self-hosting convergence. Missing billing/external metrics honestly marked UNKNOWN/UNOBSERVED_IN_SANDBOX.",
+      "producer": "u5-coord-e159-implement-T509",
+      "verifier": "u5-coord-e163-implement-T999",
+      "artifact": ".agents/goals/U5/evidence/t999-release-acceptance-seal.md",
+      "sha256": "2ae9467917c54c77c142c80f2a47add7bfd20267b12171365c27a52cd298b2af",
+      "evidence_files": [
+        ".agents/goals/U5/evidence/v050-migration-upgrade-rollback.json",
+        ".agents/goals/U5/evidence/v052-end-to-end-closed-loop-and-economics.json",
+        ".agents/goals/U5/evidence/v052-stage3-attribution-report.md",
+        ".agents/goals/U5/evidence/t998-holistic-4axis-audit.json",
+        ".agents/goals/U5/evidence/t999-release-acceptance-seal.md"
+      ],
+      "tests": [
+        "tests/unit/test_u5_contract_baseline.py::test_u5_c6_baseline_version_and_protocol_integrity",
+        "tests/unit/test_v050_unified_foundation.py::test_counterexample_a_concise_natural_entrypoints_and_host_injection",
+        "tests/unit/test_v052_multigoal_and_convergence.py::test_v048_to_v052_real_upgrade_full_cli_surface_and_clean_rollback",
+        "tests/unit/test_v052_multigoal_and_convergence.py::test_v05_unified_architecture_baseline_remains_immutable"
+      ],
+      "commits": ["b9426b7", "a31f7ec", "a203d75", "6136baa", "f00f137", "11d8b14", "e1ec6e2", "2a95f94"]
+    }
+  }
+}

@@ -273,7 +273,7 @@ tasks:
   - id: T999
     milestone: M3-v0.5.2
     title: "Full Forge v0.5 (U5-C1..U5-C6) Joint Release Acceptance Seal (Pre-Promotion Gate; Final v0.5.2 Tag & Stable Controller Promotion Executed Separately on main)"
-    status: TODO
+    status: DONE
     clauses:
       - U5-C1
       - U5-C2
@@ -289,5 +289,5 @@ tasks:
       - Independent review confirms final v0.5.2 candidate readiness prior to separate post-release tag on main, stable controller promotion, and dev/auto-dev halted convergence
     depends_on: [T998]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 .agents/scripts/proto.py check --require-release
