@@ -23,11 +23,7 @@ from pathlib import Path
 
 # Importing the FSM must not dirty an otherwise clean checkout.
 sys.dont_write_bytecode = True
-_SCRIPT_DIR = str(Path(__file__).resolve().parent)
-if _SCRIPT_DIR not in sys.path:
-    sys.path.insert(0, _SCRIPT_DIR)
 import proto
-from forge_lib import coordination
 
 TRUSTED_SCRIPT_DIR = Path(__file__).resolve().parent
 TRUSTED_PROTO = TRUSTED_SCRIPT_DIR / "proto.py"
@@ -41,53 +37,6 @@ PROGRESS = ".agents/current/PROGRESS.jsonl"
 HANDOFF = ".agents/current/HANDOFF.md"
 RELEASE = ".agents/current/RELEASE.json"
 AUTHORITATIVE_STATE = {LOCK, TASKS, PROGRESS, HANDOFF}
-
-
-def resolve_goal_state_paths(root: Path, ref: str = "", goal_id: str | None = None) -> dict[str, str]:
-    """Resolve active goal directory & state file paths across v0.5 unified and v0.4.8 legacy layouts."""
-    if ref:
-        has_coord = bool(git(root, "ls-tree", ref, "--", coordination.COORDINATION_REL))
-        if has_coord:
-            coord = json.loads(at(root, ref, coordination.COORDINATION_REL))
-            active_goals = coord.get("active_goals") or {}
-            gid = goal_id or (sorted(active_goals)[0] if isinstance(active_goals, dict) and active_goals else "")
-            entry = active_goals.get(gid, {}) if isinstance(active_goals, dict) else {}
-            goal_dir = str(entry.get("goal_dir") or f"{coordination.GOALS_DIR_REL}/{gid}").rstrip("/")
-            return {
-                "unified": "true",
-                "goal_id": gid,
-                "goal_dir": goal_dir,
-                "lock_or_coord": coordination.COORDINATION_REL,
-                "tasks": f"{goal_dir}/TASKS.yaml",
-                "progress": f"{goal_dir}/PROGRESS.jsonl",
-                "handoff": f"{goal_dir}/HANDOFF.md",
-                "release": f"{goal_dir}/RELEASE.json",
-            }
-    elif coordination.is_unified_state(root):
-        coord = coordination.load_coordination(root)
-        active_goals = coord.get("active_goals") or {}
-        gid = goal_id or (sorted(active_goals)[0] if isinstance(active_goals, dict) and active_goals else "")
-        goal_dir = coordination.resolve_active_goal_rel(root, goal_id=gid).rstrip("/")
-        return {
-            "unified": "true",
-            "goal_id": gid,
-            "goal_dir": goal_dir,
-            "lock_or_coord": coordination.COORDINATION_REL,
-            "tasks": f"{goal_dir}/TASKS.yaml",
-            "progress": f"{goal_dir}/PROGRESS.jsonl",
-            "handoff": f"{goal_dir}/HANDOFF.md",
-            "release": f"{goal_dir}/RELEASE.json",
-        }
-    return {
-        "unified": "false",
-        "goal_id": goal_id or "",
-        "goal_dir": ".agents/current",
-        "lock_or_coord": LOCK,
-        "tasks": TASKS,
-        "progress": PROGRESS,
-        "handoff": HANDOFF,
-        "release": RELEASE,
-    }
 MARKER = "FORGE_CONNECTOR_RESULT="
 PROTECTED = (".agents/scripts/", ".agents/skills/", ".agents/adapters/", ".github/workflows/")
 PROTECTED_FILES = {REQUEST, ".agents/config.json", ".agents/PROTOCOL.md",
@@ -263,9 +212,7 @@ def turn_context(
                 "connector-result.json already exists in held parent")
         require(git(root, "ls-tree", candidate, "--", RESULT).startswith("100644 blob "),
                 "connector-result.json must be a regular file")
-        tampered = sorted(
-            p for p in paths if p in AUTHORITATIVE_STATE or coordination.is_authoritative_state_path(p)
-        )
+        tampered = sorted(paths & AUTHORITATIVE_STATE)
         require(
             not tampered,
             f"WORKER_STATE_TAMPERED: structured connector delivery cannot directly modify {', '.join(tampered)}",
@@ -593,7 +540,7 @@ def propose(root: Path, candidate: str, *, owner: str, task_id: str) -> dict:
     clean(root, candidate)
     base = parent(root, candidate)
     paths = changed(root, base, candidate)
-    if LOCK in paths or coordination.COORDINATION_REL in paths:
+    if LOCK in paths:
         return {"decision": "PROPOSAL_REJECTED", "reason": "LOCK_TAMPERED", "candidate_sha": candidate, "base_sha": base}
     if any(p in PROTECTED_FILES or p.startswith(PROTECTED) for p in paths):
         return {"decision": "PROPOSAL_REJECTED", "reason": "PROTECTED_FILE_TOUCHED", "candidate_sha": candidate, "base_sha": base}

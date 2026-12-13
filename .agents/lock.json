@@ -1,0 +1,10 @@
+{
+  "schema_version": 2,
+  "status": "unlocked",
+  "owner": "",
+  "task_id": "",
+  "fencing_token": 150,
+  "acquired_at": "",
+  "heartbeat_at": "",
+  "expire_at": ""
+}

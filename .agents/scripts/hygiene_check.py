@@ -24,12 +24,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True
-_SCRIPT_DIR = str(Path(__file__).resolve().parent)
-if _SCRIPT_DIR not in sys.path:
-    sys.path.insert(0, _SCRIPT_DIR)
-from forge_lib import coordination  # noqa: E402
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
@@ -228,11 +222,7 @@ def check_stale_claims(
 ) -> list[str]:
     errors: list[str] = []
     for rel in md_files:
-        if (
-            _is_archived(rel)
-            or _is_ignored(rel, ignore_globs)
-            or rel.startswith((".agents/current/", ".agents/goals/"))
-        ):
+        if _is_archived(rel) or _is_ignored(rel, ignore_globs) or rel.startswith(".agents/current/"):
             continue
         md_path = repo_root / rel
         if not md_path.is_file():
@@ -280,7 +270,7 @@ def find_orphan_docs(
             _is_archived(rel)
             or _is_ignored(rel, ignore_globs)
             or rel in entrypoints
-            or rel.startswith((".agents/current/", ".agents/goals/"))
+            or rel.startswith(".agents/current/")
         ):
             continue
         name = Path(rel).name
@@ -339,7 +329,7 @@ def check_goal_contracts(
     marker_patterns: list[re.Pattern[str]] | None = None,
     clause_id_re: re.Pattern[str] = CLAUSE_ID_RE,
 ) -> tuple[list[str], list[str], bool]:
-    goal_path = coordination.resolve_active_goal_dir(repo_root) / "GOAL.md"
+    goal_path = repo_root / ".agents/current/GOAL.md"
     if not goal_path.is_file():
         return [], [], False
     goal_clauses, unphased_fallback = _extract_goal_clauses(
@@ -392,8 +382,7 @@ def check_oversized_evidence(
     limit_bytes = max_kb * 1024
     oversized: list[tuple[str, int]] = []
     for rel in all_files:
-        active_ev_prefix = coordination.resolve_active_goal_rel(repo_root).rstrip("/") + "/evidence/"
-        if not (rel.startswith(".agents/current/evidence/") or rel.startswith(active_ev_prefix)):
+        if not rel.startswith(".agents/current/evidence/"):
             continue
         fp = repo_root / rel
         if fp.is_file():
