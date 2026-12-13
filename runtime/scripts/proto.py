@@ -356,6 +356,7 @@ def _path_in_scope(
     if (
         path_posix in {".agents/lock.json", coordination.COORDINATION_REL}
         or path_posix.startswith(state_prefix)
+        or path_posix.startswith(".agents/current/")
         or path_posix.startswith(f"{coordination.GOALS_DIR_REL}/")
     ):
         return True
@@ -3830,6 +3831,115 @@ def cmd_recover_preclaim(
     return 0
 
 
+def _estimate_avg_verify_seconds(repo_root: Path, goal_id: str | None = None) -> float | None:
+    """Estimate average verify_cmd duration from recent verify-*.json receipts in the active goal evidence dir."""
+    ev_dir = _resolve_goal_dir(repo_root, goal_id=goal_id) / "evidence"
+    if not ev_dir.is_dir():
+        return None
+    durations: list[float] = []
+    for fp in sorted(ev_dir.glob("verify-*.json")):
+        try:
+            rec = json.loads(fp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rec, dict):
+            continue
+        for key in ("duration_seconds", "elapsed_seconds", "duration_s"):
+            raw = rec.get(key)
+            if isinstance(raw, (int, float)) and raw >= 0:
+                durations.append(float(raw))
+                break
+    if not durations:
+        return None
+    return sum(durations) / len(durations)
+
+
+def _build_next_action(
+    repo_root: Path,
+    *,
+    project_action: str,
+    execution_mode: str = "",
+    reason: str = "",
+    active_goal_id: str = "",
+    expected_branch: str = "dev/auto-dev",
+    task_id: str = "",
+    owner: str = "",
+    pre_claim_anomaly: dict[str, Any] | None = None,
+    local_loop_running: bool = False,
+    driver_managed: bool = False,
+) -> dict[str, Any]:
+    """Build a self-contained next_action object for unfamiliar Agents and human users (U6-C3)."""
+    state_layout = "unified" if coordination.is_unified_state(repo_root) else "legacy"
+    if local_loop_running:
+        orch_mode = "external_loop"
+    elif driver_managed:
+        orch_mode = "driver_managed"
+    elif execution_mode == "AUTO":
+        orch_mode = "auto"
+    else:
+        orch_mode = "harness_session"
+
+    slot_owner = owner.strip() if owner.strip() else "<SLOT_ID>"
+
+    if project_action == "WRONG_BRANCH":
+        action = "SWITCH_BRANCH"
+        cmd = f"git checkout {expected_branch}"
+        act_reason = reason or f"Switch to integration branch {expected_branch} before running Forge commands."
+    elif project_action == "STOP_REVOKED":
+        action = "STOP_REVOKED"
+        cmd = "python3 .agents/scripts/proto.py configure --resume --json"
+        act_reason = reason or "Project operation is stopped or revoked; resume only when explicitly authorized."
+    elif (
+        isinstance(pre_claim_anomaly, dict)
+        and pre_claim_anomaly.get("has_anomaly")
+        and pre_claim_anomaly.get("safe_auto_recoverable")
+    ):
+        action = "RECOVER_PRECLAIM"
+        cmd = "python3 .agents/scripts/proto.py recover-preclaim"
+        act_reason = "Uncommitted coordination/lock file detected from a stalled pre-claim; recover safely before dispatching."
+    elif execution_mode == "AUTO":
+        action = "RUN_AUTO"
+        cmd = "python3 .agents/scripts/proto.py run-auto --apply --json"
+        act_reason = reason or "Deterministic AUTO action available without waking an LLM."
+    elif project_action == "EXECUTE_SLICE":
+        action = "DISPATCH_SLICE"
+        cmd = f"python3 .agents/scripts/proto.py dispatch --owner {slot_owner} --json"
+        act_reason = reason or (f"Claim and execute slice {task_id}." if task_id else "Claim and execute the next ready slice.")
+    elif project_action == "RELEASE_OR_RECOVER":
+        action = "RELEASE_OR_RECOVER"
+        cmd = "python3 .agents/scripts/proto.py check --require-release"
+        act_reason = reason or "Goal is ready for release or recovery; verify release gates."
+    elif project_action == "TRIAGE_AND_INIT_GOAL":
+        action = "TRIAGE_AND_INIT_GOAL"
+        cmd = "python3 .agents/scripts/proto.py discover-inputs --json"
+        act_reason = reason or "Actionable inputs detected; discover, triage, and initialize the next Goal."
+    elif project_action == "WAIT_ACTIVE_LEASE":
+        action = "WAIT_ACTIVE_LEASE"
+        cmd = "python3 .agents/scripts/proto.py status --json"
+        act_reason = reason or "Active lease held by another worker; wait or re-check status."
+    elif project_action == "BLOCKED_GOAL":
+        action = "BLOCKED_GOAL"
+        cmd = "python3 .agents/scripts/proto.py check"
+        act_reason = reason or "Active Goal is blocked; inspect check diagnostics and unresolved blockers."
+    elif project_action in {"STOP_GOAL_COMPLETED", "WAIT_FOR_WORK"}:
+        action = project_action
+        cmd = "python3 .agents/scripts/proto.py status --json"
+        act_reason = reason or "No runnable work right now; await new Goal authorization or inputs."
+    else:
+        action = project_action or "CHECK_STATUS"
+        cmd = "python3 .agents/scripts/proto.py check"
+        act_reason = reason or "Inspect Forge state-machine invariants."
+
+    return {
+        "action": action,
+        "recommended_command": cmd,
+        "reason": act_reason,
+        "active_goal_id": str(active_goal_id or ""),
+        "state_layout": state_layout,
+        "orchestration_mode": orch_mode,
+    }
+
+
 def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int:
     ok_branch, cur_branch, exp_branch = check_integration_branch(repo_root)
     lock, _ = _load_lock_state(repo_root)
@@ -3842,6 +3952,48 @@ def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int
     nxt = compute_next(repo_root, capabilities=capabilities)
     loop_running = _is_local_loop_running(repo_root)
     anomaly = detect_pre_claim_anomaly(repo_root)
+    goal_id = str(tasks_doc.get("goal_id", "") or lock.get("goal_id", "") or "")
+    policy = _load_project_policy(repo_root)
+    if not ok_branch:
+        st_proj_action = "WRONG_BRANCH"
+        st_exec_mode = "STOP"
+        st_reason = f"Current branch {cur_branch!r} != integration branch {exp_branch!r}."
+    elif policy["explicit_stop"] or policy["authorization_revoked"]:
+        st_proj_action = "STOP_REVOKED"
+        st_exec_mode = "STOP"
+        st_reason = "Project operation is stopped or authorization is revoked."
+    elif nxt.get("decision") == "CLAIM":
+        st_proj_action = "EXECUTE_SLICE"
+        st_exec_mode = "AGENT"
+        st_reason = f"Ready to execute {nxt.get('task_id', '')} ({nxt.get('mode', '')})."
+    elif nxt.get("decision") in {"READY_TO_RELEASE", "RECOVER_RELEASE"}:
+        st_proj_action = "RELEASE_OR_RECOVER"
+        st_exec_mode = "AGENT"
+        st_reason = str(nxt.get("reason") or "")
+    elif nxt.get("decision") in {"BLOCKED_ALL", "SKIP_CAPABILITY"}:
+        st_proj_action = "BLOCKED_GOAL"
+        st_exec_mode = "STOP"
+        st_reason = str(nxt.get("reason") or "")
+    elif str(lock.get("status", "")) == "locked":
+        st_proj_action = "WAIT_ACTIVE_LEASE"
+        st_exec_mode = "AUTO" if anomaly.get("safe_auto_recoverable") else "STOP"
+        st_reason = str(nxt.get("reason") or "")
+    else:
+        st_proj_action = "STOP_GOAL_COMPLETED"
+        st_exec_mode = "STOP"
+        st_reason = str(nxt.get("reason") or "")
+
+    next_action = _build_next_action(
+        repo_root,
+        project_action=st_proj_action,
+        execution_mode=st_exec_mode,
+        reason=st_reason,
+        active_goal_id=goal_id,
+        expected_branch=exp_branch,
+        task_id=str(nxt.get("task_id") or ""),
+        pre_claim_anomaly=anomaly,
+        local_loop_running=loop_running,
+    )
 
     payload = {
         "branch": {
@@ -3849,7 +4001,7 @@ def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int
             "expected": exp_branch,
             "ok": ok_branch,
         },
-        "goal_id": tasks_doc.get("goal_id", ""),
+        "goal_id": goal_id,
         "lock": {
             "status": lock.get("status", "unknown"),
             "owner": lock.get("owner") or "",
@@ -3859,6 +4011,7 @@ def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int
         },
         "tasks": counts,
         "next": nxt,
+        "next_action": next_action,
         "local_loop_running": loop_running,
         "pre_claim_anomaly": anomaly,
     }
@@ -3873,6 +4026,10 @@ def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int
         )
         print(f"[forge:status] tasks={counts} | local_loop={'running' if loop_running else 'stopped'}")
         print(f"[forge:status] next={nxt['decision']} task={nxt.get('task_id', '-')} {nxt.get('reason', '')}")
+        print(
+            f"[forge:status] next_action={next_action['action']} | "
+            f"recommended_command={next_action['recommended_command']}"
+        )
         if anomaly["has_anomaly"]:
             if anomaly["safe_auto_recoverable"]:
                 print(
@@ -3989,6 +4146,21 @@ def build_dispatch_plan(
                     verify_cmd="",
                     adapter=resolved_adapter,
                     adapter_path="",
+                ),
+                "next_action": _build_next_action(
+                    repo_root,
+                    project_action="ERROR",
+                    execution_mode="STOP",
+                    reason=f"Unknown runtime adapter {resolved_adapter!r}; available: {avail}",
+                    expected_branch=str(cfg_pre.get("integration_branch", "dev/auto-dev")),
+                    owner=base_owner,
+                    pre_claim_anomaly=anomaly,
+                    driver_managed=driver_managed,
+                ),
+                "execution_recommendation": coordination.recommend_execution_mode(
+                    runnable_count=0,
+                    scopes_disjoint=True,
+                    max_parallel=1,
                 ),
                 "reason": f"Unknown runtime adapter {resolved_adapter!r}; available: {avail}",
             }
@@ -4389,6 +4561,39 @@ def build_dispatch_plan(
         "authority_files_static_bytes": authority_files_static_bytes,
         "context_scope": execution_contract["context_scope"],
     }
+    done_ids_rec = {
+        str(t.get("id") or "")
+        for t in tasks_doc.get("tasks", [])
+        if str(t.get("status") or "") in {"DONE", "DEFERRED"}
+    }
+    runnable_task_objs = [
+        t
+        for t in tasks_doc.get("tasks", [])
+        if str(t.get("status") or "") in CLAIMABLE_TASK_STATUSES
+        and all(str(d) in done_ids_rec for d in (t.get("depends_on") or []))
+    ]
+    scopes_disjoint_rec = coordination.are_task_scopes_disjoint(runnable_task_objs)
+    avg_verify_s = _estimate_avg_verify_seconds(repo_root, goal_id=goal_id or None)
+    max_par_rec = int(lock.get("max_concurrency", 1) or 1) if is_unified_disp else 1
+    execution_recommendation = coordination.recommend_execution_mode(
+        runnable_count=runnable_units_count,
+        scopes_disjoint=scopes_disjoint_rec,
+        avg_verify_seconds=avg_verify_s,
+        max_parallel=max_par_rec,
+    )
+    next_action = _build_next_action(
+        repo_root,
+        project_action=project_action,
+        execution_mode=exec_mode,
+        reason=reason,
+        active_goal_id=goal_id,
+        expected_branch=exp_branch,
+        task_id=task_id,
+        owner=base_owner,
+        pre_claim_anomaly=anomaly,
+        local_loop_running=_is_local_loop_running(repo_root),
+        driver_managed=driver_managed,
+    )
     orchestration_context = auto_exec.build_orchestration_context(
         state_layout="unified" if is_unified_disp else "legacy",
         runnable_units_count=runnable_units_count,
@@ -4400,6 +4605,8 @@ def build_dispatch_plan(
         "action": action,
         "goal_id": goal_id,
         "orchestration_context": orchestration_context,
+        "execution_recommendation": execution_recommendation,
+        "next_action": next_action,
         "driver_managed": bool(driver_managed),
         "execution_mode": exec_mode,
         "execution_contract": execution_contract,
@@ -5040,6 +5247,24 @@ def compute_project_decision(
     res["auto_actions"] = auto_actions
     res["github_discovery_effective"] = effective_fetch_github
     res["configured_github_repo"] = configured_github_repo
+    pd_cfg = load_config(repo_root)
+    pd_exp_branch = str(pd_cfg.get("integration_branch") or "dev/auto-dev").strip()
+    pd_tasks_path = _resolve_goal_dir(repo_root) / "TASKS.yaml"
+    pd_goal_id = str(lock_view_pd.get("goal_id") or "") if isinstance(lock_view_pd, dict) else ""
+    if not pd_goal_id and pd_tasks_path.is_file():
+        pd_goal_id = str(parse_tasks_yaml(pd_tasks_path.read_text(encoding="utf-8")).get("goal_id") or "")
+    pd_nxt = res.get("next") if isinstance(res.get("next"), dict) else {}
+    res["next_action"] = _build_next_action(
+        repo_root,
+        project_action=str(res.get("project_action") or "ERROR"),
+        execution_mode=exec_mode,
+        reason=str(res.get("reason") or ""),
+        active_goal_id=pd_goal_id,
+        expected_branch=pd_exp_branch,
+        task_id=str(pd_nxt.get("task_id") or ""),
+        pre_claim_anomaly=anomaly,
+        local_loop_running=_is_local_loop_running(repo_root),
+    )
     return res
 
 
@@ -7323,6 +7548,8 @@ def cmd_verification_digest(
     env_fingerprint: str = "",
     dep_digests_json: str | None = None,
     ref: str = "",
+    scope_paths_raw: str = "",
+    shared_contract_paths_raw: str = "",
     as_json: bool = False,
 ) -> int:
     dep_digests: Any = []
@@ -7332,6 +7559,8 @@ def cmd_verification_digest(
         except json.JSONDecodeError as exc:
             print(f"[proto] FAIL: Invalid --dep-digests-json: {exc}")
             return 1
+    scope_paths = _parse_csv_items(scope_paths_raw) if scope_paths_raw.strip() else None
+    shared_paths = _parse_csv_items(shared_contract_paths_raw) if shared_contract_paths_raw.strip() else None
     res = coordination.compute_repo_verification_input_digest(
         repo_root,
         goal_id=goal_id,
@@ -7340,6 +7569,8 @@ def cmd_verification_digest(
         env_fingerprint=env_fingerprint,
         dep_digests=dep_digests,
         ref=ref,
+        scope_paths=scope_paths,
+        shared_contract_paths=shared_paths,
     )
     if as_json:
         print(json.dumps(res, ensure_ascii=False, indent=2))
@@ -7803,6 +8034,11 @@ def cmd_integrate_unit(
     plan_revision: int | None = None,
     degradation_threshold: int = 2,
     cas_contention: bool = False,
+    scope_paths_raw: str = "",
+    shared_contract_paths_raw: str = "",
+    base_scoped_digest: str = "",
+    current_scoped_digest: str = "",
+    verified_base_sha: str = "",
     as_json: bool = False,
 ) -> int:
     use_git_mode = bool(str(remote or "").strip() and str(branch or "").strip())
@@ -7829,6 +8065,11 @@ def cmd_integrate_unit(
         plan_revision=plan_revision,
         degradation_threshold=degradation_threshold,
         cas_contention=cas_contention,
+        scope_paths=_parse_csv_items(scope_paths_raw) if scope_paths_raw.strip() else None,
+        shared_contract_paths=_parse_csv_items(shared_contract_paths_raw) if shared_contract_paths_raw.strip() else None,
+        base_scoped_digest=base_scoped_digest,
+        current_scoped_digest=current_scoped_digest,
+        verified_base_sha=verified_base_sha,
     )
     if as_json:
         print(json.dumps(res, ensure_ascii=False, indent=2))
@@ -8397,6 +8638,8 @@ def main(argv: list[str] | None = None) -> int:
     p_vdig.add_argument("--env-fingerprint", default="", help="Environment fingerprint string")
     p_vdig.add_argument("--dep-digests-json", default=None, help="Optional JSON object or list of dependency digests")
     p_vdig.add_argument("--ref", default="", help="Optional Git ref (default: working tree)")
+    p_vdig.add_argument("--scope-paths", default="", help="Optional comma-separated scope paths for scoped digest")
+    p_vdig.add_argument("--shared-contract-paths", default="", help="Optional comma-separated shared contract paths")
     p_vdig.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_ens = sub.add_parser("check-ensemble", help="Evaluate multi-party capability ensemble admission across 4 predicate dimensions")
@@ -8520,6 +8763,11 @@ def main(argv: list[str] | None = None) -> int:
     p_iu.add_argument("--plan-revision", type=int, default=None, help="Expected plan_revision")
     p_iu.add_argument("--degradation-threshold", type=int, default=2, help="Consecutive identical conflicts before serial degradation")
     p_iu.add_argument("--cas-contention", action="store_true", help="Signal CAS contention for fair queue aging")
+    p_iu.add_argument("--scope-paths", default="", help="Comma-separated unit write_scope/read_deps paths for scoped verification reuse")
+    p_iu.add_argument("--shared-contract-paths", default="", help="Optional comma-separated shared contract paths")
+    p_iu.add_argument("--base-scoped-digest", default="", help="Optional scoped digest computed at verified base SHA")
+    p_iu.add_argument("--current-scoped-digest", default="", help="Optional scoped digest computed at current base SHA")
+    p_iu.add_argument("--verified-base-sha", default="", help="Optional explicit verified base commit SHA")
     p_iu.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_ctx = sub.add_parser(
@@ -8988,6 +9236,8 @@ def main(argv: list[str] | None = None) -> int:
             env_fingerprint=args.env_fingerprint,
             dep_digests_json=args.dep_digests_json,
             ref=args.ref,
+            scope_paths_raw=args.scope_paths,
+            shared_contract_paths_raw=args.shared_contract_paths,
             as_json=args.as_json,
         )
 
@@ -9143,6 +9393,11 @@ def main(argv: list[str] | None = None) -> int:
             plan_revision=args.plan_revision,
             degradation_threshold=args.degradation_threshold,
             cas_contention=args.cas_contention,
+            scope_paths_raw=args.scope_paths,
+            shared_contract_paths_raw=args.shared_contract_paths,
+            base_scoped_digest=args.base_scoped_digest,
+            current_scoped_digest=args.current_scoped_digest,
+            verified_base_sha=args.verified_base_sha,
             as_json=args.as_json,
         )
 

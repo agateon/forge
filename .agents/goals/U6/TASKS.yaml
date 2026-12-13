@@ -56,7 +56,7 @@ tasks:
 
   - id: T603
     title: Skill/Adapter/定时模板收敛、产品入口与零绕过采用体验优化
-    status: TODO
+    status: DONE
     priority: P0
     depends_on:
       - T602
@@ -73,7 +73,7 @@ tasks:
 
   - id: T604
     title: 作用域感知摘要、智能并发准入与零 sleep 工程效能对照优化
-    status: TODO
+    status: DONE
     priority: P0
     depends_on:
       - T602
