@@ -2,12 +2,12 @@
   "schema_version": 1,
   "goal_id": "U5",
   "version": "0.5.2",
-  "candidate": "2a95f9464a9729b6332306f0e8c5b6a86e92a62d",
-  "candidate_sha": "2a95f9464a9729b6332306f0e8c5b6a86e92a62d",
+  "candidate": "f40832bf6545ac921267fbeb60d374914bbe5f4e",
+  "candidate_sha": "f40832bf6545ac921267fbeb60d374914bbe5f4e",
   "product_tree_digest": "ceaa402a11adbe6958a77b321b15424c41a80deeee069417bc4607a77e199569",
   "sealed_at_utc": "2026-12-13T03:35:00Z",
   "sealed_by": "u5-coord-e163-implement-T999",
-  "pre_promotion_gate": true,
+  "pre_promotion_gate": false,
   "architecture_baseline": {
     "path": "docs/research/v0.5-unified-product-architecture.md",
     "baseline_commit": "354ec94",
@@ -18,23 +18,75 @@
   "stage_milestones": {
     "M1-v0.5.0": {
       "version": "0.5.0",
-      "tasks": ["T501", "T502", "T503", "T504"],
-      "obligations_covered": ["U5-C1", "U5-C2", "U5-C5", "U5-C6"],
-      "commits": ["58c7f0a", "19c821e", "99abc30", "a31f7ec", "a203d75"],
+      "tasks": [
+        "T501",
+        "T502",
+        "T503",
+        "T504"
+      ],
+      "obligations_covered": [
+        "U5-C1",
+        "U5-C2",
+        "U5-C5",
+        "U5-C6"
+      ],
+      "commits": [
+        "58c7f0a",
+        "19c821e",
+        "99abc30",
+        "a31f7ec",
+        "a203d75"
+      ],
       "status": "DONE"
     },
     "M2-v0.5.1": {
       "version": "0.5.1",
-      "tasks": ["T505", "T506", "T507"],
-      "obligations_covered": ["U5-C3", "U5-C4", "U5-C6"],
-      "commits": ["c97e011", "a4dd793", "143ed77", "f2753d2", "e6a33de", "6136baa", "f00f137"],
+      "tasks": [
+        "T505",
+        "T506",
+        "T507"
+      ],
+      "obligations_covered": [
+        "U5-C3",
+        "U5-C4",
+        "U5-C6"
+      ],
+      "commits": [
+        "c97e011",
+        "a4dd793",
+        "143ed77",
+        "f2753d2",
+        "e6a33de",
+        "6136baa",
+        "f00f137"
+      ],
       "status": "DONE"
     },
     "M3-v0.5.2": {
       "version": "0.5.2",
-      "tasks": ["T508", "T509", "T998", "T999"],
-      "obligations_covered": ["U5-C1", "U5-C2", "U5-C3", "U5-C4", "U5-C5", "U5-C6"],
-      "commits": ["bef88c8", "f5cee8e", "11d8b14", "45edbfe", "e1ec6e2", "954f250", "2a95f94"],
+      "tasks": [
+        "T508",
+        "T509",
+        "T998",
+        "T999"
+      ],
+      "obligations_covered": [
+        "U5-C1",
+        "U5-C2",
+        "U5-C3",
+        "U5-C4",
+        "U5-C5",
+        "U5-C6"
+      ],
+      "commits": [
+        "bef88c8",
+        "f5cee8e",
+        "11d8b14",
+        "45edbfe",
+        "e1ec6e2",
+        "954f250",
+        "2a95f94"
+      ],
       "status": "PRE_PROMOTION_GATE_SEALED"
     }
   },
@@ -107,7 +159,14 @@
         "tests/unit/test_v050_unified_foundation.py::test_counterexample_b_obligation_inheritance_kickoff_gate_and_delivery_contract",
         "tests/unit/test_v050_unified_foundation.py::test_multi_party_capability_ensemble_admission_and_counterexamples"
       ],
-      "commits": ["b9426b7", "58c7f0a", "99abc30", "a203d75", "e1ec6e2", "2a95f94"]
+      "commits": [
+        "b9426b7",
+        "58c7f0a",
+        "99abc30",
+        "a203d75",
+        "e1ec6e2",
+        "2a95f94"
+      ]
     },
     "U5-C2": {
       "execution": "OBSERVED",
@@ -134,7 +193,15 @@
         "tests/unit/test_v050_unified_foundation.py::test_install_sh_five_cell_out_of_band_source_identity_and_v05_upgrade_preservation",
         "tests/unit/test_v050_unified_foundation.py::test_install_sh_tmp_subdir_does_not_leak_parent_git_head"
       ],
-      "commits": ["b9426b7", "58c7f0a", "99abc30", "a31f7ec", "a203d75", "e1ec6e2", "2a95f94"]
+      "commits": [
+        "b9426b7",
+        "58c7f0a",
+        "99abc30",
+        "a31f7ec",
+        "a203d75",
+        "e1ec6e2",
+        "2a95f94"
+      ]
     },
     "U5-C3": {
       "execution": "OBSERVED",
@@ -164,7 +231,15 @@
         "tests/unit/test_v052_multigoal_and_convergence.py::test_multi_independent_goals_auto_continuation_api_and_cli",
         "tests/unit/test_v052_multigoal_and_convergence.py::test_shared_umbrella_ref_continuation_and_top_level_acceptance_gate"
       ],
-      "commits": ["b9426b7", "58c7f0a", "a4dd793", "6136baa", "f00f137", "f5cee8e", "2a95f94"]
+      "commits": [
+        "b9426b7",
+        "58c7f0a",
+        "a4dd793",
+        "6136baa",
+        "f00f137",
+        "f5cee8e",
+        "2a95f94"
+      ]
     },
     "U5-C4": {
       "execution": "OBSERVED",
@@ -195,7 +270,15 @@
         "tests/unit/test_v051_concurrency_and_dag.py::test_conflict_classifier_shared_contract_semantic_conflict_and_auto_serial_degradation",
         "tests/unit/test_v052_multigoal_and_convergence.py::test_real_bare_git_anti_piggyback_and_clean_candidate_extraction"
       ],
-      "commits": ["b9426b7", "99abc30", "a4dd793", "f2753d2", "6136baa", "f5cee8e", "2a95f94"]
+      "commits": [
+        "b9426b7",
+        "99abc30",
+        "a4dd793",
+        "f2753d2",
+        "6136baa",
+        "f5cee8e",
+        "2a95f94"
+      ]
     },
     "U5-C5": {
       "execution": "OBSERVED",
@@ -221,7 +304,13 @@
         "tests/unit/test_v050_unified_foundation.py::test_isolated_exploration_run_handles_and_branch_prefix_guard",
         "tests/unit/test_v052_multigoal_and_convergence.py::test_u5_dogfooding_counterexamples_precipitated_as_deterministic_regressions"
       ],
-      "commits": ["b9426b7", "99abc30", "a203d75", "e1ec6e2", "2a95f94"]
+      "commits": [
+        "b9426b7",
+        "99abc30",
+        "a203d75",
+        "e1ec6e2",
+        "2a95f94"
+      ]
     },
     "U5-C6": {
       "execution": "OBSERVED",
@@ -247,7 +336,16 @@
         "tests/unit/test_v052_multigoal_and_convergence.py::test_v048_to_v052_real_upgrade_full_cli_surface_and_clean_rollback",
         "tests/unit/test_v052_multigoal_and_convergence.py::test_v05_unified_architecture_baseline_remains_immutable"
       ],
-      "commits": ["b9426b7", "a31f7ec", "a203d75", "6136baa", "f00f137", "11d8b14", "e1ec6e2", "2a95f94"]
+      "commits": [
+        "b9426b7",
+        "a31f7ec",
+        "a203d75",
+        "6136baa",
+        "f00f137",
+        "11d8b14",
+        "e1ec6e2",
+        "2a95f94"
+      ]
     }
   }
 }
