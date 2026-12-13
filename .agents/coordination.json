@@ -1,0 +1,24 @@
+{
+  "active_goals": {
+    "U5": {
+      "goal_dir": ".agents/goals/U5",
+      "status": "ACCEPTED",
+      "umbrella_ref": null
+    }
+  },
+  "artifacts": {},
+  "committed_tx_ids": [],
+  "committed_tx_meta": {},
+  "conflict_history": [],
+  "fencing_token": 166,
+  "frozen_units": {},
+  "goal_commits": {},
+  "integration_queue": [],
+  "leases": {},
+  "max_concurrency": 1,
+  "plan_revision": 1,
+  "plan_revisions": [],
+  "resources": {},
+  "schema_version": 1,
+  "umbrellas": {}
+}
