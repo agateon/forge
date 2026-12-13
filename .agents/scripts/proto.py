@@ -7298,6 +7298,158 @@ def cmd_classify_conflict(
     return 0 if not res["is_conflict"] else 1
 
 
+def cmd_register_goal(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    umbrella_ref: str | None = None,
+    status: str = "ACTIVE",
+    obligations_required_raw: str | None = None,
+    obligations_accepted_raw: str | None = None,
+    goal_dir: str | None = None,
+    goal_commits_raw: str | None = None,
+    init_dir: bool = True,
+    as_json: bool = False,
+) -> int:
+    req_list = _parse_csv_items(obligations_required_raw) if obligations_required_raw is not None else None
+    acc_list = _parse_csv_items(obligations_accepted_raw) if obligations_accepted_raw is not None else None
+    commits_list = _parse_csv_items(goal_commits_raw) if goal_commits_raw is not None else None
+    res = coordination.register_goal(
+        repo_root,
+        goal_id=goal_id,
+        umbrella_ref=umbrella_ref,
+        status=status,
+        obligations_required=req_list,
+        obligations_accepted=acc_list,
+        goal_dir=goal_dir,
+        goal_commits=commits_list,
+        init_dir=init_dir,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        if res["ok"]:
+            print(
+                f"[proto] register-goal OK: goal={res['goal_id']} status={res['status']} "
+                f"umbrella_ref={res.get('umbrella_ref') or '-'}"
+            )
+        else:
+            print(f"[proto] register-goal FAIL ({res.get('error_code')}): {res.get('error')}")
+    return 0 if res["ok"] else 1
+
+
+def cmd_next_multigoal(
+    repo_root: Path,
+    *,
+    umbrella_ref: str | None = None,
+    capabilities: set[str] | None = None,
+    as_json: bool = False,
+) -> int:
+    res = coordination.decide_next_multigoal(
+        repo_root,
+        umbrella_ref=umbrella_ref,
+        capabilities=capabilities,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] next-multigoal decision={res.get('decision')} "
+            f"goal={res.get('goal_id', '-')} task={res.get('task_id', '-')} "
+            f"mode={res.get('mode', '-')} {res.get('reason', '')}"
+        )
+    return 0 if res.get("ok") and res.get("decision") != "ERROR" else 1
+
+
+def cmd_check_umbrella(
+    repo_root: Path,
+    *,
+    umbrella_ref: str,
+    candidate_sha: str = "",
+    as_json: bool = False,
+) -> int:
+    res = coordination.evaluate_umbrella_acceptance(
+        repo_root,
+        umbrella_ref=umbrella_ref,
+        candidate_sha=candidate_sha,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        if res["ok"]:
+            print(
+                f"[proto] check-umbrella OK: umbrella={res['umbrella_ref']} "
+                f"members={res['member_goals']} candidate_sha={res.get('candidate_sha', '')}"
+            )
+        else:
+            print(f"[proto] check-umbrella FAIL ({res.get('error_code')}): {res.get('error')}")
+    return 0 if res["ok"] else 1
+
+
+def cmd_record_umbrella_acceptance(
+    repo_root: Path,
+    *,
+    umbrella_ref: str,
+    candidate_sha: str,
+    verified_by: str = "",
+    notes: str = "",
+    as_json: bool = False,
+) -> int:
+    res = coordination.record_umbrella_acceptance(
+        repo_root,
+        umbrella_ref=umbrella_ref,
+        candidate_sha=candidate_sha,
+        integrated_candidate_accepted=True,
+        verified_by=verified_by,
+        notes=notes,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        if res["ok"]:
+            print(
+                f"[proto] record-umbrella-acceptance OK: umbrella={res['umbrella_ref']} "
+                f"candidate_sha={res['candidate_sha']}"
+            )
+        else:
+            print(f"[proto] record-umbrella-acceptance FAIL ({res.get('error_code')}): {res.get('error')}")
+    return 0 if res["ok"] else 1
+
+
+def cmd_check_release_gate(
+    repo_root: Path,
+    *,
+    target_goals_raw: str,
+    branch_goals_raw: str = "",
+    candidate_sha: str = "",
+    candidate_reverified: bool = False,
+    as_json: bool = False,
+) -> int:
+    target_goals = _parse_csv_items(target_goals_raw)
+    branch_goals = _parse_csv_items(branch_goals_raw) if branch_goals_raw.strip() else None
+    res = coordination.check_release_piggyback(
+        repo_root,
+        target_goals=target_goals,
+        branch_goals=branch_goals,
+        candidate_sha=candidate_sha,
+        candidate_reverified=candidate_reverified,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        if res["ok"]:
+            print(
+                f"[proto] check-release-gate OK: target_goals={res['target_goals']} "
+                f"release_allowed={res['release_allowed']}"
+            )
+        else:
+            print(
+                f"[proto] check-release-gate FAIL ({res.get('error_code')}): "
+                f"{res.get('error')}"
+            )
+    return 0 if res["ok"] else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
     parser.add_argument(
@@ -7743,6 +7895,56 @@ def main(argv: list[str] | None = None) -> int:
     p_cc.add_argument("--record", action="store_true", help="Record conflict into coordination.json and auto-degrade on repeated causes")
     p_cc.add_argument("--degradation-threshold", type=int, default=2, help="Consecutive identical conflicts before serial degradation")
     p_cc.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_rg = sub.add_parser(
+        "register-goal",
+        help="Register or update a concurrent or umbrella-grouped Goal in .agents/coordination.json",
+    )
+    p_rg.add_argument("--goal", required=True, dest="goal_id", help="Goal ID")
+    p_rg.add_argument("--umbrella-ref", default=None, help="Optional shared umbrella_ref ID")
+    p_rg.add_argument("--status", default="ACTIVE", help="Goal status (ACTIVE, ACCEPTED, COMPLETED, HALTED, PAUSED, ARCHIVED)")
+    p_rg.add_argument("--obligations-required", default=None, help="Comma-separated REQUIRED obligation IDs")
+    p_rg.add_argument("--obligations-accepted", default=None, help="Comma-separated ACCEPTED obligation IDs")
+    p_rg.add_argument("--goal-dir", default=None, help="Optional relative goal directory override")
+    p_rg.add_argument("--commits", default=None, help="Comma-separated commit SHAs associated with this goal")
+    p_rg.add_argument("--no-init-dir", action="store_true", help="Do not initialize .agents/goals/<goal_id>/ directory metadata")
+    p_rg.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_nm = sub.add_parser(
+        "next-multigoal",
+        help="Evaluate all ACTIVE goals (independent or shared umbrella_ref) for auto-continuation",
+    )
+    p_nm.add_argument("--umbrella-ref", default=None, help="Optional umbrella_ref filter")
+    p_nm.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
+    p_nm.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_cu_umb = sub.add_parser(
+        "check-umbrella",
+        help="Verify all REQUIRED obligations across member goals and integrated candidate acceptance under umbrella_ref",
+    )
+    p_cu_umb.add_argument("--umbrella-ref", required=True, help="Umbrella reference ID")
+    p_cu_umb.add_argument("--candidate-sha", default="", help="Optional expected integrated candidate commit SHA")
+    p_cu_umb.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_rua = sub.add_parser(
+        "record-umbrella-acceptance",
+        help="Record verified integrated candidate acceptance for an umbrella_ref",
+    )
+    p_rua.add_argument("--umbrella-ref", required=True, help="Umbrella reference ID")
+    p_rua.add_argument("--candidate-sha", required=True, help="Verified integrated candidate commit SHA")
+    p_rua.add_argument("--verified-by", default="", help="Verifier identity")
+    p_rua.add_argument("--notes", default="", help="Optional verification notes")
+    p_rua.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_crg = sub.add_parser(
+        "check-release-gate",
+        help="Anti-piggyback release gate rejecting unaccepted goals on shared integration branches (UNACCEPTED_GOAL_PIGGYBACK)",
+    )
+    p_crg.add_argument("--target-goals", required=True, help="Comma-separated target goal IDs being released")
+    p_crg.add_argument("--branch-goals", default="", help="Comma-separated goal IDs present on the candidate branch (inferred if omitted)")
+    p_crg.add_argument("--candidate-sha", default="", help="Optional release candidate commit SHA")
+    p_crg.add_argument("--candidate-reverified", action="store_true", help="Confirm clean independent candidate passed full re-verification")
+    p_crg.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
@@ -8302,6 +8504,56 @@ def main(argv: list[str] | None = None) -> int:
             owner=args.owner,
             record=args.record,
             degradation_threshold=args.degradation_threshold,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "register-goal":
+        return cmd_register_goal(
+            repo_root,
+            goal_id=args.goal_id,
+            umbrella_ref=args.umbrella_ref,
+            status=args.status,
+            obligations_required_raw=args.obligations_required,
+            obligations_accepted_raw=args.obligations_accepted,
+            goal_dir=args.goal_dir,
+            goal_commits_raw=args.commits,
+            init_dir=not args.no_init_dir,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "next-multigoal":
+        return cmd_next_multigoal(
+            repo_root,
+            umbrella_ref=args.umbrella_ref,
+            capabilities=_parse_capabilities(args.capabilities),
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "check-umbrella":
+        return cmd_check_umbrella(
+            repo_root,
+            umbrella_ref=args.umbrella_ref,
+            candidate_sha=args.candidate_sha,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "record-umbrella-acceptance":
+        return cmd_record_umbrella_acceptance(
+            repo_root,
+            umbrella_ref=args.umbrella_ref,
+            candidate_sha=args.candidate_sha,
+            verified_by=args.verified_by,
+            notes=args.notes,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "check-release-gate":
+        return cmd_check_release_gate(
+            repo_root,
+            target_goals_raw=args.target_goals,
+            branch_goals_raw=args.branch_goals,
+            candidate_sha=args.candidate_sha,
+            candidate_reverified=args.candidate_reverified,
             as_json=args.as_json,
         )
 
