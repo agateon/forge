@@ -5130,6 +5130,9 @@ def decide_next_multigoal(
     }
 
 
+select_next_multigoal_work = decide_next_multigoal
+
+
 def _read_json_dict(path: Path) -> dict[str, Any] | None:
     if not path.is_file():
         return None

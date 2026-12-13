@@ -811,6 +811,15 @@ def main() -> int:
             elif not HEX40_RE.match(str(ctrl_payload.get("controller_sha", ""))):
                 ctrl_payload["controller_sha"] = "0" * 40
             ctrl_payload.setdefault("controller_source_prefix", "runtime/")
+            resolved_ctrl_ref = (
+                source_ref
+                if source_ref and source_ref not in {"local", "HEAD"}
+                else f"v{installed_version}"
+            )
+            ctrl_payload["controller_ref"] = resolved_ctrl_ref
+            ctrl_payload["notes"] = (
+                f"Controlled promotion to Forge v{installed_version} ({ctrl_payload['controller_sha']})."
+            )
             ctrl_payload["assets"] = dict(runtime_digests)
             ctrl_payload["promoted_at"] = identity_payload["installed_at"]
             ctrl_staged = stage_files_dir / controller_rel

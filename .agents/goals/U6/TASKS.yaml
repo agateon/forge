@@ -25,7 +25,7 @@ tasks:
 
   - id: T601
     title: 统一状态全生命周期闭环（archive/init-goal/verify-history/T999/install.sh）
-    status: TODO
+    status: DONE
     priority: P0
     depends_on:
       - T001
@@ -40,7 +40,7 @@ tasks:
 
   - id: T602
     title: forge-loop.sh 统一状态收敛、多运行模式协同与主路径调度融合
-    status: TODO
+    status: DONE
     priority: P0
     depends_on:
       - T601
