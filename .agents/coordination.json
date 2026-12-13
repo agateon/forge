@@ -10,13 +10,29 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 163,
+  "fencing_token": 164,
   "frozen_units": {},
+  "goal_commits": {},
   "integration_queue": [],
-  "leases": {},
+  "leases": {
+    "U5/T998": {
+      "acquired_at": "2026-12-13T06:53:46Z",
+      "base_sha": "f807c7b99a703897e31d73ed3b67c465e5a2f265",
+      "expires_at": "2026-12-13T07:38:46Z",
+      "goal_id": "U5",
+      "heartbeat_at": "2026-12-13T06:53:46Z",
+      "lease_epoch": 164,
+      "owner": "dev-gemini",
+      "plan_revision": 1,
+      "resources": [],
+      "state": "ACTIVE",
+      "task_id": "T998"
+    }
+  },
   "max_concurrency": 1,
   "plan_revision": 1,
   "plan_revisions": [],
   "resources": {},
-  "schema_version": 1
+  "schema_version": 1,
+  "umbrellas": {}
 }
