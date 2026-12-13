@@ -178,7 +178,7 @@ tasks:
   - id: T507
     milestone: M2-v0.5.1
     title: "Stage 2 (v0.5.1) Real Multi-Worktree Bare-Git Concurrent Stress & Counterexample Verification, v0.5.1 Docs/Versioning (Pre-Promotion Gate; Post-Release v0.5.1 Tag & Controller Promotion Executed Separately on main) (U5-C3, U5-C4, U5-C6)"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - U5-C3
       - U5-C4
