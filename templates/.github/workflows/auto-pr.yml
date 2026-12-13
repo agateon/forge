@@ -4,7 +4,7 @@ on:
   push:
     branches: ["feat/**", "fix/**", "chore/**", "refactor/**", "docs/**"]
     paths-ignore:
-      - ".agents/lock.json"
+      - ".agents/coordination.json"
       - ".agents/archive/**"
   workflow_dispatch:
     inputs:

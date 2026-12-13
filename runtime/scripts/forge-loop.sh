@@ -32,7 +32,7 @@ while [ $# -gt 0 ]; do
     --capabilities) CAPABILITIES="$2"; shift 2 ;;
     --inputs-file) INPUTS_FILE="$2"; shift 2 ;;
     --fetch-github) FETCH_GITHUB=1; shift ;;
-    --max-rounds) MAX_ROUNDS="$2"; shift 2 ;;
+    --max-rounds|--max-iterations) MAX_ROUNDS="$2"; shift 2 ;;
     --once) MAX_ROUNDS=1; shift ;;
     --sleep) SLEEP_SECS="$2"; shift 2 ;;
     --harness-timeout) HARNESS_TIMEOUT="$2"; shift 2 ;;
@@ -41,7 +41,7 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY_RUN=1; shift ;;
     --driver-managed) DRIVER_MANAGED=1; shift ;;
     -h|--help)
-      echo "Usage: sh .agents/scripts/forge-loop.sh [--harness codex|claude|opencode|dsh|custom] [--adapter ID] [--owner ID] [--capabilities CAPS] [--inputs-file PATH] [--fetch-github] [--max-rounds N | --once] [--sleep SEC] [--harness-timeout SEC] [--driver-managed] [--expected-epoch N] [--expected-task-id ID] [--dry-run]"
+      echo "Usage: sh .agents/scripts/forge-loop.sh [--harness codex|claude|opencode|dsh|custom] [--adapter ID] [--owner ID] [--capabilities CAPS] [--inputs-file PATH] [--fetch-github] [--max-rounds N | --max-iterations N | --once] [--sleep SEC] [--harness-timeout SEC] [--driver-managed] [--expected-epoch N] [--expected-task-id ID] [--dry-run]"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -136,14 +136,75 @@ run_harness_cmd() {
   fi
 }
 
+state_lock_file() {
+  if [ -f ".agents/coordination.json" ]; then
+    printf '%s
+' ".agents/coordination.json"
+  else
+    printf '%s
+' ".agents/lock.json"
+  fi
+}
+
+active_goal_dir() {
+  if [ -f ".agents/coordination.json" ]; then
+    "$PYTHON_BIN" -c 'import json
+from pathlib import Path
+p = Path(".agents/coordination.json")
+try:
+    d = json.loads(p.read_text(encoding="utf-8"))
+except Exception:
+    d = {}
+ag = d.get("active_goals") if isinstance(d, dict) else None
+if isinstance(ag, dict) and ag:
+    chosen = ""
+    for gid in sorted(ag):
+        entry = ag.get(gid)
+        if isinstance(entry, dict) and str(entry.get("status", "")).upper() == "ACTIVE":
+            chosen = str(entry.get("goal_dir") or f".agents/goals/{gid}").rstrip("/")
+            break
+    if not chosen:
+        fgid = sorted(ag)[0]
+        fent = ag.get(fgid) if isinstance(ag.get(fgid), dict) else {}
+        chosen = str(fent.get("goal_dir") or f".agents/goals/{fgid}").rstrip("/")
+    print(chosen)
+else:
+    print(".agents/goals")'
+  else
+    printf '%s
+' ".agents/current"
+  fi
+}
+
+read_fencing_token() {
+  "$PYTHON_BIN" -c 'import json
+from pathlib import Path
+for rel in (".agents/coordination.json", ".agents/lock.json"):
+    p = Path(rel)
+    if p.is_file():
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            print(int((d.get("fencing_token", 0) if isinstance(d, dict) else 0) or 0))
+            break
+        except Exception:
+            print(0)
+            break
+else:
+    print(0)'
+}
+
 driver_release_lock() {
-  for _auth_f in .agents/current/TASKS.yaml .agents/current/PROGRESS.jsonl .agents/current/HANDOFF.md .agents/current/RELEASE.json; do
-    git checkout -- "$_auth_f" >/dev/null 2>&1 || true
-  done
+  _GOAL_DIR="$(active_goal_dir)"
+  if [ -n "$_GOAL_DIR" ]; then
+    for _auth_f in "$_GOAL_DIR/TASKS.yaml" "$_GOAL_DIR/PROGRESS.jsonl" "$_GOAL_DIR/HANDOFF.md" "$_GOAL_DIR/RELEASE.json"; do
+      git checkout -- "$_auth_f" >/dev/null 2>&1 || true
+    done
+  fi
   UNLOCK_MSG_FILE="$REPO_ROOT/.tmp/driver-failure-unlock-msg.txt"
   "$PYTHON_BIN" .agents/scripts/proto.py unlock --write-commit-msg "$UNLOCK_MSG_FILE" >/dev/null 2>&1 || true
-  git add .agents/lock.json >/dev/null 2>&1 || true
-  git commit --only -F "$UNLOCK_MSG_FILE" -- .agents/lock.json >/dev/null 2>&1 || true
+  _STATE_FILE="$(state_lock_file)"
+  git add "$_STATE_FILE" >/dev/null 2>&1 || true
+  git commit --only -F "$UNLOCK_MSG_FILE" -- "$_STATE_FILE" >/dev/null 2>&1 || true
   if has_origin; then
     INTEGRATION_BRANCH="$("$PYTHON_BIN" -c 'import json; from pathlib import Path; p=Path(".agents/config.json"); print((json.loads(p.read_text()) if p.is_file() else {}).get("integration_branch", "dev/auto-dev"))')"
     git push origin "HEAD:refs/heads/$INTEGRATION_BRANCH" >/dev/null 2>&1 || true
@@ -180,7 +241,17 @@ run_auto_exec() {
 PID_FILE="$REPO_ROOT/.tmp/forge-loop.pid"
 mkdir -p "$REPO_ROOT/.tmp"
 echo "$$" > "$PID_FILE"
-trap 'rm -f "$PID_FILE"' EXIT INT TERM
+DRIVER_CLAIMED=0
+handle_interrupt() {
+  if [ "${DRIVER_CLAIMED:-0}" = "1" ]; then
+    driver_release_lock
+    DRIVER_CLAIMED=0
+  fi
+  rm -f "$PID_FILE"
+  exit 130
+}
+trap 'rm -f "$PID_FILE"' EXIT
+trap 'handle_interrupt' INT TERM
 
 ROUND=0
 CONSECUTIVE_FAILURES=0
@@ -262,7 +333,7 @@ print(d.get("worker_owner", ""))
   fi
 
   if [ -n "$EXPECTED_EPOCH" ]; then
-    CUR_EPOCH="$($PYTHON_BIN -c 'import json; from pathlib import Path; p=Path(".agents/lock.json"); print(int(json.loads(p.read_text()).get("fencing_token", 0) or 0) if p.is_file() else 0)')"
+    CUR_EPOCH="$(read_fencing_token)"
     if [ "$CUR_EPOCH" != "$EXPECTED_EPOCH" ]; then
       echo "[forge:loop] STALE_DISPATCH: expected epoch $EXPECTED_EPOCH, actual $CUR_EPOCH. Discard and re-dispatch." >&2
       exit 3
@@ -359,7 +430,8 @@ except Exception:
           echo "[forge:loop] ERROR: Driver pre-claim lock failed for $TASK_ID (expected epoch $DISPATCH_EPOCH)." >&2
           exit 3
         fi
-        git add .agents/lock.json
+        _STATE_FILE="$(state_lock_file)"
+        git add "$_STATE_FILE"
         git commit -F "$LOCK_MSG_FILE"
         if has_origin; then
           INTEGRATION_BRANCH="$("$PYTHON_BIN" -c 'import json; from pathlib import Path; p=Path(".agents/config.json"); print((json.loads(p.read_text()) if p.is_file() else {}).get("integration_branch", "dev/auto-dev"))')"
@@ -368,7 +440,7 @@ except Exception:
             exit 3
           fi
         fi
-        CLAIMED_EPOCH="$($PYTHON_BIN -c 'import json; from pathlib import Path; print(int(json.loads(Path(".agents/lock.json").read_text()).get("fencing_token", 0)))')"
+        CLAIMED_EPOCH="$(read_fencing_token)"
         DRIVER_CLAIMED=1
       fi
 
@@ -409,11 +481,13 @@ except Exception:
           # Bounded recovery: release driver-held lease cleanly without incrementing logic fail_count
           if [ "$DRIVER_CLAIMED" = "1" ]; then
             driver_release_lock
+            DRIVER_CLAIMED=0
           fi
         else
           printf '[forge:driver] HARNESS_FAILED %s\n' "$PROJECT_ACTION"
           if [ "$DRIVER_CLAIMED" = "1" ]; then
             driver_release_lock
+            DRIVER_CLAIMED=0
           fi
         fi
         LAST_HARNESS_RC="$HARNESS_RC"
@@ -435,6 +509,7 @@ except Exception:
             rm -f "$RESULT_FILE"
             if [ "$DRIVER_CLAIMED" = "1" ]; then
               driver_release_lock
+              DRIVER_CLAIMED=0
             fi
             LAST_HARNESS_RC=4
             CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
@@ -446,6 +521,7 @@ except Exception:
           rm -f "$RESULT_FILE"
           git add -A
           git commit -F "$UNLOCK_MSG_FILE"
+          DRIVER_CLAIMED=0
           if has_origin; then
             INTEGRATION_BRANCH="$("$PYTHON_BIN" -c 'import json; from pathlib import Path; p=Path(".agents/config.json"); print((json.loads(p.read_text()) if p.is_file() else {}).get("integration_branch", "dev/auto-dev"))')"
             if ! git push origin "HEAD:refs/heads/$INTEGRATION_BRANCH"; then
