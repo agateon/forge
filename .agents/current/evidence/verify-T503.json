@@ -5,14 +5,14 @@
   "task_id": "T503",
   "verify_cmd": "pytest -q -n auto --dist worksteal tests/unit",
   "exit_code": 0,
-  "head_sha": "de2fa8310f146b2e75f4687d67cd4e495a5edfaf",
+  "head_sha": "3a13a22ad9f91525081b48170274de0095528142",
   "product_tree_digest": "02ec2961e80b6b568e7c0360a8289b8501a948a9ac2e52e58d8358ec7b8f327c",
-  "executed_at": "2026-12-12T23:48:48Z",
-  "owner": "u5-coord-e147-implement-T503",
-  "fencing_token": 147,
+  "executed_at": "2026-12-13T00:00:56Z",
+  "owner": "u5-coord-e148-review-T503",
+  "fencing_token": 148,
   "output_sha256": "c0898c34bdcb47446d16bbbcade1d0dff82261019ecc8d1f0497cce551d17681",
   "output_truncated": false,
   "stdout_tail": "bringing up nodes...\nbringing up nodes...\n\n........................................................................ [ 36%]\n.......................................................s................ [ 72%]\n........................................................                 [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
   "stderr_tail": "",
-  "receipt_sha256": "52a3aefebab47e670cb0cbb99d8221ec7cd15575bc3ec23917fbaab3111ab61f"
+  "receipt_sha256": "4c49c1f7a3111af15dfa1cc8d60ed9413a9ced1ee2b907131f37bb9c7453dd78"
 }

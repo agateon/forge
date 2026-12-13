@@ -89,7 +89,7 @@ tasks:
   - id: T503
     milestone: M1-v0.5.0
     title: "Harden templates/install.sh Out-of-Band Source Identity (Closing DIRTY_SOURCE_ACCEPTED & .tmp/ Parent-Git Leak), Natural Entrypoints & v0.5.0 Docs Convergence (U5-C2, U5-C6)"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - U5-C2
       - U5-C6
