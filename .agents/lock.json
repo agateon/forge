@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 155,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "u5-coord-e156-review-T507",
+  "task_id": "T507",
+  "fencing_token": 156,
+  "acquired_at": "2026-12-13T02:26:46Z",
+  "heartbeat_at": "2026-12-13T02:26:46Z",
+  "expire_at": "2026-12-13T03:11:46Z",
+  "base_sha": "e6a33de8d17d8c42eb6a780352720828d69c2e9e"
 }
