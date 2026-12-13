@@ -273,7 +273,7 @@ tasks:
   - id: T999
     milestone: M3-v0.5.2
     title: "Full Forge v0.5 (U5-C1..U5-C6) Joint Release Acceptance Seal (Pre-Promotion Gate; Final v0.5.2 Tag & Stable Controller Promotion Executed Separately on main)"
-    status: TODO
+    status: DONE
     clauses:
       - U5-C1
       - U5-C2

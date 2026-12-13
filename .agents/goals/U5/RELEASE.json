@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "goal_id": "U5",
+  "release_version": "0.5.2",
+  "release_chain": [
+    "v0.5.0",
+    "v0.5.1",
+    "v0.5.2"
+  ],
+  "candidate": "50a656c338bbfefc5caac096f92aa29b13f8138b",
+  "candidate_sha": "50a656c338bbfefc5caac096f92aa29b13f8138b",
+  "product_tree_digest": "d8b9b72f74d9446e608324f750e33b65b95e5889c7f4a9ffdbf808d1c98d647e",
+  "verdict": "PASS",
+  "accepted": true,
+  "accepted_obligations": [
+    "U5-C1",
+    "U5-C2",
+    "U5-C3",
+    "U5-C4",
+    "U5-C5",
+    "U5-C6"
+  ],
+  "unobserved_obligations": [],
+  "remediation_chain": {
+    "wave1_sha": "3b1fe1b",
+    "wave2_sha": "7aa9a3d",
+    "controller_sync_sha": "f807c7b",
+    "t998_audit_sha": "57d2ef9"
+  },
+  "economics_and_historical_notes": {
+    "api_token_and_billing_cost": "UNKNOWN (not exposed by local sandbox harness; recorded honestly without fabrication, not an unobserved REQUIRED obligation)",
+    "preserved_historical_refs": [
+      "docs/research/consolidation-provenance.md",
+      ".agents/archive/F12/evidence/f12-abort-findings.md"
+    ],
+    "design_baseline_immutable": {
+      "path": "docs/research/v0.5-unified-product-architecture.md",
+      "baseline_commit": "354ec94",
+      "sha256": "890cf1e08aa40c055616066824250c8a4f9eb3e2f8d250017c588f5bc6464609"
+    }
+  },
+  "results": {
+    "U5-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Real-host agateon/agateon (57041195) proto.py check-ensemble --json with live probes (/usr/bin/chromium 156.0.8078.114, llama-server 1.1.1-dev build 13043, node v24.22.3, pytest 9.2.0) + Wave 1 (3b1fe1b) obligation-inheritance guard (goal_obligation_digest, KICKOFF_REVIEW_REQUIRED) + T998 (57d2ef9) contract audit",
+      "observation": "Live proto.py check-ensemble returned ADMITTED (ENSEMBLE_ADMITTED, handoff_connected=true, missing_capabilities=[], unverified_probes=[]) across 3 heterogeneous participants (chromium-observer, llama-server-observer, sandbox-runtime) on unmodified agateon/agateon HEAD 570411952f8f271785830f9c6d4f9a7c8250d6be probing real Chromium 156.0.8078.114, llama-server 1.1.1-dev (build 13043), node v24.22.3, and pytest 9.2.0. Wave 1 (3b1fe1b) verified direct authority obligation inheritance with goal_obligation_digest and KICKOFF_REVIEW_REQUIRED plus missing-capability and broken-handoff rejection without imposing extra ceremony on simple CLIs.",
+      "producer": "u5-wave1-wave2-workers",
+      "verifier": "u5-t999-release-auditor",
+      "artifact": ".agents/goals/U5/evidence/wave2-real-host-agateon-loops.md",
+      "sha256": "07d4964f67b9e3516d0f3d38eb24ac2f48c4f44a04ca1b8fe1816efc337f8f43",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U5/evidence/T998-integration-audit.md",
+          "sha256": "53e50c503704c2e1731246933bd14ba6d83637d29ba88c22c75e7ecc11f7eeff"
+        }
+      ]
+    },
+    "U5-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Real-host agateon/agateon (57041195) Loop 1 (headless Chromium 156 CDP) + Loop 2 (live llama-server qwen2.5-coder-1.5b-instruct-q4_k_m.gguf + agateon API + proto.py publish-artifact/verify-artifact/check-breaker) + install.sh 20/20 asset SHA-256 verification (Wave 1 3b1fe1b, Wave 2 7aa9a3d, Controller Sync f807c7b)",
+      "observation": "Completed both real-host closed loops on agateon/agateon (57041195): Loop 1 naturally discovered two unannounced interactive accessibility defects in web/components/navigation.js via live Chromium 156 CDP (missing aria-current='page' on active desktop/mobile nav buttons and missing aria-pressed on [data-action='toggleRail']), applied a surgical fix, and verified before/after convergence; Loop 2 wired live llama-server 1.1.1-dev serving qwen2.5-coder-1.5b-instruct-q4_k_m.gguf into agateon createProductionRuntime (GET /health 200, POST /v1/chat/completions 200, POST/GET /api/v1/conversations 201/200), published .tmp/u5_loop2_observation.json via proto.py publish-artifact --artifact-path (SHA-256 38a511d000bc564288b397995b8afbbb553a9a039df4e34862e65df8ff6ffedc), passed verify-artifact --phase acceptance and --phase archive --sealed, rejected a 1-hex-digit tamper with rc=1 ARTIFACT_SHA256_MISMATCH, and returned CONTINUE (VERIFIED_PROGRESS_WITHIN_BUDGET) on check-breaker. templates/install.sh verified 20/20 assets byte-for-byte with 0 SHA-256 mismatches on both agateon and forge (f807c7b).",
+      "producer": "u5-wave1-wave2-workers",
+      "verifier": "u5-t999-release-auditor",
+      "artifact": ".agents/goals/U5/evidence/wave2-real-host-agateon-loops.md",
+      "sha256": "07d4964f67b9e3516d0f3d38eb24ac2f48c4f44a04ca1b8fe1816efc337f8f43",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U5/evidence/T998-integration-audit.md",
+          "sha256": "53e50c503704c2e1731246933bd14ba6d83637d29ba88c22c75e7ecc11f7eeff"
+        }
+      ]
+    },
+    "U5-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Zero-sleep 3-worker bare-Git concurrency benchmark (proto.py claim-unit --remote, publish-artifact --artifact-path, integrate-unit --worktree --remote) + zero-dual-state migrate-v05 on forge and agateon/agateon + Wave 1 (3b1fe1b) multi-goal & umbrella_ref tests",
+      "observation": "Verified zero-dual-state unified state migration on both forge and agateon/agateon (dual_state_detected=false, .agents/coordination.json + .agents/goals/<id>/ only). Zero-sleep 3-worker benchmark proved real concurrent overlap using Forge's own CLI: 5.3280 s T1∩T2 overlap, 8.4860 s T1∩T3 early-release overlap (T3 rejected with ARTIFACT_NOT_VERIFIED before T1 published B1:T1:metrics_schema_v1, then claimed +1.0636 s after publication), and 4.2640 s simultaneous all-3-worker overlap, with 41/41 pytest cases passing and 0 human touches. Serial degradation (CONCURRENCY_LIMIT_REACHED), multi-goal auto-continuation, and umbrella_ref top-level acceptance verified in Wave 1 (3b1fe1b) and T998 (57d2ef9).",
+      "producer": "u5-wave1-wave2-workers",
+      "verifier": "u5-t999-release-auditor",
+      "artifact": ".agents/goals/U5/evidence/wave2-comparable-economics.md",
+      "sha256": "f43f3216a80e248c88191a1b30b6bbfb6ab804f09ba44e334b4fa62a7fa08fd1",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U5/evidence/wave2-real-host-agateon-loops.md",
+          "sha256": "07d4964f67b9e3516d0f3d38eb24ac2f48c4f44a04ca1b8fe1816efc337f8f43"
+        },
+        {
+          "path": ".agents/goals/U5/evidence/T998-integration-audit.md",
+          "sha256": "53e50c503704c2e1731246933bd14ba6d83637d29ba88c22c75e7ecc11f7eeff"
+        }
+      ]
+    },
+    "U5-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Wave 1 (3b1fe1b) native Git CAS & anti-piggyback engine (claim-unit/integrate-unit/confirm-tx/check-release-gate --extract-clean-branch) + Wave 2B check-breaker + Wave 2C live VERIFICATION_DIGEST_DRIFT safety re-verification + T998 (57d2ef9) integration audit",
+      "observation": "Verified per-unit lease epoch isolation, real Git-tree verification_input_digest CAS reuse on unrelated coordination churn and strict VERIFICATION_DIGEST_DRIFT rejection on product drift (observed live in Wave 2C Path B triggering +4.1421 s of safety re-verification across T1 +3.0352 s and T3 +1.1069 s while T2 reused verification first), progress-aware adaptive circuit breaker (check-breaker fixed_round_cap: null, CONTINUE on verified progress), committed_tx_ids crash recovery via confirm-tx --remote --branch, disjoint-file shared-contract conflict detection, auto-inspect UNACCEPTED_GOAL_PIGGYBACK rejection, and detach-safe --extract-clean-branch candidate extraction. Coordination engine verified 100% Python stdlib-only with 0 shell=True occurrences across runtime/.",
+      "producer": "u5-wave1-wave2-workers",
+      "verifier": "u5-t999-release-auditor",
+      "artifact": ".agents/goals/U5/evidence/T998-integration-audit.md",
+      "sha256": "53e50c503704c2e1731246933bd14ba6d83637d29ba88c22c75e7ecc11f7eeff",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U5/evidence/wave2-comparable-economics.md",
+          "sha256": "f43f3216a80e248c88191a1b30b6bbfb6ab804f09ba44e334b4fa62a7fa08fd1"
+        },
+        {
+          "path": ".agents/goals/U5/evidence/wave2-real-host-agateon-loops.md",
+          "sha256": "07d4964f67b9e3516d0f3d38eb24ac2f48c4f44a04ca1b8fe1816efc337f8f43"
+        }
+      ]
+    },
+    "U5-C5": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "node --test test/web/u5-nav-a11y-regression.test.mjs (0 LLM calls) + node --test test/web/t604-ux07-theme-a11y-ui.test.mjs on agateon/agateon (57041195) + FORGE_GITEA_CREDS_PATH=... pytest -q -n auto --dist worksteal tests/unit (227/227 live Gitea zero-skip)",
+      "observation": "Naturally discovered real Chromium CDP accessibility counterexamples in agateon/agateon web/components/navigation.js were precipitated into a zero-model-cost deterministic host regression test test/web/u5-nav-a11y-regression.test.mjs (0 LLM calls): FAIL before fix (rc=1, 2852.72 ms) -> PASS after surgical fix (rc=0, 2586.17 ms), with existing host a11y suite passing 2/2 (1856.43 ms) and zero global regression across Forge's full unit suite (227 passed, 0 skipped, 0 failed against live Gitea 1.23.7).",
+      "producer": "u5-wave2b-real-host-worker",
+      "verifier": "u5-t999-release-auditor",
+      "artifact": ".agents/goals/U5/evidence/wave2-real-host-agateon-loops.md",
+      "sha256": "07d4964f67b9e3516d0f3d38eb24ac2f48c4f44a04ca1b8fe1816efc337f8f43",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U5/evidence/wave2-live-gitea-acceptance.md",
+          "sha256": "e5504532f32e33565dfb389c0de781b5898408b00a333c6e2ac3b96a21c80b22"
+        }
+      ]
+    },
+    "U5-C6": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Live Gitea 1.23.7 full suite (227/227, 0 skipped) + 4-platform matrix (14/14) + zero-sleep 3-task comparable economics + v0.4.8 (cd4db6e) -> v0.5.2 upgrade & bit-identical rollback + self-hosted controller sync (f807c7b)",
+      "observation": "Recorded zero-sleep 3-task comparable engineering economics (10.6033 s Serial Forge vs 12.4058 s Parallel Forge vs 8.1818 s Native Git+pytest, 0 human touches, 41/41 passed, honest 2-vCPU saturation and +4.1421 s VERIFICATION_DIGEST_DRIFT safety re-verify attribution, API token/billing cost marked UNKNOWN). Verified v0.4.8 (cd4db6e) -> v0.5.2 idempotent migrate-v05 (zero_dual_state=true, 6/6 artifact SHA-256 preserved) and git-revert bit-identical rollback. Verified 4-platform zero regression across Offline/Air-Gapped, Bare Git, Live Gitea 1.23.7 (227 passed, 0 skipped, 0 failed + direct proto.py inspect-authority/discover-inputs probe), and GitHub, plus self-hosted Forge v0.5.2 controller sync (f807c7b, 20/20 assets verified, runtime/scripts vs .agents/scripts IDENTICAL) with immutable design baseline docs/research/v0.5-unified-product-architecture.md.",
+      "producer": "u5-wave2-workers",
+      "verifier": "u5-t999-release-auditor",
+      "artifact": ".agents/goals/U5/evidence/wave2-live-gitea-acceptance.md",
+      "sha256": "e5504532f32e33565dfb389c0de781b5898408b00a333c6e2ac3b96a21c80b22",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U5/evidence/wave2-comparable-economics.md",
+          "sha256": "f43f3216a80e248c88191a1b30b6bbfb6ab804f09ba44e334b4fa62a7fa08fd1"
+        },
+        {
+          "path": ".agents/goals/U5/evidence/T998-integration-audit.md",
+          "sha256": "53e50c503704c2e1731246933bd14ba6d83637d29ba88c22c75e7ecc11f7eeff"
+        }
+      ]
+    }
+  }
+}
