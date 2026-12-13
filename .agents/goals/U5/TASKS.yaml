@@ -253,7 +253,7 @@ tasks:
   - id: T998
     milestone: M3-v0.5.2
     title: "Holistic 4-Axis Integration Audit, Contract Hygiene & Historical Unobserved Ledger Check for Forge v0.5 (U5-C1..U5-C6)"
-    status: DONE
+    status: TODO
     clauses:
       - U5-C1
       - U5-C2
@@ -273,7 +273,7 @@ tasks:
   - id: T999
     milestone: M3-v0.5.2
     title: "Full Forge v0.5 (U5-C1..U5-C6) Joint Release Acceptance Seal (Pre-Promotion Gate; Final v0.5.2 Tag & Stable Controller Promotion Executed Separately on main)"
-    status: DONE
+    status: TODO
     clauses:
       - U5-C1
       - U5-C2
