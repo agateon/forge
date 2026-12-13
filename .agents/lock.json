@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
-  "status": "unlocked",
-  "owner": "",
-  "task_id": "",
-  "fencing_token": 152,
-  "acquired_at": "",
-  "heartbeat_at": "",
-  "expire_at": ""
+  "status": "locked",
+  "owner": "u5-coord-e153-implement-T506",
+  "task_id": "T506",
+  "fencing_token": 153,
+  "acquired_at": "2026-12-13T01:47:54Z",
+  "heartbeat_at": "2026-12-13T01:47:54Z",
+  "expire_at": "2026-12-13T02:32:54Z",
+  "base_sha": "a4dd7939d5f2dccc153936650e5ed07a869379b7"
 }
