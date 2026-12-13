@@ -1,10 +1,5 @@
 {
   "active_goals": {
-    "B1": {
-      "goal_dir": ".agents/goals/B1",
-      "status": "ACTIVE",
-      "umbrella_ref": null
-    },
     "U6": {
       "goal_dir": ".agents/goals/U6",
       "status": "ACTIVE",
@@ -15,25 +10,11 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 168,
+  "fencing_token": 167,
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "B1/T1": {
-      "acquired_at": "2026-12-13T13:16:26Z",
-      "base_sha": "f9aca660f4ae777d175da4d094e2ec7fb0e053c4",
-      "expires_at": "2026-12-13T13:46:26Z",
-      "goal_id": "B1",
-      "heartbeat_at": "2026-12-13T13:16:26Z",
-      "lease_epoch": 168,
-      "owner": "w-t1",
-      "plan_revision": 1,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T1"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
   "plan_revision": 1,
   "plan_revisions": [],
