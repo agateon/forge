@@ -88,6 +88,40 @@ def resolve_goal_state_paths(root: Path, ref: str = "", goal_id: str | None = No
         "handoff": HANDOFF,
         "release": RELEASE,
     }
+
+def _lock_view_from_raw(raw_json: str, *, unified: bool) -> dict:
+    data = json.loads(raw_json)
+    if not unified:
+        return data
+    leases = data.get("leases") or {}
+    active = next(
+        (
+            (uk, lv)
+            for uk, lv in leases.items()
+            if isinstance(lv, dict) and str(lv.get("state", "ACTIVE")).upper() == "ACTIVE"
+        ),
+        None,
+    )
+    if active:
+        uk, lv = active
+        return {
+            "status": "locked",
+            "owner": str(lv.get("owner", "")),
+            "task_id": str(lv.get("task_id") or (uk.split("/", 1)[1] if "/" in uk else uk)),
+            "fencing_token": int(data.get("fencing_token", 0) or 0),
+            "base_sha": str(lv.get("base_sha", "")),
+            "expire_at": str(lv.get("expires_at") or lv.get("expire_at") or ""),
+        }
+    active_goals = data.get("active_goals") or {}
+    return {
+        "status": "unlocked" if active_goals else "halted",
+        "owner": "",
+        "task_id": "",
+        "fencing_token": int(data.get("fencing_token", 0) or 0),
+        "base_sha": "",
+        "expire_at": "",
+    }
+
 MARKER = "FORGE_CONNECTOR_RESULT="
 PROTECTED = (".agents/scripts/", ".agents/skills/", ".agents/adapters/", ".github/workflows/")
 PROTECTED_FILES = {REQUEST, ".agents/config.json", ".agents/PROTOCOL.md",
@@ -202,14 +236,16 @@ def prepare(root: Path, candidate: str, *, require_checkout: bool = True) -> dic
                              "lock", "--owner", owner, "--capabilities", cap_arg], cwd=checkout).returncode
         require(rc in (0, 2), "FSM did not grant a claim")
         run(checkout, "check")
+        sp = resolve_goal_state_paths(checkout)
+        lock_rel, tasks_rel, progress_rel = sp["lock_or_coord"], sp["tasks"], sp["progress"]
         paths = set(filter(None, git(checkout, "diff", "--name-only", "-z", "HEAD", "--").split("\0")))
-        require(LOCK in paths and paths <= {LOCK, TASKS}, "unexpected claim changes")
-        lock = json.loads((checkout / LOCK).read_text())
+        require(lock_rel in paths and paths <= {lock_rel, tasks_rel}, "unexpected claim changes")
+        lock = _lock_view_from_raw((checkout / lock_rel).read_text(), unified=(sp["unified"] == "true"))
         if rc == 0:
-            task = next(t for t in proto.parse_tasks_yaml((checkout / TASKS).read_text())["tasks"]
+            task = next(t for t in proto.parse_tasks_yaml((checkout / tasks_rel).read_text())["tasks"]
                         if t["id"] == lock["task_id"])
             if task["status"] == "IN_REVIEW":
-                author = last_author(at(root, base, PROGRESS), task["id"])
+                author = last_author(at(root, base, progress_rel), task["id"])
                 if not author or author == owner:
                     result["decision"] = "SKIP_INDEPENDENCE"
                     return result
@@ -229,16 +265,19 @@ def turn_context(
     else:
         valid_commit(root, candidate)
     held = parent(root, candidate)
-    lock = json.loads(at(root, held, LOCK))
+    sp = resolve_goal_state_paths(root, ref=held)
+    is_uni = sp["unified"] == "true"
+    lock_rel, tasks_rel, progress_rel = sp["lock_or_coord"], sp["tasks"], sp["progress"]
+    lock = _lock_view_from_raw(at(root, held, lock_rel), unified=is_uni)
     require(lock.get("status") == "locked" and lock.get("owner") and lock.get("task_id"),
             "candidate parent has no named lease")
     expiry = datetime.fromisoformat(lock["expire_at"].replace("Z", "+00:00"))
     require(datetime.now(timezone.utc) < expiry, "lease expired")
     base = lock.get("base_sha")
     require(base == parent(root, held), "lease base is not the claim parent")
-    prior = json.loads(at(root, base, LOCK))
+    prior = _lock_view_from_raw(at(root, base, lock_rel), unified=is_uni)
     require(lock.get("fencing_token") == prior.get("fencing_token", 0) + 1 and
-            changed(root, base, held) <= {LOCK, TASKS}, "invalid claim transition")
+            changed(root, base, held) <= {lock_rel, tasks_rel}, "invalid claim transition")
     for ref_sha in (held, candidate):
         try:
             cfg = json.loads(at(root, ref_sha, ".agents/config.json"))
@@ -249,14 +288,14 @@ def turn_context(
             why = "explicit_stop" if policy.get("explicit_stop") else "authorization_revoked"
             require(False, f"STOP_REVOKED ({why}): connector turn cannot verify or seal after stop/revocation")
     paths = changed(root, held, candidate)
-    require(LOCK not in paths, "work candidate must retain the claimed lock")
+    require(lock_rel not in paths and LOCK not in paths, "work candidate must retain the claimed lock")
     require(not any(p in PROTECTED_FILES or p.startswith(PROTECTED) for p in paths),
             "connector turn cannot change its own gate, config or workflow")
-    old_tasks = proto.parse_tasks_yaml(at(root, held, TASKS))["tasks"]
+    old_tasks = proto.parse_tasks_yaml(at(root, held, tasks_rel))["tasks"]
     task = next((t for t in old_tasks if t["id"] == lock["task_id"]), None)
     require(task is not None, "claimed task missing")
 
-    old_progress = at(root, held, PROGRESS)
+    old_progress = at(root, held, progress_rel)
     structured_delivery: dict | None = None
     if RESULT in paths:
         require(git(root, "ls-tree", held, "--", RESULT) == "",
@@ -282,7 +321,7 @@ def turn_context(
         require(ok_val, f"invalid connector-result.json: {'; '.join(val_errs)}")
         structured_delivery = norm
     else:
-        new_progress = at(root, candidate, PROGRESS)
+        new_progress = at(root, candidate, progress_rel)
         require(new_progress.startswith(old_progress), "progress must be append-only")
         events = entries(new_progress[len(old_progress):])
         require(any(e.get("node") == lock["owner"] and e.get("epoch") == lock["fencing_token"]
@@ -340,13 +379,16 @@ def seal(root: Path, candidate: str, *, output_json: Path | None = None) -> dict
     held, lock, task, structured = turn_context(root, candidate, require_checkout=True)
     command = task.get("verify_cmd")
     require(isinstance(command, str) and bool(command.strip()), "task has no verify_cmd")
-    cand_tasks = proto.parse_tasks_yaml(at(root, candidate, TASKS))["tasks"]
+    sp = resolve_goal_state_paths(root, ref=candidate)
+    lock_rel, tasks_rel, progress_rel = sp["lock_or_coord"], sp["tasks"], sp["progress"]
+    handoff_rel, release_rel = sp["handoff"], sp["release"]
+    cand_tasks = proto.parse_tasks_yaml(at(root, candidate, tasks_rel))["tasks"]
     cand_task = next((t for t in cand_tasks if t["id"] == lock["task_id"]), None)
     require(cand_task is not None and str(cand_task.get("verify_cmd") or "").strip() == command.strip(),
             "connector turn cannot alter claimed task verify_cmd")
     verify(root, candidate)
 
-    receipt_rel = f".agents/current/evidence/verify-{lock['task_id']}.json"
+    receipt_rel = f"{sp['goal_dir']}/evidence/verify-{lock['task_id']}.json"
     receipt_path = root / receipt_rel
     receipt_sha256 = ""
 
@@ -381,8 +423,8 @@ def seal(root: Path, candidate: str, *, output_json: Path | None = None) -> dict
         modified = set(filter(None, git(root, "diff", "--name-only", "HEAD", "--").splitlines()))
         untracked = set(filter(None, git(root, "ls-files", "--others", "--exclude-standard").splitlines()))
         changed_after = (modified | untracked) - {RESULT}
-        allowed_after = {LOCK, TASKS, PROGRESS, HANDOFF, receipt_rel, RELEASE}
-        require(LOCK in changed_after and changed_after <= allowed_after,
+        allowed_after = {lock_rel, tasks_rel, progress_rel, handoff_rel, receipt_rel, release_rel}
+        require(lock_rel in changed_after and changed_after <= allowed_after,
                 f"structured seal changed unexpected files: {sorted(changed_after)}")
         changes = [file_entry(root, p) for p in sorted(changed_after)]
         changes.append({"path": RESULT, "action": "delete"})
@@ -401,9 +443,9 @@ def seal(root: Path, candidate: str, *, output_json: Path | None = None) -> dict
         modified = set(filter(None, git(root, "diff", "--name-only", "HEAD", "--").splitlines()))
         untracked = set(filter(None, git(root, "ls-files", "--others", "--exclude-standard").splitlines()))
         changed_after = modified | untracked
-        require(LOCK in changed_after and receipt_rel in changed_after and changed_after <= {LOCK, receipt_rel},
+        require(lock_rel in changed_after and receipt_rel in changed_after and changed_after <= {lock_rel, receipt_rel},
                 f"unlock changed unexpected files: {sorted(changed_after)}")
-        changes = [file_entry(root, LOCK), file_entry(root, receipt_rel)]
+        changes = [file_entry(root, lock_rel), file_entry(root, receipt_rel)]
 
     product_tree_digest = proto.compute_product_tree_digest(root, ref=candidate)
     payload = {
@@ -443,9 +485,13 @@ def _verify_sealed_payload(root: Path, candidate: str, payload: dict) -> tuple[s
     if payload.get("task_id"):
         require(payload.get("task_id") == lock["task_id"], "sealed payload task_id mismatch")
 
+    sp = resolve_goal_state_paths(root, ref=candidate)
+    is_uni = sp["unified"] == "true"
+    lock_rel, tasks_rel, progress_rel = sp["lock_or_coord"], sp["tasks"], sp["progress"]
+    handoff_rel, release_rel = sp["handoff"], sp["release"]
     command = task.get("verify_cmd")
     require(isinstance(command, str) and bool(command.strip()), "task has no verify_cmd")
-    cand_tasks = proto.parse_tasks_yaml(at(root, candidate, TASKS))["tasks"]
+    cand_tasks = proto.parse_tasks_yaml(at(root, candidate, tasks_rel))["tasks"]
     cand_task = next((t for t in cand_tasks if t["id"] == lock["task_id"]), None)
     require(cand_task is not None and str(cand_task.get("verify_cmd") or "").strip() == command.strip(),
             "connector turn cannot alter claimed task verify_cmd")
@@ -455,11 +501,11 @@ def _verify_sealed_payload(root: Path, candidate: str, payload: dict) -> tuple[s
 
     changes = payload.get("changes")
     require(isinstance(changes, list) and len(changes) > 0, "sealed payload missing changes")
-    receipt_rel = f".agents/current/evidence/verify-{lock['task_id']}.json"
+    receipt_rel = f"{sp['goal_dir']}/evidence/verify-{lock['task_id']}.json"
     allowed_paths = (
-        {LOCK, TASKS, PROGRESS, HANDOFF, receipt_rel, RELEASE, RESULT}
+        {lock_rel, tasks_rel, progress_rel, handoff_rel, receipt_rel, release_rel, RESULT}
         if structured is not None
-        else {LOCK, receipt_rel}
+        else {lock_rel, receipt_rel}
     )
 
     by_path: dict[str, dict] = {}
@@ -473,9 +519,9 @@ def _verify_sealed_payload(root: Path, candidate: str, payload: dict) -> tuple[s
             require(isinstance(ch.get("content"), str), f"missing string content for change {p!r}")
         by_path[p] = ch
 
-    require(LOCK in by_path and by_path[LOCK].get("action") != "delete", "sealed payload missing unlocked lock.json")
-    new_lock = json.loads(by_path[LOCK]["content"])
-    require(new_lock.get("status") == "unlocked", "sealed payload lock.json must be unlocked")
+    require(lock_rel in by_path and by_path[lock_rel].get("action") != "delete", f"sealed payload missing unlocked {lock_rel}")
+    new_lock = _lock_view_from_raw(by_path[lock_rel]["content"], unified=is_uni)
+    require(new_lock.get("status") == "unlocked", f"sealed payload {lock_rel} must be unlocked")
     require(int(new_lock.get("fencing_token", -1)) == int(lock["fencing_token"]),
             "sealed payload lock fencing_token mismatch")
 
@@ -543,7 +589,8 @@ def reconcile(
     )
     remote_head = _ref_sha(root, "FETCH_HEAD")
     require(bool(remote_head), f"could not resolve {remote}/{target_branch}")
-    lock = json.loads(at(root, remote_head, LOCK))
+    sp_rem = resolve_goal_state_paths(root, ref=remote_head)
+    lock = _lock_view_from_raw(at(root, remote_head, sp_rem["lock_or_coord"]), unified=(sp_rem["unified"] == "true"))
     remote_cfg = json.loads(at(root, remote_head, ".agents/config.json"))
     policy = remote_cfg.get("project_policy") or {}
     revoked = bool(policy.get("explicit_stop") or policy.get("authorization_revoked"))
@@ -603,7 +650,8 @@ def propose(root: Path, candidate: str, *, owner: str, task_id: str) -> dict:
     if policy.get("explicit_stop") or policy.get("authorization_revoked"):
         return {"decision": "PROPOSAL_REJECTED", "reason": "STOP_REVOKED", "candidate_sha": candidate, "base_sha": base}
 
-    base_lock = json.loads(at(root, base, LOCK))
+    sp_base = resolve_goal_state_paths(root, ref=base)
+    base_lock = _lock_view_from_raw(at(root, base, sp_base["lock_or_coord"]), unified=(sp_base["unified"] == "true"))
     if base_lock.get("status") == "locked":
         exp = str(base_lock.get("expire_at") or "")
         is_expired = True

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "controller_version": "0.5.2",
-  "controller_sha": "e69f7e9ce109f9c4b7c7303bf5a0a540c46f22b1",
+  "controller_sha": "7aa9a3d771d3fd11bbf66981f6a59f66be310dc8",
   "controller_source_prefix": "runtime/",
   "notes": "Controlled post-release promotion to official Forge v0.4.8 (018bebc9d0906b2f79b007a100cd30ce51aeba26).",
   "assets": {
@@ -14,18 +14,18 @@
     ".agents/adapters/local-cli.md": "6c0dc0eb2b90a95098dd24e7bee3d1f7b417c8663c1922169aaaaea403121cd9",
     ".agents/adapters/connector-3d.md": "045673c2c7955d39b7776995a4c7b06ebcabdffd6f907c9e78a3641987cf24cf",
     ".agents/skills/autodev-protocol/SKILL.md": "2c9441801ad638901f99d2dafea7598a5e9240fb1088274b99f477021e78cb6c",
-    ".agents/scripts/proto.py": "60a5f5048d2eba1d1db84757e14e2c0b173eeeb8382e33e91dc45f6b69c5cb96",
-    ".agents/scripts/connector_turn.py": "225b3bff850c50a75b11e3ca875ebeb97aba660e2cb5544b5fc2d13b5021ac41",
+    ".agents/scripts/proto.py": "f3652f4d86ac4f659aef321d9fa0073639d46ded39b47492157d119fcd498fed",
+    ".agents/scripts/connector_turn.py": "a6a56f692b6a2fb7dac5de77ad14051e96df2e1ed8b5ad59f5d6b2ca225dafa5",
     ".agents/scripts/hygiene_check.py": "cb67c7d7aefadb98057c20b44abbbad04c0900b6ceb587cc98ba6dc24bd3c4a3",
     ".agents/scripts/init.sh": "cfb1881490a6936de6a034ce2f0dc523900dcdb917a10359fa6667a92fefa6ba",
     ".agents/scripts/forge-loop.sh": "16e4b3a7c487566ea266a1c640fc9dcf6d253622506d2b4715c4157e7aeb9b1d",
     ".agents/scripts/forge_lib/__init__.py": "68137870b1fa1697e4d85e3a2fc56d571a9c47a47913cac7307452d3f9606108",
     ".agents/scripts/forge_lib/config_policy.py": "a9ed02b47bc9f061a8ea79a8c63a394795d2e8ad7daa79bcd04904d2cc1c7d4d",
-    ".agents/scripts/forge_lib/auto_exec.py": "1cf7831d850906cae66b0fc98f1b3bb5f7962b7f1ef9262109d8c012f916fb35",
+    ".agents/scripts/forge_lib/auto_exec.py": "0a6014840edcded396873d85bccdf45243d26d10ff7e938975fb41f3b167f8bb",
     ".agents/scripts/forge_lib/research_evidence.py": "cdd2f42e3acfe16c5f308a6ef4c267da7eaed227255d078ad0523b40051d2266",
     ".agents/scripts/forge_lib/hosting.py": "a202b9cdd5e190b2e65bdbd037c2bfc6280bdb56ec14e032492ecdbdd19377c0",
-    ".agents/scripts/forge_lib/coordination.py": "bcc3f40f6ad0fb9e4af6c17c6090dfe820a976f2897d80303c159f612988df51"
+    ".agents/scripts/forge_lib/coordination.py": "20a40b3623b6095886868889f10d6139ab8e3eece4ac205a2a37890b0f739f93"
   },
   "controller_ref": "v0.4.8",
-  "promoted_at": "2026-12-12T12:31:17Z"
+  "promoted_at": "2026-12-13T06:49:01Z"
 }
