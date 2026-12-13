@@ -2,7 +2,7 @@
   "active_goals": {
     "U6": {
       "goal_dir": ".agents/goals/U6",
-      "status": "ACTIVE",
+      "status": "ACCEPTED",
       "umbrella_ref": null
     }
   },
@@ -14,21 +14,7 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "U6/T999": {
-      "acquired_at": "2026-12-13T15:10:11Z",
-      "base_sha": "102a41b076064b2f4a64fe6d3e660eada58f10b1",
-      "expires_at": "2026-12-13T15:55:11Z",
-      "goal_id": "U6",
-      "heartbeat_at": "2026-12-13T15:10:11Z",
-      "lease_epoch": 168,
-      "owner": "dev-gemini",
-      "plan_revision": 1,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T999"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
   "plan_revision": 1,
   "plan_revisions": [],

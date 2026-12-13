@@ -116,7 +116,7 @@ tasks:
 
   - id: T999
     title: Forge v0.5.3 发布验收封版与 U6 收敛
-    status: TODO
+    status: DONE
     priority: P0
     depends_on:
       - T998

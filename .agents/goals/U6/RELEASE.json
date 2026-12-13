@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "goal_id": "U6",
+  "release_version": "0.5.3",
+  "release_chain": [
+    "v0.5.0",
+    "v0.5.1",
+    "v0.5.2",
+    "v0.5.3"
+  ],
+  "candidate": "078b4fcae75d8a1f4a87bf0ea2ade91a859ca202",
+  "candidate_sha": "078b4fcae75d8a1f4a87bf0ea2ade91a859ca202",
+  "product_tree_digest": "ae6a01202ca437e35ce30651c51dc5abeb3d9226a19928b84e81b1222d58d224",
+  "verdict": "PASS",
+  "accepted": true,
+  "accepted_obligations": [
+    "U6-C1",
+    "U6-C2",
+    "U6-C3",
+    "U6-C4",
+    "U6-C5",
+    "U6-C6"
+  ],
+  "unobserved_obligations": [],
+  "remediation_chain": {
+    "kickoff_sha": "45cfab6",
+    "wave_a_sha": "f9aca66",
+    "wave_b_sha": "01900cf",
+    "wave_c_sha": "d5ffa23",
+    "t998_audit_sha": "102a41b"
+  },
+  "economics_and_historical_notes": {
+    "api_token_and_billing_cost": "UNKNOWN (not exposed by local sandbox harness; recorded honestly without fabrication)",
+    "preserved_u5_archive": {
+      "path": ".agents/archive/U5",
+      "file_count": 32,
+      "baseline_tag": "v0.5.2",
+      "baseline_sha": "da288354570858c0d694960b3c48b103a3b95057"
+    },
+    "design_baseline_immutable": {
+      "path": "docs/research/v0.5-unified-product-architecture.md",
+      "baseline_commit": "354ec94",
+      "sha256": "890cf1e08aa40c055616066824250c8a4f9eb3e2f8d250017c588f5bc6464609"
+    }
+  },
+  "results": {
+    "U6-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Wave A (f9aca66) proto.py unified cmd_archive/cmd_init_goal/cross-layout verify-history/zero-deadlock T999 deliver-result + templates/install.sh controller_ref/notes refresh + tests/unit/test_v053_lifecycle_and_modes.py",
+      "observation": "Verified unified proto.py archive (--goal-id), proto.py init-goal (zero legacy .agents/lock.json or .agents/current/ creation), cross-layout v0.4.8<->v0.5 verify-history/verify-diff replay, zero-deadlock T999 deliver-result with automatic active_goals[gid].status='ACCEPTED', and templates/install.sh refreshing controller_ref and notes alongside controller_version/controller_sha/assets (dogfooded on Forge self-hosted controller at d5ffa23).",
+      "producer": "u6-wave-a-worker",
+      "verifier": "u6-wave-a-reviewer",
+      "artifact": ".agents/goals/U6/evidence/T000-baseline-audit.md",
+      "sha256": "5ab4772d2f25d604047c6954c762c9df1f25614acdcdddf89dcf2306207d0d29",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6/evidence/verify-T601.json",
+          "sha256": "fa1240eb14b47927744058a293d21b79f4cd20e9f647d03af40827f58e2e16d5"
+        },
+        {
+          "path": ".agents/goals/U6/evidence/T998-integration-audit.md",
+          "sha256": "e6446267669284f24b88db52c31d252bd3949e287519b9a01881598d034c52f3"
+        }
+      ]
+    },
+    "U6-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Wave A (f9aca66) runtime/scripts/forge-loop.sh unified state + interrupt lease release/STOP_REVOKED + proto.py dispatch multi-goal/artifact_deps/orchestration_context + Wave C (d5ffa23) live mode-switch practice",
+      "observation": "Converged forge-loop.sh to unified state (.agents/coordination.json + .agents/goals/<gid>/) with INT/TERM lease release, --max-iterations, --driver-managed, and STOP_REVOKED handling; wired multi-goal selection, artifact_deps, and orchestration_context into dispatch/run-auto; verified live Harness session <-> forge-loop.sh mode switching and STOP_REVOKED safe stop on isolated agateon/agateon and randomgitsrc/recteon hosts.",
+      "producer": "u6-wave-a-worker",
+      "verifier": "u6-wave-a-reviewer",
+      "artifact": ".agents/goals/U6/evidence/verify-T602.json",
+      "sha256": "d21ed032b91018f4e7418eeed88536bd89e0dbd8703d1810bfea49ebe87d76ae",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6/evidence/u6-real-host-and-harness-comparison.md",
+          "sha256": "5a355d747b05555bf703dd97fe40d4387e2a3f10ec09fabb6e0e1ff42a7ccd43"
+        }
+      ]
+    },
+    "U6-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Wave B (01900cf) SKILL.md/adapters/templates convergence + proto.py status/project-decide/dispatch self-contained next_action + tests/unit/test_v053_ux_and_efficiency.py",
+      "observation": "Eliminated stale primary .agents/lock.json, .agents/current/, and /tmp/commit_msg.txt references across SKILL.md, gemini-task-sandbox.md, and templates/ (keeping AGENTS.md and CLAUDE.md byte-identical); wired self-contained next_action (action, recommended_command, reason, active_goal_id, state_layout, orchestration_mode) into status/project-decide/dispatch and verified single-command unfamiliar-Agent self-discovery on real hosts with 0 host source files touched.",
+      "producer": "u6-wave-b-worker",
+      "verifier": "u6-wave-b-reviewer",
+      "artifact": ".agents/goals/U6/evidence/verify-T603.json",
+      "sha256": "2af6065d3161086fb02447bc9adf57069a13c36bb83fa7b9b1e9febb89eb38d9",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6/evidence/u6-real-host-and-harness-comparison.md",
+          "sha256": "5a355d747b05555bf703dd97fe40d4387e2a3f10ec09fabb6e0e1ff42a7ccd43"
+        }
+      ]
+    },
+    "U6-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Wave B (01900cf) scoped verification_input_digest (scoped_disjoint reuse + hard VERIFICATION_DIGEST_DRIFT on overlap/shared-contract) + recommend_execution_mode + zero-sleep 3-task comparable benchmark",
+      "observation": "Implemented scoped verification_input_digest with disjoint reuse (still enforcing full CAS cherry-pick and push conflict checks, hard-blocking with VERIFICATION_DIGEST_DRIFT on any scope or shared-contract overlap) and recommend_execution_mode smart concurrency admission. Zero-sleep 3-task real pytest benchmark (41 cases, 2 vCPUs) improved Parallel Forge from 0.85x slower in v0.5.2 to 1.30x faster than Serial in v0.5.3 (3.4641 s vs 4.5042 s, -23.1%, 2 scoped_disjoint reuses, 0 drift re-verifies; per-unit CAS overhead reduced from ~0.81 s to ~0.66 s; API billing cost honestly marked UNKNOWN).",
+      "producer": "u6-wave-b-worker",
+      "verifier": "u6-wave-b-reviewer",
+      "artifact": ".agents/goals/U6/evidence/u6-efficiency-benchmark.md",
+      "sha256": "93bfd1807021f12833be9172e3aa3cf749f56d919355ad396b0b1adaa519f33f",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6/evidence/verify-T604.json",
+          "sha256": "ac5ae7194f225a38c520445bfa5de647776f39a4571b5ef17b62c0083392500e"
+        }
+      ]
+    },
+    "U6-C5": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Wave C (d5ffa23) isolated real-host practice on agateon/agateon and randomgitsrc/recteon + Forge v0.5.3 vs Native Harness comparison + v0.5.3 version/controller sync",
+      "observation": "Verified non-destructive v0.5.3 upgrade, migrate-v05, unfamiliar-Agent self-discovery, Harness<->forge-loop.sh mode switch, STOP_REVOKED safe stop, and atomic swap-failure rollback on isolated clones of agateon/agateon and randomgitsrc/recteon (0 upstream pushes, 0 host source files modified). Measured identical engineering task under Forge v0.5.3 (3.2829 s, 20 commands, full receipt/audit/archive governance) vs Native Harness (0.5273 s, 5 commands, ephemeral stdout), with 0 human touches and UNKNOWN API billing cost.",
+      "producer": "u6-wave-c-worker",
+      "verifier": "u6-wave-c-reviewer",
+      "artifact": ".agents/goals/U6/evidence/u6-real-host-and-harness-comparison.md",
+      "sha256": "5a355d747b05555bf703dd97fe40d4387e2a3f10ec09fabb6e0e1ff42a7ccd43",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6/evidence/verify-T605.json",
+          "sha256": "1c48faf4bba1c7d1f9ebf75e3519d2d57be142d20b72ef1ec0a9e5d645dfca42"
+        }
+      ]
+    },
+    "U6-C6": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "T998 4-axis integration audit (live Gitea 1.23.7 236 passed, 0 active skips, 0 failed) + independent T998/T999 reviews + T999 zero-deadlock deliver-result release seal",
+      "observation": "Completed independent review on every wave (Wave A, Wave B, Wave C, T998) plus T998 4-axis integration audit against live Gitea 1.23.7 (236 passed, 0 active skips, 0 failed; 6/6 U6 contract clauses mapped; 113 Markdown files 0 broken links; VERSION=0.5.3 bump_version.py check PASS; 0 non-stdlib imports; 0 shell=True; runtime/ vs .agents/ SHA-256 identical; immutable architecture spec 0-line diff; 32/32 U5 archive files intact).",
+      "producer": "u6-t998-auditor",
+      "verifier": "u6-t999-reviewer",
+      "artifact": ".agents/goals/U6/evidence/T998-integration-audit.md",
+      "sha256": "e6446267669284f24b88db52c31d252bd3949e287519b9a01881598d034c52f3",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6/evidence/verify-T998.json",
+          "sha256": "27219e335e577880ff4b2f06e4218a0fdc682c5e891b07135f27f946e7f1fccc"
+        }
+      ]
+    }
+  }
+}
