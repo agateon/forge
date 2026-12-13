@@ -7127,17 +7127,28 @@ def cmd_deliver_result(
             rel_path.write_text(json.dumps(rel_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         old_tasks_raw = tasks_path.read_text(encoding="utf-8")
         old_tasks_doc = parse_tasks_yaml(old_tasks_raw)
-        old_task_status = next(
-            (str(t.get("status", "")) for t in old_tasks_doc.get("tasks", []) if str(t.get("id", "")) == active_task_id),
-            "",
+        old_task_obj = next(
+            (t for t in old_tasks_doc.get("tasks", []) if str(t.get("id", "")) == active_task_id),
+            {},
         )
+        old_task_status = str(old_task_obj.get("status", ""))
+        task_verify_cmd = str(old_task_obj.get("verify_cmd", ""))
         next_status = "DONE" if norm["verdict"] in {"PASS", "APPROVE"} else "BLOCKED"
-        _set_task_fields_in_yaml(tasks_path, active_task_id, status=next_status)
+        provisional_done = (
+            active_task_id == "T999"
+            and next_status == "DONE"
+            and "--require-release" in task_verify_cmd
+        )
+        if provisional_done:
+            _set_task_fields_in_yaml(tasks_path, active_task_id, status=next_status)
         if run_verify:
             vrc = cmd_run_verify(repo_root, task_id=active_task_id)
             if vrc != 0:
-                tasks_path.write_text(old_tasks_raw, encoding="utf-8")
+                if provisional_done:
+                    tasks_path.write_text(old_tasks_raw, encoding="utf-8")
                 return _emit(False, {"errors": [f"ACCEPT_VERIFY_FAILED: verify_cmd failed for {active_task_id} (exit={vrc})"]}, 1)
+        if not provisional_done:
+            _set_task_fields_in_yaml(tasks_path, active_task_id, status=next_status)
         if active_task_id == "T999" and next_status == "DONE":
             mark_goal_accepted = True
         if next_status == "DONE":
