@@ -1776,6 +1776,12 @@ def _ensure_coord_defaults(coord: dict[str, Any]) -> dict[str, Any]:
         out["frozen_units"] = {}
     if not isinstance(out.get("committed_tx_ids"), list):
         out["committed_tx_ids"] = []
+    if not isinstance(out.get("committed_tx_meta"), dict):
+        out["committed_tx_meta"] = {}
+    if not isinstance(out.get("integration_queue"), list):
+        out["integration_queue"] = []
+    if not isinstance(out.get("conflict_history"), list):
+        out["conflict_history"] = []
     return out
 
 
@@ -3006,4 +3012,838 @@ def bump_plan_revision(
         "plan_revision": new_rev,
         "reason": rsn,
         "flagged_leases": sorted(flagged_leases),
+    }
+
+
+# ---------------------------------------------------------------------------
+# v0.5.1 T506: Optimistic Prepare + verification_input_digest Equivalence CAS,
+# Bounded Fair Ordering, committed_tx_ids Crash Recovery & Conflict
+# Classification / Automatic Serial Degradation (U5-C4).
+# ---------------------------------------------------------------------------
+
+_COORDINATION_CHURN_RE = re.compile(
+    r"^(?:\.agents/coordination\.json|\.agents/lock\.json|"
+    r"\.agents/current/(?:PROGRESS\.jsonl|HANDOFF\.md)|"
+    r"\.agents/goals/[^/]+/(?:PROGRESS\.jsonl|HANDOFF\.md))$"
+)
+
+DEFAULT_PRIORITY_AFTER_RETRIES = 2
+DEFAULT_DEGRADATION_THRESHOLD = 2
+
+
+def _is_coordination_churn_path(path: str) -> bool:
+    norm = _normalize_rel_path(path)
+    return bool(norm and _COORDINATION_CHURN_RE.match(norm))
+
+
+def _normalize_str_list(items: list[str] | tuple[str, ...] | set[str] | None, *, as_paths: bool = False) -> list[str]:
+    if not items:
+        return []
+    out: set[str] = set()
+    for raw in items:
+        val = _normalize_rel_path(str(raw)) if as_paths else str(raw or "").strip()
+        if val:
+            out.add(val)
+    return sorted(out)
+
+
+def classify_integration_conflict(
+    *,
+    unit_changed_files: list[str] | tuple[str, ...] | None = None,
+    sibling_changed_files: list[str] | tuple[str, ...] | None = None,
+    unit_shared_contracts: list[str] | tuple[str, ...] | None = None,
+    sibling_shared_contracts: list[str] | tuple[str, ...] | None = None,
+    contract_changed_files: list[str] | tuple[str, ...] | None = None,
+) -> dict[str, Any]:
+    """Classify an integration candidate's overlap against sibling changes (§5.3, U5-C4).
+
+    Categories:
+    - `FILE_OVERLAP_CONFLICT`: direct overlap on non-coordination modified files.
+    - `SHARED_CONTRACT_SEMANTIC_CONFLICT`: disjoint files that touch overlapping
+      `shared_contracts` identifiers.
+    - `COORDINATION_CHURN_NON_CONFLICT`: only `.agents/coordination.json` / unrelated
+      sibling coordination state changed -> benign, eligible for verification reuse.
+    - `DISJOINT_PRODUCT_CHANGE`: disjoint non-coordination files with no shared-contract
+      overlap (no direct conflict, though digest drift still requires re-verification).
+    """
+    unit_files = _normalize_str_list(
+        list(unit_changed_files or []) + list(contract_changed_files or []),
+        as_paths=True,
+    )
+    sib_files = _normalize_str_list(sibling_changed_files, as_paths=True)
+    unit_contracts = _normalize_str_list(unit_shared_contracts, as_paths=False)
+    sib_contracts = _normalize_str_list(sibling_shared_contracts, as_paths=False)
+
+    unit_prod = sorted(p for p in unit_files if not _is_coordination_churn_path(p))
+    sib_prod = sorted(p for p in sib_files if not _is_coordination_churn_path(p))
+
+    overlapping_files = sorted(set(unit_prod) & set(sib_prod))
+    overlapping_contracts = sorted(set(unit_contracts) & set(sib_contracts))
+
+    if overlapping_files:
+        cause_key = f"FILE_OVERLAP_CONFLICT:{','.join(overlapping_files)}"
+        return {
+            "ok": False,
+            "category": "FILE_OVERLAP_CONFLICT",
+            "code": "FILE_OVERLAP_CONFLICT",
+            "is_conflict": True,
+            "disjoint_files": False,
+            "eligible_for_reuse": False,
+            "overlapping_files": overlapping_files,
+            "overlapping_contracts": overlapping_contracts,
+            "unit_product_files": unit_prod,
+            "sibling_product_files": sib_prod,
+            "cause_key": cause_key,
+            "error": f"Direct file overlap conflict on: {overlapping_files}",
+        }
+
+    if overlapping_contracts:
+        cause_key = f"SHARED_CONTRACT_SEMANTIC_CONFLICT:{','.join(overlapping_contracts)}"
+        return {
+            "ok": False,
+            "category": "SHARED_CONTRACT_SEMANTIC_CONFLICT",
+            "code": "SHARED_CONTRACT_SEMANTIC_CONFLICT",
+            "is_conflict": True,
+            "disjoint_files": True,
+            "eligible_for_reuse": False,
+            "overlapping_files": [],
+            "overlapping_contracts": overlapping_contracts,
+            "unit_product_files": unit_prod,
+            "sibling_product_files": sib_prod,
+            "cause_key": cause_key,
+            "error": (
+                "Disjoint files touch overlapping shared contracts "
+                f"({overlapping_contracts}); semantic conflict rejected."
+            ),
+        }
+
+    if not sib_prod and not _normalize_str_list(contract_changed_files, as_paths=True):
+        return {
+            "ok": True,
+            "category": "COORDINATION_CHURN_NON_CONFLICT",
+            "code": "COORDINATION_CHURN_NON_CONFLICT",
+            "is_conflict": False,
+            "disjoint_files": True,
+            "eligible_for_reuse": True,
+            "overlapping_files": [],
+            "overlapping_contracts": [],
+            "unit_product_files": unit_prod,
+            "sibling_product_files": sib_prod,
+            "cause_key": "",
+        }
+
+    return {
+        "ok": True,
+        "category": "DISJOINT_PRODUCT_CHANGE",
+        "code": "DISJOINT_PRODUCT_CHANGE",
+        "is_conflict": False,
+        "disjoint_files": True,
+        "eligible_for_reuse": False,
+        "overlapping_files": [],
+        "overlapping_contracts": [],
+        "unit_product_files": unit_prod,
+        "sibling_product_files": sib_prod,
+        "cause_key": "",
+    }
+
+
+def _record_conflict_and_maybe_degrade(
+    coord: dict[str, Any],
+    *,
+    unit_key: str,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    classification: dict[str, Any],
+    degradation_threshold: int = DEFAULT_DEGRADATION_THRESHOLD,
+    now_iso: str = "",
+) -> dict[str, Any]:
+    """Append a conflict to `coord['conflict_history']` and auto-degrade to serial on repeated identical causes."""
+    cause_key = str(classification.get("cause_key") or "").strip()
+    is_conflict = bool(classification.get("is_conflict"))
+    cur_max = int(coord.get("max_concurrency", 1) or 1)
+    if not is_conflict or not cause_key:
+        return {
+            "degraded_to_serial": bool(coord.get("degraded_to_serial", False)),
+            "degradation_reason": str(coord.get("degradation_reason") or ""),
+            "max_concurrency": cur_max,
+            "consecutive_identical_conflicts": 0,
+            "cause_key": cause_key,
+        }
+
+    ts = now_iso or _format_iso_utc(datetime.now(UTC))
+    history = coord.setdefault("conflict_history", [])
+    if not isinstance(history, list):
+        history = []
+        coord["conflict_history"] = history
+
+    history.append({
+        "unit_key": unit_key,
+        "goal_id": goal_id,
+        "task_id": task_id,
+        "owner": owner,
+        "category": str(classification.get("category") or ""),
+        "cause_key": cause_key,
+        "overlapping_files": list(classification.get("overlapping_files") or []),
+        "overlapping_contracts": list(classification.get("overlapping_contracts") or []),
+        "recorded_at": ts,
+    })
+
+    consecutive = 0
+    for item in reversed(history):
+        if isinstance(item, dict) and str(item.get("cause_key") or "").strip() == cause_key:
+            consecutive += 1
+        else:
+            break
+
+    threshold = max(1, int(degradation_threshold))
+    degraded = bool(coord.get("degraded_to_serial", False))
+    degradation_reason = str(coord.get("degradation_reason") or "")
+    if consecutive >= threshold:
+        coord["max_concurrency"] = 1
+        coord["degraded_to_serial"] = True
+        coord["degradation_reason"] = "REPEATED_IDENTICAL_CONFLICT"
+        coord["degraded_at"] = ts
+        degraded = True
+        degradation_reason = "REPEATED_IDENTICAL_CONFLICT"
+
+    return {
+        "degraded_to_serial": degraded,
+        "degradation_reason": degradation_reason,
+        "max_concurrency": int(coord.get("max_concurrency", 1) or 1),
+        "consecutive_identical_conflicts": consecutive,
+        "cause_key": cause_key,
+        "conflict_history_len": len(history),
+    }
+
+
+def record_integration_conflict(
+    repo_root: Path,
+    *,
+    classification: dict[str, Any],
+    goal_id: str = "",
+    task_id: str = "",
+    owner: str = "",
+    degradation_threshold: int = DEFAULT_DEGRADATION_THRESHOLD,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Persist a classified integration conflict into `.agents/coordination.json` and apply serial degradation."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required to record integration conflicts.",
+        }
+    coord = _ensure_coord_defaults(load_coordination(root))
+    gid = str(goal_id or "").strip()
+    tid = str(task_id or "").strip()
+    unit_key = f"{gid}/{tid}" if gid and tid else (tid or gid)
+    now_iso = _format_iso_utc(now or datetime.now(UTC))
+    deg = _record_conflict_and_maybe_degrade(
+        coord,
+        unit_key=unit_key,
+        goal_id=gid,
+        task_id=tid,
+        owner=str(owner or "").strip(),
+        classification=classification,
+        degradation_threshold=degradation_threshold,
+        now_iso=now_iso,
+    )
+    save_coordination(root, coord)
+    return {"ok": True, **deg}
+
+
+def _find_queue_index(queue: list[dict[str, Any]], unit_key: str) -> int:
+    for idx, entry in enumerate(queue):
+        if isinstance(entry, dict) and str(entry.get("unit_key") or "").strip() == unit_key:
+            return idx
+    return -1
+
+
+def _upsert_queue_entry(
+    queue: list[dict[str, Any]],
+    *,
+    unit_key: str,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    tx_id: str,
+    priority_after_retries: int,
+    now_iso: str,
+) -> tuple[dict[str, Any], int]:
+    threshold = max(1, int(priority_after_retries))
+    idx = _find_queue_index(queue, unit_key)
+    if idx >= 0:
+        entry = queue[idx]
+        retries = int(entry.get("retries", 0) or 0) + 1
+        entry["retries"] = retries
+        entry["owner"] = owner or str(entry.get("owner") or "")
+        if tx_id:
+            entry["tx_id"] = tx_id
+        entry["last_attempt_at"] = now_iso
+        entry["priority_promoted"] = bool(entry.get("priority_promoted", False)) or (retries >= threshold)
+        return entry, idx
+
+    entry = {
+        "unit_key": unit_key,
+        "goal_id": goal_id,
+        "task_id": task_id,
+        "owner": owner,
+        "tx_id": tx_id,
+        "retries": 1,
+        "enqueued_at": now_iso,
+        "last_attempt_at": now_iso,
+        "priority_promoted": 1 >= threshold,
+    }
+    queue.append(entry)
+    return entry, len(queue) - 1
+
+
+def _remove_queue_entry(queue: list[dict[str, Any]], unit_key: str) -> bool:
+    idx = _find_queue_index(queue, unit_key)
+    if idx >= 0:
+        queue.pop(idx)
+        return True
+    return False
+
+
+def check_fair_cas_turn(
+    coord: dict[str, Any],
+    unit_key: str,
+    *,
+    priority_after_retries: int = DEFAULT_PRIORITY_AFTER_RETRIES,
+) -> tuple[bool, dict[str, Any] | None]:
+    """Return `(allowed, head_priority_waiter)` for bounded fair CAS ordering."""
+    threshold = max(1, int(priority_after_retries))
+    queue = coord.get("integration_queue") or []
+    head_waiter: dict[str, Any] | None = None
+    for entry in queue:
+        if not isinstance(entry, dict):
+            continue
+        retries = int(entry.get("retries", 0) or 0)
+        promoted = bool(entry.get("priority_promoted", False)) or (retries >= threshold)
+        if promoted:
+            head_waiter = entry
+            break
+    if head_waiter is not None and str(head_waiter.get("unit_key") or "").strip() != unit_key:
+        return False, head_waiter
+    return True, head_waiter
+
+
+def enqueue_fair_cas_waiter(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    tx_id: str = "",
+    priority_after_retries: int = DEFAULT_PRIORITY_AFTER_RETRIES,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Record CAS contention for a work unit in the bounded fair `integration_queue`."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required for fair CAS queue.",
+        }
+    gid = str(goal_id or "").strip()
+    tid = str(task_id or "").strip()
+    own = str(owner or "").strip()
+    if not gid or not tid or not own:
+        return {
+            "ok": False,
+            "code": "INVALID_QUEUE_PARAMS",
+            "error": "goal_id, task_id, and owner must be non-empty.",
+        }
+    unit_key = f"{gid}/{tid}"
+    now_iso = _format_iso_utc(now or datetime.now(UTC))
+    coord = _ensure_coord_defaults(load_coordination(root))
+    queue = coord["integration_queue"]
+    entry, pos = _upsert_queue_entry(
+        queue,
+        unit_key=unit_key,
+        goal_id=gid,
+        task_id=tid,
+        owner=own,
+        tx_id=str(tx_id or "").strip(),
+        priority_after_retries=priority_after_retries,
+        now_iso=now_iso,
+    )
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "ENQUEUED",
+        "unit_key": unit_key,
+        "retries": entry["retries"],
+        "priority_promoted": entry["priority_promoted"],
+        "priority_after_retries": max(1, int(priority_after_retries)),
+        "queue_position": pos,
+        "queue_length": len(queue),
+        "entry": entry,
+    }
+
+
+def _reconcile_committed_tx_lease(
+    coord: dict[str, Any],
+    *,
+    tx_id: str,
+    unit_key: str = "",
+    now_iso: str = "",
+) -> tuple[str, bool]:
+    """Reconcile any lingering in-flight lease for an already-committed `tx_id` to `INTEGRATED`."""
+    ts = now_iso or _format_iso_utc(datetime.now(UTC))
+    meta = coord.get("committed_tx_meta") or {}
+    target_uk = str(unit_key or "").strip()
+    if not target_uk and isinstance(meta.get(tx_id), dict):
+        target_uk = str(meta[tx_id].get("unit_key") or "").strip()
+
+    leases = coord.get("leases") or {}
+    if not target_uk:
+        for uk, lobj in leases.items():
+            if isinstance(lobj, dict) and str(lobj.get("tx_id") or "").strip() == tx_id:
+                target_uk = uk
+                break
+
+    reconciled = False
+    if target_uk and isinstance(leases.get(target_uk), dict):
+        lease = leases[target_uk]
+        if _lease_state(lease) != "INTEGRATED" or str(lease.get("tx_id") or "").strip() != tx_id:
+            for res in lease.get("resources") or []:
+                r_key = str(res).strip()
+                if r_key and r_key in coord["resources"]:
+                    del coord["resources"][r_key]
+            lease["state"] = "INTEGRATED"
+            lease["tx_id"] = tx_id
+            lease["resources"] = []
+            lease["reconciled_at"] = ts
+            lease.setdefault("integrated_at", ts)
+            reconciled = True
+        if _remove_queue_entry(coord["integration_queue"], target_uk):
+            reconciled = True
+
+    return target_uk, reconciled
+
+
+def confirm_committed_tx(
+    repo_root: Path,
+    *,
+    tx_id: str,
+    goal_id: str = "",
+    task_id: str = "",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Idempotent crash recovery via `committed_tx_ids` (§5.3, U5-C4).
+
+    - If `tx_id` is in `committed_tx_ids`: returns `ok: True, status: "ALREADY_COMMITTED",
+      idempotent_replay: True, duplicate_merge_prevented: True` and reconciles any lingering
+      in-flight lease cleanly to `INTEGRATED` with zero duplicate merges.
+    - If `tx_id` is NOT in `committed_tx_ids`: returns `ok: False, status: "NOT_COMMITTED",
+      error_code: "TX_NOT_FOUND"` so the caller knows it is safe to retry.
+    """
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error_code": "UNIFIED_STATE_REQUIRED",
+            "status": "ERROR",
+            "error": "Unified state (.agents/coordination.json) is required for confirm-tx.",
+        }
+    tx = str(tx_id or "").strip()
+    if not tx:
+        return {
+            "ok": False,
+            "code": "INVALID_TX_ID",
+            "error_code": "INVALID_TX_ID",
+            "status": "ERROR",
+            "error": "tx_id must be non-empty.",
+        }
+
+    gid = str(goal_id or "").strip()
+    tid = str(task_id or "").strip()
+    unit_key = f"{gid}/{tid}" if gid and tid else ""
+    now_iso = _format_iso_utc(now or datetime.now(UTC))
+    coord = _ensure_coord_defaults(load_coordination(root))
+
+    if tx in coord["committed_tx_ids"]:
+        reconciled_uk, changed = _reconcile_committed_tx_lease(
+            coord, tx_id=tx, unit_key=unit_key, now_iso=now_iso
+        )
+        if changed:
+            save_coordination(root, coord)
+        return {
+            "ok": True,
+            "code": "ALREADY_COMMITTED",
+            "status": "ALREADY_COMMITTED",
+            "tx_id": tx,
+            "unit_key": reconciled_uk,
+            "idempotent_replay": True,
+            "duplicate_merge_prevented": True,
+            "lease_reconciled": changed,
+        }
+
+    return {
+        "ok": False,
+        "code": "TX_NOT_FOUND",
+        "error_code": "TX_NOT_FOUND",
+        "status": "NOT_COMMITTED",
+        "tx_id": tx,
+        "unit_key": unit_key,
+        "idempotent_replay": False,
+        "duplicate_merge_prevented": False,
+        "error": f"Transaction {tx!r} not found in committed_tx_ids; safe to retry.",
+    }
+
+
+def integrate_work_unit(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    lease_epoch: int,
+    tx_id: str,
+    base_digest: str,
+    current_digest: str,
+    product_changed_files: list[str] | tuple[str, ...] | None = None,
+    contract_changed_files: list[str] | tuple[str, ...] | None = None,
+    shared_contracts: list[str] | tuple[str, ...] | None = None,
+    sibling_changed_files: list[str] | tuple[str, ...] | None = None,
+    sibling_shared_contracts: list[str] | tuple[str, ...] | None = None,
+    max_cas_retries: int = DEFAULT_PRIORITY_AFTER_RETRIES,
+    priority_after_retries: int | None = None,
+    expected_fencing_token: int | None = None,
+    cas_contention: bool = False,
+    plan_revision: int | None = None,
+    degradation_threshold: int = DEFAULT_DEGRADATION_THRESHOLD,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Optimistic prepare + `verification_input_digest` equivalence CAS integration (§5.2–§5.3, U5-C4).
+
+    Enforces:
+    1. Idempotent replay check against `committed_tx_ids` (`ALREADY_COMMITTED`).
+    2. Upstream artifact freeze (`UPSTREAM_ARTIFACT_INVALIDATED`), stale `lease_epoch`
+       (`STALE_LEASE_EPOCH`), owner match (`LEASE_OWNER_MISMATCH`), and stale `plan_revision`
+       (`STALE_PLAN_REVISION`).
+    3. Bounded fair CAS ordering (`FAIRNESS_YIELD` / `CAS_CONTENTION` with aging promotion).
+    4. Conflict classification (`FILE_OVERLAP_CONFLICT`, `SHARED_CONTRACT_SEMANTIC_CONFLICT`,
+       `COORDINATION_CHURN_NON_CONFLICT`) + automatic serial degradation (`max_concurrency=1`)
+       on repeated identical-cause conflicts.
+    5. Verification digest equivalence CAS:
+       - Unrelated coordination churn with `base_digest == current_digest` -> deterministic reuse
+         (`verification_reused: True`), preserving sibling leases, recording `tx_id` in
+         `committed_tx_ids`, and marking unit `INTEGRATED`.
+       - Digest mismatch or product/contract drift -> reject with `VERIFICATION_DIGEST_DRIFT`
+         (`verification_reused: False`, `requires_reverify: True`) without losing sibling state.
+    """
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "verification_reused": False,
+            "error": "Unified state (.agents/coordination.json) is required for integrate-unit.",
+        }
+
+    gid = str(goal_id or "").strip()
+    tid = str(task_id or "").strip()
+    own = str(owner or "").strip()
+    tx = str(tx_id or "").strip()
+    if not gid or not tid or not own or not tx:
+        return {
+            "ok": False,
+            "code": "INVALID_INTEGRATE_PARAMS",
+            "verification_reused": False,
+            "error": "goal_id, task_id, owner, and tx_id must be non-empty.",
+        }
+
+    unit_key = f"{gid}/{tid}"
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    now_iso = _format_iso_utc(now_utc)
+    coord = _ensure_coord_defaults(load_coordination(root))
+
+    # 1. Idempotent replay check against committed_tx_ids FIRST
+    if tx in coord["committed_tx_ids"]:
+        reconciled_uk, changed = _reconcile_committed_tx_lease(
+            coord, tx_id=tx, unit_key=unit_key, now_iso=now_iso
+        )
+        if changed:
+            save_coordination(root, coord)
+        return {
+            "ok": True,
+            "code": "ALREADY_COMMITTED",
+            "status": "ALREADY_COMMITTED",
+            "tx_id": tx,
+            "unit_key": reconciled_uk or unit_key,
+            "goal_id": gid,
+            "task_id": tid,
+            "owner": own,
+            "idempotent_replay": True,
+            "duplicate_merge_prevented": True,
+            "lease_reconciled": changed,
+            "verification_reused": False,
+        }
+
+    # 2. Upstream freeze & lease validation
+    lease = coord["leases"].get(unit_key)
+    if unit_key in coord["frozen_units"] or (isinstance(lease, dict) and _lease_state(lease) == "FROZEN"):
+        return {
+            "ok": False,
+            "code": "UPSTREAM_ARTIFACT_INVALIDATED",
+            "unit_key": unit_key,
+            "verification_reused": False,
+            "requires_reverify": True,
+            "error": f"Cannot integrate frozen work unit {unit_key} (upstream artifact invalidated).",
+        }
+    if not isinstance(lease, dict):
+        return {
+            "ok": False,
+            "code": "LEASE_NOT_FOUND",
+            "unit_key": unit_key,
+            "verification_reused": False,
+            "error": f"No lease found for {unit_key}.",
+        }
+    if int(lease.get("lease_epoch", 0) or 0) != int(lease_epoch):
+        return {
+            "ok": False,
+            "code": "STALE_LEASE_EPOCH",
+            "unit_key": unit_key,
+            "expected_lease_epoch": int(lease.get("lease_epoch", 0) or 0),
+            "provided_lease_epoch": int(lease_epoch),
+            "verification_reused": False,
+            "error": f"Stale lease_epoch {lease_epoch} (active is {lease.get('lease_epoch')}).",
+        }
+    if str(lease.get("owner") or "").strip() != own:
+        return {
+            "ok": False,
+            "code": "LEASE_OWNER_MISMATCH",
+            "unit_key": unit_key,
+            "expected_owner": str(lease.get("owner") or "").strip(),
+            "provided_owner": own,
+            "verification_reused": False,
+            "error": f"Lease owner mismatch for {unit_key}.",
+        }
+
+    current_rev = int(coord.get("plan_revision", 1) or 1)
+    lease_rev = int(lease.get("plan_revision", 1) or 1)
+    provided_rev = int(plan_revision) if plan_revision is not None else lease_rev
+    if _lease_state(lease) == "NEEDS_REVERIFY" or lease_rev < current_rev or provided_rev < current_rev:
+        return {
+            "ok": False,
+            "code": "STALE_PLAN_REVISION",
+            "unit_key": unit_key,
+            "current_plan_revision": current_rev,
+            "lease_plan_revision": lease_rev,
+            "provided_plan_revision": provided_rev,
+            "verification_reused": False,
+            "requires_reverify": True,
+            "error": (
+                f"Stale plan_revision for {unit_key}: current={current_rev}, "
+                f"lease={lease_rev}, provided={provided_rev}; re-verification required."
+            ),
+        }
+
+    l_state = _lease_state(lease)
+    if l_state not in {"ACTIVE", "SEALED"}:
+        return {
+            "ok": False,
+            "code": "LEASE_NOT_INTEGRATABLE",
+            "unit_key": unit_key,
+            "state": l_state,
+            "verification_reused": False,
+            "error": f"Lease {unit_key} cannot be integrated from state={l_state}.",
+        }
+    if l_state == "ACTIVE" and _is_lease_expired(lease, now_utc):
+        return {
+            "ok": False,
+            "code": "LEASE_EXPIRED",
+            "unit_key": unit_key,
+            "verification_reused": False,
+            "error": f"Lease {unit_key} expired at {_lease_expires_at(lease)}.",
+        }
+
+    # 3. Bounded fair CAS ordering check
+    fair_threshold = (
+        max(1, int(priority_after_retries))
+        if priority_after_retries is not None
+        else max(1, int(max_cas_retries))
+    )
+    allowed, head_waiter = check_fair_cas_turn(coord, unit_key, priority_after_retries=fair_threshold)
+    if not allowed and head_waiter is not None:
+        entry, pos = _upsert_queue_entry(
+            coord["integration_queue"],
+            unit_key=unit_key,
+            goal_id=gid,
+            task_id=tid,
+            owner=own,
+            tx_id=tx,
+            priority_after_retries=fair_threshold,
+            now_iso=now_iso,
+        )
+        save_coordination(root, coord)
+        return {
+            "ok": False,
+            "code": "FAIRNESS_YIELD",
+            "unit_key": unit_key,
+            "priority_unit_key": str(head_waiter.get("unit_key") or ""),
+            "priority_owner": str(head_waiter.get("owner") or ""),
+            "retries": entry["retries"],
+            "priority_promoted": entry["priority_promoted"],
+            "queue_position": pos,
+            "queue_length": len(coord["integration_queue"]),
+            "verification_reused": False,
+            "error": (
+                f"Yielding to aged head-of-line priority waiter {head_waiter.get('unit_key')} "
+                f"(retries={head_waiter.get('retries')})."
+            ),
+        }
+
+    cur_token = int(coord.get("fencing_token", 0) or 0)
+    if cas_contention or (expected_fencing_token is not None and cur_token != int(expected_fencing_token)):
+        entry, pos = _upsert_queue_entry(
+            coord["integration_queue"],
+            unit_key=unit_key,
+            goal_id=gid,
+            task_id=tid,
+            owner=own,
+            tx_id=tx,
+            priority_after_retries=fair_threshold,
+            now_iso=now_iso,
+        )
+        save_coordination(root, coord)
+        return {
+            "ok": False,
+            "code": "CAS_CONTENTION",
+            "unit_key": unit_key,
+            "expected_fencing_token": expected_fencing_token,
+            "actual_fencing_token": cur_token,
+            "retries": entry["retries"],
+            "priority_promoted": entry["priority_promoted"],
+            "priority_after_retries": fair_threshold,
+            "queue_position": pos,
+            "queue_length": len(coord["integration_queue"]),
+            "verification_reused": False,
+            "error": (
+                f"CAS contention for {unit_key} (retries={entry['retries']}, "
+                f"priority_promoted={entry['priority_promoted']})."
+            ),
+        }
+
+    # 4. Conflict classification & auto-degradation to serial
+    classification = classify_integration_conflict(
+        unit_changed_files=product_changed_files,
+        sibling_changed_files=sibling_changed_files,
+        unit_shared_contracts=shared_contracts,
+        sibling_shared_contracts=sibling_shared_contracts,
+        contract_changed_files=contract_changed_files,
+    )
+    if classification["is_conflict"]:
+        deg = _record_conflict_and_maybe_degrade(
+            coord,
+            unit_key=unit_key,
+            goal_id=gid,
+            task_id=tid,
+            owner=own,
+            classification=classification,
+            degradation_threshold=degradation_threshold,
+            now_iso=now_iso,
+        )
+        save_coordination(root, coord)
+        return {
+            "ok": False,
+            "code": classification["category"],
+            "category": classification["category"],
+            "unit_key": unit_key,
+            "verification_reused": False,
+            "requires_reverify": True,
+            "conflict": classification,
+            "cause_key": deg["cause_key"],
+            "consecutive_identical_conflicts": deg["consecutive_identical_conflicts"],
+            "degraded_to_serial": deg["degraded_to_serial"],
+            "degradation_reason": deg["degradation_reason"],
+            "max_concurrency": deg["max_concurrency"],
+            "error": classification.get("error") or f"Integration conflict: {classification['category']}",
+        }
+
+    # 5. Verification digest & product/contract drift check
+    b_dig = str(base_digest or "").strip()
+    c_dig = str(current_digest or "").strip()
+    prod_drift = [p for p in _normalize_str_list(product_changed_files, as_paths=True) if not _is_coordination_churn_path(p)]
+    contract_drift = [p for p in _normalize_str_list(contract_changed_files, as_paths=True) if not _is_coordination_churn_path(p)]
+    sib_prod_drift = [p for p in _normalize_str_list(sibling_changed_files, as_paths=True) if not _is_coordination_churn_path(p)]
+
+    if not b_dig or not c_dig or b_dig != c_dig or prod_drift or contract_drift or sib_prod_drift:
+        return {
+            "ok": False,
+            "code": "VERIFICATION_DIGEST_DRIFT",
+            "unit_key": unit_key,
+            "base_digest": b_dig,
+            "current_digest": c_dig,
+            "product_changed_files": prod_drift,
+            "contract_changed_files": contract_drift,
+            "sibling_changed_files": sib_prod_drift,
+            "verification_reused": False,
+            "requires_reverify": True,
+            "error": (
+                "Verification reuse rejected due to digest or product/contract drift; "
+                "fresh re-verification required."
+            ),
+        }
+
+    # 6. Deterministic verification reuse & commit (preserving all sibling leases/state)
+    released_resources = list(lease.get("resources") or [])
+    for res in released_resources:
+        r_key = str(res).strip()
+        if r_key and r_key in coord["resources"]:
+            del coord["resources"][r_key]
+
+    lease["state"] = "INTEGRATED"
+    lease["integrated_at"] = now_iso
+    lease["heartbeat_at"] = now_iso
+    lease["tx_id"] = tx
+    lease["verification_input_digest"] = c_dig
+    lease["verification_reused"] = True
+    lease["resources"] = []
+    if released_resources:
+        lease["released_resources"] = released_resources
+
+    if tx not in coord["committed_tx_ids"]:
+        coord["committed_tx_ids"].append(tx)
+    coord["committed_tx_meta"][tx] = {
+        "unit_key": unit_key,
+        "goal_id": gid,
+        "task_id": tid,
+        "owner": own,
+        "lease_epoch": int(lease_epoch),
+        "verification_input_digest": c_dig,
+        "verification_reused": True,
+        "committed_at": now_iso,
+    }
+    _remove_queue_entry(coord["integration_queue"], unit_key)
+    coord["fencing_token"] = cur_token + 1
+
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "INTEGRATED",
+        "status": "INTEGRATED",
+        "unit_key": unit_key,
+        "goal_id": gid,
+        "task_id": tid,
+        "owner": own,
+        "lease_epoch": int(lease_epoch),
+        "tx_id": tx,
+        "fencing_token": coord["fencing_token"],
+        "plan_revision": current_rev,
+        "verification_input_digest": c_dig,
+        "verification_reused": True,
+        "requires_reverify": False,
+        "idempotent_replay": False,
+        "duplicate_merge_prevented": False,
+        "conflict_category": classification["category"],
+        "released_resources": released_resources,
+        "lease": lease,
     }

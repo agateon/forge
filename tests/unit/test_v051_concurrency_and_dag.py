@@ -763,3 +763,692 @@ tasks:
     assert s3_ok["ok"] is True
     assert s3_ok["plan_revision"] == 2
     assert s3_ok["lease"]["state"] == "SEALED"
+
+
+# ---------------------------------------------------------------------------
+# 5. T506 (U5-C4): Optimistic Prepare + verification_input_digest CAS,
+#    Bounded Fair Ordering, committed_tx_ids Crash Recovery & Conflict
+#    Classification / Automatic Serial Degradation
+# ---------------------------------------------------------------------------
+
+
+def test_integrate_unit_reuses_verification_on_coordination_churn_and_preserves_siblings(
+    tmp_path: Path,
+) -> None:
+    """# contract: U5-C4
+    Verify optimistic prepare + `integrate-unit` deterministically reuses verification
+    (`verification_reused: true`) when `base_digest == current_digest` despite sibling
+    lease/coordination churn, preserves sibling leases & resources intact, records `tx_id`
+    in `committed_tx_ids`, and marks the unit `INTEGRATED`.
+    """
+    tasks_yaml = """goal_id: G51
+tasks:
+  - id: T1
+    title: Core unit 1
+    status: TODO
+    depends_on: []
+  - id: T2
+    title: Sibling unit 2
+    status: TODO
+    depends_on: []
+"""
+    repo = _init_unified_repo(tmp_path, goal_id="G51", max_concurrency=3, tasks_yaml=tasks_yaml)
+
+    c1 = coordination.claim_work_unit(repo, goal_id="G51", task_id="T1", owner="w1", resources=["res_a"])
+    assert c1["ok"] is True
+    # Sibling claims T2 and renews lease -> unrelated coordination churn advances fencing_token
+    c2 = coordination.claim_work_unit(repo, goal_id="G51", task_id="T2", owner="w2", resources=["res_b"])
+    assert c2["ok"] is True
+    r2 = coordination.renew_work_unit_lease(
+        repo, goal_id="G51", task_id="T2", owner="w2", lease_epoch=c2["lease_epoch"], ttl_minutes=45
+    )
+    assert r2["ok"] is True
+
+    digest = "d" * 64
+    s1 = coordination.seal_work_unit(
+        repo,
+        goal_id="G51",
+        task_id="T1",
+        owner="w1",
+        lease_epoch=c1["lease_epoch"],
+        verification_digest=digest,
+    )
+    assert s1["ok"] is True
+
+    # Integrate T1 via CLI with matching base/current digest and coordination-only sibling churn
+    integ = _run_proto(
+        repo,
+        "integrate-unit",
+        "--goal",
+        "G51",
+        "--task-id",
+        "T1",
+        "--owner",
+        "w1",
+        "--lease-epoch",
+        str(c1["lease_epoch"]),
+        "--tx-id",
+        "tx-g51-t1-001",
+        "--base-digest",
+        digest,
+        "--current-digest",
+        digest,
+        "--sibling-changed-files",
+        ".agents/coordination.json",
+        "--json",
+    )
+    assert integ.returncode == 0, integ.stdout + integ.stderr
+    data = json.loads(integ.stdout)
+    assert data["ok"] is True
+    assert data["status"] == "INTEGRATED"
+    assert data["verification_reused"] is True
+    assert data["requires_reverify"] is False
+    assert data["conflict_category"] == "COORDINATION_CHURN_NON_CONFLICT"
+
+    coord = coordination.load_coordination(repo)
+    assert "tx-g51-t1-001" in coord["committed_tx_ids"]
+    assert coord["leases"]["G51/T1"]["state"] == "INTEGRATED"
+    assert coord["leases"]["G51/T1"]["tx_id"] == "tx-g51-t1-001"
+    # Sibling T2 lease & resource preserved completely intact
+    assert coord["leases"]["G51/T2"]["state"] == "ACTIVE"
+    assert coord["leases"]["G51/T2"]["owner"] == "w2"
+    assert coord["leases"]["G51/T2"]["lease_epoch"] == c2["lease_epoch"]
+    assert coord["resources"].get("res_b") == "w2"
+
+
+def test_integrate_unit_rejects_drift_stale_epoch_stale_revision_and_frozen_unit(
+    tmp_path: Path,
+) -> None:
+    """# contract: U5-C4
+    Verify `integrate-unit` rejects:
+    - digest mismatch (`VERIFICATION_DIGEST_DRIFT`),
+    - contract/product file drift even when digests match (`VERIFICATION_DIGEST_DRIFT`),
+    - stale `lease_epoch` (`STALE_LEASE_EPOCH`),
+    - stale `plan_revision` (`STALE_PLAN_REVISION`),
+    - frozen downstream unit (`UPSTREAM_ARTIFACT_INVALIDATED`),
+    all without losing sibling state.
+    """
+    tasks_yaml = """goal_id: G51
+tasks:
+  - id: T1
+    title: Producer task
+    status: IN_PROGRESS
+    depends_on: []
+  - id: T2
+    title: Sibling active task
+    status: TODO
+    depends_on: []
+  - id: T3
+    title: Downstream consumer task
+    status: TODO
+    depends_on: []
+    artifact_deps: ["T1:schema_v1"]
+"""
+    repo = _init_unified_repo(tmp_path, goal_id="G51", max_concurrency=3, tasks_yaml=tasks_yaml)
+
+    c1 = coordination.claim_work_unit(repo, goal_id="G51", task_id="T1", owner="w1")
+    c2 = coordination.claim_work_unit(repo, goal_id="G51", task_id="T2", owner="w2", resources=["sib_lock"])
+    assert c1["ok"] and c2["ok"]
+
+    # 1. Digest mismatch -> VERIFICATION_DIGEST_DRIFT
+    drift_res = _run_proto(
+        repo,
+        "integrate-unit",
+        "--goal",
+        "G51",
+        "--task-id",
+        "T1",
+        "--owner",
+        "w1",
+        "--lease-epoch",
+        str(c1["lease_epoch"]),
+        "--tx-id",
+        "tx-drift-1",
+        "--base-digest",
+        "a" * 64,
+        "--current-digest",
+        "b" * 64,
+        "--json",
+    )
+    assert drift_res.returncode == 1
+    drift_data = json.loads(drift_res.stdout)
+    assert drift_data["ok"] is False
+    assert drift_data["code"] == "VERIFICATION_DIGEST_DRIFT"
+    assert drift_data["verification_reused"] is False
+    assert drift_data["requires_reverify"] is True
+
+    # 2. Contract file drift even with equal digests -> VERIFICATION_DIGEST_DRIFT
+    contract_drift = _run_proto(
+        repo,
+        "integrate-unit",
+        "--goal",
+        "G51",
+        "--task-id",
+        "T1",
+        "--owner",
+        "w1",
+        "--lease-epoch",
+        str(c1["lease_epoch"]),
+        "--tx-id",
+        "tx-drift-2",
+        "--base-digest",
+        "a" * 64,
+        "--current-digest",
+        "a" * 64,
+        "--contract-changed-files",
+        "docs/contracts/api.json",
+        "--json",
+    )
+    assert contract_drift.returncode == 1
+    cd_data = json.loads(contract_drift.stdout)
+    assert cd_data["code"] == "VERIFICATION_DIGEST_DRIFT"
+    assert cd_data["verification_reused"] is False
+    assert cd_data["requires_reverify"] is True
+
+    # 3. Stale lease_epoch -> STALE_LEASE_EPOCH
+    stale_ep = _run_proto(
+        repo,
+        "integrate-unit",
+        "--goal",
+        "G51",
+        "--task-id",
+        "T1",
+        "--owner",
+        "w1",
+        "--lease-epoch",
+        str(c1["lease_epoch"] - 1),
+        "--tx-id",
+        "tx-stale-ep",
+        "--base-digest",
+        "a" * 64,
+        "--current-digest",
+        "a" * 64,
+        "--json",
+    )
+    assert stale_ep.returncode == 1
+    assert json.loads(stale_ep.stdout)["code"] == "STALE_LEASE_EPOCH"
+
+    # 4. Frozen downstream unit -> UPSTREAM_ARTIFACT_INVALIDATED
+    pub = coordination.publish_artifact(
+        repo, goal_id="G51", producer_task="T1", artifact_id="schema_v1", artifact_digest="e" * 64
+    )
+    assert pub["ok"] is True
+    c3 = coordination.claim_work_unit(repo, goal_id="G51", task_id="T3", owner="w3")
+    assert c3["ok"] is True
+    inv = coordination.invalidate_artifact(
+        repo, goal_id="G51", producer_task="T1", artifact_id="schema_v1", reason="schema rolled back"
+    )
+    assert inv["ok"] is True
+    frozen_int = _run_proto(
+        repo,
+        "integrate-unit",
+        "--goal",
+        "G51",
+        "--task-id",
+        "T3",
+        "--owner",
+        "w3",
+        "--lease-epoch",
+        str(c3["lease_epoch"]),
+        "--tx-id",
+        "tx-frozen",
+        "--base-digest",
+        "a" * 64,
+        "--current-digest",
+        "a" * 64,
+        "--json",
+    )
+    assert frozen_int.returncode == 1
+    assert json.loads(frozen_int.stdout)["code"] == "UPSTREAM_ARTIFACT_INVALIDATED"
+
+    # 5. Stale plan_revision -> STALE_PLAN_REVISION
+    pr = coordination.bump_plan_revision(repo, goal_id="G51", reason="tightened acceptance")
+    assert pr["ok"] is True
+    stale_rev = _run_proto(
+        repo,
+        "integrate-unit",
+        "--goal",
+        "G51",
+        "--task-id",
+        "T1",
+        "--owner",
+        "w1",
+        "--lease-epoch",
+        str(c1["lease_epoch"]),
+        "--tx-id",
+        "tx-stale-rev",
+        "--base-digest",
+        "a" * 64,
+        "--current-digest",
+        "a" * 64,
+        "--json",
+    )
+    assert stale_rev.returncode == 1
+    assert json.loads(stale_rev.stdout)["code"] == "STALE_PLAN_REVISION"
+
+    # Sibling T2 lease & resource untouched across all rejections
+    coord = coordination.load_coordination(repo)
+    assert coord["leases"]["G51/T2"]["state"] == "ACTIVE"
+    assert coord["resources"].get("sib_lock") == "w2"
+    assert coord["committed_tx_ids"] == []
+
+
+def test_bounded_fair_cas_ordering_prevents_starvation_under_continuous_contention(
+    tmp_path: Path,
+) -> None:
+    """# contract: U5-C4
+    Verify bounded fair CAS ordering (`integration_queue` + `priority_after_retries`):
+    when T1 hits CAS contention twice, it is promoted to head-of-line priority so
+    newcomers T2 and T3 receive `FAIRNESS_YIELD` until T1 integrates, guaranteeing
+    bounded completion with zero starvation.
+    """
+    tasks_yaml = """goal_id: G51
+tasks:
+  - id: T1
+    title: Aged waiter
+    status: TODO
+    depends_on: []
+  - id: T2
+    title: Newcomer 1
+    status: TODO
+    depends_on: []
+  - id: T3
+    title: Newcomer 2
+    status: TODO
+    depends_on: []
+"""
+    repo = _init_unified_repo(tmp_path, goal_id="G51", max_concurrency=3, tasks_yaml=tasks_yaml)
+
+    c1 = coordination.claim_work_unit(repo, goal_id="G51", task_id="T1", owner="w1")
+    c2 = coordination.claim_work_unit(repo, goal_id="G51", task_id="T2", owner="w2")
+    c3 = coordination.claim_work_unit(repo, goal_id="G51", task_id="T3", owner="w3")
+    assert c1["ok"] and c2["ok"] and c3["ok"]
+    digest = "f" * 64
+
+    # T1 encounters CAS contention twice (stale expected_fencing_token) -> promoted at retry 2
+    cont1 = _run_proto(
+        repo,
+        "integrate-unit",
+        "--goal",
+        "G51",
+        "--task-id",
+        "T1",
+        "--owner",
+        "w1",
+        "--lease-epoch",
+        str(c1["lease_epoch"]),
+        "--tx-id",
+        "tx-fair-1",
+        "--base-digest",
+        digest,
+        "--current-digest",
+        digest,
+        "--expected-fencing-token",
+        "1",
+        "--max-cas-retries",
+        "2",
+        "--json",
+    )
+    assert cont1.returncode == 1
+    d1 = json.loads(cont1.stdout)
+    assert d1["code"] == "CAS_CONTENTION"
+    assert d1["retries"] == 1
+    assert d1["priority_promoted"] is False
+
+    cont2 = _run_proto(
+        repo,
+        "integrate-unit",
+        "--goal",
+        "G51",
+        "--task-id",
+        "T1",
+        "--owner",
+        "w1",
+        "--lease-epoch",
+        str(c1["lease_epoch"]),
+        "--tx-id",
+        "tx-fair-1",
+        "--base-digest",
+        digest,
+        "--current-digest",
+        digest,
+        "--expected-fencing-token",
+        "1",
+        "--max-cas-retries",
+        "2",
+        "--json",
+    )
+    assert cont2.returncode == 1
+    d2 = json.loads(cont2.stdout)
+    assert d2["code"] == "CAS_CONTENTION"
+    assert d2["retries"] == 2
+    assert d2["priority_promoted"] is True
+
+    # Newcomers T2 and T3 CANNOT starve T1 -> both get FAIRNESS_YIELD pointing to G51/T1
+    for tid, owner, epoch, tx in [
+        ("T2", "w2", c2["lease_epoch"], "tx-fair-2"),
+        ("T3", "w3", c3["lease_epoch"], "tx-fair-3"),
+    ]:
+        yld = _run_proto(
+            repo,
+            "integrate-unit",
+            "--goal",
+            "G51",
+            "--task-id",
+            tid,
+            "--owner",
+            owner,
+            "--lease-epoch",
+            str(epoch),
+            "--tx-id",
+            tx,
+            "--base-digest",
+            digest,
+            "--current-digest",
+            digest,
+            "--max-cas-retries",
+            "2",
+            "--json",
+        )
+        assert yld.returncode == 1
+        ydata = json.loads(yld.stdout)
+        assert ydata["code"] == "FAIRNESS_YIELD"
+        assert ydata["priority_unit_key"] == "G51/T1"
+
+    # Head-of-line aged waiter T1 now integrates cleanly!
+    t1_ok = _run_proto(
+        repo,
+        "integrate-unit",
+        "--goal",
+        "G51",
+        "--task-id",
+        "T1",
+        "--owner",
+        "w1",
+        "--lease-epoch",
+        str(c1["lease_epoch"]),
+        "--tx-id",
+        "tx-fair-1",
+        "--base-digest",
+        digest,
+        "--current-digest",
+        digest,
+        "--max-cas-retries",
+        "2",
+        "--json",
+    )
+    assert t1_ok.returncode == 0, t1_ok.stdout + t1_ok.stderr
+    assert json.loads(t1_ok.stdout)["status"] == "INTEGRATED"
+
+    # Once T1 clears head-of-line, T2 and T3 complete cleanly with zero starvation
+    t2_ok = coordination.integrate_work_unit(
+        repo,
+        goal_id="G51",
+        task_id="T2",
+        owner="w2",
+        lease_epoch=c2["lease_epoch"],
+        tx_id="tx-fair-2",
+        base_digest=digest,
+        current_digest=digest,
+        max_cas_retries=2,
+    )
+    assert t2_ok["ok"] is True
+    t3_ok = coordination.integrate_work_unit(
+        repo,
+        goal_id="G51",
+        task_id="T3",
+        owner="w3",
+        lease_epoch=c3["lease_epoch"],
+        tx_id="tx-fair-3",
+        base_digest=digest,
+        current_digest=digest,
+        max_cas_retries=2,
+    )
+    assert t3_ok["ok"] is True
+    coord = coordination.load_coordination(repo)
+    assert coord["integration_queue"] == []
+    assert coord["committed_tx_ids"] == ["tx-fair-1", "tx-fair-2", "tx-fair-3"]
+
+
+def test_committed_tx_ids_crash_recovery_and_idempotent_replay_zero_duplicate_merges(
+    tmp_path: Path,
+) -> None:
+    """# contract: U5-C4
+    Verify lost-confirmation crash recovery:
+    - Uncommitted tx_id -> `confirm-tx` returns `NOT_COMMITTED` / `TX_NOT_FOUND` (exit 1).
+    - After commit + simulated lost-confirmation crash (lingering SEALED lease with resources),
+      `confirm-tx` returns `ALREADY_COMMITTED` (`idempotent_replay: true`,
+      `duplicate_merge_prevented: true`) and reconciles the lingering lease cleanly to `INTEGRATED`.
+    - Replaying `integrate-unit` with the same `tx_id` also returns idempotent `ALREADY_COMMITTED`
+      with zero duplicate entries in `committed_tx_ids`.
+    """
+    repo = _init_unified_repo(tmp_path, goal_id="G51", max_concurrency=2)
+    c1 = coordination.claim_work_unit(repo, goal_id="G51", task_id="T1", owner="w1", resources=["db_lock"])
+    assert c1["ok"] is True
+    digest = "9" * 64
+
+    # 1. Before commit: confirm-tx reports NOT_COMMITTED / TX_NOT_FOUND
+    uncommitted = _run_proto(
+        repo, "confirm-tx", "--tx-id", "tx-crash-42", "--goal", "G51", "--task-id", "T1", "--json"
+    )
+    assert uncommitted.returncode == 1
+    u_data = json.loads(uncommitted.stdout)
+    assert u_data["ok"] is False
+    assert u_data["status"] == "NOT_COMMITTED"
+    assert u_data["error_code"] == "TX_NOT_FOUND"
+
+    # 2. Commit succeeds remotely, then simulate lost confirmation leaving a lingering SEALED lease
+    ok_res = coordination.integrate_work_unit(
+        repo,
+        goal_id="G51",
+        task_id="T1",
+        owner="w1",
+        lease_epoch=c1["lease_epoch"],
+        tx_id="tx-crash-42",
+        base_digest=digest,
+        current_digest=digest,
+    )
+    assert ok_res["ok"] is True
+
+    # Simulate partial crash state where tx_id is in committed_tx_ids but lease remained SEALED
+    coord = coordination.load_coordination(repo)
+    coord["leases"]["G51/T1"]["state"] = "SEALED"
+    coord["leases"]["G51/T1"]["resources"] = ["db_lock"]
+    coord["resources"]["db_lock"] = "w1"
+    coordination.save_coordination(repo, coord)
+
+    # 3. confirm-tx detects committed tx, reconciles lease to INTEGRATED, prevents duplicate merge
+    conf = _run_proto(
+        repo, "confirm-tx", "--tx-id", "tx-crash-42", "--goal", "G51", "--task-id", "T1", "--json"
+    )
+    assert conf.returncode == 0, conf.stdout + conf.stderr
+    c_data = json.loads(conf.stdout)
+    assert c_data["ok"] is True
+    assert c_data["status"] == "ALREADY_COMMITTED"
+    assert c_data["idempotent_replay"] is True
+    assert c_data["duplicate_merge_prevented"] is True
+    assert c_data["lease_reconciled"] is True
+
+    coord_after = coordination.load_coordination(repo)
+    assert coord_after["leases"]["G51/T1"]["state"] == "INTEGRATED"
+    assert "db_lock" not in coord_after["resources"]
+
+    # 4. Replaying integrate-unit with the same tx_id is also idempotent (zero duplicate merges)
+    replay = _run_proto(
+        repo,
+        "integrate-unit",
+        "--goal",
+        "G51",
+        "--task-id",
+        "T1",
+        "--owner",
+        "w1",
+        "--lease-epoch",
+        str(c1["lease_epoch"]),
+        "--tx-id",
+        "tx-crash-42",
+        "--base-digest",
+        digest,
+        "--current-digest",
+        digest,
+        "--json",
+    )
+    assert replay.returncode == 0, replay.stdout + replay.stderr
+    r_data = json.loads(replay.stdout)
+    assert r_data["ok"] is True
+    assert r_data["status"] == "ALREADY_COMMITTED"
+    assert r_data["idempotent_replay"] is True
+    assert r_data["duplicate_merge_prevented"] is True
+
+    coord_final = coordination.load_coordination(repo)
+    assert coord_final["committed_tx_ids"].count("tx-crash-42") == 1
+
+
+def test_conflict_classifier_shared_contract_semantic_conflict_and_auto_serial_degradation(
+    tmp_path: Path,
+) -> None:
+    """# contract: U5-C4
+    Verify:
+    - `classify-conflict` classifies coordination-only churn (`COORDINATION_CHURN_NON_CONFLICT`),
+      direct file overlap (`FILE_OVERLAP_CONFLICT`), and disjoint-file shared-contract semantic
+      conflicts (`SHARED_CONTRACT_SEMANTIC_CONFLICT`).
+    - Repeated identical-cause conflicts (`>= 2` consecutive) inside `integrate-unit`
+      automatically degrade `coordination.json` `max_concurrency` to `1`
+      (`degraded_to_serial: true`, `degradation_reason: "REPEATED_IDENTICAL_CONFLICT"`).
+    """
+    repo = _init_unified_repo(tmp_path, goal_id="G51", max_concurrency=3)
+
+    # 1. CLI classify-conflict: benign coordination churn
+    benign = _run_proto(
+        repo,
+        "classify-conflict",
+        "--sibling-changed-files",
+        ".agents/coordination.json",
+        "--json",
+    )
+    assert benign.returncode == 0, benign.stdout + benign.stderr
+    b_data = json.loads(benign.stdout)
+    assert b_data["category"] == "COORDINATION_CHURN_NON_CONFLICT"
+    assert b_data["is_conflict"] is False
+    assert b_data["eligible_for_reuse"] is True
+
+    # 2. CLI classify-conflict: direct file overlap
+    overlap = _run_proto(
+        repo,
+        "classify-conflict",
+        "--product-changed-files",
+        "src/alpha.py,src/shared.py",
+        "--sibling-changed-files",
+        "src/shared.py,src/beta.py",
+        "--json",
+    )
+    assert overlap.returncode == 1
+    o_data = json.loads(overlap.stdout)
+    assert o_data["category"] == "FILE_OVERLAP_CONFLICT"
+    assert o_data["is_conflict"] is True
+    assert o_data["overlapping_files"] == ["src/shared.py"]
+
+    # 3. CLI classify-conflict: DISJOINT files touching overlapping shared_contracts
+    sem = _run_proto(
+        repo,
+        "classify-conflict",
+        "--product-changed-files",
+        "src/api_server.py",
+        "--sibling-changed-files",
+        "src/web_client.py",
+        "--shared-contracts",
+        "order_schema_v2,auth_token_v1",
+        "--sibling-shared-contracts",
+        "order_schema_v2",
+        "--json",
+    )
+    assert sem.returncode == 1
+    s_data = json.loads(sem.stdout)
+    assert s_data["category"] == "SHARED_CONTRACT_SEMANTIC_CONFLICT"
+    assert s_data["disjoint_files"] is True
+    assert s_data["overlapping_contracts"] == ["order_schema_v2"]
+
+    # 4. Repeated identical-cause conflicts inside integrate-unit auto-degrade max_concurrency -> 1
+    c1 = coordination.claim_work_unit(repo, goal_id="G51", task_id="T1", owner="w1")
+    c2 = coordination.claim_work_unit(repo, goal_id="G51", task_id="T2", owner="w2")
+    assert c1["ok"] and c2["ok"]
+    digest = "7" * 64
+
+    # First occurrence of SHARED_CONTRACT_SEMANTIC_CONFLICT:order_schema_v2 -> rejected, not yet degraded
+    first = _run_proto(
+        repo,
+        "integrate-unit",
+        "--goal",
+        "G51",
+        "--task-id",
+        "T1",
+        "--owner",
+        "w1",
+        "--lease-epoch",
+        str(c1["lease_epoch"]),
+        "--tx-id",
+        "tx-sem-1",
+        "--base-digest",
+        digest,
+        "--current-digest",
+        digest,
+        "--product-changed-files",
+        "src/api_server.py",
+        "--sibling-changed-files",
+        "src/web_client.py",
+        "--shared-contracts",
+        "order_schema_v2",
+        "--sibling-shared-contracts",
+        "order_schema_v2",
+        "--json",
+    )
+    assert first.returncode == 1
+    f_data = json.loads(first.stdout)
+    assert f_data["code"] == "SHARED_CONTRACT_SEMANTIC_CONFLICT"
+    assert f_data["consecutive_identical_conflicts"] == 1
+    assert f_data["degraded_to_serial"] is False
+    assert f_data["max_concurrency"] == 3
+
+    # Second consecutive identical-cause conflict -> auto-degrades max_concurrency to 1!
+    second = _run_proto(
+        repo,
+        "integrate-unit",
+        "--goal",
+        "G51",
+        "--task-id",
+        "T1",
+        "--owner",
+        "w1",
+        "--lease-epoch",
+        str(c1["lease_epoch"]),
+        "--tx-id",
+        "tx-sem-2",
+        "--base-digest",
+        digest,
+        "--current-digest",
+        digest,
+        "--product-changed-files",
+        "src/api_server.py",
+        "--sibling-changed-files",
+        "src/web_client.py",
+        "--shared-contracts",
+        "order_schema_v2",
+        "--sibling-shared-contracts",
+        "order_schema_v2",
+        "--json",
+    )
+    assert second.returncode == 1
+    sec_data = json.loads(second.stdout)
+    assert sec_data["code"] == "SHARED_CONTRACT_SEMANTIC_CONFLICT"
+    assert sec_data["consecutive_identical_conflicts"] == 2
+    assert sec_data["degraded_to_serial"] is True
+    assert sec_data["degradation_reason"] == "REPEATED_IDENTICAL_CONFLICT"
+    assert sec_data["max_concurrency"] == 1
+
+    coord = coordination.load_coordination(repo)
+    assert coord["max_concurrency"] == 1
+    assert coord["degraded_to_serial"] is True
+    assert coord["degradation_reason"] == "REPEATED_IDENTICAL_CONFLICT"
+    assert len(coord["conflict_history"]) == 2
+    # Sibling T2 lease preserved intact
+    assert coord["leases"]["G51/T2"]["state"] == "ACTIVE"

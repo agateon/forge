@@ -7170,6 +7170,134 @@ def cmd_plan_revision(
     return 0 if res["ok"] else 1
 
 
+def _parse_csv_items(raw: str) -> list[str]:
+    return [item.strip() for item in str(raw or "").split(",") if item.strip()]
+
+
+def cmd_integrate_unit(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    lease_epoch: int,
+    tx_id: str,
+    base_digest: str,
+    current_digest: str,
+    product_changed_files_raw: str = "",
+    contract_changed_files_raw: str = "",
+    shared_contracts_raw: str = "",
+    sibling_changed_files_raw: str = "",
+    sibling_shared_contracts_raw: str = "",
+    max_cas_retries: int = 2,
+    expected_fencing_token: int | None = None,
+    plan_revision: int | None = None,
+    degradation_threshold: int = 2,
+    cas_contention: bool = False,
+    as_json: bool = False,
+) -> int:
+    res = coordination.integrate_work_unit(
+        repo_root,
+        goal_id=goal_id,
+        task_id=task_id,
+        owner=owner,
+        lease_epoch=lease_epoch,
+        tx_id=tx_id,
+        base_digest=base_digest,
+        current_digest=current_digest,
+        product_changed_files=_parse_csv_items(product_changed_files_raw),
+        contract_changed_files=_parse_csv_items(contract_changed_files_raw),
+        shared_contracts=_parse_csv_items(shared_contracts_raw),
+        sibling_changed_files=_parse_csv_items(sibling_changed_files_raw),
+        sibling_shared_contracts=_parse_csv_items(sibling_shared_contracts_raw),
+        max_cas_retries=max_cas_retries,
+        expected_fencing_token=expected_fencing_token,
+        plan_revision=plan_revision,
+        degradation_threshold=degradation_threshold,
+        cas_contention=cas_contention,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        if res["ok"]:
+            print(
+                f"[proto] integrate-unit OK ({res.get('code')}): {res.get('unit_key')} "
+                f"tx_id={res.get('tx_id')} verification_reused={res.get('verification_reused')}"
+            )
+        else:
+            print(f"[proto] integrate-unit FAIL ({res.get('code')}): {res.get('error')}")
+    return 0 if res["ok"] else 1
+
+
+def cmd_confirm_tx(
+    repo_root: Path,
+    *,
+    tx_id: str,
+    goal_id: str = "",
+    task_id: str = "",
+    as_json: bool = False,
+) -> int:
+    res = coordination.confirm_committed_tx(
+        repo_root,
+        tx_id=tx_id,
+        goal_id=goal_id,
+        task_id=task_id,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        if res["ok"]:
+            print(
+                f"[proto] confirm-tx OK ({res.get('status')}): tx_id={res.get('tx_id')} "
+                f"idempotent_replay={res.get('idempotent_replay')}"
+            )
+        else:
+            print(f"[proto] confirm-tx FAIL ({res.get('error_code')}): {res.get('error')}")
+    return 0 if res["ok"] else 1
+
+
+def cmd_classify_conflict(
+    repo_root: Path,
+    *,
+    product_changed_files_raw: str = "",
+    contract_changed_files_raw: str = "",
+    shared_contracts_raw: str = "",
+    sibling_changed_files_raw: str = "",
+    sibling_shared_contracts_raw: str = "",
+    goal_id: str = "",
+    task_id: str = "",
+    owner: str = "",
+    record: bool = False,
+    degradation_threshold: int = 2,
+    as_json: bool = False,
+) -> int:
+    res = coordination.classify_integration_conflict(
+        unit_changed_files=_parse_csv_items(product_changed_files_raw),
+        contract_changed_files=_parse_csv_items(contract_changed_files_raw),
+        unit_shared_contracts=_parse_csv_items(shared_contracts_raw),
+        sibling_changed_files=_parse_csv_items(sibling_changed_files_raw),
+        sibling_shared_contracts=_parse_csv_items(sibling_shared_contracts_raw),
+    )
+    if record and res.get("is_conflict"):
+        rec = coordination.record_integration_conflict(
+            repo_root,
+            classification=res,
+            goal_id=goal_id,
+            task_id=task_id,
+            owner=owner,
+            degradation_threshold=degradation_threshold,
+        )
+        res = {**res, **{k: v for k, v in rec.items() if k != "ok"}}
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        if not res["is_conflict"]:
+            print(f"[proto] classify-conflict OK: {res['category']}")
+        else:
+            print(f"[proto] classify-conflict CONFLICT ({res['category']}): {res.get('error')}")
+    return 0 if not res["is_conflict"] else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
     parser.add_argument(
@@ -7567,6 +7695,54 @@ def main(argv: list[str] | None = None) -> int:
     p_pr.add_argument("--reason", required=True, help="Reason for plan revision")
     p_pr.add_argument("--expected-revision", type=int, default=None, help="Expected current plan_revision")
     p_pr.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_iu = sub.add_parser(
+        "integrate-unit",
+        help="Optimistic prepare + verification_input_digest equivalence CAS integration",
+    )
+    p_iu.add_argument("--goal", required=True, dest="goal_id", help="Goal ID")
+    p_iu.add_argument("--task-id", required=True, help="Task ID")
+    p_iu.add_argument("--owner", required=True, help="Lease owner")
+    p_iu.add_argument("--lease-epoch", type=int, required=True, help="Active lease_epoch")
+    p_iu.add_argument("--tx-id", required=True, help="Idempotent transaction ID")
+    p_iu.add_argument("--base-digest", required=True, help="Base verification_input_digest")
+    p_iu.add_argument("--current-digest", required=True, help="Current verification_input_digest")
+    p_iu.add_argument("--product-changed-files", default="", help="Comma-separated changed product files")
+    p_iu.add_argument("--contract-changed-files", default="", help="Comma-separated changed contract files")
+    p_iu.add_argument("--shared-contracts", default="", help="Comma-separated shared contract IDs touched by unit")
+    p_iu.add_argument("--sibling-changed-files", default="", help="Comma-separated changed sibling files")
+    p_iu.add_argument("--sibling-shared-contracts", default="", help="Comma-separated shared contract IDs touched by sibling")
+    p_iu.add_argument("--max-cas-retries", type=int, default=2, help="Fairness promotion retry threshold")
+    p_iu.add_argument("--expected-fencing-token", type=int, default=None, help="Expected fencing_token for CAS check")
+    p_iu.add_argument("--plan-revision", type=int, default=None, help="Expected plan_revision")
+    p_iu.add_argument("--degradation-threshold", type=int, default=2, help="Consecutive identical conflicts before serial degradation")
+    p_iu.add_argument("--cas-contention", action="store_true", help="Signal CAS contention for fair queue aging")
+    p_iu.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_ctx = sub.add_parser(
+        "confirm-tx",
+        help="Check committed_tx_ids for idempotent crash recovery and reconcile lingering leases",
+    )
+    p_ctx.add_argument("--tx-id", required=True, help="Transaction ID to confirm")
+    p_ctx.add_argument("--goal", default="", dest="goal_id", help="Optional Goal ID")
+    p_ctx.add_argument("--task-id", default="", help="Optional Task ID")
+    p_ctx.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_cc = sub.add_parser(
+        "classify-conflict",
+        help="Classify file/contract overlap vs benign coordination churn and optionally record degradation",
+    )
+    p_cc.add_argument("--product-changed-files", "--unit-files", default="", dest="product_changed_files", help="Comma-separated unit changed files")
+    p_cc.add_argument("--contract-changed-files", default="", help="Comma-separated contract changed files")
+    p_cc.add_argument("--shared-contracts", default="", help="Comma-separated unit shared contract IDs")
+    p_cc.add_argument("--sibling-changed-files", "--sibling-files", default="", dest="sibling_changed_files", help="Comma-separated sibling changed files")
+    p_cc.add_argument("--sibling-shared-contracts", default="", help="Comma-separated sibling shared contract IDs")
+    p_cc.add_argument("--goal", default="", dest="goal_id", help="Optional Goal ID when recording conflict")
+    p_cc.add_argument("--task-id", default="", help="Optional Task ID when recording conflict")
+    p_cc.add_argument("--owner", default="", help="Optional owner when recording conflict")
+    p_cc.add_argument("--record", action="store_true", help="Record conflict into coordination.json and auto-degrade on repeated causes")
+    p_cc.add_argument("--degradation-threshold", type=int, default=2, help="Consecutive identical conflicts before serial degradation")
+    p_cc.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
@@ -8078,6 +8254,54 @@ def main(argv: list[str] | None = None) -> int:
             goal_id=args.goal_id,
             reason=args.reason,
             expected_revision=args.expected_revision,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "integrate-unit":
+        return cmd_integrate_unit(
+            repo_root,
+            goal_id=args.goal_id,
+            task_id=args.task_id,
+            owner=args.owner,
+            lease_epoch=args.lease_epoch,
+            tx_id=args.tx_id,
+            base_digest=args.base_digest,
+            current_digest=args.current_digest,
+            product_changed_files_raw=args.product_changed_files,
+            contract_changed_files_raw=args.contract_changed_files,
+            shared_contracts_raw=args.shared_contracts,
+            sibling_changed_files_raw=args.sibling_changed_files,
+            sibling_shared_contracts_raw=args.sibling_shared_contracts,
+            max_cas_retries=args.max_cas_retries,
+            expected_fencing_token=args.expected_fencing_token,
+            plan_revision=args.plan_revision,
+            degradation_threshold=args.degradation_threshold,
+            cas_contention=args.cas_contention,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "confirm-tx":
+        return cmd_confirm_tx(
+            repo_root,
+            tx_id=args.tx_id,
+            goal_id=args.goal_id,
+            task_id=args.task_id,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "classify-conflict":
+        return cmd_classify_conflict(
+            repo_root,
+            product_changed_files_raw=args.product_changed_files,
+            contract_changed_files_raw=args.contract_changed_files,
+            shared_contracts_raw=args.shared_contracts,
+            sibling_changed_files_raw=args.sibling_changed_files,
+            sibling_shared_contracts_raw=args.sibling_shared_contracts,
+            goal_id=args.goal_id,
+            task_id=args.task_id,
+            owner=args.owner,
+            record=args.record,
+            degradation_threshold=args.degradation_threshold,
             as_json=args.as_json,
         )
 
