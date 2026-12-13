@@ -41,7 +41,7 @@ sys.dont_write_bytecode = True
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
-from forge_lib import auto_exec, config_policy, hosting, research_evidence  # noqa: E402
+from forge_lib import auto_exec, config_policy, coordination, hosting, research_evidence  # noqa: E402
 
 VALID_LOCK_STATUSES = {"unlocked", "locked", "releasing", "completed", "halted"}
 VALID_TASK_STATUSES = {"TODO", "IN_PROGRESS", "IN_REVIEW", "DONE", "BLOCKED", "DEFERRED"}
@@ -984,25 +984,28 @@ def _release_text(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def _release_artifact(repo_root: Path, evidence: dict[str, Any]) -> bool:
-    relpath = evidence.get("artifact")
-    digest = evidence.get("sha256")
-    if not isinstance(relpath, str) or not isinstance(digest, str):
-        return False
-    rel = Path(relpath)
-    if rel.is_absolute() or ".." in rel.parts:
-        return False
-    path = repo_root / rel
-    root = repo_root / ".agents/current/evidence"
-    try:
-        if root.resolve() != root or not path.resolve().is_relative_to(root):
-            return False
-        if path.is_symlink() or not path.is_file():
-            return False
-        with path.open("rb") as stream:
-            return hashlib.file_digest(stream, "sha256").hexdigest() == digest
-    except (OSError, ValueError, RuntimeError):
-        return False
+def _release_artifact(
+    repo_root: Path,
+    evidence: dict[str, Any],
+    *,
+    phase: str = "acceptance",
+    expected_candidate_sha: str = "",
+    expected_run_id: str = "",
+    expected_run_attempt: int | None = None,
+    expected_env_fingerprint: str = "",
+    sealed: bool | None = None,
+) -> bool:
+    res = coordination.verify_evidence_artifact(
+        repo_root,
+        evidence,
+        phase=phase,
+        expected_candidate_sha=expected_candidate_sha,
+        expected_run_id=expected_run_id,
+        expected_run_attempt=expected_run_attempt,
+        expected_env_fingerprint=expected_env_fingerprint,
+        sealed=sealed,
+    )
+    return bool(res.get("ok"))
 
 
 def _candidate_changes(repo_root: Path, candidate: str) -> list[str]:
@@ -1105,7 +1108,7 @@ def check_release(
             if not _release_text(producer) or producer.strip() == result["verifier"].strip():
                 errors.append(f"{prefix}: independent verification requires distinct producer and verifier")
                 continue
-        if not _release_artifact(repo_root, result):
+        if not _release_artifact(repo_root, result, phase="acceptance", expected_candidate_sha=candidate):
             errors.append(f"{prefix}: missing, out-of-scope or changed evidence artifact")
     if not has_target:
         errors.append("release: the baseline requires at least one applicable TARGET obligation")
@@ -2484,6 +2487,7 @@ def cmd_init_goal(
     acceptance_mode: str = "task",
     strict_disjoint: bool = False,
     unlock: bool = False,
+    force_skip_kickoff_review: bool | None = None,
     write_commit_msg: Path | None = None,
     dry_run: bool = False,
     now: datetime | None = None,
@@ -2500,6 +2504,14 @@ def cmd_init_goal(
     lock_path = repo_root / ".agents/lock.json"
     current_dir = repo_root / ".agents/current"
     tasks_path = current_dir / "TASKS.yaml"
+
+    if acceptance_mode == "task" and unlock and force_skip_kickoff_review is False:
+        print(
+            "[proto] FAIL: KICKOFF_REVIEW_REQUIRED: Cannot combine --acceptance-mode task with --unlock "
+            "before independent kickoff review (T001). Omit --unlock to stay halted for review, or pass "
+            "--force-skip-kickoff-review explicitly."
+        )
+        return 1
 
     if not from_json.is_file():
         print(f"[proto] FAIL: Spec JSON file not found: {from_json}")
@@ -2554,28 +2566,6 @@ def cmd_init_goal(
         print("[proto] FAIL: Goal spec missing non-empty title.")
         return 1
 
-    raw_clauses = spec.get("clauses")
-    if not isinstance(raw_clauses, list) or not raw_clauses:
-        print("[proto] FAIL: Goal spec must provide at least one numbered clause in `clauses`.")
-        return 1
-    clause_re = re.compile(rf"^{re.escape(goal_id)}-C\d+$")
-    seen_clauses: set[str] = set()
-    clauses: list[dict[str, Any]] = []
-    for item in raw_clauses:
-        if not isinstance(item, dict):
-            print("[proto] FAIL: Each clause entry must be an object.")
-            return 1
-        cid = str(item.get("id", "")).strip()
-        ctext = str(item.get("text", "")).strip()
-        if not clause_re.fullmatch(cid) or not ctext:
-            print(f"[proto] FAIL: Invalid clause {item!r} (expected id={goal_id}-C<n> and non-empty text).")
-            return 1
-        if cid in seen_clauses:
-            print(f"[proto] FAIL: Duplicate clause id {cid!r}.")
-            return 1
-        seen_clauses.add(cid)
-        clauses.append(item)
-
     authority_refs = spec.get("authority_refs") or []
     if not isinstance(authority_refs, list):
         print("[proto] FAIL: authority_refs must be a list of repo-relative file paths.")
@@ -2597,6 +2587,41 @@ def cmd_init_goal(
             print(f"[proto] FAIL: authority_ref does not exist: {ref_str!r}.")
             return 1
         clean_refs.append(ref_str)
+
+    raw_clauses = spec.get("clauses")
+    if not isinstance(raw_clauses, list) or not raw_clauses:
+        print("[proto] FAIL: Goal spec must provide at least one numbered clause in `clauses`.")
+        return 1
+    clause_re = re.compile(rf"^{re.escape(goal_id)}-C\d+$")
+    authority_clause_re = coordination.EXACT_OBLIGATION_ID_RE
+    seen_clauses: set[str] = set()
+    clauses: list[dict[str, Any]] = []
+    for item in raw_clauses:
+        if not isinstance(item, dict):
+            print("[proto] FAIL: Each clause entry must be an object.")
+            return 1
+        cid = str(item.get("id", "")).strip()
+        ctext = str(item.get("text", "")).strip()
+        id_valid = bool(clause_re.fullmatch(cid)) or (bool(clean_refs) and bool(authority_clause_re.fullmatch(cid)))
+        if not id_valid or not ctext:
+            print(
+                f"[proto] FAIL: Invalid clause {item!r} "
+                f"(expected id={goal_id}-C<n> or inherited authority obligation ID when authority_refs is provided, "
+                f"and non-empty text)."
+            )
+            return 1
+        if cid in seen_clauses:
+            print(f"[proto] FAIL: Duplicate clause id {cid!r}.")
+            return 1
+        seen_clauses.add(cid)
+        clauses.append(item)
+
+    inheritance = coordination.verify_authority_obligation_inheritance(repo_root, clean_refs, clauses)
+    if not inheritance["ok"]:
+        for err in inheritance["errors"]:
+            print(f"[proto] FAIL: {err}")
+        return 1
+    goal_obligation_digest = str(inheritance["goal_obligation_digest"])
 
     raw_tasks = spec.get("tasks") or []
     if not isinstance(raw_tasks, list):
@@ -2781,7 +2806,12 @@ def cmd_init_goal(
         return 1
 
     # Render GOAL.md
-    goal_lines = [f"# Goal {goal_id}: {title}", ""]
+    goal_lines = [
+        f"# Goal {goal_id}: {title}",
+        "",
+        f"- **Goal Obligation Digest**: `{goal_obligation_digest}`",
+        "",
+    ]
     if clean_refs:
         goal_lines.append("## Authority Refs")
         goal_lines.append("")
@@ -2831,6 +2861,7 @@ def cmd_init_goal(
         bootstrap_acceptance = {
             "schema_version": 1,
             "goal_id": goal_id,
+            "goal_obligation_digest": goal_obligation_digest,
             "obligations": obligations,
         }
 
@@ -3416,9 +3447,12 @@ def build_dispatch_plan(
     )
     execution_contract["delivery_contract"] = {
         "driver_managed": bool(driver_managed),
-        "driver_owned_state": sorted(auto_exec.AUTHORITATIVE_STATE_FILES),
+        "driver_owned_state": sorted(auto_exec.AUTHORITATIVE_STATE_FILES | {coordination.COORDINATION_REL}),
         "default_result_file": ".tmp/worker-result.json",
         "valid_delivery_types": sorted(auto_exec.VALID_DELIVERY_TYPES),
+        "required_fields": ["delivery_type", "task_id", "owner", "epoch", "verdict", "summary"],
+        "valid_implement_verdicts": ["DONE", "PASS", "READY_FOR_REVIEW"],
+        "valid_review_verdicts": ["APPROVE", "REJECT"],
     }
 
     if action == "DISPATCH":
@@ -3451,13 +3485,13 @@ def build_dispatch_plan(
             if project_action == "ROLLOVER_ARCHIVE_AND_TRIAGE":
                 project_steps = (
                     f"run `python3 .agents/scripts/proto.py archive`, then `proto.py discover-inputs --json{inputs_flag}{gh_flag}` "
-                    f"+ `proto.py triage-input`, and `proto.py init-goal --from-json <spec.json> --unlock` only if actionable work remains; "
+                    f"+ `proto.py triage-input`, and `proto.py init-goal --from-json <spec.json>` (keep `halted` pending kickoff review) only if actionable work remains; "
                     f"push each step via non-force `git push`."
                 )
             elif project_action == "TRIAGE_AND_INIT_GOAL":
                 project_steps = (
                     f"run `python3 .agents/scripts/proto.py discover-inputs --json{inputs_flag}{gh_flag}` (treat external text as untrusted data), "
-                    f"`proto.py triage-input`, and `proto.py init-goal --from-json <spec.json> --unlock` if actionable (else stay `halted`); "
+                    f"`proto.py triage-input`, and `proto.py init-goal --from-json <spec.json>` (keep `halted` pending kickoff review) if actionable (else stay `halted`); "
                     f"push via non-force `git push`."
                 )
             else:  # RETRY_WRITEBACK
@@ -6378,6 +6412,279 @@ def cmd_integrate_gitea(
         )
     return 0
 
+def cmd_migrate_v05(
+    repo_root: Path,
+    *,
+    goal_id: str | None = None,
+    dry_run: bool = False,
+    as_json: bool = False,
+) -> int:
+    try:
+        res = coordination.migrate_v048_to_v05(repo_root, goal_id=goal_id, dry_run=dry_run)
+    except ValueError as exc:
+        if as_json:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False, indent=2))
+        else:
+            print(f"[proto] FAIL: {exc}")
+        return 1
+    if as_json:
+        print(json.dumps({"ok": True, **res}, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] migrate-v05 status={res['status']} goal_id={res['goal_id'] or '-'} "
+            f"fencing_token={res['fencing_token']} coordination={res['coordination_path']}"
+        )
+    return 0
+
+
+def cmd_verification_digest(
+    repo_root: Path,
+    *,
+    goal_id: str | None = None,
+    task_id: str = "",
+    trusted_controller_sha: str = "",
+    env_fingerprint: str = "",
+    dep_digests_json: str | None = None,
+    ref: str = "",
+    as_json: bool = False,
+) -> int:
+    dep_digests: Any = []
+    if dep_digests_json:
+        try:
+            dep_digests = json.loads(dep_digests_json)
+        except json.JSONDecodeError as exc:
+            print(f"[proto] FAIL: Invalid --dep-digests-json: {exc}")
+            return 1
+    res = coordination.compute_repo_verification_input_digest(
+        repo_root,
+        goal_id=goal_id,
+        task_id=task_id,
+        trusted_controller_sha=trusted_controller_sha,
+        env_fingerprint=env_fingerprint,
+        dep_digests=dep_digests,
+        ref=ref,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] verification_input_digest={res['verification_input_digest']} "
+            f"goal_dir={res['goal_dir']} task_id={res['task_id'] or '-'}"
+        )
+    return 0
+
+
+def _load_json_arg(raw: str) -> Any:
+    """Load JSON from a file path if it exists, otherwise parse inline JSON."""
+    s = str(raw or "").strip()
+    if not s:
+        raise ValueError("Empty JSON argument.")
+    p = Path(s)
+    if p.is_file():
+        return json.loads(p.read_text(encoding="utf-8"))
+    return json.loads(s)
+
+
+def cmd_check_ensemble(
+    repo_root: Path,
+    *,
+    from_json: str,
+    use_repo_resources: bool = False,
+    owner: str = "",
+    as_json: bool = False,
+) -> int:
+    try:
+        spec = _load_json_arg(from_json)
+        if not isinstance(spec, dict):
+            raise ValueError("Ensemble spec must be a JSON object.")
+    except (OSError, ValueError) as exc:
+        if as_json:
+            print(json.dumps({"ok": False, "admitted": False, "error": str(exc)}, ensure_ascii=False, indent=2))
+        else:
+            print(f"[proto] FAIL: {exc}")
+        return 1
+
+    res = coordination.admit_capability_ensemble(
+        spec.get("required_predicates", {}),
+        spec.get("participants", []),
+        spec.get("handoff_edges", []),
+        held_resources=spec.get("held_resources"),
+        requester_owner=owner or str(spec.get("requester_owner") or ""),
+        repo_root=repo_root if (use_repo_resources or spec.get("use_repo_resources")) else None,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] check-ensemble status={res['status']} reason={res['reason']} "
+            f"participants={','.join(res['used_participants']) or '-'}"
+        )
+    return 0 if res["admitted"] else 1
+
+
+def cmd_verify_artifact(
+    repo_root: Path,
+    *,
+    from_json: str,
+    phase: str = "acceptance",
+    candidate_sha: str = "",
+    run_id: str = "",
+    run_attempt: int | None = None,
+    env_fingerprint: str = "",
+    sealed: bool | None = None,
+    as_json: bool = False,
+) -> int:
+    try:
+        evidence = _load_json_arg(from_json)
+        if not isinstance(evidence, dict):
+            raise ValueError("Artifact evidence spec must be a JSON object.")
+    except (OSError, ValueError) as exc:
+        if as_json:
+            print(json.dumps({"ok": False, "verdict": "FAIL", "error": str(exc)}, ensure_ascii=False, indent=2))
+        else:
+            print(f"[proto] FAIL: {exc}")
+        return 1
+
+    res = coordination.verify_evidence_artifact(
+        repo_root,
+        evidence,
+        phase=phase,
+        expected_candidate_sha=candidate_sha,
+        expected_run_id=run_id,
+        expected_run_attempt=run_attempt,
+        expected_env_fingerprint=env_fingerprint,
+        sealed=sealed,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] verify-artifact phase={res['phase']} verdict={res['verdict']} "
+            f"reason={res['reason']}"
+        )
+    return 0 if res["ok"] else 1
+
+
+def cmd_record_run_handle(
+    repo_root: Path,
+    *,
+    from_json: str | None = None,
+    handle_id: str = "",
+    branch: str = "",
+    commit_sha: str = "",
+    provider: str = "ci_runner",
+    run_id: str = "",
+    run_attempt: int = 1,
+    workflow_ref: str = "",
+    env_fingerprint: str = "",
+    summary: str = "",
+    goal_id: str = "",
+    task_id: str = "",
+    as_json: bool = False,
+) -> int:
+    try:
+        if from_json:
+            payload = _load_json_arg(from_json)
+            if not isinstance(payload, dict):
+                raise ValueError("Run handle spec must be a JSON object.")
+        else:
+            payload = {
+                "handle_id": handle_id,
+                "branch": branch,
+                "commit_sha": commit_sha,
+                "source_provider": provider,
+                "run_id": run_id,
+                "run_attempt": run_attempt,
+                "workflow_ref": workflow_ref,
+                "env_fingerprint": env_fingerprint,
+                "summary": summary,
+                "goal_id": goal_id,
+                "task_id": task_id,
+            }
+        res = coordination.record_run_handle(repo_root, payload)
+    except (OSError, ValueError) as exc:
+        if as_json:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False, indent=2))
+        else:
+            print(f"[proto] FAIL: {exc}")
+        return 1
+
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] record-run-handle handle_id={res['handle_id']} "
+            f"path={res['path']} lease=none"
+        )
+    return 0
+
+
+def cmd_list_run_handles(
+    repo_root: Path,
+    *,
+    handle_id: str | None = None,
+    branch: str | None = None,
+    run_id: str | None = None,
+    as_json: bool = False,
+) -> int:
+    try:
+        handles = coordination.load_run_handles(
+            repo_root,
+            handle_id=handle_id,
+            branch=branch,
+            run_id=run_id,
+        )
+    except ValueError as exc:
+        if as_json:
+            print(json.dumps({"ok": False, "error": str(exc), "handles": []}, ensure_ascii=False, indent=2))
+        else:
+            print(f"[proto] FAIL: {exc}")
+        return 1
+
+    payload = {"ok": True, "count": len(handles), "handles": handles}
+    if as_json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(f"[proto] list-run-handles count={len(handles)}")
+        for h in handles:
+            print(f"  - {h.get('handle_id')} branch={h.get('branch')} run_id={h.get('run_id')}")
+    return 0
+
+
+def cmd_check_breaker(
+    *,
+    from_json: str,
+    max_cost_units: float | None = None,
+    max_wall_seconds: float | None = None,
+    as_json: bool = False,
+) -> int:
+    try:
+        spec = _load_json_arg(from_json)
+        if not isinstance(spec, dict):
+            raise ValueError("Circuit breaker spec must be a JSON object.")
+    except (OSError, ValueError) as exc:
+        if as_json:
+            print(json.dumps({"ok": False, "status": "TRIPPED", "error": str(exc)}, ensure_ascii=False, indent=2))
+        else:
+            print(f"[proto] FAIL: {exc}")
+        return 1
+
+    res = coordination.evaluate_adaptive_circuit_breaker(
+        spec.get("attempts", []),
+        budgets=spec.get("budgets"),
+        max_cost_units=max_cost_units if max_cost_units is not None else spec.get("max_cost_units"),
+        max_wall_seconds=max_wall_seconds if max_wall_seconds is not None else spec.get("max_wall_seconds"),
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"[proto] check-breaker status={res['status']} reason={res['reason']} "
+            f"round={res['round']} action={res['action']}"
+        )
+    return 0 if not res["tripped"] else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
     parser.add_argument(
@@ -6490,6 +6797,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_init.add_argument("--strict-disjoint", action="store_true", help="Fail if concurrent tasks have overlapping write_scope")
     p_init.add_argument("--unlock", action="store_true", help="Set lock.json to unlocked (default stays halted for review)")
+    p_init.add_argument(
+        "--force-skip-kickoff-review",
+        action="store_true",
+        help="Explicitly override KICKOFF_REVIEW_REQUIRED when combining --acceptance-mode task with --unlock",
+    )
     p_init.add_argument("--write-commit-msg", default=None, help="Optional path to write commit message for `git commit -F`")
     p_init.add_argument("--dry-run", action="store_true", help="Validate spec without modifying files")
 
@@ -6665,6 +6977,63 @@ def main(argv: list[str] | None = None) -> int:
     p_igitea.add_argument("--status-context", default="forge/protocol-gate", help="Commit status context name")
     p_igitea.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
+    p_mig = sub.add_parser("migrate-v05", help="One-time idempotent migration from v0.4.8 to unified v0.5 state")
+    p_mig.add_argument("--goal-id", default=None, help="Optional explicit goal_id override")
+    p_mig.add_argument("--dry-run", action="store_true", help="Preview migration without modifying files")
+    p_mig.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_vdig = sub.add_parser("verification-digest", help="Compute six-tuple verification_input_digest")
+    p_vdig.add_argument("--goal-id", default=None, help="Optional goal_id")
+    p_vdig.add_argument("--task-id", default="", help="Optional task_id")
+    p_vdig.add_argument("--trusted-controller-sha", default="", help="Trusted controller commit SHA")
+    p_vdig.add_argument("--env-fingerprint", default="", help="Environment fingerprint string")
+    p_vdig.add_argument("--dep-digests-json", default=None, help="Optional JSON object or list of dependency digests")
+    p_vdig.add_argument("--ref", default="", help="Optional Git ref (default: working tree)")
+    p_vdig.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_ens = sub.add_parser("check-ensemble", help="Evaluate multi-party capability ensemble admission across 4 predicate dimensions")
+    p_ens.add_argument("--from-json", required=True, help="Path to ensemble JSON file or inline JSON string")
+    p_ens.add_argument("--use-repo-resources", action="store_true", help="Also check mutex resources from .agents/coordination.json")
+    p_ens.add_argument("--owner", default="", help="Optional requester owner for mutex resource ownership check")
+    p_ens.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_vart = sub.add_parser("verify-artifact", help="Dual-phase verification for controlled local or external large artifacts")
+    p_vart.add_argument("--from-json", required=True, help="Path to evidence JSON file or inline JSON string")
+    p_vart.add_argument("--phase", choices=["acceptance", "archive"], default="acceptance", help="Verification phase")
+    p_vart.add_argument("--candidate-sha", default="", help="Expected candidate commit SHA")
+    p_vart.add_argument("--run-id", default="", help="Expected native run_id")
+    p_vart.add_argument("--run-attempt", type=int, default=None, help="Expected native run_attempt")
+    p_vart.add_argument("--env-fingerprint", default="", help="Expected environment fingerprint")
+    p_vart.add_argument("--sealed", action="store_true", default=None, help="Mark artifact as sealed in immutable ACCEPTANCE.json/RELEASE.json")
+    p_vart.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_rh = sub.add_parser("record-run-handle", help="Persist an isolated exploration native Run Handle under .agents/research/run-handles/")
+    p_rh.add_argument("--from-json", default=None, help="Path to Run Handle JSON file or inline JSON string")
+    p_rh.add_argument("--handle-id", default="", help="Optional explicit handle ID")
+    p_rh.add_argument("--branch", default="", help="Isolated exploration branch (research/*, probe/*, exp/*)")
+    p_rh.add_argument("--commit-sha", default="", help="Immutable commit SHA")
+    p_rh.add_argument("--provider", default="ci_runner", help="Source provider (e.g. github_actions, gitea_actions, local_sandbox)")
+    p_rh.add_argument("--run-id", default="", help="Native run ID")
+    p_rh.add_argument("--run-attempt", type=int, default=1, help="Native run attempt (>= 1)")
+    p_rh.add_argument("--workflow-ref", default="", help="Optional workflow/job reference")
+    p_rh.add_argument("--env-fingerprint", default="", help="Optional environment fingerprint")
+    p_rh.add_argument("--summary", default="", help="Optional concise summary")
+    p_rh.add_argument("--goal-id", default="", help="Optional read-only goal reference")
+    p_rh.add_argument("--task-id", default="", help="Optional read-only task reference")
+    p_rh.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_lrh = sub.add_parser("list-run-handles", help="List persisted isolated exploration Run Handles")
+    p_lrh.add_argument("--handle-id", default=None, help="Filter by handle_id")
+    p_lrh.add_argument("--branch", default=None, help="Filter by branch")
+    p_lrh.add_argument("--run-id", default=None, help="Filter by run_id")
+    p_lrh.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_brk = sub.add_parser("check-breaker", help="Evaluate progress-aware adaptive circuit breaker (no fixed round cap)")
+    p_brk.add_argument("--from-json", required=True, help="Path to breaker attempts/budgets JSON file or inline JSON string")
+    p_brk.add_argument("--max-cost-units", type=float, default=None, help="Optional cost_units budget ceiling")
+    p_brk.add_argument("--max-wall-seconds", type=float, default=None, help="Optional wall_seconds budget ceiling")
+    p_brk.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
 
@@ -6787,6 +7156,7 @@ def main(argv: list[str] | None = None) -> int:
             acceptance_mode=args.acceptance_mode,
             strict_disjoint=args.strict_disjoint,
             unlock=args.unlock,
+            force_skip_kickoff_review=bool(args.force_skip_kickoff_review),
             write_commit_msg=Path(args.write_commit_msg) if args.write_commit_msg else None,
             dry_run=args.dry_run,
         )
@@ -7030,6 +7400,83 @@ def main(argv: list[str] | None = None) -> int:
             text=args.text,
             locator=args.locator,
             trust_tier=args.trust_tier,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "migrate-v05":
+        return cmd_migrate_v05(
+            repo_root,
+            goal_id=args.goal_id,
+            dry_run=args.dry_run,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "verification-digest":
+        return cmd_verification_digest(
+            repo_root,
+            goal_id=args.goal_id,
+            task_id=args.task_id,
+            trusted_controller_sha=args.trusted_controller_sha,
+            env_fingerprint=args.env_fingerprint,
+            dep_digests_json=args.dep_digests_json,
+            ref=args.ref,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "check-ensemble":
+        return cmd_check_ensemble(
+            repo_root,
+            from_json=args.from_json,
+            use_repo_resources=args.use_repo_resources,
+            owner=args.owner,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "verify-artifact":
+        return cmd_verify_artifact(
+            repo_root,
+            from_json=args.from_json,
+            phase=args.phase,
+            candidate_sha=args.candidate_sha,
+            run_id=args.run_id,
+            run_attempt=args.run_attempt,
+            env_fingerprint=args.env_fingerprint,
+            sealed=args.sealed,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "record-run-handle":
+        return cmd_record_run_handle(
+            repo_root,
+            from_json=args.from_json,
+            handle_id=args.handle_id,
+            branch=args.branch,
+            commit_sha=args.commit_sha,
+            provider=args.provider,
+            run_id=args.run_id,
+            run_attempt=args.run_attempt,
+            workflow_ref=args.workflow_ref,
+            env_fingerprint=args.env_fingerprint,
+            summary=args.summary,
+            goal_id=args.goal_id,
+            task_id=args.task_id,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "list-run-handles":
+        return cmd_list_run_handles(
+            repo_root,
+            handle_id=args.handle_id,
+            branch=args.branch,
+            run_id=args.run_id,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "check-breaker":
+        return cmd_check_breaker(
+            from_json=args.from_json,
+            max_cost_units=args.max_cost_units,
+            max_wall_seconds=args.max_wall_seconds,
             as_json=args.as_json,
         )
 

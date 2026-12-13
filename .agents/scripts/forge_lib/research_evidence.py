@@ -653,6 +653,20 @@ def record_research_evidence(
     if supersedes:
         record["supersedes"] = supersedes
 
+    raw_ext_artifacts = payload.get("external_artifacts")
+    if raw_ext_artifacts is not None:
+        if not isinstance(raw_ext_artifacts, list):
+            raise ValueError("`external_artifacts` must be a list of external artifact metadata objects.")
+        validated_ext: list[dict[str, Any]] = []
+        for idx, ext_item in enumerate(raw_ext_artifacts):
+            check = validate_external_artifact_metadata(ext_item)
+            if not check["ok"]:
+                raise ValueError(
+                    f"Invalid external_artifacts[{idx}]: {'; '.join(check['errors'])}"
+                )
+            validated_ext.append(check["metadata"])
+        record["external_artifacts"] = validated_ext
+
     evidence_path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     rel_evidence_path = evidence_path.relative_to(repo_root).as_posix()
 
@@ -881,3 +895,100 @@ def check_research_freshness(
         "stale_obligations": sorted(stale_obligations),
         "records": evaluated,
     }
+
+
+EXTERNAL_ARTIFACT_REQUIRED_FIELDS = (
+    "sha256",
+    "candidate_sha",
+    "run_id",
+    "run_attempt",
+    "env_fingerprint",
+)
+
+_EXT_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+def validate_external_artifact_metadata(artifact: Any) -> dict[str, Any]:
+    """Validate and normalize external large-artifact metadata for v0.5 dual-phase verification.
+
+    Pure stdlib-only helper compatible with `coordination.verify_evidence_artifact` and
+    `proto._release_artifact`.
+    """
+    if not isinstance(artifact, dict):
+        return {
+            "ok": False,
+            "errors": ["External artifact metadata must be a JSON object."],
+            "metadata": {},
+        }
+
+    ext = artifact.get("external_artifact") if isinstance(artifact.get("external_artifact"), dict) else artifact
+    uri = str(ext.get("uri") or "").strip()
+    local_path = str(ext.get("local_path") or "").strip()
+    sha256 = str(ext.get("sha256") or "").strip().lower()
+    candidate_sha = str(ext.get("candidate_sha") or "").strip()
+    run_id = str(ext.get("run_id") or "").strip()
+    run_attempt = ext.get("run_attempt")
+    env_fingerprint = str(ext.get("env_fingerprint") or "").strip()
+    expired = bool(ext.get("expired", False))
+    sealed = bool(ext.get("sealed", False))
+
+    errors: list[str] = []
+    if not (uri or local_path):
+        errors.append("External artifact requires non-empty `uri` or `local_path`.")
+    if not _EXT_SHA256_RE.fullmatch(sha256):
+        errors.append("External artifact requires a valid 64-hex `sha256` digest.")
+    if not candidate_sha:
+        errors.append("External artifact requires non-empty `candidate_sha`.")
+    if not run_id:
+        errors.append("External artifact requires non-empty `run_id`.")
+    if type(run_attempt) is not int or run_attempt < 1:
+        errors.append("External artifact requires positive integer `run_attempt`.")
+    if not env_fingerprint:
+        errors.append("External artifact requires non-empty `env_fingerprint`.")
+
+    metadata: dict[str, Any] = {
+        "uri": uri,
+        "local_path": local_path,
+        "sha256": sha256,
+        "candidate_sha": candidate_sha,
+        "run_id": run_id,
+        "run_attempt": run_attempt if type(run_attempt) is int else 0,
+        "env_fingerprint": env_fingerprint,
+        "expired": expired,
+        "sealed": sealed,
+    }
+    return {
+        "ok": len(errors) == 0,
+        "errors": errors,
+        "metadata": metadata,
+    }
+
+
+def build_external_artifact_metadata(
+    *,
+    sha256: str,
+    candidate_sha: str,
+    run_id: str,
+    env_fingerprint: str,
+    uri: str = "",
+    local_path: str = "",
+    run_attempt: int = 1,
+    expired: bool = False,
+    sealed: bool = False,
+) -> dict[str, Any]:
+    """Construct and validate a canonical `external_artifact` metadata object."""
+    candidate = {
+        "uri": uri,
+        "local_path": local_path,
+        "sha256": sha256,
+        "candidate_sha": candidate_sha,
+        "run_id": run_id,
+        "run_attempt": run_attempt,
+        "env_fingerprint": env_fingerprint,
+        "expired": expired,
+        "sealed": sealed,
+    }
+    res = validate_external_artifact_metadata(candidate)
+    if not res["ok"]:
+        raise ValueError("; ".join(res["errors"]))
+    return res["metadata"]

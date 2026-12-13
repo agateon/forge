@@ -1,0 +1,15 @@
+{
+  "active_goals": {
+    "U5": {
+      "goal_dir": ".agents/goals/U5",
+      "status": "ACTIVE",
+      "umbrella_ref": null
+    }
+  },
+  "committed_tx_ids": [],
+  "fencing_token": 150,
+  "leases": {},
+  "max_concurrency": 1,
+  "resources": {},
+  "schema_version": 1
+}
