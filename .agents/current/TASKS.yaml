@@ -141,7 +141,7 @@ tasks:
   - id: T505
     milestone: M2-v0.5.1
     title: "Activate Bounded Same-Goal Concurrency (Per-Work-Unit Lease CLI), Artifact-Driven DAG Early Release/Invalidation Freeze & Controlled Plan Revision (U5-C3, U5-C4)"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - U5-C3
       - U5-C4
