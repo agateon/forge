@@ -10,7 +10,7 @@
 
 ## 1. Benchmark Methodology (Matched to Wave 2C Baseline)
 
-Re-uses the exact 3-task zero-sleep structure from [Wave 2C Comparable Economics](../../archive/U5/evidence/wave2-comparable-economics.md) totaling **41 real parameterized CPU-bound pytest cases** across identical isolated bare Git remotes:
+Re-uses the exact 3-task zero-sleep structure from [Wave 2C Comparable Economics](../../../archive/U5/evidence/wave2-comparable-economics.md) totaling **41 real parameterized CPU-bound pytest cases** across identical isolated bare Git remotes:
 
 1. **`T1` — CSV/NDJSON Metrics Parser & Verified Schema Artifact (`15` pytest cases):**
    - `src/metrics_parser.py`, `contracts/metrics_schema.json`, `tests/test_metrics_schema.py` (`1` case), `tests/test_metrics_parser.py` (`14` cases).

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "execution_source": "proto.run-verify",
+  "goal_id": "U6",
+  "task_id": "T605",
+  "verify_cmd": "python3 scripts/bump_version.py check",
+  "exit_code": 0,
+  "head_sha": "98def743d38648ffa221f056f3e37cdb17764380",
+  "product_tree_digest": "b2a6744efe1263cec39be99ad7571acac1840eafea54dd020f93dcb8b5ddce0d",
+  "executed_at": "2026-12-13T14:11:53Z",
+  "owner": "",
+  "fencing_token": 167,
+  "output_sha256": "07cd5308554bd6cbac6899fec77dacbd395ae514afab31f5f478bc609a618be7",
+  "output_truncated": false,
+  "stdout_tail": "[version] OK: VERSION=0.5.3 and CHANGELOG.md are valid and consistent.\n",
+  "stderr_tail": "",
+  "receipt_sha256": "1670bf6226814990389030685a79176ea28c34a82551e3590c2f9205c6e3dbf6"
+}

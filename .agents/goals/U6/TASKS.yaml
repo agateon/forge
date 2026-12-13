@@ -88,7 +88,7 @@ tasks:
 
   - id: T605
     title: 真实宿主工程实践、原生 Harness 可比验证与 v0.5.3 版本/控制器同步
-    status: TODO
+    status: DONE
     priority: P0
     depends_on:
       - T603

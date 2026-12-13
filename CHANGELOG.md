@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-13
+### Added
+- **Scoped `verification_input_digest` & Smart Concurrency Admission (`U6-C4`)**: Added path-scoped `verification_input_digest` with disjoint sibling reuse (`scoped_disjoint`) while hard-blocking overlapping or shared-contract drift (`VERIFICATION_DIGEST_DRIFT`), plus `recommend_execution_mode` (`proto.py recommend-mode --json`) and reduced per-unit Git CAS overhead (verified at `1.30x` parallel speedup over serial on the zero-sleep 3-task benchmark, vs `0.85x` in `v0.5.2`).
+- **Self-Contained `next_action` Discovery & Real-Host Practice Evidence (`U6-C3`, `U6-C5`)**: Added self-contained `next_action` (`recommended_command`, `mode`, `reason`) across `proto.py status --json`, `project-decide --json`, and `dispatch --json`, and recorded real-host (`agateon/agateon`, `randomgitsrc/recteon`) upgrade/mode-switch practice and Forge `v0.5.3` vs. Native Harness comparable validation in `.agents/goals/U6/evidence/u6-real-host-and-harness-comparison.md`.
+
+### Fixed
+- **Unified-Layout Lifecycle Closure & Controller Metadata Refresh (`U6-C1`)**: Converged `proto.py archive`, `init-goal`, `verify-history`/`verify-diff`, and `T999` `deliver-result` onto unified `.agents/coordination.json` + `.agents/goals/<goal_id>/` without recreating legacy `.agents/lock.json` or `.agents/current/`, and fixed `templates/install.sh` to refresh `controller_version`, `controller_sha`, `controller_ref`, `notes`, and `assets` in `.agents/controller-version.json` on upgrade.
+
+### Changed
+- **Multi-Mode Execution Convergence & Entrypoint Alignment (`U6-C2`, `U6-C3`, `U6-C6`)**: Converged `runtime/scripts/forge-loop.sh` onto unified state with interrupt lease release, `--max-iterations`, and `STOP_REVOKED`, wired multi-goal selection, `artifact_deps`, and `orchestration_context` into `proto.py dispatch`, and aligned `runtime/skills/autodev-protocol/SKILL.md`, `runtime/adapters/gemini-task-sandbox.md`, and `templates/` onto unified `v0.5.3` state and repo-local `.tmp/commit_msg.txt`.
+
 ## [0.5.2] - 2026-12-12
 ### Added
 - **Multi-Independent-Goal & Shared `umbrella_ref` Auto-Continuation (`U5-C3`)**: Added `proto.py register-goal` and `proto.py next-multigoal` (`--umbrella-ref`) in `runtime/scripts/forge_lib/coordination.py` and `runtime/scripts/proto.py` to manage multiple concurrent independent Goals and shared-umbrella member Goals on the single unified `.agents/coordination.json` without state migration, respecting `max_concurrency`, per-unit leases, `artifact_deps`, and `frozen_units`.
@@ -208,7 +219,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/agateon/forge/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/agateon/forge/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/agateon/forge/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/agateon/forge/compare/v0.4.8...v0.5.0
