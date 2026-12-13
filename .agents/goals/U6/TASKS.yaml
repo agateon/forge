@@ -3,7 +3,7 @@ goal_title: Forge v0.5.3 使用体验、运行完整性与工程效能稳定化
 tasks:
   - id: T000
     title: U6 基线与 v0.5.2 收口状态核验
-    status: TODO
+    status: DONE
     priority: P0
     depends_on: []
     write_scope:
@@ -13,7 +13,7 @@ tasks:
 
   - id: T001
     title: U6 验收契约基线与立项独立复核
-    status: TODO
+    status: DONE
     priority: P0
     depends_on:
       - T000
