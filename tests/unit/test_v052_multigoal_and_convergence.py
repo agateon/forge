@@ -2,8 +2,12 @@
 umbrella_ref auto-continuation, umbrella top-level acceptance gate, and
 anti-piggyback release gate (UNACCEPTED_GOAL_PIGGYBACK) with clean candidate extraction.
 
+# contract: U5-C1
+# contract: U5-C2
 # contract: U5-C3
 # contract: U5-C4
+# contract: U5-C5
+# contract: U5-C6
 """
 
 from __future__ import annotations
@@ -638,3 +642,490 @@ def test_real_bare_git_anti_piggyback_and_clean_candidate_extraction(tmp_path: P
     assert inferred_clean["piggyback_detected"] is False
     assert inferred_clean["release_allowed"] is True
     assert inferred_clean["branch_goals"] == ["G_A"]
+
+
+def _clean_env() -> dict[str, str]:
+    import os
+
+    env = dict(os.environ)
+    for k in list(env):
+        if k.startswith("GIT_") or k.startswith("FORGE_"):
+            env.pop(k, None)
+    return env
+
+
+def _sha256_file(path: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _build_git_source_from_tag(tmp_path: Path, tag: str, name: str) -> tuple[Path, str]:
+    import io
+    import tarfile
+
+    src = tmp_path / name
+    src.mkdir(parents=True, exist_ok=True)
+    archive = subprocess.run(
+        ["git", "archive", "--format=tar", tag],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        check=True,
+    )
+    with tarfile.open(fileobj=io.BytesIO(archive.stdout), mode="r:") as tf:
+        tf.extractall(src)
+    _git(src, "init", "-b", "main")
+    _git(src, "config", "user.name", "Forge Test")
+    _git(src, "config", "user.email", "forge@example.com")
+    _git(src, "add", ".")
+    _git(src, "commit", "-m", f"snapshot {tag}")
+    sha = _git(src, "rev-parse", "HEAD").stdout.strip().lower()
+    return src, sha
+
+
+def _build_current_v052_git_source(tmp_path: Path, name: str = "src-v052") -> tuple[Path, str]:
+    import shutil
+
+    src = tmp_path / name
+    src.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(REPO_ROOT / "runtime", src / "runtime")
+    shutil.copytree(REPO_ROOT / "templates", src / "templates")
+    shutil.copy2(REPO_ROOT / "VERSION", src / "VERSION")
+    _git(src, "init", "-b", "main")
+    _git(src, "config", "user.name", "Forge Test")
+    _git(src, "config", "user.email", "forge@example.com")
+    _git(src, "add", ".")
+    _git(src, "commit", "-m", "snapshot v0.5.2")
+    sha = _git(src, "rev-parse", "HEAD").stdout.strip().lower()
+    return src, sha
+
+
+# contract: U5-C1
+# contract: U5-C2
+# contract: U5-C5
+# contract: U5-C6
+def test_v048_to_v052_real_upgrade_full_cli_surface_and_clean_rollback(tmp_path: Path) -> None:
+    """Real v0.4.8 -> v0.5.2 upgrade via templates/install.sh, zero-dual-state migrate-v05,
+    full U5-C1..U5-C6 CLI surface execution, and clean rollback back to v0.4.8.
+    """
+    src_v048, sha_v048 = _build_git_source_from_tag(tmp_path, "v0.4.8", "src-v048")
+    src_v052, sha_v052 = _build_current_v052_git_source(tmp_path, "src-v052")
+
+    host = tmp_path / "host-repo"
+    host.mkdir()
+    _git(host, "init", "-b", "main")
+    _git(host, "config", "user.name", "Forge Host")
+    _git(host, "config", "user.email", "host@example.com")
+    (host / "README.md").write_text("# Host Repo\n", encoding="utf-8")
+    _git(host, "add", ".")
+    _git(host, "commit", "-m", "chore: initial host")
+    _git(host, "checkout", "-b", "dev/auto-dev")
+
+    # 1. Install v0.4.8 and seed active legacy Goal H1
+    inst_48 = subprocess.run(
+        ["sh", str(src_v048 / "templates" / "install.sh"), str(host), "--source-dir", str(src_v048), "--expected-sha", sha_v048],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert inst_48.returncode == 0, inst_48.stdout + inst_48.stderr
+    assert json.loads((host / ".agents/forge-install.json").read_text(encoding="utf-8"))["version"] == "0.4.8"
+
+    cur = host / ".agents/current"
+    cur.mkdir(parents=True, exist_ok=True)
+    (cur / "GOAL.md").write_text("# Goal H1\n\n## Acceptance Criteria\n- `H1-C1`: Host criterion\n", encoding="utf-8")
+    (cur / "TASKS.yaml").write_text(
+        """goal_id: H1
+tasks:
+  - id: T1
+    milestone: M1
+    title: Producer task
+    context_files: []
+    bdd_criteria: [H1-C1]
+    status: TODO
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "true"
+  - id: T2
+    milestone: M1
+    title: Consumer task
+    context_files: []
+    bdd_criteria: [H1-C1]
+    status: TODO
+    depends_on: []
+    artifact_deps:
+      - producer_task: T1
+        artifact_id: schema-v1
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "true"
+  - id: T998
+    milestone: M1
+    title: Convergence audit
+    context_files: []
+    bdd_criteria: [H1-C1]
+    status: TODO
+    depends_on: [T1, T2]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "true"
+  - id: T999
+    milestone: M1
+    title: Real-environment acceptance
+    context_files: []
+    bdd_criteria: [H1-C1]
+    status: TODO
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "true"
+""",
+        encoding="utf-8",
+    )
+    (cur / "ACCEPTANCE.json").write_text(
+        json.dumps({"schema_version": 1, "goal_id": "H1", "obligations": [{"id": "H1-C1", "required": True}]}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (cur / "PROGRESS.jsonl").write_text(
+        json.dumps({"ts": "2026-12-12T00:00:00Z", "node": "host", "epoch": 1, "task_id": "T000", "action": "bootstrap", "commit": "none", "verify_exit": 0, "summary": "seed H1"}) + "\n",
+        encoding="utf-8",
+    )
+    (cur / "HANDOFF.md").write_text("# Handoff H1\n", encoding="utf-8")
+    (host / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "unlocked", "fencing_token": 5, "owner": None, "task_id": None}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    pre_digests = {
+        name: _sha256_file(cur / name)
+        for name in ("GOAL.md", "TASKS.yaml", "ACCEPTANCE.json", "PROGRESS.jsonl", "HANDOFF.md")
+    }
+
+    host_proto = host / ".agents/scripts/proto.py"
+    chk_48 = subprocess.run([sys.executable, str(host_proto), "--repo-root", str(host), "check"], capture_output=True, text=True)
+    assert chk_48.returncode == 0, chk_48.stdout + chk_48.stderr
+
+    _git(host, "add", ".")
+    _git(host, "commit", "-m", "chore: seed v0.4.8 active Goal H1")
+    pre_upgrade_sha = _git(host, "rev-parse", "HEAD").stdout.strip()
+
+    # 2. Upgrade v0.4.8 -> v0.5.2 via templates/install.sh
+    inst_52 = subprocess.run(
+        ["sh", str(src_v052 / "templates" / "install.sh"), str(host), "--source-dir", str(src_v052), "--expected-sha", sha_v052],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert inst_52.returncode == 0, inst_52.stdout + inst_52.stderr
+    assert json.loads((host / ".agents/forge-install.json").read_text(encoding="utf-8"))["version"] == "0.5.2"
+
+    def run_host_proto(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(host_proto), "--repo-root", str(host), *args],
+            cwd=host,
+            capture_output=True,
+            text=True,
+        )
+
+    # 3. Zero-dual-state migrate-v05 + idempotent second call
+    mig1 = run_host_proto("migrate-v05", "--json")
+    assert mig1.returncode == 0, mig1.stdout + mig1.stderr
+    mig1_j = json.loads(mig1.stdout)
+    assert mig1_j["ok"] is True and mig1_j["migrated"] is True and mig1_j["dual_state_detected"] is False
+    assert not (host / ".agents/lock.json").exists()
+    assert not (host / ".agents/current").exists()
+    assert (host / ".agents/coordination.json").is_file()
+    for name, expected_hex in pre_digests.items():
+        assert _sha256_file(host / ".agents/goals/H1" / name) == expected_hex
+
+    mig2 = run_host_proto("migrate-v05", "--json")
+    assert mig2.returncode == 0, mig2.stdout + mig2.stderr
+    assert json.loads(mig2.stdout)["status"] == "already_migrated"
+
+    # 4. Full U5-C1..U5-C6 CLI surface on the upgraded host
+    # 4a. check-ensemble (U5-C1)
+    ens_file = tmp_path / "ensemble.json"
+    ens_file.write_text(
+        json.dumps(
+            {
+                "required_capabilities": ["code_edit", "independent_review"],
+                "participants": [
+                    {"id": "dev-1", "authorized": True, "probes": {"code_edit": "verified_available"}},
+                    {"id": "rev-1", "authorized": True, "probes": {"independent_review": "verified_available"}},
+                ],
+                "handoffs": [{"from": "dev-1", "to": "rev-1", "artifact": "patch", "verified": True}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    r_ens = run_host_proto("check-ensemble", "--from-json", str(ens_file), "--json")
+    assert r_ens.returncode == 0, r_ens.stdout + r_ens.stderr
+    assert json.loads(r_ens.stdout)["admitted"] is True
+
+    # 4b. verify-artifact (U5-C2)
+    blob = tmp_path / "artifact.bin"
+    blob.write_bytes(b"forge-v052-artifact-payload")
+    art_file = tmp_path / "artifact_spec.json"
+    art_file.write_text(
+        json.dumps(
+            {
+                "artifact_id": "art-1",
+                "uri": f"file://{blob}",
+                "local_path": str(blob),
+                "sha256": _sha256_file(blob),
+                "size_bytes": blob.stat().st_size,
+                "candidate_sha": pre_upgrade_sha,
+                "run_id": "run-52",
+                "run_attempt": 1,
+                "env_fingerprint": "linux-py311",
+            }
+        ),
+        encoding="utf-8",
+    )
+    r_art = run_host_proto(
+        "verify-artifact",
+        "--from-json",
+        str(art_file),
+        "--phase",
+        "acceptance",
+        "--candidate-sha",
+        pre_upgrade_sha,
+        "--run-id",
+        "run-52",
+        "--run-attempt",
+        "1",
+        "--env-fingerprint",
+        "linux-py311",
+        "--json",
+    )
+    assert r_art.returncode == 0, r_art.stdout + r_art.stderr
+    assert json.loads(r_art.stdout)["verdict"] == "PASS"
+
+    # 4c. check-breaker (U5-C5)
+    brk_file = tmp_path / "breaker.json"
+    brk_file.write_text(
+        json.dumps(
+            {
+                "attempts": [
+                    {"round": 1, "verified_progress": True, "failure_signature": "sig-1", "cost_units": 1, "wall_seconds": 10},
+                    {"round": 2, "verified_progress": True, "failure_signature": "sig-2", "cost_units": 1, "wall_seconds": 12},
+                ],
+                "max_cost_units": 10,
+                "max_wall_seconds": 300,
+            }
+        ),
+        encoding="utf-8",
+    )
+    r_brk = run_host_proto("check-breaker", "--from-json", str(brk_file), "--json")
+    assert r_brk.returncode == 0, r_brk.stdout + r_brk.stderr
+    assert json.loads(r_brk.stdout)["status"] == "CONTINUE"
+
+    # 4d. claim-unit, publish-artifact, invalidate-artifact, plan-revision, integrate-unit, confirm-tx (U5-C3, U5-C4)
+    coord = json.loads((host / ".agents/coordination.json").read_text(encoding="utf-8"))
+    coord["max_concurrency"] = 2
+    (host / ".agents/coordination.json").write_text(json.dumps(coord, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    r_pr = run_host_proto("plan-revision", "--goal", "H1", "--reason", "adjust-dag", "--json")
+    assert r_pr.returncode == 0, r_pr.stdout + r_pr.stderr
+    new_rev = json.loads(r_pr.stdout)["plan_revision"]
+
+    r_cl = run_host_proto("claim-unit", "--goal", "H1", "--task-id", "T1", "--owner", "w1", "--json")
+    assert r_cl.returncode == 0, r_cl.stdout + r_cl.stderr
+    cl_j = json.loads(r_cl.stdout)
+    assert cl_j["ok"] is True
+    lease_epoch = cl_j["lease_epoch"]
+
+    r_pub = run_host_proto(
+        "publish-artifact", "--goal", "H1", "--producer-task", "T1", "--artifact-id", "schema-v1", "--artifact-digest", "a" * 64, "--verified-by", "w1", "--json"
+    )
+    assert r_pub.returncode == 0, r_pub.stdout + r_pub.stderr
+
+    r_inv = run_host_proto(
+        "invalidate-artifact", "--goal", "H1", "--producer-task", "T1", "--artifact-id", "schema-v1", "--reason", "schema-changed", "--json"
+    )
+    assert r_inv.returncode == 0, r_inv.stdout + r_inv.stderr
+
+    r_int = run_host_proto(
+        "integrate-unit",
+        "--goal",
+        "H1",
+        "--task-id",
+        "T1",
+        "--owner",
+        "w1",
+        "--lease-epoch",
+        str(lease_epoch),
+        "--tx-id",
+        "tx-v052-e2e-1",
+        "--base-digest",
+        "d" * 64,
+        "--current-digest",
+        "d" * 64,
+        "--plan-revision",
+        str(new_rev),
+        "--json",
+    )
+    assert r_int.returncode == 0, r_int.stdout + r_int.stderr
+    assert json.loads(r_int.stdout)["ok"] is True
+
+    r_ctx = run_host_proto("confirm-tx", "--tx-id", "tx-v052-e2e-1", "--goal", "H1", "--task-id", "T1", "--json")
+    assert r_ctx.returncode == 0, r_ctx.stdout + r_ctx.stderr
+    assert json.loads(r_ctx.stdout)["status"] == "ALREADY_COMMITTED"
+
+    # 4e. register-goal, next-multigoal, check-umbrella, check-release-gate (U5-C3, U5-C4)
+    r_reg = run_host_proto("register-goal", "--goal", "H2", "--umbrella-ref", "UMB_E2E", "--obligations-required", "H2-C1", "--json")
+    assert r_reg.returncode == 0, r_reg.stdout + r_reg.stderr
+    _write_tasks_yaml(host, "H2", "goal_id: H2\ntasks:\n  - id: T1\n    title: H2 task\n    status: TODO\n    depends_on: []\n")
+
+    r_nm = run_host_proto("next-multigoal", "--umbrella-ref", "UMB_E2E", "--json")
+    assert r_nm.returncode == 0, r_nm.stdout + r_nm.stderr
+    assert json.loads(r_nm.stdout)["goal_id"] == "H2"
+
+    r_umb = run_host_proto("check-umbrella", "--umbrella-ref", "UMB_E2E", "--json")
+    assert r_umb.returncode == 1
+    assert json.loads(r_umb.stdout)["error_code"] == "UMBRELLA_OBLIGATION_INCOMPLETE"
+
+    _write_release_json(host, "H1", candidate_sha=pre_upgrade_sha, verdict="PASS", obligations={"H1-C1": {"status": "PASS"}})
+    assert run_host_proto("register-goal", "--goal", "H1", "--status", "ACCEPTED", "--obligations-required", "H1-C1", "--json").returncode == 0
+    r_rg = run_host_proto(
+        "check-release-gate", "--target-goals", "H1", "--branch-goals", "H1,H2", "--candidate-sha", pre_upgrade_sha, "--json"
+    )
+    assert r_rg.returncode == 1
+    assert json.loads(r_rg.stdout)["error_code"] == "UNACCEPTED_GOAL_PIGGYBACK"
+
+    # 5. Clean rollback to v0.4.8
+    _git(host, "reset", "--hard", pre_upgrade_sha)
+    _git(host, "clean", "-fd")
+    inst_rb = subprocess.run(
+        ["sh", str(src_v048 / "templates" / "install.sh"), str(host), "--source-dir", str(src_v048), "--expected-sha", sha_v048],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert inst_rb.returncode == 0, inst_rb.stdout + inst_rb.stderr
+    assert json.loads((host / ".agents/forge-install.json").read_text(encoding="utf-8"))["version"] == "0.4.8"
+    assert not (host / ".agents/coordination.json").exists()
+    assert not (host / ".agents/goals").exists()
+    assert (host / ".agents/lock.json").is_file()
+    for name, expected_hex in pre_digests.items():
+        assert _sha256_file(host / ".agents/current" / name) == expected_hex
+    chk_rb = run_host_proto("check")
+    assert chk_rb.returncode == 0, chk_rb.stdout + chk_rb.stderr
+
+
+# contract: U5-C5
+def test_u5_dogfooding_counterexamples_precipitated_as_deterministic_regressions(tmp_path: Path) -> None:
+    """Zero-model-cost deterministic regressions precipitated from real Goal U5 dogfooding defects:
+    1. Live v0.5.0 migration counterexample (fixed in T505 c97e011): proto.py status/next/lock/check
+       must succeed on unified .agents/coordination.json + .agents/goals/<goal_id>/ without recreating legacy files.
+    2. T501 R1 bare-import AST defect (fixed in 19c821e): forge_lib/auto_exec.py must stay stdlib-only.
+    3. F12 install.sh .tmp/ parent-.git leak + init-goal KICKOFF_REVIEW_REQUIRED guard.
+    """
+    # Regression 1: Unified-layout status/next/lock/check with zero legacy dual-state resurrection
+    repo, _ = _init_unified_repo(tmp_path, max_concurrency=1)
+    assert coordination.register_goal(repo, goal_id="G_DOG", status="ACTIVE")["ok"]
+    gdir = repo / ".agents/goals/G_DOG"
+    (gdir / "GOAL.md").write_text("# Goal G_DOG\n\n## Acceptance Criteria\n- `GD-C1`: unified lifecycle\n", encoding="utf-8")
+    (gdir / "TASKS.yaml").write_text(
+        """goal_id: G_DOG
+tasks:
+  - id: T1
+    milestone: M1
+    title: Unified task
+    context_files: []
+    bdd_criteria: [GD-C1]
+    status: TODO
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "true"
+""",
+        encoding="utf-8",
+    )
+    (gdir / "PROGRESS.jsonl").write_text(
+        json.dumps({"ts": "2026-12-12T00:00:00Z", "node": "dog", "epoch": 1, "task_id": "T000", "action": "bootstrap", "commit": "none", "verify_exit": 0, "summary": "seed"}) + "\n",
+        encoding="utf-8",
+    )
+    (gdir / "HANDOFF.md").write_text("# Handoff\n", encoding="utf-8")
+
+    st = _run_proto(repo, "status")
+    assert st.returncode == 0, st.stdout + st.stderr
+    nx = _run_proto(repo, "next", "--json")
+    assert nx.returncode == 0, nx.stdout + nx.stderr
+    assert json.loads(nx.stdout)["decision"] == "CLAIM"
+    lk = _run_proto(repo, "lock", "--owner", "u5-dogfood-worker")
+    assert lk.returncode == 0, lk.stdout + lk.stderr
+    ck = _run_proto(repo, "check")
+    assert ck.returncode == 0, ck.stdout + ck.stderr
+    assert not (repo / ".agents/lock.json").exists()
+    assert not (repo / ".agents/current").exists()
+
+    # Regression 2: T501 R1 bare-import AST guard on auto_exec.py
+    auto_exec_path = REPO_ROOT / "runtime/scripts/forge_lib/auto_exec.py"
+    tree = ast.parse(auto_exec_path.read_text(encoding="utf-8"))
+    stdlib_names = set(sys.stdlib_module_names) | {"__future__"}
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imported.add(alias.name.split(".", 1)[0])
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module.split(".", 1)[0])
+    assert sorted(imported - stdlib_names) == []
+
+    # Regression 3: F12 install.sh .tmp/ parent-.git leak + KICKOFF_REVIEW_REQUIRED
+    import shutil
+
+    nested = repo / ".tmp" / "unversioned-src"
+    shutil.copytree(REPO_ROOT / "runtime", nested / "runtime")
+    shutil.copytree(REPO_ROOT / "templates", nested / "templates")
+    shutil.copy2(REPO_ROOT / "VERSION", nested / "VERSION")
+    host_leak = tmp_path / "host-leak-check"
+    host_leak.mkdir()
+    r_leak = subprocess.run(
+        ["sh", str(nested / "templates/install.sh"), str(host_leak), "--source-dir", str(nested), "--require-sha"],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert r_leak.returncode != 0, "Non-Git copy under .tmp/ must not inherit parent .git HEAD"
+
+    kickoff_repo = tmp_path / "kickoff-repo"
+    kickoff_repo.mkdir()
+    _git(kickoff_repo, "init", "-b", "main")
+    _git(kickoff_repo, "config", "user.name", "Forge Test")
+    _git(kickoff_repo, "config", "user.email", "forge@example.com")
+    (kickoff_repo / ".agents").mkdir()
+    (kickoff_repo / ".agents/config.json").write_text(json.dumps({"integration_branch": "dev/auto-dev", "default_branch": "main"}) + "\n", encoding="utf-8")
+    (kickoff_repo / ".agents/lock.json").write_text(json.dumps({"schema_version": 2, "status": "halted", "fencing_token": 1}) + "\n", encoding="utf-8")
+    spec_file = tmp_path / "goal_spec.json"
+    spec_file.write_text(
+        json.dumps(
+            {
+                "goal_id": "G_KICK",
+                "title": "Kickoff Guard",
+                "summary": "Verify kickoff review gate",
+                "acceptance_criteria": [{"id": "GK-C1", "description": "must pass kickoff"}],
+                "tasks": [{"id": "T1", "title": "task 1", "bdd_criteria": ["GK-C1"], "verify_cmd": "true"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    r_kick = _run_proto(kickoff_repo, "init-goal", "--from-json", str(spec_file), "--unlock")
+    assert r_kick.returncode != 0
+    assert "KICKOFF_REVIEW_REQUIRED" in (r_kick.stdout + r_kick.stderr)
+
+
+# contract: U5-C6
+def test_v05_unified_architecture_baseline_remains_immutable() -> None:
+    """Verify docs/research/v0.5-unified-product-architecture.md remains byte-for-byte immutable
+    against its v0.5 baseline (354ec94..HEAD).
+    """
+    baseline_doc = REPO_ROOT / "docs/research/v0.5-unified-product-architecture.md"
+    assert baseline_doc.is_file()
+    expected_sha256 = "890cf1e08aa40c055616066824250c8a4f9eb3e2f8d250017c588f5bc6464609"
+    assert _sha256_file(baseline_doc) == expected_sha256
+
+    diff = _git(REPO_ROOT, "diff", "354ec94..HEAD", "--", "docs/research/v0.5-unified-product-architecture.md")
+    assert diff.stdout == "", f"Baseline doc modified since 354ec94:\n{diff.stdout}"

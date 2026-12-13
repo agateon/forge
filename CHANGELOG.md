@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-12
+### Added
+- **Multi-Independent-Goal & Shared `umbrella_ref` Auto-Continuation (`U5-C3`)**: Added `proto.py register-goal` and `proto.py next-multigoal` (`--umbrella-ref`) in `runtime/scripts/forge_lib/coordination.py` and `runtime/scripts/proto.py` to manage multiple concurrent independent Goals and shared-umbrella member Goals on the single unified `.agents/coordination.json` without state migration, respecting `max_concurrency`, per-unit leases, `artifact_deps`, and `frozen_units`.
+- **Umbrella Top-Level Acceptance Gate (`U5-C3`)**: Added `proto.py check-umbrella` and `proto.py record-umbrella-acceptance`, rejecting incomplete member Goals/obligations (`UMBRELLA_OBLIGATION_INCOMPLETE`) and unverified integrated candidates (`UMBRELLA_INTEGRATED_CANDIDATE_MISSING`) before allowing umbrella-level acceptance.
+- **Anti-Piggyback Release Gate & Clean Candidate Extraction (`U5-C4`)**: Added `proto.py check-release-gate` (`check_release_piggyback`) and `prepare_clean_release_candidate`, hard-rejecting shared integration branches carrying unaccepted Goal commits with `UNACCEPTED_GOAL_PIGGYBACK` (both explicit `--branch-goals` and Git ancestry inference) and requiring re-verification (`CANDIDATE_REVERIFICATION_REQUIRED`) on extracted clean candidate branches.
+- **Real-Host `U5-C1`–`U5-C6` Closed-Loop Regression, Attribution Economics & `v0.4.8 -> v0.5.2` Upgrade/Rollback Convergence (`U5-C1`, `U5-C2`, `U5-C5`, `U5-C6`)**: Extended `tests/unit/test_v052_multigoal_and_convergence.py` with end-to-end `v0.4.8 -> v0.5.2` upgrade/`migrate-v05`/full-CLI-surface/rollback verification, deterministic precipitation of real `U5` dogfooding counterexamples, and `v0.5` baseline immutability checks, alongside real-host closed-loop and serial-vs-parallel benchmark evidence in `.agents/goals/U5/evidence/`.
+
+### Changed
+- **`v0.5.2` Versioning & Docs Convergence (`U5-C6`)**: Bumped `VERSION` to `0.5.2`, updated pinned release references in `README.md`, `README.zh-CN.md`, `docs/ADOPTION-GUIDE.md`, and `docs/research/README.md`, and documented `v0.5.2` multi-goal, umbrella acceptance, and anti-piggyback release gate commands across `runtime/PROTOCOL.md`, `runtime/RELEASE-ACCEPTANCE.md`, and `runtime/skills/autodev-protocol/SKILL.md`.
+
 ## [0.5.1] - 2026-12-12
 ### Added
 - **Bounded Same-Goal Concurrency, Per-Work-Unit Leases & Artifact-Driven DAG (`U5-C3`, `U5-C4`)**: Added `proto.py claim-unit`, `renew-lease`, `seal-unit`, `publish-artifact`, `invalidate-artifact`, and `plan-revision` in `runtime/scripts/forge_lib/coordination.py` and `runtime/scripts/proto.py` supporting `max_concurrency > 1` parallel work-unit claims, mutex resource isolation, cross-edge (`depends_on` + `artifact_deps`) DAG cycle rejection (`DAG_CYCLE_DETECTED`), early downstream release on authoritatively verified artifacts, atomic upstream invalidation freeze (`UPSTREAM_ARTIFACT_INVALIDATED`), and controlled `plan_revision` invalidation of older seals (`STALE_PLAN_REVISION`).
@@ -198,7 +208,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/agateon/forge/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/agateon/forge/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/agateon/forge/compare/v0.4.8...v0.5.0
 [0.4.8]: https://github.com/agateon/forge/compare/v0.4.7...v0.4.8

@@ -224,7 +224,7 @@ tasks:
   - id: T509
     milestone: M3-v0.5.2
     title: "Real-Host End-to-End U5-C1..U5-C6 Observation-Improvement-Regression Loop, Forge Attribution Economics, v0.4.8->v0.5.2 Upgrade/Rollback & v0.5.2 Docs Convergence (U5-C1, U5-C2, U5-C5, U5-C6)"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - U5-C1
       - U5-C2

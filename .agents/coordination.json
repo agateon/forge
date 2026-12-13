@@ -13,21 +13,7 @@
   "fencing_token": 159,
   "frozen_units": {},
   "integration_queue": [],
-  "leases": {
-    "U5/T509": {
-      "acquired_at": "2026-12-13T02:54:54Z",
-      "base_sha": "11d8b14ebf8e624f8de14f69f7f2593216ddeba0",
-      "expires_at": "2026-12-13T03:39:54Z",
-      "goal_id": "U5",
-      "heartbeat_at": "2026-12-13T02:54:54Z",
-      "lease_epoch": 159,
-      "owner": "u5-coord-e159-implement-T509",
-      "plan_revision": 1,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T509"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
   "plan_revision": 1,
   "plan_revisions": [],
