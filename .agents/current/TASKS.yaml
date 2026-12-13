@@ -160,7 +160,7 @@ tasks:
   - id: T506
     milestone: M2-v0.5.1
     title: "Optimistic Prepare + verification_input_digest Equivalence CAS, Bounded Fair Ordering, committed_tx_ids Crash Recovery & Conflict Classification/Degradation (U5-C4)"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - U5-C4
     write_scope:
