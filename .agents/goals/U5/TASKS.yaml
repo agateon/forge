@@ -253,7 +253,7 @@ tasks:
   - id: T998
     milestone: M3-v0.5.2
     title: "Holistic 4-Axis Integration Audit, Contract Hygiene & Historical Unobserved Ledger Check for Forge v0.5 (U5-C1..U5-C6)"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - U5-C1
       - U5-C2
