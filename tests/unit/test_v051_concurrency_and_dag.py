@@ -1452,3 +1452,691 @@ def test_conflict_classifier_shared_contract_semantic_conflict_and_auto_serial_d
     assert len(coord["conflict_history"]) == 2
     # Sibling T2 lease preserved intact
     assert coord["leases"]["G51/T2"]["state"] == "ACTIVE"
+
+
+# ---------------------------------------------------------------------------
+# 6. T507 (U5-C3, U5-C4): Real Multi-Worktree Bare-Git Concurrent Stress
+#    & Negative Counterexample Verification
+# ---------------------------------------------------------------------------
+
+
+def test_real_multi_worktree_bare_git_concurrent_stress_and_counterexamples(
+    tmp_path: Path,
+) -> None:
+    """# contract: U5-C3 # contract: U5-C4
+    Real multi-worktree bare-Git end-to-end stress & negative counterexample suite:
+    - Bare remote (`git init --bare`) + main working clone migrated to unified
+      `.agents/coordination.json` + `.agents/goals/G1/` with `max_concurrency = 3`
+      and tasks `A`, `B` (independent), `C` (`artifact_deps: ["A:schema_v1"]`).
+    - >=2 isolated git worktrees (`wt_a`, `wt_b`) genuinely overlapping in wall-clock
+      time via `threading.Barrier` + `ThreadPoolExecutor`.
+    - Early release of 3rd isolated worktree (`wt_c`) via `publish-artifact` BEFORE
+      Worker A finishes full closeout.
+    - Deterministic verification of all negative counterexamples & safety invariants:
+      unverified early release (`ARTIFACT_NOT_VERIFIED`), stale `lease_epoch`
+      (`STALE_LEASE_EPOCH`), coordination-churn verification reuse
+      (`verification_reused == True`) vs. product/contract drift
+      (`VERIFICATION_DIGEST_DRIFT`), contention fairness (`FAIRNESS_YIELD`),
+      crash-recovery idempotency (`confirm-tx` / `ALREADY_COMMITTED`),
+      disjoint-file shared-contract conflict (`SHARED_CONTRACT_SEMANTIC_CONFLICT`) +
+      auto-serial degradation, and upstream revocation freeze
+      (`UPSTREAM_ARTIFACT_INVALIDATED`).
+    """
+    import concurrent.futures
+    import hashlib
+    import threading
+    import time
+
+    # 1. Initialize real bare remote + main working clone on `dev/auto-dev`
+    bare_remote = tmp_path / "origin.git"
+    bare_remote.mkdir(parents=True, exist_ok=True)
+    _git(bare_remote, "init", "--bare", "-b", "dev/auto-dev")
+
+    tasks_yaml = """goal_id: G1
+tasks:
+  - id: A
+    title: Independent producer A
+    status: TODO
+    depends_on: []
+    write_scope:
+      - src/module_a.py
+      - contracts/schema_v1.json
+    verify_cmd: "test -f src/module_a.py"
+  - id: B
+    title: Independent sibling B
+    status: TODO
+    depends_on: []
+    write_scope:
+      - src/module_b.py
+    verify_cmd: "test -f src/module_b.py"
+  - id: C
+    title: Downstream consumer C (early release via A:schema_v1)
+    status: TODO
+    depends_on: []
+    artifact_deps:
+      - A:schema_v1
+    write_scope:
+      - src/module_c.py
+    verify_cmd: "test -f src/module_c.py"
+"""
+    main_clone = _init_unified_repo(
+        tmp_path / "workspace",
+        goal_id="G1",
+        max_concurrency=3,
+        tasks_yaml=tasks_yaml,
+    )
+    _git(main_clone, "remote", "add", "origin", str(bare_remote))
+    _git(main_clone, "push", "-u", "origin", "dev/auto-dev")
+    assert (main_clone / ".agents/coordination.json").is_file()
+    assert (main_clone / ".agents/goals/G1/TASKS.yaml").is_file()
+    assert not (main_clone / ".agents/lock.json").exists()
+    assert not (main_clone / ".agents/current").exists()
+
+    # 2. Create 3 isolated git worktrees backed by the bare remote
+    wt_a = tmp_path / "wt_a"
+    wt_b = tmp_path / "wt_b"
+    wt_c = tmp_path / "wt_c"
+    _git(main_clone, "worktree", "add", "-b", "work/A", str(wt_a), "dev/auto-dev")
+    _git(main_clone, "worktree", "add", "-b", "work/B", str(wt_b), "dev/auto-dev")
+    _git(main_clone, "worktree", "add", "-b", "work/C", str(wt_c), "dev/auto-dev")
+
+    try:
+        wt_list = _git(main_clone, "worktree", "list", "--porcelain").stdout
+        for wt_dir in (main_clone, wt_a, wt_b, wt_c):
+            assert str(wt_dir.resolve()) in wt_list
+        tops = {
+            _git(wt_dir, "rev-parse", "--show-toplevel").stdout.strip()
+            for wt_dir in (main_clone, wt_a, wt_b, wt_c)
+        }
+        assert len(tops) == 4
+
+        # 3. Negative counterexample: unverified early release of C is hard-rejected
+        c_early_fail = _run_proto(
+            main_clone, "claim-unit", "--goal", "G1", "--task-id", "C", "--owner", "worker-c", "--json"
+        )
+        assert c_early_fail.returncode == 1
+        assert json.loads(c_early_fail.stdout)["code"] == "ARTIFACT_NOT_VERIFIED"
+
+        # Capture baseline verification digests before product mutations
+        base_digest_a = json.loads(
+            _run_proto(main_clone, "verification-digest", "--goal-id", "G1", "--task-id", "A", "--json").stdout
+        )["verification_input_digest"]
+        base_digest_b = json.loads(
+            _run_proto(main_clone, "verification-digest", "--goal-id", "G1", "--task-id", "B", "--json").stdout
+        )["verification_input_digest"]
+
+        # 4. Concurrent multi-worktree execution (wt_a || wt_b) + early release of wt_c
+        coord_lock = threading.Lock()
+        overlap_barrier = threading.Barrier(2)
+        artifact_published = threading.Event()
+        c_claimed_early = threading.Event()
+        timing: dict[str, tuple[float, float]] = {}
+        epochs: dict[str, int] = {}
+        a_state_when_c_claimed: dict[str, str] = {}
+
+        def _worker_a() -> None:
+            with coord_lock:
+                res = _run_proto(
+                    main_clone,
+                    "claim-unit",
+                    "--goal",
+                    "G1",
+                    "--task-id",
+                    "A",
+                    "--owner",
+                    "worker-a",
+                    "--resources",
+                    "res_a",
+                    "--json",
+                )
+                assert res.returncode == 0, res.stdout + res.stderr
+                epochs["A"] = json.loads(res.stdout)["lease_epoch"]
+
+            overlap_barrier.wait(timeout=15)
+            t0 = time.monotonic()
+
+            (wt_a / "src").mkdir(exist_ok=True)
+            (wt_a / "contracts").mkdir(exist_ok=True)
+            (wt_a / "src/module_a.py").write_text("SCHEMA_VERSION = 1\n", encoding="utf-8")
+            schema_bytes = b'{"schema": "v1", "fields": ["id", "status"]}\n'
+            (wt_a / "contracts/schema_v1.json").write_bytes(schema_bytes)
+            _git(wt_a, "add", "src/module_a.py", "contracts/schema_v1.json")
+            _git(wt_a, "commit", "-m", "feat(A): add module_a and schema_v1")
+            _git(wt_a, "push", "-u", "origin", "work/A")
+            time.sleep(0.05)
+
+            # Publish authoritative verified artifact BEFORE Worker A seals/closes out
+            schema_digest = hashlib.sha256(schema_bytes).hexdigest()
+            with coord_lock:
+                pub = _run_proto(
+                    main_clone,
+                    "publish-artifact",
+                    "--goal",
+                    "G1",
+                    "--producer-task",
+                    "A",
+                    "--artifact-id",
+                    "schema_v1",
+                    "--artifact-digest",
+                    schema_digest,
+                    "--verified-by",
+                    "ci-verifier",
+                    "--json",
+                )
+                assert pub.returncode == 0, pub.stdout + pub.stderr
+                assert json.loads(pub.stdout)["artifact"]["status"] == "VERIFIED"
+
+            artifact_published.set()
+            assert c_claimed_early.wait(timeout=15), "Worker C did not early-claim while A was active"
+            t1 = time.monotonic()
+            timing["A"] = (t0, t1)
+
+        def _worker_b() -> None:
+            with coord_lock:
+                res = _run_proto(
+                    main_clone,
+                    "claim-unit",
+                    "--goal",
+                    "G1",
+                    "--task-id",
+                    "B",
+                    "--owner",
+                    "worker-b",
+                    "--resources",
+                    "res_b",
+                    "--json",
+                )
+                assert res.returncode == 0, res.stdout + res.stderr
+                epochs["B"] = json.loads(res.stdout)["lease_epoch"]
+
+            overlap_barrier.wait(timeout=15)
+            t0 = time.monotonic()
+
+            (wt_b / "src").mkdir(exist_ok=True)
+            (wt_b / "src/module_b.py").write_text("WORKER_B = True\n", encoding="utf-8")
+            _git(wt_b, "add", "src/module_b.py")
+            _git(wt_b, "commit", "-m", "feat(B): add module_b")
+            _git(wt_b, "push", "-u", "origin", "work/B")
+            time.sleep(0.05)
+
+            t1 = time.monotonic()
+            timing["B"] = (t0, t1)
+
+        def _worker_c() -> None:
+            assert artifact_published.wait(timeout=15), "Artifact A:schema_v1 was not published in time"
+            with coord_lock:
+                coord_now = coordination.load_coordination(main_clone)
+                a_state_when_c_claimed["state"] = coord_now["leases"]["G1/A"]["state"]
+                res = _run_proto(
+                    main_clone,
+                    "claim-unit",
+                    "--goal",
+                    "G1",
+                    "--task-id",
+                    "C",
+                    "--owner",
+                    "worker-c",
+                    "--resources",
+                    "res_c",
+                    "--json",
+                )
+                assert res.returncode == 0, res.stdout + res.stderr
+                epochs["C"] = json.loads(res.stdout)["lease_epoch"]
+            c_claimed_early.set()
+
+            (wt_c / "src").mkdir(exist_ok=True)
+            (wt_c / "src/module_c.py").write_text("USES_SCHEMA_V1 = True\n", encoding="utf-8")
+            _git(wt_c, "add", "src/module_c.py")
+            _git(wt_c, "commit", "-m", "feat(C): add module_c consuming schema_v1")
+            _git(wt_c, "push", "-u", "origin", "work/C")
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+            futs = [pool.submit(_worker_a), pool.submit(_worker_b), pool.submit(_worker_c)]
+            for fut in futs:
+                fut.result()
+
+        # Prove genuine wall-clock overlap between isolated worktrees wt_a and wt_b
+        assert max(timing["A"][0], timing["B"][0]) < min(timing["A"][1], timing["B"][1])
+        # Prove Worker C was early-released BEFORE Worker A sealed or closed out
+        assert a_state_when_c_claimed["state"] == "ACTIVE"
+
+        # 5. Negative counterexample: stale lease_epoch is rejected across renew/seal/integrate
+        stale_epoch = str(epochs["A"] - 1)
+        for cmd_args in (
+            ["renew-lease", "--goal", "G1", "--task-id", "A", "--owner", "worker-a", "--lease-epoch", stale_epoch, "--json"],
+            ["seal-unit", "--goal", "G1", "--task-id", "A", "--owner", "worker-a", "--lease-epoch", stale_epoch, "--json"],
+            [
+                "integrate-unit",
+                "--goal",
+                "G1",
+                "--task-id",
+                "A",
+                "--owner",
+                "worker-a",
+                "--lease-epoch",
+                stale_epoch,
+                "--tx-id",
+                "tx-stale-A",
+                "--base-digest",
+                base_digest_a,
+                "--current-digest",
+                base_digest_a,
+                "--json",
+            ],
+        ):
+            r_stale = _run_proto(main_clone, *cmd_args)
+            assert r_stale.returncode == 1
+            assert json.loads(r_stale.stdout)["code"] == "STALE_LEASE_EPOCH"
+
+        # 6. Unrelated coordination churn reuses deterministic verification (verification_reused == True)
+        renew_b = _run_proto(
+            main_clone,
+            "renew-lease",
+            "--goal",
+            "G1",
+            "--task-id",
+            "B",
+            "--owner",
+            "worker-b",
+            "--lease-epoch",
+            str(epochs["B"]),
+            "--ttl-minutes",
+            "45",
+            "--json",
+        )
+        assert renew_b.returncode == 0, renew_b.stdout + renew_b.stderr
+
+        after_churn_digest_a = json.loads(
+            _run_proto(main_clone, "verification-digest", "--goal-id", "G1", "--task-id", "A", "--json").stdout
+        )["verification_input_digest"]
+        assert after_churn_digest_a == base_digest_a
+
+        seal_a = _run_proto(
+            main_clone,
+            "seal-unit",
+            "--goal",
+            "G1",
+            "--task-id",
+            "A",
+            "--owner",
+            "worker-a",
+            "--lease-epoch",
+            str(epochs["A"]),
+            "--verification-digest",
+            base_digest_a,
+            "--json",
+        )
+        assert seal_a.returncode == 0, seal_a.stdout + seal_a.stderr
+
+        integ_a = _run_proto(
+            main_clone,
+            "integrate-unit",
+            "--goal",
+            "G1",
+            "--task-id",
+            "A",
+            "--owner",
+            "worker-a",
+            "--lease-epoch",
+            str(epochs["A"]),
+            "--tx-id",
+            "tx-bare-A",
+            "--base-digest",
+            base_digest_a,
+            "--current-digest",
+            after_churn_digest_a,
+            "--sibling-changed-files",
+            ".agents/coordination.json",
+            "--json",
+        )
+        assert integ_a.returncode == 0, integ_a.stdout + integ_a.stderr
+        integ_a_data = json.loads(integ_a.stdout)
+        assert integ_a_data["status"] == "INTEGRATED"
+        assert integ_a_data["verification_reused"] is True
+        assert integ_a_data["requires_reverify"] is False
+
+        # Commit coordination state + merge work/A into dev/auto-dev and push to bare remote
+        _git(main_clone, "add", ".agents/coordination.json")
+        _git(main_clone, "commit", "-m", "chore: integrate unit A coordination state")
+        _git(main_clone, "merge", "--no-ff", "work/A", "-m", "merge: integrate work/A into dev/auto-dev")
+        _git(main_clone, "push", "origin", "dev/auto-dev")
+
+        # 7. Product & contract drift rejects verification reuse (VERIFICATION_DIGEST_DRIFT)
+        after_a_merge_digest_b = json.loads(
+            _run_proto(main_clone, "verification-digest", "--goal-id", "G1", "--task-id", "B", "--json").stdout
+        )["verification_input_digest"]
+        assert after_a_merge_digest_b != base_digest_b
+
+        drift_b = _run_proto(
+            main_clone,
+            "integrate-unit",
+            "--goal",
+            "G1",
+            "--task-id",
+            "B",
+            "--owner",
+            "worker-b",
+            "--lease-epoch",
+            str(epochs["B"]),
+            "--tx-id",
+            "tx-drift-B",
+            "--base-digest",
+            base_digest_b,
+            "--current-digest",
+            after_a_merge_digest_b,
+            "--json",
+        )
+        assert drift_b.returncode == 1
+        drift_b_data = json.loads(drift_b.stdout)
+        assert drift_b_data["code"] == "VERIFICATION_DIGEST_DRIFT"
+        assert drift_b_data["verification_reused"] is False
+        assert drift_b_data["requires_reverify"] is True
+
+        contract_drift_b = _run_proto(
+            main_clone,
+            "integrate-unit",
+            "--goal",
+            "G1",
+            "--task-id",
+            "B",
+            "--owner",
+            "worker-b",
+            "--lease-epoch",
+            str(epochs["B"]),
+            "--tx-id",
+            "tx-contract-drift-B",
+            "--base-digest",
+            after_a_merge_digest_b,
+            "--current-digest",
+            after_a_merge_digest_b,
+            "--contract-changed-files",
+            "contracts/schema_v1.json",
+            "--json",
+        )
+        assert contract_drift_b.returncode == 1
+        assert json.loads(contract_drift_b.stdout)["code"] == "VERIFICATION_DIGEST_DRIFT"
+
+        # 8. Concurrent contention fairness (FAIRNESS_YIELD)
+        for attempt in (1, 2):
+            cont = _run_proto(
+                main_clone,
+                "integrate-unit",
+                "--goal",
+                "G1",
+                "--task-id",
+                "B",
+                "--owner",
+                "worker-b",
+                "--lease-epoch",
+                str(epochs["B"]),
+                "--tx-id",
+                "tx-bare-B",
+                "--base-digest",
+                after_a_merge_digest_b,
+                "--current-digest",
+                after_a_merge_digest_b,
+                "--expected-fencing-token",
+                "1",
+                "--max-cas-retries",
+                "2",
+                "--json",
+            )
+            assert cont.returncode == 1
+            cdata = json.loads(cont.stdout)
+            assert cdata["code"] == "CAS_CONTENTION"
+            assert cdata["priority_promoted"] is (attempt == 2)
+
+        yield_c = _run_proto(
+            main_clone,
+            "integrate-unit",
+            "--goal",
+            "G1",
+            "--task-id",
+            "C",
+            "--owner",
+            "worker-c",
+            "--lease-epoch",
+            str(epochs["C"]),
+            "--tx-id",
+            "tx-bare-C-yield",
+            "--base-digest",
+            after_a_merge_digest_b,
+            "--current-digest",
+            after_a_merge_digest_b,
+            "--max-cas-retries",
+            "2",
+            "--json",
+        )
+        assert yield_c.returncode == 1
+        ydata = json.loads(yield_c.stdout)
+        assert ydata["code"] == "FAIRNESS_YIELD"
+        assert ydata["priority_unit_key"] == "G1/B"
+
+        # Head-of-line Worker B now integrates cleanly and merges work/B -> dev/auto-dev
+        integ_b = _run_proto(
+            main_clone,
+            "integrate-unit",
+            "--goal",
+            "G1",
+            "--task-id",
+            "B",
+            "--owner",
+            "worker-b",
+            "--lease-epoch",
+            str(epochs["B"]),
+            "--tx-id",
+            "tx-bare-B",
+            "--base-digest",
+            after_a_merge_digest_b,
+            "--current-digest",
+            after_a_merge_digest_b,
+            "--max-cas-retries",
+            "2",
+            "--json",
+        )
+        assert integ_b.returncode == 0, integ_b.stdout + integ_b.stderr
+        assert json.loads(integ_b.stdout)["status"] == "INTEGRATED"
+
+        _git(main_clone, "add", ".agents/coordination.json")
+        _git(main_clone, "commit", "-m", "chore: integrate unit B coordination state")
+        _git(main_clone, "merge", "--no-ff", "work/B", "-m", "merge: integrate work/B into dev/auto-dev")
+        _git(main_clone, "push", "origin", "dev/auto-dev")
+
+        # 9. Crash-recovery idempotency (confirm-tx / ALREADY_COMMITTED)
+        coord_crash = coordination.load_coordination(main_clone)
+        coord_crash["leases"]["G1/B"]["state"] = "SEALED"
+        coord_crash["leases"]["G1/B"]["resources"] = ["res_b"]
+        coord_crash["resources"]["res_b"] = "worker-b"
+        coordination.save_coordination(main_clone, coord_crash)
+
+        conf_b = _run_proto(
+            main_clone, "confirm-tx", "--tx-id", "tx-bare-B", "--goal", "G1", "--task-id", "B", "--json"
+        )
+        assert conf_b.returncode == 0, conf_b.stdout + conf_b.stderr
+        conf_data = json.loads(conf_b.stdout)
+        assert conf_data["status"] == "ALREADY_COMMITTED"
+        assert conf_data["idempotent_replay"] is True
+        assert conf_data["duplicate_merge_prevented"] is True
+        assert conf_data["lease_reconciled"] is True
+
+        replay_b = _run_proto(
+            main_clone,
+            "integrate-unit",
+            "--goal",
+            "G1",
+            "--task-id",
+            "B",
+            "--owner",
+            "worker-b",
+            "--lease-epoch",
+            str(epochs["B"]),
+            "--tx-id",
+            "tx-bare-B",
+            "--base-digest",
+            after_a_merge_digest_b,
+            "--current-digest",
+            after_a_merge_digest_b,
+            "--json",
+        )
+        assert replay_b.returncode == 0, replay_b.stdout + replay_b.stderr
+        assert json.loads(replay_b.stdout)["status"] == "ALREADY_COMMITTED"
+        assert coordination.load_coordination(main_clone)["committed_tx_ids"].count("tx-bare-B") == 1
+
+        # 10. Disjoint-file shared-contract conflict + automatic serial degradation
+        cls_res = _run_proto(
+            main_clone,
+            "classify-conflict",
+            "--product-changed-files",
+            "src/module_c.py",
+            "--sibling-changed-files",
+            "src/module_b.py",
+            "--shared-contracts",
+            "schema_v1",
+            "--sibling-shared-contracts",
+            "schema_v1",
+            "--json",
+        )
+        assert cls_res.returncode == 1
+        cls_data = json.loads(cls_res.stdout)
+        assert cls_data["category"] == "SHARED_CONTRACT_SEMANTIC_CONFLICT"
+        assert cls_data["disjoint_files"] is True
+
+        digest_c = json.loads(
+            _run_proto(main_clone, "verification-digest", "--goal-id", "G1", "--task-id", "C", "--json").stdout
+        )["verification_input_digest"]
+        for idx in (1, 2):
+            sem_int = _run_proto(
+                main_clone,
+                "integrate-unit",
+                "--goal",
+                "G1",
+                "--task-id",
+                "C",
+                "--owner",
+                "worker-c",
+                "--lease-epoch",
+                str(epochs["C"]),
+                "--tx-id",
+                f"tx-sem-C-{idx}",
+                "--base-digest",
+                digest_c,
+                "--current-digest",
+                digest_c,
+                "--product-changed-files",
+                "src/module_c.py",
+                "--sibling-changed-files",
+                "src/module_b.py",
+                "--shared-contracts",
+                "schema_v1",
+                "--sibling-shared-contracts",
+                "schema_v1",
+                "--json",
+            )
+            assert sem_int.returncode == 1
+            sdata = json.loads(sem_int.stdout)
+            assert sdata["code"] == "SHARED_CONTRACT_SEMANTIC_CONFLICT"
+            assert sdata["degraded_to_serial"] is (idx == 2)
+            assert sdata["max_concurrency"] == (1 if idx == 2 else 3)
+            if idx == 2:
+                assert sdata["degradation_reason"] == "REPEATED_IDENTICAL_CONFLICT"
+
+        # 11. Upstream revocation freeze (invalidate-artifact -> UPSTREAM_ARTIFACT_INVALIDATED)
+        inv = _run_proto(
+            main_clone,
+            "invalidate-artifact",
+            "--goal",
+            "G1",
+            "--producer-task",
+            "A",
+            "--artifact-id",
+            "schema_v1",
+            "--reason",
+            "breaking schema change discovered after review",
+            "--json",
+        )
+        assert inv.returncode == 0, inv.stdout + inv.stderr
+        inv_data = json.loads(inv.stdout)
+        assert "G1/C" in inv_data["frozen_units"]
+        assert "G1/C" in inv_data["frozen_leases"]
+
+        seal_c_frozen = _run_proto(
+            main_clone,
+            "seal-unit",
+            "--goal",
+            "G1",
+            "--task-id",
+            "C",
+            "--owner",
+            "worker-c",
+            "--lease-epoch",
+            str(epochs["C"]),
+            "--json",
+        )
+        assert seal_c_frozen.returncode == 1
+        assert json.loads(seal_c_frozen.stdout)["code"] == "UPSTREAM_ARTIFACT_INVALIDATED"
+
+        integ_c_frozen = _run_proto(
+            main_clone,
+            "integrate-unit",
+            "--goal",
+            "G1",
+            "--task-id",
+            "C",
+            "--owner",
+            "worker-c",
+            "--lease-epoch",
+            str(epochs["C"]),
+            "--tx-id",
+            "tx-frozen-C",
+            "--base-digest",
+            digest_c,
+            "--current-digest",
+            digest_c,
+            "--json",
+        )
+        assert integ_c_frozen.returncode == 1
+        assert json.loads(integ_c_frozen.stdout)["code"] == "UPSTREAM_ARTIFACT_INVALIDATED"
+
+        # Re-publishing A:schema_v1 unfreezes G1/C
+        repub = _run_proto(
+            main_clone,
+            "publish-artifact",
+            "--goal",
+            "G1",
+            "--producer-task",
+            "A",
+            "--artifact-id",
+            "schema_v1",
+            "--artifact-digest",
+            "2" * 64,
+            "--verified-by",
+            "ci-verifier-v2",
+            "--json",
+        )
+        assert repub.returncode == 0, repub.stdout + repub.stderr
+        assert "G1/C" in json.loads(repub.stdout)["unfrozen_units"]
+
+        # 12. Verify bare remote refs, integrated product files, and zero dual-state
+        refs = _git(bare_remote, "show-ref").stdout
+        for ref_name in (
+            "refs/heads/dev/auto-dev",
+            "refs/heads/work/A",
+            "refs/heads/work/B",
+            "refs/heads/work/C",
+        ):
+            assert ref_name in refs
+        assert (main_clone / "src/module_a.py").is_file()
+        assert (main_clone / "contracts/schema_v1.json").is_file()
+        assert (main_clone / "src/module_b.py").is_file()
+        assert not (main_clone / ".agents/lock.json").exists()
+        assert not (main_clone / ".agents/current").exists()
+    finally:
+        for wt_dir in (wt_a, wt_b, wt_c):
+            if wt_dir.exists():
+                subprocess.run(
+                    ["git", "worktree", "remove", "--force", str(wt_dir)],
+                    cwd=main_clone,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )

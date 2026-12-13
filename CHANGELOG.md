@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-12
+### Added
+- **Bounded Same-Goal Concurrency, Per-Work-Unit Leases & Artifact-Driven DAG (`U5-C3`, `U5-C4`)**: Added `proto.py claim-unit`, `renew-lease`, `seal-unit`, `publish-artifact`, `invalidate-artifact`, and `plan-revision` in `runtime/scripts/forge_lib/coordination.py` and `runtime/scripts/proto.py` supporting `max_concurrency > 1` parallel work-unit claims, mutex resource isolation, cross-edge (`depends_on` + `artifact_deps`) DAG cycle rejection (`DAG_CYCLE_DETECTED`), early downstream release on authoritatively verified artifacts, atomic upstream invalidation freeze (`UPSTREAM_ARTIFACT_INVALIDATED`), and controlled `plan_revision` invalidation of older seals (`STALE_PLAN_REVISION`).
+- **Optimistic Prepare + `verification_input_digest` CAS, Bounded Fair Ordering, Crash Recovery & Conflict Degradation (`U5-C4`)**: Added `proto.py integrate-unit`, `confirm-tx`, and `classify-conflict` implementing deterministic verification reuse on unrelated coordination churn vs. hard rejection on product/contract drift (`VERIFICATION_DIGEST_DRIFT`), head-of-line bounded fair CAS ordering (`FAIRNESS_YIELD`), `committed_tx_ids` lost-confirmation crash recovery (`ALREADY_COMMITTED` with zero duplicate merges), and disjoint-file shared-contract semantic conflict classification (`SHARED_CONTRACT_SEMANTIC_CONFLICT`) with automatic serial degradation (`max_concurrency -> 1`, `REPEATED_IDENTICAL_CONFLICT`).
+- **Real Multi-Worktree Bare-Git Concurrent Stress & Counterexample Suite (`U5-C3`, `U5-C4`)**: Extended `tests/unit/test_v051_concurrency_and_dag.py` with a real `git init --bare` + `git worktree add` multi-worktree concurrent stress test verifying true wall-clock overlap across isolated worktrees, early release of a 3rd worker via `artifact_deps`, and all negative counterexamples deterministically.
+
+### Fixed
+- **Unified-Layout Full Lifecycle Regression (`U5-C3`, `U5-C5`)**: Resolved the Stage 1 dogfooding defect so `status`, `next`, `dispatch`, `project-decide`, `lock`, `deliver-result`, `record-review`, `run-verify`, `unlock`, `verify-diff`, and `check` run end-to-end on unified `.agents/coordination.json` + `.agents/goals/<goal_id>/` without ever recreating `.agents/lock.json` or `.agents/current/`.
+
+### Changed
+- **`v0.5.1` Versioning & Docs Convergence (`U5-C6`)**: Bumped `VERSION` to `0.5.1`, updated pinned release references in `README.md`, `README.zh-CN.md`, and `docs/ADOPTION-GUIDE.md`, and documented `v0.5.1` concurrency/DAG/CAS CLI commands across `runtime/PROTOCOL.md`, `runtime/RELEASE-ACCEPTANCE.md`, and `runtime/skills/autodev-protocol/SKILL.md`.
+
 ## [0.5.0] - 2026-12-12
 ### Added
 - **Unified Authoritative State & Zero-Dual-State Migration (`U5-C3`, `proto.py migrate-v05`)**: Added `runtime/scripts/forge_lib/coordination.py` (registered 20/20 in `runtime/manifest.json`) supporting one-time idempotent migration from legacy `.agents/current/` + `.agents/lock.json` to `.agents/coordination.json` + `.agents/goals/<goal_id>/` (default `max_concurrency: 1`), dual-state detection (`DUAL_STATE_DETECTED`), and authoritative-state tamper guards across `auto_exec.py`, `connector_turn.py`, and `hygiene_check.py`.
@@ -186,7 +198,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/agateon/forge/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/agateon/forge/compare/v0.4.8...v0.5.0
 [0.4.8]: https://github.com/agateon/forge/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/agateon/forge/compare/v0.4.6...v0.4.7
