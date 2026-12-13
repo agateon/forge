@@ -13,7 +13,7 @@ import re
 import shutil
 import subprocess
 from collections import deque
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
@@ -1722,4 +1722,1288 @@ def evaluate_adaptive_circuit_breaker(
         "totals": totals,
         "budgets": merged_budgets,
         "progress_rounds": progress_rounds,
+    }
+# ---------------------------------------------------------------------------
+# v0.5.1 T505: Unified lock adapter, bounded same-goal concurrency (per-work-unit
+# lease CLI), artifact-driven DAG early release / cycle rejection / invalidation
+# freeze, and controlled plan-revision transactions (§3, §5.1, §5.3).
+# ---------------------------------------------------------------------------
+
+
+def _parse_iso_utc(raw: str) -> datetime | None:
+    if not raw or not str(raw).strip():
+        return None
+    normalized = str(raw).strip().replace("Z", "+00:00")
+    try:
+        dt = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
+def _format_iso_utc(dt: datetime) -> str:
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _ensure_coord_defaults(coord: dict[str, Any]) -> dict[str, Any]:
+    out = dict(coord)
+    out.setdefault("schema_version", 1)
+    max_conc = out.get("max_concurrency", 1)
+    if not isinstance(max_conc, int) or isinstance(max_conc, bool) or max_conc < 1:
+        max_conc = 1
+    out["max_concurrency"] = max_conc
+    ft = out.get("fencing_token", 0)
+    if not isinstance(ft, int) or isinstance(ft, bool) or ft < 0:
+        ft = 0
+    out["fencing_token"] = ft
+    pr = out.get("plan_revision", 1)
+    if not isinstance(pr, int) or isinstance(pr, bool) or pr < 1:
+        pr = 1
+    out["plan_revision"] = pr
+    if not isinstance(out.get("plan_revisions"), list):
+        out["plan_revisions"] = []
+    if not isinstance(out.get("active_goals"), dict):
+        out["active_goals"] = {}
+    if not isinstance(out.get("leases"), dict):
+        out["leases"] = {}
+    if not isinstance(out.get("resources"), dict):
+        out["resources"] = {}
+    if not isinstance(out.get("artifacts"), dict):
+        out["artifacts"] = {}
+    if not isinstance(out.get("frozen_units"), dict):
+        out["frozen_units"] = {}
+    if not isinstance(out.get("committed_tx_ids"), list):
+        out["committed_tx_ids"] = []
+    return out
+
+
+def save_coordination(repo_root: Path, coord: dict[str, Any]) -> Path:
+    """Persist `.agents/coordination.json` deterministically."""
+    root = Path(repo_root)
+    coord_path = root / COORDINATION_REL
+    coord_path.parent.mkdir(parents=True, exist_ok=True)
+    coord_path.write_text(
+        json.dumps(coord, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return coord_path
+
+
+def _lease_state(lease: dict[str, Any]) -> str:
+    return str(lease.get("state") or "ACTIVE").strip().upper()
+
+
+def _lease_expires_at(lease: dict[str, Any]) -> str:
+    return str(lease.get("expires_at") or lease.get("expire_at") or "").strip()
+
+
+def _is_lease_expired(lease: dict[str, Any], now_utc: datetime) -> bool:
+    exp_dt = _parse_iso_utc(_lease_expires_at(lease))
+    return exp_dt is None or now_utc >= exp_dt
+
+
+def _is_lease_active(lease: dict[str, Any], now_utc: datetime) -> bool:
+    if not isinstance(lease, dict):
+        return False
+    if _lease_state(lease) not in {"ACTIVE", "LOCKED", "RELEASING"}:
+        return False
+    return not _is_lease_expired(lease, now_utc)
+
+
+def _prune_expired_resources(coord: dict[str, Any], now_utc: datetime) -> None:
+    leases = coord.get("leases") or {}
+    active_res_owners: dict[str, str] = {}
+    for unit_key, lease in leases.items():
+        if not isinstance(lease, dict):
+            continue
+        if _is_lease_active(lease, now_utc):
+            for res in lease.get("resources") or []:
+                r = str(res).strip()
+                if r:
+                    active_res_owners[r] = str(lease.get("owner") or unit_key).strip()
+    existing_res = coord.get("resources") or {}
+    # Preserve any manually injected resource locks that do not belong to an expired lease,
+    # while dropping resources belonging to expired/non-active leases.
+    inactive_res: set[str] = set()
+    for lease in leases.values():
+        if isinstance(lease, dict) and not _is_lease_active(lease, now_utc):
+            for res in lease.get("resources") or []:
+                r = str(res).strip()
+                if r:
+                    inactive_res.add(r)
+    new_res: dict[str, str] = {}
+    for r, holder in existing_res.items():
+        r_key = str(r).strip()
+        if not r_key:
+            continue
+        if r_key in active_res_owners:
+            new_res[r_key] = active_res_owners[r_key]
+        elif r_key not in inactive_res:
+            new_res[r_key] = str(holder).strip()
+    for r, holder in active_res_owners.items():
+        new_res[r] = holder
+    coord["resources"] = new_res
+
+
+def _resolve_default_goal_id(coord: dict[str, Any], goal_id: str | None = None) -> str:
+    if goal_id and str(goal_id).strip():
+        return str(goal_id).strip()
+    active_goals = coord.get("active_goals") or {}
+    if isinstance(active_goals, dict) and active_goals:
+        for gid in sorted(active_goals):
+            entry = active_goals.get(gid)
+            if isinstance(entry, dict) and str(entry.get("status", "")).upper() == "ACTIVE":
+                return gid
+        return sorted(active_goals)[0]
+    return ""
+
+
+def read_lock_view(
+    repo_root: Path,
+    *,
+    goal_id: str | None = None,
+    now: datetime | None = None,
+) -> tuple[dict[str, Any], bool]:
+    """Return `(lock_dict, is_unified)` across legacy `.agents/lock.json` and unified `.agents/coordination.json`."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        lock_path = root / LEGACY_LOCK_REL
+        if not lock_path.is_file():
+            return {}, False
+        try:
+            data = json.loads(lock_path.read_text(encoding="utf-8"))
+            return (data if isinstance(data, dict) else {}), False
+        except (OSError, ValueError):
+            return {}, False
+
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    coord = _ensure_coord_defaults(load_coordination(root))
+    gid = _resolve_default_goal_id(coord, goal_id=goal_id)
+    token = int(coord.get("fencing_token", 0) or 0)
+    max_conc = int(coord.get("max_concurrency", 1) or 1)
+    active_goals = coord.get("active_goals") or {}
+    goal_entry = active_goals.get(gid) if isinstance(active_goals, dict) and gid else None
+    goal_status = str(goal_entry.get("status", "ACTIVE")).strip().upper() if isinstance(goal_entry, dict) else "HALTED"
+
+    leases = coord.get("leases") or {}
+    active_leases: list[tuple[str, dict[str, Any]]] = []
+    expired_active_leases: list[tuple[str, dict[str, Any]]] = []
+    for unit_key in sorted(leases):
+        lease = leases.get(unit_key)
+        if not isinstance(lease, dict):
+            continue
+        l_state = _lease_state(lease)
+        if l_state not in {"ACTIVE", "LOCKED", "RELEASING"}:
+            continue
+        if _is_lease_expired(lease, now_utc):
+            expired_active_leases.append((unit_key, lease))
+        else:
+            active_leases.append((unit_key, lease))
+
+    base_view: dict[str, Any] = {
+        "schema_version": 2,
+        "status": "unlocked",
+        "owner": "",
+        "task_id": "",
+        "goal_id": gid,
+        "fencing_token": token,
+        "acquired_at": "",
+        "heartbeat_at": "",
+        "expire_at": "",
+        "base_sha": "",
+        "max_concurrency": max_conc,
+        "active_lease_count": len(active_leases),
+        "plan_revision": int(coord.get("plan_revision", 1) or 1),
+    }
+
+    if goal_status == "COMPLETED":
+        base_view["status"] = "completed"
+        return base_view, True
+    if goal_status == "HALTED" and not active_leases:
+        base_view["status"] = "halted"
+        return base_view, True
+
+    chosen: tuple[str, dict[str, Any]] | None = None
+    if active_leases:
+        # Prefer a lease belonging to the resolved goal_id
+        for item in active_leases:
+            uk, lobj = item
+            if gid and (str(lobj.get("goal_id") or "") == gid or uk.startswith(f"{gid}/")):
+                chosen = item
+                break
+        if chosen is None:
+            chosen = active_leases[0]
+        uk, lobj = chosen
+        tid = str(lobj.get("task_id") or (uk.split("/", 1)[1] if "/" in uk else uk)).strip()
+        l_st = "releasing" if _lease_state(lobj) == "RELEASING" else "locked"
+        base_view.update({
+            "status": l_st,
+            "owner": str(lobj.get("owner") or "").strip(),
+            "task_id": tid,
+            "acquired_at": str(lobj.get("acquired_at") or "").strip(),
+            "heartbeat_at": str(lobj.get("heartbeat_at") or "").strip(),
+            "expire_at": _lease_expires_at(lobj),
+            "base_sha": str(lobj.get("base_sha") or "").strip(),
+            "lease_epoch": int(lobj.get("lease_epoch", token) or token),
+        })
+        return base_view, True
+
+    if expired_active_leases:
+        uk, lobj = expired_active_leases[0]
+        tid = str(lobj.get("task_id") or (uk.split("/", 1)[1] if "/" in uk else uk)).strip()
+        l_st = "releasing" if _lease_state(lobj) == "RELEASING" else "locked"
+        base_view.update({
+            "status": l_st,
+            "owner": str(lobj.get("owner") or "").strip(),
+            "task_id": tid,
+            "acquired_at": str(lobj.get("acquired_at") or "").strip(),
+            "heartbeat_at": str(lobj.get("heartbeat_at") or "").strip(),
+            "expire_at": _lease_expires_at(lobj),
+            "base_sha": str(lobj.get("base_sha") or "").strip(),
+            "lease_epoch": int(lobj.get("lease_epoch", token) or token),
+        })
+        return base_view, True
+
+    return base_view, True
+
+
+def write_unified_lock(
+    repo_root: Path,
+    *,
+    status: str,
+    owner: str = "",
+    task_id: str = "",
+    goal_id: str = "",
+    fencing_token: int | None = None,
+    base_sha: str = "",
+    acquired_at: str = "",
+    heartbeat_at: str = "",
+    expire_at: str = "",
+) -> dict[str, Any]:
+    """Update `.agents/coordination.json` for `lock`/`unlock` transitions without ever creating `.agents/lock.json`."""
+    root = Path(repo_root)
+    coord = _ensure_coord_defaults(load_coordination(root))
+    gid = _resolve_default_goal_id(coord, goal_id=goal_id)
+    cur_token = int(coord.get("fencing_token", 0) or 0)
+    new_token = max(cur_token, int(fencing_token)) if fencing_token is not None else cur_token
+    coord["fencing_token"] = new_token
+
+    norm_status = str(status or "unlocked").strip().lower()
+    leases = coord["leases"]
+    resources = coord["resources"]
+
+    def _release_lease_resources(lobj: dict[str, Any]) -> None:
+        for res in lobj.get("resources") or []:
+            r_key = str(res).strip()
+            if r_key and r_key in resources:
+                del resources[r_key]
+
+    if norm_status in {"locked", "releasing"} and task_id:
+        if gid and gid not in coord["active_goals"]:
+            coord["active_goals"][gid] = {
+                "status": "ACTIVE",
+                "umbrella_ref": None,
+                "goal_dir": f"{GOALS_DIR_REL}/{gid}",
+            }
+        unit_key = f"{gid}/{task_id}" if gid else task_id
+        # Clear any stale expired leases on the same unit or (when max_concurrency == 1) other units
+        if int(coord.get("max_concurrency", 1) or 1) == 1:
+            for uk in list(leases.keys()):
+                if uk != unit_key and _lease_state(leases[uk]) in {"ACTIVE", "LOCKED", "RELEASING"}:
+                    _release_lease_resources(leases[uk])
+                    del leases[uk]
+        leases[unit_key] = {
+            "goal_id": gid,
+            "task_id": task_id,
+            "owner": owner,
+            "lease_epoch": new_token,
+            "state": "RELEASING" if norm_status == "releasing" else "ACTIVE",
+            "base_sha": base_sha,
+            "plan_revision": int(coord.get("plan_revision", 1) or 1),
+            "resources": [],
+            "acquired_at": acquired_at,
+            "heartbeat_at": heartbeat_at,
+            "expires_at": expire_at,
+        }
+    elif norm_status == "unlocked":
+        if task_id:
+            unit_key = f"{gid}/{task_id}" if gid else task_id
+            if unit_key in leases:
+                _release_lease_resources(leases[unit_key])
+                del leases[unit_key]
+        else:
+            for uk in list(leases.keys()):
+                lobj = leases[uk]
+                if not isinstance(lobj, dict):
+                    continue
+                if _lease_state(lobj) in {"ACTIVE", "LOCKED", "RELEASING"}:
+                    if not gid or str(lobj.get("goal_id") or "") == gid or uk.startswith(f"{gid}/"):
+                        _release_lease_resources(lobj)
+                        del leases[uk]
+    elif norm_status in {"completed", "halted"}:
+        if gid and gid in coord["active_goals"]:
+            coord["active_goals"][gid]["status"] = norm_status.upper()
+        for uk in list(leases.keys()):
+            lobj = leases[uk]
+            if isinstance(lobj, dict) and (not gid or str(lobj.get("goal_id") or "") == gid or uk.startswith(f"{gid}/")):
+                _release_lease_resources(lobj)
+                del leases[uk]
+
+    save_coordination(root, coord)
+    return coord
+
+
+def normalize_artifact_deps(raw_deps: Any) -> list[dict[str, str]]:
+    """Normalize `artifact_deps` from list of `{producer_task, artifact_id}` dicts or `producer_task:artifact_id` strings."""
+    if not raw_deps:
+        return []
+    items = raw_deps if isinstance(raw_deps, (list, tuple)) else [raw_deps]
+    normalized: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for item in items:
+        producer = ""
+        art_id = ""
+        if isinstance(item, dict):
+            producer = str(item.get("producer_task") or item.get("producer") or item.get("task_id") or "").strip()
+            art_id = str(item.get("artifact_id") or item.get("artifact") or item.get("id") or "").strip()
+        elif isinstance(item, str):
+            s = item.strip()
+            if ":" in s:
+                left, right = s.split(":", 1)
+                producer = left.strip()
+                art_id = right.strip()
+        if producer and art_id and (producer, art_id) not in seen:
+            seen.add((producer, art_id))
+            normalized.append({"producer_task": producer, "artifact_id": art_id})
+    return normalized
+
+
+def artifact_registry_key(goal_id: str, producer_task: str, artifact_id: str) -> str:
+    return f"{str(goal_id).strip()}:{str(producer_task).strip()}:{str(artifact_id).strip()}"
+
+
+def detect_dag_cycles(tasks: list[dict[str, Any]]) -> dict[str, Any]:
+    """Detect dependency cycles across the combined `depends_on` + `artifact_deps` graph."""
+    task_map: dict[str, dict[str, Any]] = {}
+    for t in tasks or []:
+        if isinstance(t, dict):
+            tid = str(t.get("id") or "").strip()
+            if tid:
+                task_map[tid] = t
+
+    adj: dict[str, list[str]] = {}
+    unknown_deps: list[dict[str, str]] = []
+    for tid, t in task_map.items():
+        edges: list[str] = []
+        seen_e: set[str] = set()
+        for dep in t.get("depends_on") or []:
+            d = str(dep).strip()
+            if not d:
+                continue
+            if d not in task_map:
+                unknown_deps.append({"task_id": tid, "dep": d, "edge_type": "depends_on"})
+            elif d not in seen_e:
+                seen_e.add(d)
+                edges.append(d)
+        for adep in normalize_artifact_deps(t.get("artifact_deps")):
+            p = adep["producer_task"]
+            if p not in task_map:
+                unknown_deps.append({"task_id": tid, "dep": p, "edge_type": "artifact_deps"})
+            elif p not in seen_e:
+                seen_e.add(p)
+                edges.append(p)
+        adj[tid] = edges
+
+    color: dict[str, int] = {}
+    stack: list[str] = []
+    cycle_path: list[str] = []
+
+    def _dfs(node: str) -> bool:
+        nonlocal cycle_path
+        color[node] = 1
+        stack.append(node)
+        for nxt in adj.get(node, []):
+            c = color.get(nxt, 0)
+            if c == 1:
+                idx = stack.index(nxt)
+                cycle_path = stack[idx:] + [nxt]
+                return True
+            if c == 0 and _dfs(nxt):
+                return True
+        stack.pop()
+        color[node] = 2
+        return False
+
+    for tid in task_map:
+        if color.get(tid, 0) == 0 and _dfs(tid):
+            return {
+                "ok": False,
+                "has_cycle": True,
+                "code": "DAG_CYCLE_DETECTED",
+                "cycle": cycle_path,
+                "unknown_deps": unknown_deps,
+            }
+
+    return {
+        "ok": True,
+        "has_cycle": False,
+        "code": "OK",
+        "cycle": [],
+        "unknown_deps": unknown_deps,
+    }
+
+
+def _load_goal_tasks_lightweight(repo_root: Path, goal_id: str | None = None) -> list[dict[str, Any]]:
+    """Minimal stdlib YAML reader for TASKS.yaml (`id`, `status`, `depends_on`, `artifact_deps`)."""
+    goal_dir = resolve_active_goal_dir(repo_root, goal_id=goal_id)
+    tasks_path = goal_dir / "TASKS.yaml"
+    if not tasks_path.is_file():
+        return []
+    text = tasks_path.read_text(encoding="utf-8", errors="ignore")
+    tasks: list[dict[str, Any]] = []
+    cur_task: dict[str, Any] | None = None
+    cur_list_key: str | None = None
+    cur_dict_item: dict[str, Any] | None = None
+    in_tasks = False
+    item_indent: int | None = None
+    key_indent: int | None = None
+
+    def _strip_val(v: str) -> str:
+        s = v.strip()
+        if (s.startswith('"') and s.endswith('"')) or (s.startswith("'") and s.endswith("'")):
+            return s[1:-1]
+        return s
+
+    def _parse_inline(v: str) -> Any:
+        s = v.strip()
+        if s == "[]":
+            return []
+        if s.startswith("[") and s.endswith("]"):
+            inner = s[1:-1].strip()
+            if not inner:
+                return []
+            if "{" in inner:
+                try:
+                    return json.loads(s)
+                except ValueError:
+                    pass
+            return [_strip_val(part) for part in inner.split(",") if part.strip()]
+        return _strip_val(s)
+
+    for raw in text.splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        stripped = raw.strip()
+        if indent == 0 and not (in_tasks and stripped.startswith("- ")):
+            if stripped == "tasks:":
+                in_tasks = True
+            else:
+                in_tasks = False
+            cur_task = None
+            cur_list_key = None
+            cur_dict_item = None
+            item_indent = None
+            key_indent = None
+            continue
+        if not in_tasks:
+            continue
+        if cur_task is not None and cur_list_key is not None and key_indent is not None:
+            if indent >= key_indent and stripped.startswith("- "):
+                rest = stripped[2:].strip()
+                lst = cur_task.setdefault(cur_list_key, [])
+                if (
+                    not rest.startswith(('"', "'"))
+                    and re.match(r"^[A-Za-z_][A-Za-z0-9_]*\s*:\s*", rest)
+                    and (": " in rest or rest.endswith(":"))
+                ):
+                    dk, dv = rest.split(":", 1)
+                    cur_dict_item = {dk.strip(): _parse_inline(dv)}
+                    lst.append(cur_dict_item)
+                else:
+                    cur_dict_item = None
+                    lst.append(_parse_inline(rest))
+                continue
+            if cur_dict_item is not None and indent > key_indent and ":" in stripped and not stripped.startswith("- "):
+                dk, dv = stripped.split(":", 1)
+                cur_dict_item[dk.strip()] = _parse_inline(dv)
+                continue
+        if stripped.startswith("- ") and (item_indent is None or indent == item_indent):
+            item_indent = indent
+            key_indent = indent + 2
+            cur_task = {}
+            tasks.append(cur_task)
+            cur_list_key = None
+            cur_dict_item = None
+            rest = stripped[2:].strip()
+            if ":" in rest:
+                k, v = rest.split(":", 1)
+                key = k.strip()
+                vs = v.strip()
+                if vs == "":
+                    cur_task[key] = []
+                    cur_list_key = key
+                else:
+                    cur_task[key] = _parse_inline(vs)
+            continue
+        if cur_task is not None and item_indent is not None and indent > item_indent and ":" in stripped:
+            if key_indent is None or indent < key_indent:
+                key_indent = indent
+            if indent == key_indent:
+                cur_dict_item = None
+                k, v = stripped.split(":", 1)
+                key = k.strip()
+                vs = v.strip()
+                if vs == "":
+                    cur_task[key] = []
+                    cur_list_key = key
+                else:
+                    cur_task[key] = _parse_inline(vs)
+                    cur_list_key = None
+    return tasks
+
+
+def check_artifact_deps_ready(
+    coord: dict[str, Any],
+    goal_id: str,
+    task: dict[str, Any],
+) -> tuple[bool, str, list[str]]:
+    """Check whether a task's `artifact_deps` are all authoritatively VERIFIED and not frozen."""
+    tid = str(task.get("id") or "").strip()
+    unit_key = f"{goal_id}/{tid}" if goal_id else tid
+    frozen_units = coord.get("frozen_units") or {}
+    if unit_key in frozen_units:
+        return False, "UPSTREAM_ARTIFACT_INVALIDATED", [unit_key]
+
+    artifacts = coord.get("artifacts") or {}
+    missing_or_unverified: list[str] = []
+    invalidated: list[str] = []
+    for dep in normalize_artifact_deps(task.get("artifact_deps")):
+        key = artifact_registry_key(goal_id, dep["producer_task"], dep["artifact_id"])
+        entry = artifacts.get(key)
+        if isinstance(entry, dict) and str(entry.get("status") or "").strip().upper() == "INVALIDATED":
+            invalidated.append(key)
+        elif (
+            not isinstance(entry, dict)
+            or str(entry.get("status") or "").strip().upper() != "VERIFIED"
+            or not str(entry.get("artifact_digest") or "").strip()
+        ):
+            missing_or_unverified.append(key)
+
+    if invalidated:
+        return False, "UPSTREAM_ARTIFACT_INVALIDATED", invalidated
+    if missing_or_unverified:
+        return False, "ARTIFACT_NOT_VERIFIED", missing_or_unverified
+    return True, "OK", []
+
+
+def publish_artifact(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    producer_task: str,
+    artifact_id: str,
+    artifact_digest: str,
+    verified_by: str = "",
+    metadata: dict[str, Any] | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Record an authoritatively VERIFIED producer artifact in `.agents/coordination.json`."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required for publish-artifact.",
+        }
+    gid = str(goal_id or "").strip()
+    ptask = str(producer_task or "").strip()
+    aid = str(artifact_id or "").strip()
+    digest = str(artifact_digest or "").strip()
+    if not gid or not ptask or not aid or not digest:
+        return {
+            "ok": False,
+            "code": "INVALID_ARTIFACT_PARAMS",
+            "error": "goal_id, producer_task, artifact_id, and artifact_digest must be non-empty.",
+        }
+
+    now_iso = _format_iso_utc(now or datetime.now(UTC))
+    coord = _ensure_coord_defaults(load_coordination(root))
+    key = artifact_registry_key(gid, ptask, aid)
+    entry: dict[str, Any] = {
+        "goal_id": gid,
+        "producer_task": ptask,
+        "artifact_id": aid,
+        "artifact_digest": digest,
+        "status": "VERIFIED",
+        "verified_by": str(verified_by or "").strip(),
+        "plan_revision": int(coord.get("plan_revision", 1) or 1),
+        "published_at": now_iso,
+        "metadata": dict(metadata) if isinstance(metadata, dict) else {},
+    }
+    coord["artifacts"][key] = entry
+
+    # Unfreeze downstream units whose invalidated_artifacts list is cleared by re-verification.
+    unfrozen: list[str] = []
+    frozen_units = coord["frozen_units"]
+    for uk in list(frozen_units.keys()):
+        finfo = frozen_units.get(uk)
+        if not isinstance(finfo, dict):
+            continue
+        inv_list = [str(x) for x in (finfo.get("invalidated_artifacts") or []) if str(x) != key]
+        if key in (finfo.get("invalidated_artifacts") or []):
+            if not inv_list:
+                del frozen_units[uk]
+                unfrozen.append(uk)
+            else:
+                finfo["invalidated_artifacts"] = inv_list
+
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "ARTIFACT_PUBLISHED",
+        "key": key,
+        "artifact": entry,
+        "unfrozen_units": sorted(unfrozen),
+    }
+
+
+def invalidate_artifact(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    producer_task: str,
+    artifact_id: str,
+    reason: str = "",
+    tasks: list[dict[str, Any]] | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Mark a producer artifact INVALIDATED and atomically freeze all downstream `artifact_deps` tasks."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required for invalidate-artifact.",
+        }
+    gid = str(goal_id or "").strip()
+    ptask = str(producer_task or "").strip()
+    aid = str(artifact_id or "").strip()
+    if not gid or not ptask or not aid:
+        return {
+            "ok": False,
+            "code": "INVALID_ARTIFACT_PARAMS",
+            "error": "goal_id, producer_task, and artifact_id must be non-empty.",
+        }
+
+    now_iso = _format_iso_utc(now or datetime.now(UTC))
+    coord = _ensure_coord_defaults(load_coordination(root))
+    key = artifact_registry_key(gid, ptask, aid)
+
+    existing = coord["artifacts"].get(key)
+    art_entry = dict(existing) if isinstance(existing, dict) else {
+        "goal_id": gid,
+        "producer_task": ptask,
+        "artifact_id": aid,
+        "artifact_digest": "",
+    }
+    art_entry["status"] = "INVALIDATED"
+    art_entry["invalidated_at"] = now_iso
+    art_entry["invalidation_reason"] = str(reason or "upstream artifact invalidated").strip()
+    coord["artifacts"][key] = art_entry
+
+    goal_tasks = tasks if tasks is not None else _load_goal_tasks_lightweight(root, goal_id=gid)
+
+    # Direct downstream consumers of (producer_task, artifact_id) + transitive dependents
+    direct_downstream: set[str] = set()
+    dependents_map: dict[str, set[str]] = {}
+    for t in goal_tasks:
+        if not isinstance(t, dict):
+            continue
+        tid = str(t.get("id") or "").strip()
+        if not tid:
+            continue
+        for dep in t.get("depends_on") or []:
+            d = str(dep).strip()
+            if d:
+                dependents_map.setdefault(d, set()).add(tid)
+        for adep in normalize_artifact_deps(t.get("artifact_deps")):
+            dependents_map.setdefault(adep["producer_task"], set()).add(tid)
+            if adep["producer_task"] == ptask and adep["artifact_id"] == aid:
+                direct_downstream.add(tid)
+
+    affected: set[str] = set(direct_downstream)
+    queue: deque[str] = deque(sorted(direct_downstream))
+    while queue:
+        cur = queue.popleft()
+        for nxt in sorted(dependents_map.get(cur, set())):
+            if nxt not in affected:
+                affected.add(nxt)
+                queue.append(nxt)
+
+    frozen_unit_keys: list[str] = []
+    frozen_lease_keys: list[str] = []
+    resources = coord["resources"]
+
+    for dtid in sorted(affected):
+        unit_key = f"{gid}/{dtid}"
+        prev_f = coord["frozen_units"].get(unit_key)
+        inv_arts = list(prev_f.get("invalidated_artifacts") or []) if isinstance(prev_f, dict) else []
+        if key not in inv_arts:
+            inv_arts.append(key)
+        coord["frozen_units"][unit_key] = {
+            "goal_id": gid,
+            "task_id": dtid,
+            "reason": "UPSTREAM_ARTIFACT_INVALIDATED",
+            "invalidated_artifacts": inv_arts,
+            "frozen_at": now_iso,
+            "detail": art_entry["invalidation_reason"],
+        }
+        frozen_unit_keys.append(unit_key)
+
+        lease = coord["leases"].get(unit_key)
+        if isinstance(lease, dict):
+            lease["state"] = "FROZEN"
+            lease["frozen_reason"] = "UPSTREAM_ARTIFACT_INVALIDATED"
+            lease["frozen_by"] = key
+            lease["frozen_at"] = now_iso
+            for res in lease.get("resources") or []:
+                r_key = str(res).strip()
+                if r_key and r_key in resources:
+                    del resources[r_key]
+            frozen_lease_keys.append(unit_key)
+
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "ARTIFACT_INVALIDATED",
+        "key": key,
+        "status": "INVALIDATED",
+        "reason": art_entry["invalidation_reason"],
+        "frozen_units": sorted(frozen_unit_keys),
+        "frozen_leases": sorted(frozen_lease_keys),
+    }
+
+
+def claim_work_unit(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    ttl_minutes: int = 30,
+    resources: list[str] | tuple[str, ...] | None = None,
+    expected_fencing_token: int | None = None,
+    tasks: list[dict[str, Any]] | None = None,
+    base_sha: str = "",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Claim a per-work-unit lease in `.agents/coordination.json` enforcing bounded concurrency,
+    single-winner isolation, mutex resources, DAG acyclicity, and `artifact_deps` verification."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required for claim-unit.",
+        }
+    gid = str(goal_id or "").strip()
+    tid = str(task_id or "").strip()
+    own = str(owner or "").strip()
+    if not gid or not tid or not own:
+        return {
+            "ok": False,
+            "code": "INVALID_CLAIM_PARAMS",
+            "error": "goal_id, task_id, and owner must be non-empty.",
+        }
+    if ttl_minutes < 1:
+        return {
+            "ok": False,
+            "code": "INVALID_TTL",
+            "error": "ttl_minutes must be >= 1.",
+        }
+
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    coord = _ensure_coord_defaults(load_coordination(root))
+    _prune_expired_resources(coord, now_utc)
+
+    cur_token = int(coord.get("fencing_token", 0) or 0)
+    if expected_fencing_token is not None and cur_token != int(expected_fencing_token):
+        return {
+            "ok": False,
+            "code": "FENCING_TOKEN_MISMATCH",
+            "expected_fencing_token": int(expected_fencing_token),
+            "actual_fencing_token": cur_token,
+            "error": f"Expected fencing_token {expected_fencing_token}, actual {cur_token}.",
+        }
+
+    unit_key = f"{gid}/{tid}"
+    if unit_key in (coord.get("frozen_units") or {}):
+        return {
+            "ok": False,
+            "code": "UPSTREAM_ARTIFACT_INVALIDATED",
+            "unit_key": unit_key,
+            "frozen": coord["frozen_units"][unit_key],
+            "error": f"Work unit {unit_key} is frozen due to invalidated upstream artifact.",
+        }
+
+    goal_tasks = tasks if tasks is not None else _load_goal_tasks_lightweight(root, goal_id=gid)
+    if goal_tasks:
+        dag_check = detect_dag_cycles(goal_tasks)
+        if not dag_check["ok"]:
+            return {
+                "ok": False,
+                "code": "DAG_CYCLE_DETECTED",
+                "cycle": dag_check["cycle"],
+                "error": f"Dependency cycle detected across depends_on/artifact_deps: {dag_check['cycle']}",
+            }
+        task_map = {str(t.get("id") or "").strip(): t for t in goal_tasks if isinstance(t, dict) and str(t.get("id") or "").strip()}
+        if tid in task_map:
+            t_obj = task_map[tid]
+            done_ids = {
+                k for k, v in task_map.items()
+                if str(v.get("status") or "").strip().upper() in {"DONE", "DEFERRED"}
+            }
+            unmet_deps = [
+                str(d).strip() for d in (t_obj.get("depends_on") or [])
+                if str(d).strip() and str(d).strip() not in done_ids
+            ]
+            if unmet_deps:
+                return {
+                    "ok": False,
+                    "code": "DEPENDENCY_NOT_MET",
+                    "unit_key": unit_key,
+                    "unmet_dependencies": unmet_deps,
+                    "error": f"Work unit {unit_key} has unfinished depends_on: {unmet_deps}",
+                }
+            art_ok, art_code, art_details = check_artifact_deps_ready(coord, gid, t_obj)
+            if not art_ok:
+                return {
+                    "ok": False,
+                    "code": art_code,
+                    "unit_key": unit_key,
+                    "artifacts": art_details,
+                    "error": f"Work unit {unit_key} blocked by artifact_deps ({art_code}): {art_details}",
+                }
+
+    leases = coord["leases"]
+    existing = leases.get(unit_key)
+    if isinstance(existing, dict):
+        if _lease_state(existing) == "FROZEN":
+            return {
+                "ok": False,
+                "code": "UPSTREAM_ARTIFACT_INVALIDATED",
+                "unit_key": unit_key,
+                "error": f"Work unit {unit_key} lease is FROZEN.",
+            }
+        if _is_lease_active(existing, now_utc):
+            return {
+                "ok": False,
+                "code": "UNIT_ALREADY_LEASED",
+                "unit_key": unit_key,
+                "current_owner": existing.get("owner", ""),
+                "lease_epoch": existing.get("lease_epoch", 0),
+                "error": f"Work unit {unit_key} is already leased by {existing.get('owner', '')}.",
+            }
+
+    active_leases = [
+        (uk, lobj) for uk, lobj in leases.items()
+        if isinstance(lobj, dict) and _is_lease_active(lobj, now_utc)
+    ]
+    max_conc = int(coord.get("max_concurrency", 1) or 1)
+    if len(active_leases) >= max_conc:
+        return {
+            "ok": False,
+            "code": "CONCURRENCY_LIMIT_REACHED",
+            "max_concurrency": max_conc,
+            "active_leases": len(active_leases),
+            "error": f"Active leases ({len(active_leases)}) reached max_concurrency ({max_conc}).",
+        }
+
+    norm_resources = sorted({str(r).strip() for r in (resources or []) if str(r).strip()})
+    if norm_resources:
+        # Check against both active leases and coordination.json resources map
+        held_by_unit: dict[str, str] = {}
+        for uk, lobj in active_leases:
+            if uk == unit_key:
+                continue
+            for r in lobj.get("resources") or []:
+                rs = str(r).strip()
+                if rs:
+                    held_by_unit[rs] = uk
+        for r in norm_resources:
+            if r in held_by_unit:
+                return {
+                    "ok": False,
+                    "code": "RESOURCE_LOCKED",
+                    "resource": r,
+                    "held_by": held_by_unit[r],
+                    "error": f"Resource {r!r} is locked by active lease {held_by_unit[r]}.",
+                }
+            if r in coord["resources"]:
+                return {
+                    "ok": False,
+                    "code": "RESOURCE_LOCKED",
+                    "resource": r,
+                    "held_by": coord["resources"][r],
+                    "error": f"Resource {r!r} is locked by {coord['resources'][r]}.",
+                }
+
+    new_token = cur_token + 1
+    coord["fencing_token"] = new_token
+    if gid not in coord["active_goals"]:
+        coord["active_goals"][gid] = {
+            "status": "ACTIVE",
+            "umbrella_ref": None,
+            "goal_dir": f"{GOALS_DIR_REL}/{gid}",
+        }
+
+    now_iso = _format_iso_utc(now_utc)
+    expire_iso = _format_iso_utc(now_utc + timedelta(minutes=int(ttl_minutes)))
+    plan_rev = int(coord.get("plan_revision", 1) or 1)
+    head_sha = str(base_sha or "").strip() or _git_output(root, "rev-parse", "HEAD").strip()
+
+    lease_rec: dict[str, Any] = {
+        "goal_id": gid,
+        "task_id": tid,
+        "owner": own,
+        "lease_epoch": new_token,
+        "state": "ACTIVE",
+        "base_sha": head_sha,
+        "plan_revision": plan_rev,
+        "resources": norm_resources,
+        "acquired_at": now_iso,
+        "heartbeat_at": now_iso,
+        "expires_at": expire_iso,
+    }
+    leases[unit_key] = lease_rec
+    for r in norm_resources:
+        coord["resources"][r] = own
+
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "CLAIMED",
+        "unit_key": unit_key,
+        "goal_id": gid,
+        "task_id": tid,
+        "owner": own,
+        "lease_epoch": new_token,
+        "fencing_token": new_token,
+        "plan_revision": plan_rev,
+        "resources": norm_resources,
+        "expires_at": expire_iso,
+        "lease": lease_rec,
+    }
+
+
+def renew_work_unit_lease(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    lease_epoch: int,
+    ttl_minutes: int = 30,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Renew an active per-work-unit lease after validating owner and `lease_epoch`."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required for renew-lease.",
+        }
+    gid = str(goal_id or "").strip()
+    tid = str(task_id or "").strip()
+    own = str(owner or "").strip()
+    unit_key = f"{gid}/{tid}"
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    coord = _ensure_coord_defaults(load_coordination(root))
+
+    lease = coord["leases"].get(unit_key)
+    if not isinstance(lease, dict):
+        return {
+            "ok": False,
+            "code": "LEASE_NOT_FOUND",
+            "unit_key": unit_key,
+            "error": f"No lease found for {unit_key}.",
+        }
+    if _lease_state(lease) == "FROZEN" or unit_key in coord["frozen_units"]:
+        return {
+            "ok": False,
+            "code": "UPSTREAM_ARTIFACT_INVALIDATED",
+            "unit_key": unit_key,
+            "error": f"Lease {unit_key} is FROZEN due to invalidated upstream artifact.",
+        }
+    if int(lease.get("lease_epoch", 0) or 0) != int(lease_epoch):
+        return {
+            "ok": False,
+            "code": "STALE_LEASE_EPOCH",
+            "unit_key": unit_key,
+            "expected_lease_epoch": int(lease.get("lease_epoch", 0) or 0),
+            "provided_lease_epoch": int(lease_epoch),
+            "error": f"Stale lease_epoch {lease_epoch} (active is {lease.get('lease_epoch')}).",
+        }
+    if str(lease.get("owner") or "").strip() != own:
+        return {
+            "ok": False,
+            "code": "LEASE_OWNER_MISMATCH",
+            "unit_key": unit_key,
+            "expected_owner": str(lease.get("owner") or "").strip(),
+            "provided_owner": own,
+            "error": f"Lease owner mismatch for {unit_key}.",
+        }
+    if _lease_state(lease) != "ACTIVE":
+        return {
+            "ok": False,
+            "code": "LEASE_NOT_ACTIVE",
+            "unit_key": unit_key,
+            "state": _lease_state(lease),
+            "error": f"Lease {unit_key} is not ACTIVE (state={_lease_state(lease)}).",
+        }
+    if _is_lease_expired(lease, now_utc):
+        return {
+            "ok": False,
+            "code": "LEASE_EXPIRED",
+            "unit_key": unit_key,
+            "error": f"Lease {unit_key} already expired at {_lease_expires_at(lease)}.",
+        }
+
+    now_iso = _format_iso_utc(now_utc)
+    new_expire = _format_iso_utc(now_utc + timedelta(minutes=int(ttl_minutes)))
+    lease["heartbeat_at"] = now_iso
+    lease["expires_at"] = new_expire
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "RENEWED",
+        "unit_key": unit_key,
+        "goal_id": gid,
+        "task_id": tid,
+        "owner": own,
+        "lease_epoch": int(lease_epoch),
+        "expires_at": new_expire,
+        "lease": lease,
+    }
+
+
+def seal_work_unit(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    lease_epoch: int,
+    artifact_id: str = "",
+    artifact_digest: str = "",
+    verification_digest: str = "",
+    plan_revision: int | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Seal an active per-work-unit lease, validating `lease_epoch`, `plan_revision`, and upstream freeze state."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required for seal-unit.",
+        }
+    gid = str(goal_id or "").strip()
+    tid = str(task_id or "").strip()
+    own = str(owner or "").strip()
+    unit_key = f"{gid}/{tid}"
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    coord = _ensure_coord_defaults(load_coordination(root))
+
+    lease = coord["leases"].get(unit_key)
+    if unit_key in coord["frozen_units"] or (isinstance(lease, dict) and _lease_state(lease) == "FROZEN"):
+        return {
+            "ok": False,
+            "code": "UPSTREAM_ARTIFACT_INVALIDATED",
+            "unit_key": unit_key,
+            "error": f"Cannot seal frozen work unit {unit_key} (upstream artifact invalidated).",
+        }
+    if not isinstance(lease, dict):
+        return {
+            "ok": False,
+            "code": "LEASE_NOT_FOUND",
+            "unit_key": unit_key,
+            "error": f"No lease found for {unit_key}.",
+        }
+    if int(lease.get("lease_epoch", 0) or 0) != int(lease_epoch):
+        return {
+            "ok": False,
+            "code": "STALE_LEASE_EPOCH",
+            "unit_key": unit_key,
+            "expected_lease_epoch": int(lease.get("lease_epoch", 0) or 0),
+            "provided_lease_epoch": int(lease_epoch),
+            "error": f"Stale lease_epoch {lease_epoch} (active is {lease.get('lease_epoch')}).",
+        }
+    if str(lease.get("owner") or "").strip() != own:
+        return {
+            "ok": False,
+            "code": "LEASE_OWNER_MISMATCH",
+            "unit_key": unit_key,
+            "expected_owner": str(lease.get("owner") or "").strip(),
+            "provided_owner": own,
+            "error": f"Lease owner mismatch for {unit_key}.",
+        }
+
+    current_rev = int(coord.get("plan_revision", 1) or 1)
+    lease_rev = int(lease.get("plan_revision", 1) or 1)
+    provided_rev = int(plan_revision) if plan_revision is not None else lease_rev
+    if _lease_state(lease) == "NEEDS_REVERIFY" or lease_rev < current_rev or provided_rev < current_rev:
+        return {
+            "ok": False,
+            "code": "STALE_PLAN_REVISION",
+            "unit_key": unit_key,
+            "current_plan_revision": current_rev,
+            "lease_plan_revision": lease_rev,
+            "provided_plan_revision": provided_rev,
+            "error": (
+                f"Stale plan_revision for {unit_key}: current={current_rev}, "
+                f"lease={lease_rev}, provided={provided_rev}; re-verification required."
+            ),
+        }
+
+    if _lease_state(lease) != "ACTIVE":
+        return {
+            "ok": False,
+            "code": "LEASE_NOT_ACTIVE",
+            "unit_key": unit_key,
+            "state": _lease_state(lease),
+            "error": f"Lease {unit_key} is not ACTIVE (state={_lease_state(lease)}).",
+        }
+    if _is_lease_expired(lease, now_utc):
+        return {
+            "ok": False,
+            "code": "LEASE_EXPIRED",
+            "unit_key": unit_key,
+            "error": f"Lease {unit_key} expired at {_lease_expires_at(lease)}.",
+        }
+
+    now_iso = _format_iso_utc(now_utc)
+    released_resources = list(lease.get("resources") or [])
+    for res in released_resources:
+        r_key = str(res).strip()
+        if r_key and r_key in coord["resources"]:
+            del coord["resources"][r_key]
+
+    lease["state"] = "SEALED"
+    lease["sealed_at"] = now_iso
+    lease["heartbeat_at"] = now_iso
+    lease["verification_input_digest"] = str(verification_digest or "").strip()
+    lease["plan_revision"] = current_rev
+    lease["resources"] = []
+    lease["released_resources"] = released_resources
+
+    art_id = str(artifact_id or "").strip()
+    art_dig = str(artifact_digest or "").strip()
+    published_key = ""
+    if art_id and art_dig:
+        published_key = artifact_registry_key(gid, tid, art_id)
+        art_meta = {
+            "goal_id": gid,
+            "producer_task": tid,
+            "artifact_id": art_id,
+            "artifact_digest": art_dig,
+            "status": "VERIFIED",
+            "verified_by": own,
+            "plan_revision": current_rev,
+            "published_at": now_iso,
+        }
+        lease["artifact"] = art_meta
+        coord["artifacts"][published_key] = art_meta
+
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "SEALED",
+        "unit_key": unit_key,
+        "goal_id": gid,
+        "task_id": tid,
+        "owner": own,
+        "lease_epoch": int(lease_epoch),
+        "plan_revision": current_rev,
+        "verification_input_digest": lease["verification_input_digest"],
+        "released_resources": released_resources,
+        "published_artifact_key": published_key,
+        "lease": lease,
+    }
+
+
+def bump_plan_revision(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    reason: str,
+    expected_revision: int | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Atomically increment `plan_revision` in `.agents/coordination.json` and flag older SEALED leases as NEEDS_REVERIFY."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required for plan-revision.",
+        }
+    gid = str(goal_id or "").strip()
+    rsn = str(reason or "").strip()
+    if not gid or not rsn:
+        return {
+            "ok": False,
+            "code": "INVALID_PLAN_REVISION_PARAMS",
+            "error": "goal_id and reason must be non-empty.",
+        }
+
+    now_iso = _format_iso_utc(now or datetime.now(UTC))
+    coord = _ensure_coord_defaults(load_coordination(root))
+    cur_rev = int(coord.get("plan_revision", 1) or 1)
+    if expected_revision is not None and cur_rev != int(expected_revision):
+        return {
+            "ok": False,
+            "code": "PLAN_REVISION_MISMATCH",
+            "expected_revision": int(expected_revision),
+            "actual_revision": cur_rev,
+            "error": f"Expected plan_revision {expected_revision}, actual {cur_rev}.",
+        }
+
+    new_rev = cur_rev + 1
+    coord["plan_revision"] = new_rev
+    coord["plan_revisions"].append({
+        "revision": new_rev,
+        "previous_revision": cur_rev,
+        "goal_id": gid,
+        "reason": rsn,
+        "recorded_at": now_iso,
+    })
+
+    flagged_leases: list[str] = []
+    for uk, lease in coord["leases"].items():
+        if not isinstance(lease, dict):
+            continue
+        same_goal = str(lease.get("goal_id") or "") == gid or uk.startswith(f"{gid}/")
+        if not same_goal:
+            continue
+        l_rev = int(lease.get("plan_revision", 1) or 1)
+        if l_rev < new_rev and _lease_state(lease) == "SEALED":
+            lease["state"] = "NEEDS_REVERIFY"
+            lease["reverify_reason"] = "STALE_PLAN_REVISION"
+            lease["invalidated_by_revision"] = new_rev
+            flagged_leases.append(uk)
+
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "PLAN_REVISION_BUMPED",
+        "goal_id": gid,
+        "previous_revision": cur_rev,
+        "plan_revision": new_rev,
+        "reason": rsn,
+        "flagged_leases": sorted(flagged_leases),
     }

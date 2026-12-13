@@ -150,6 +150,7 @@ def parse_tasks_yaml(text: str) -> dict[str, Any]:
     data: dict[str, Any] = {"tasks": []}
     current_task: dict[str, Any] | None = None
     current_list_key: str | None = None
+    current_list_dict: dict[str, Any] | None = None
     in_tasks = False
     item_indent: int | None = None
     key_indent: int | None = None
@@ -163,6 +164,7 @@ def parse_tasks_yaml(text: str) -> dict[str, Any]:
         if indent == 0 and not (in_tasks and stripped.startswith("- ")):
             current_task = None
             current_list_key = None
+            current_list_dict = None
             item_indent = None
             key_indent = None
             if _strip_inline_comment(stripped) == "tasks:":
@@ -187,7 +189,32 @@ def parse_tasks_yaml(text: str) -> dict[str, Any]:
         ):
             lst = current_task.setdefault(current_list_key, [])
             if isinstance(lst, list):
-                lst.append(_parse_scalar(stripped[2:]))
+                item_raw = stripped[2:].strip()
+                if (
+                    not item_raw.startswith(('"', "'"))
+                    and re.match(r"^[A-Za-z_][A-Za-z0-9_]*\s*:\s*", item_raw)
+                    and (": " in item_raw or item_raw.endswith(":"))
+                ):
+                    dk, dv = item_raw.split(":", 1)
+                    current_list_dict = {dk.strip(): _parse_scalar(dv)}
+                    lst.append(current_list_dict)
+                else:
+                    current_list_dict = None
+                    lst.append(_parse_scalar(stripped[2:]))
+            continue
+
+        # Continuation fields for a dict item inside a block list (e.g. artifact_deps)
+        if (
+            current_task is not None
+            and current_list_key is not None
+            and current_list_dict is not None
+            and key_indent is not None
+            and indent > key_indent
+            and ":" in stripped
+            and not stripped.startswith("- ")
+        ):
+            dk, dv = stripped.split(":", 1)
+            current_list_dict[dk.strip()] = _parse_scalar(dv)
             continue
 
         # New task item (`- id: ...` or `- <any_key>: ...`)
@@ -197,6 +224,7 @@ def parse_tasks_yaml(text: str) -> dict[str, Any]:
             current_task = {}
             data["tasks"].append(current_task)
             current_list_key = None
+            current_list_dict = None
             rest = stripped[2:].strip()
             if ":" in rest:
                 k, v = rest.split(":", 1)
@@ -221,6 +249,7 @@ def parse_tasks_yaml(text: str) -> dict[str, Any]:
             if key_indent is None or indent < key_indent:
                 key_indent = indent
             if indent == key_indent:
+                current_list_dict = None
                 k, v = stripped.split(":", 1)
                 key = k.strip()
                 val_str = _strip_inline_comment(v)
@@ -324,7 +353,11 @@ def _path_in_scope(
         return True
     if _is_protected_doc(path_posix, protected_docs):
         return False
-    if path_posix == ".agents/lock.json" or path_posix.startswith(state_prefix):
+    if (
+        path_posix in {".agents/lock.json", coordination.COORDINATION_REL}
+        or path_posix.startswith(state_prefix)
+        or path_posix.startswith(f"{coordination.GOALS_DIR_REL}/")
+    ):
         return True
     for entry in scope_entries:
         if _matches_glob(path_posix, entry):
@@ -399,6 +432,51 @@ def _task_readiness(
     return dependencies_met, capability if capability and capability not in capabilities else ""
 
 
+def _resolve_goal_dir(repo_root: Path, goal_id: str | None = None) -> Path:
+    return coordination.resolve_active_goal_dir(repo_root, goal_id=goal_id)
+
+
+def _resolve_goal_rel(repo_root: Path, goal_id: str | None = None) -> str:
+    return coordination.resolve_active_goal_rel(repo_root, goal_id=goal_id)
+
+
+def _has_lock_state(repo_root: Path) -> bool:
+    return coordination.is_unified_state(repo_root) or (repo_root / ".agents/lock.json").is_file()
+
+
+def _load_lock_state(
+    repo_root: Path,
+    *,
+    goal_id: str | None = None,
+    now: datetime | None = None,
+) -> tuple[dict[str, Any], bool]:
+    return coordination.read_lock_view(repo_root, goal_id=goal_id, now=now)
+
+
+def _write_lock_state(
+    repo_root: Path,
+    lock_payload: dict[str, Any],
+    *,
+    goal_id: str | None = None,
+) -> None:
+    if coordination.is_unified_state(repo_root):
+        coordination.write_unified_lock(
+            repo_root,
+            status=str(lock_payload.get("status", "unlocked")),
+            owner=str(lock_payload.get("owner") or ""),
+            task_id=str(lock_payload.get("task_id") or ""),
+            goal_id=goal_id or str(lock_payload.get("goal_id") or ""),
+            fencing_token=int(lock_payload.get("fencing_token", 0) or 0),
+            base_sha=str(lock_payload.get("base_sha") or ""),
+            acquired_at=str(lock_payload.get("acquired_at") or ""),
+            heartbeat_at=str(lock_payload.get("heartbeat_at") or ""),
+            expire_at=str(lock_payload.get("expire_at") or ""),
+        )
+        return
+    lock_path = repo_root / ".agents/lock.json"
+    lock_path.write_text(json.dumps(lock_payload, indent=2) + "\n", encoding="utf-8")
+
+
 def compute_next(
     repo_root: Path,
     *,
@@ -419,14 +497,16 @@ def compute_next(
                 ),
             }
     now_utc = (now or datetime.now(UTC)).astimezone(UTC)
-    lock_path = repo_root / ".agents/lock.json"
-    tasks_path = repo_root / ".agents/current/TASKS.yaml"
+    goal_dir = _resolve_goal_dir(repo_root)
+    tasks_path = goal_dir / "TASKS.yaml"
 
-    if not lock_path.is_file():
+    if not _has_lock_state(repo_root):
         return {"decision": "ERROR", "reason": "Missing .agents/lock.json"}
-    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    lock, is_unified = _load_lock_state(repo_root, now=now_utc)
     status = str(lock.get("status", ""))
     epoch = int(lock.get("fencing_token", 0))
+    max_conc = int(lock.get("max_concurrency", 1) or 1) if is_unified else 1
+    active_lease_count = int(lock.get("active_lease_count", 0) or 0) if is_unified else 0
 
     if status in {"completed", "halted"}:
         return {
@@ -439,7 +519,18 @@ def compute_next(
     expire_dt = _parse_iso_utc(str(lock.get("expire_at", "")))
     is_expired = expire_dt is None or now_utc >= expire_dt
 
-    if status in {"locked", "releasing"} and not is_expired:
+    if status == "releasing" and not is_expired:
+        return {
+            "decision": "SKIP",
+            "reason": (
+                f"Active lease held by {lock.get('owner', '')} on {lock.get('task_id', '')} "
+                f"({status}, epoch {epoch}, until {lock.get('expire_at', '')})"
+            ),
+            "lock_status": status,
+            "epoch": epoch,
+        }
+
+    if status == "locked" and not is_expired and (not is_unified or active_lease_count >= max_conc):
         return {
             "decision": "SKIP",
             "reason": (
@@ -459,7 +550,7 @@ def compute_next(
         }
 
     if not tasks_path.is_file():
-        return {"decision": "ERROR", "reason": "Missing .agents/current/TASKS.yaml"}
+        return {"decision": "ERROR", "reason": f"Missing {_resolve_goal_rel(repo_root)}/TASKS.yaml"}
 
     parsed = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
     tasks: list[dict[str, Any]] = parsed.get("tasks", [])
@@ -492,12 +583,27 @@ def compute_next(
     # Priority 3: Regular TODO with deps satisfied
     ready_todos: list[dict[str, Any]] = []
     capability_blocked: list[dict[str, Any]] = []
+    coord_doc = coordination.load_coordination(repo_root) if is_unified else {}
+    resolved_gid = str(parsed.get("goal_id") or lock.get("goal_id") or "").strip()
+    active_leased_tids: set[str] = set()
+    if is_unified:
+        for uk, lobj in (coord_doc.get("leases") or {}).items():
+            if isinstance(lobj, dict) and coordination._is_lease_active(lobj, now_utc):
+                ltid = str(lobj.get("task_id") or (uk.split("/", 1)[1] if "/" in uk else uk)).strip()
+                if ltid:
+                    active_leased_tids.add(ltid)
     for t in tasks:
         if t.get("status") not in CLAIMABLE_TASK_STATUSES:
+            continue
+        if is_unified and str(t.get("id") or "").strip() in active_leased_tids:
             continue
         dependencies_met, missing_capability = _task_readiness(t, done_ids, capabilities)
         if not dependencies_met:
             continue
+        if is_unified:
+            art_ok, _, _ = coordination.check_artifact_deps_ready(coord_doc, resolved_gid, t)
+            if not art_ok:
+                continue
         if missing_capability:
             capability_blocked.append(t)
             continue
@@ -678,12 +784,8 @@ def cmd_lock(
         )
         return 1
     if expected_epoch is not None:
-        lock_file = repo_root / ".agents/lock.json"
-        actual_epoch = (
-            int(json.loads(lock_file.read_text(encoding="utf-8")).get("fencing_token", 0) or 0)
-            if lock_file.is_file()
-            else 0
-        )
+        lock_view, _ = _load_lock_state(repo_root, now=now_utc)
+        actual_epoch = int(lock_view.get("fencing_token", 0) or 0) if lock_view else 0
         if actual_epoch != expected_epoch:
             print(
                 f"[proto] STALE_DISPATCH: expected epoch {expected_epoch}, actual {actual_epoch}; "
@@ -703,12 +805,14 @@ def cmd_lock(
         print(f"[proto] Cannot lock: {plan['decision']} — {plan.get('reason', '')}")
         return 1
 
+    goal_dir = _resolve_goal_dir(repo_root)
+    tasks_path = goal_dir / "TASKS.yaml"
     # Bump expired task BEFORE choosing final target so we never lock a newly BLOCKED task.
     expired_tid = plan.get("expired_takeover_task")
     if expired_tid:
         prev_next_epoch = int(plan["next_epoch"])
         new_fail, blocked = _bump_task_fail_count_in_yaml(
-            repo_root / ".agents/current/TASKS.yaml",
+            tasks_path,
             expired_tid,
             int(cfg["max_fail_count"]),
         )
@@ -730,9 +834,7 @@ def cmd_lock(
                 "heartbeat_at": "",
                 "expire_at": "",
             }
-            (repo_root / ".agents/lock.json").write_text(
-                json.dumps(unlocked, indent=2) + "\n", encoding="utf-8"
-            )
+            _write_lock_state(repo_root, unlocked)
             if write_commit_msg is not None:
                 write_commit_msg.parent.mkdir(parents=True, exist_ok=True)
                 write_commit_msg.write_text(
@@ -752,7 +854,6 @@ def cmd_lock(
 
     # Validate explicit --task-id against TASKS.yaml so callers cannot lock DONE/BLOCKED/unknown IDs.
     if task_id is not None:
-        tasks_path = repo_root / ".agents/current/TASKS.yaml"
         parsed = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
         task_map = {str(t.get("id", "")).strip(): t for t in parsed.get("tasks", [])}
         if target_id not in task_map:
@@ -788,8 +889,7 @@ def cmd_lock(
     if head_sha:
         lock_payload["base_sha"] = head_sha
 
-    lock_path = repo_root / ".agents/lock.json"
-    lock_path.write_text(json.dumps(lock_payload, indent=2) + "\n", encoding="utf-8")
+    _write_lock_state(repo_root, lock_payload)
     if write_commit_msg is not None:
         write_commit_msg.parent.mkdir(parents=True, exist_ok=True)
         mode_tag = str(plan.get("mode", "CLAIM")).lower()
@@ -804,7 +904,121 @@ def cmd_lock(
 
 compute_product_tree_digest = auto_exec.compute_product_tree_digest
 compute_verify_receipt_digest = auto_exec.compute_verify_receipt_digest
-validate_verify_receipt = auto_exec.validate_verify_receipt
+
+
+def validate_verify_receipt(
+    repo_root: Path,
+    task_id: str,
+    task_obj: dict[str, Any],
+    *,
+    goal_id: str = "",
+    check_digest: bool = True,
+    ref: str | None = None,
+    receipt_ref: str | None = None,
+    expected_fencing_token: int | None = None,
+    expected_owner: str | None = None,
+    require_head_ancestor_of: str | None = None,
+) -> list[str]:
+    if not coordination.is_unified_state(repo_root):
+        return auto_exec.validate_verify_receipt(
+            repo_root,
+            task_id,
+            task_obj,
+            goal_id=goal_id,
+            check_digest=check_digest,
+            ref=ref,
+            receipt_ref=receipt_ref,
+            expected_fencing_token=expected_fencing_token,
+            expected_owner=expected_owner,
+            require_head_ancestor_of=require_head_ancestor_of,
+        )
+    tid = str(task_id or "").strip()
+    expected_cmd = str(task_obj.get("verify_cmd") or "").strip()
+    if not expected_cmd:
+        return []
+    goal_rel = _resolve_goal_rel(repo_root, goal_id=goal_id or None)
+    rel_receipt = f"{goal_rel}/evidence/verify-{tid}.json"
+    effective_receipt_ref = ref if receipt_ref is None else receipt_ref
+    if effective_receipt_ref is not None and str(effective_receipt_ref).strip().upper() != "WORKTREE":
+        rref = str(effective_receipt_ref).strip()
+        show_proc = subprocess.run(
+            ["git", "show", f"{rref}:{rel_receipt}"],
+            cwd=repo_root,
+            capture_output=True,
+            check=False,
+        )
+        if show_proc.returncode != 0:
+            return [
+                f"verify-proof: missing execution receipt {rel_receipt} at ref {rref[:12]} "
+                f"(run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+            ]
+        raw_text = show_proc.stdout.decode("utf-8", errors="replace")
+    else:
+        receipt_path = repo_root / rel_receipt
+        if receipt_path.is_symlink() or not receipt_path.is_file():
+            return [
+                f"verify-proof: missing execution receipt {rel_receipt} "
+                f"(run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+            ]
+        try:
+            raw_text = receipt_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            return [f"verify-proof: unable to read verify-{tid}.json ({exc})"]
+
+    try:
+        receipt = json.loads(raw_text)
+    except ValueError as exc:
+        return [f"verify-proof: invalid JSON in verify-{tid}.json ({exc})"]
+    if not isinstance(receipt, dict) or type(receipt.get("schema_version")) is not int or receipt.get("schema_version") != 1:
+        return [f"verify-proof: verify-{tid}.json must be a schema_version 1 JSON object"]
+
+    errors: list[str] = []
+    exec_source = receipt.get("execution_source")
+    if not isinstance(exec_source, str) or exec_source not in auto_exec.TRUSTED_VERIFY_EXECUTION_SOURCES:
+        errors.append(
+            f"verify-proof: untrusted or missing execution_source {exec_source!r} in verify-{tid}.json"
+        )
+    rec_goal_id = str(receipt.get("goal_id") or "").strip()
+    if not rec_goal_id:
+        errors.append(f"verify-proof: missing or empty goal_id in verify-{tid}.json")
+    elif goal_id and rec_goal_id != goal_id:
+        errors.append(f"verify-proof: receipt goal_id {rec_goal_id!r} != {goal_id!r}")
+    if str(receipt.get("task_id") or "").strip() != tid:
+        errors.append(f"verify-proof: receipt task_id {receipt.get('task_id')!r} != {tid!r}")
+    recorded_cmd = str(receipt.get("verify_cmd") or "").strip()
+    if recorded_cmd != expected_cmd:
+        errors.append(
+            f"verify-proof: verify_cmd mismatch for {tid} (got {recorded_cmd!r}, expected {expected_cmd!r})"
+        )
+    exit_code = receipt.get("exit_code")
+    if type(exit_code) is not int or exit_code != 0:
+        errors.append(f"verify-proof: verify_cmd for {tid} did not pass (exit_code={exit_code!r})")
+    expected_sha = compute_verify_receipt_digest(receipt)
+    if str(receipt.get("receipt_sha256") or "").strip() != expected_sha:
+        errors.append(f"verify-proof: receipt_sha256 integrity mismatch in verify-{tid}.json")
+    if expected_fencing_token is not None:
+        rec_tok = receipt.get("fencing_token")
+        if type(rec_tok) is not int or rec_tok != expected_fencing_token:
+            errors.append(
+                f"verify-proof: fencing_token mismatch in verify-{tid}.json "
+                f"(got {rec_tok!r}, expected {expected_fencing_token})"
+            )
+    if expected_owner is not None:
+        rec_owner = str(receipt.get("owner") or "").strip()
+        if rec_owner != expected_owner:
+            errors.append(
+                f"verify-proof: owner mismatch in verify-{tid}.json "
+                f"(got {rec_owner!r}, expected {expected_owner!r})"
+            )
+    if check_digest:
+        actual_tree = compute_product_tree_digest(repo_root, ref=ref)
+        rec_tree = str(receipt.get("product_tree_digest") or "").strip()
+        if rec_tree != actual_tree:
+            errors.append(
+                f"verify-proof: stale product_tree_digest in verify-{tid}.json "
+                f"(receipt={rec_tree[:12]}, current={actual_tree[:12]})"
+            )
+    return errors
 
 
 def cmd_run_verify(
@@ -819,9 +1033,11 @@ def cmd_run_verify(
     if not tid:
         print("[proto] FAIL: --task-id is required for run-verify.")
         return 1
-    tasks_path = repo_root / ".agents/current/TASKS.yaml"
+    goal_dir = _resolve_goal_dir(repo_root)
+    goal_rel = _resolve_goal_rel(repo_root)
+    tasks_path = goal_dir / "TASKS.yaml"
     if not tasks_path.is_file():
-        print("[proto] FAIL: Missing .agents/current/TASKS.yaml")
+        print(f"[proto] FAIL: Missing {goal_rel}/TASKS.yaml")
         return 1
     parsed = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
     goal_id = str(parsed.get("goal_id", "") or "").strip()
@@ -834,17 +1050,9 @@ def cmd_run_verify(
         print(f"[proto] FAIL: Task {tid!r} has an empty verify_cmd in TASKS.yaml.")
         return 1
 
-    lock_path = repo_root / ".agents/lock.json"
-    lock_owner = ""
-    fencing_token = 0
-    if lock_path.is_file():
-        try:
-            lock_data = json.loads(lock_path.read_text(encoding="utf-8"))
-            if isinstance(lock_data, dict):
-                lock_owner = str(lock_data.get("owner") or "")
-                fencing_token = int(lock_data.get("fencing_token", 0) or 0)
-        except (OSError, ValueError):
-            pass
+    lock_data, _ = _load_lock_state(repo_root)
+    lock_owner = str(lock_data.get("owner") or "") if isinstance(lock_data, dict) else ""
+    fencing_token = int(lock_data.get("fencing_token", 0) or 0) if isinstance(lock_data, dict) else 0
 
     verify_env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     proc = subprocess.run(
@@ -881,7 +1089,7 @@ def cmd_run_verify(
         "stderr_tail": stderr_raw[-2000:],
     }
     receipt["receipt_sha256"] = compute_verify_receipt_digest(receipt)
-    ev_dir = repo_root / ".agents/current/evidence"
+    ev_dir = goal_dir / "evidence"
     ev_dir.mkdir(parents=True, exist_ok=True)
     receipt_path = ev_dir / f"verify-{tid}.json"
     receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -892,7 +1100,7 @@ def cmd_run_verify(
         status_lbl = "PASS" if proc.returncode == 0 else "FAIL"
         print(
             f"[proto] run-verify {tid}: {status_lbl} (exit={proc.returncode}, "
-            f"digest={tree_digest[:12]}, receipt=.agents/current/evidence/verify-{tid}.json)"
+            f"digest={tree_digest[:12]}, receipt={goal_rel}/evidence/verify-{tid}.json)"
         )
     return int(proc.returncode)
 
@@ -903,11 +1111,10 @@ def cmd_unlock(
     write_commit_msg: Path | None = None,
     require_verify_proof: bool = True,
 ) -> int:
-    lock_path = repo_root / ".agents/lock.json"
-    if not lock_path.is_file():
+    if not _has_lock_state(repo_root):
         print("[proto] FAIL: Missing .agents/lock.json")
         return 1
-    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    lock, is_unified = _load_lock_state(repo_root)
     raw_task_id = str(lock.get("task_id", "")).strip()
     prev_task = raw_task_id or "lease"
     token = int(lock.get("fencing_token", 0))
@@ -915,7 +1122,7 @@ def cmd_unlock(
 
     # Candidate-bound verify_cmd proof enforcement on completion advancement (IN_REVIEW/DONE),
     # while preserving safe unlock when the task moved to BLOCKED or stayed/returned to TODO/IN_PROGRESS.
-    tasks_path = repo_root / ".agents/current/TASKS.yaml"
+    tasks_path = _resolve_goal_dir(repo_root) / "TASKS.yaml"
     if raw_task_id and raw_task_id != "acquiring" and tasks_path.is_file():
         parsed = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
         goal_id = str(parsed.get("goal_id", "") or "").strip()
@@ -950,13 +1157,13 @@ def cmd_unlock(
         "schema_version": 2,
         "status": "unlocked",
         "owner": "",
-        "task_id": "",
+        "task_id": raw_task_id if is_unified else "",
         "fencing_token": token,
         "acquired_at": "",
         "heartbeat_at": "",
         "expire_at": "",
     }
-    lock_path.write_text(json.dumps(unlocked, indent=2) + "\n", encoding="utf-8")
+    _write_lock_state(repo_root, unlocked)
     if write_commit_msg is not None:
         write_commit_msg.parent.mkdir(parents=True, exist_ok=True)
         write_commit_msg.write_text(
@@ -971,7 +1178,7 @@ def _release_git(repo_root: Path, *args: str) -> subprocess.CompletedProcess[byt
 
 
 def _release_record(repo_root: Path, name: str) -> dict[str, Any]:
-    path = repo_root / ".agents/current" / name
+    path = _resolve_goal_dir(repo_root) / name
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"{name}: missing regular file")
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -1010,13 +1217,15 @@ def _release_artifact(
 
 def _candidate_changes(repo_root: Path, candidate: str) -> list[str]:
     # Receipt writes and orchestration checkpoints happen after the product commit.
+    goal_rel = _resolve_goal_rel(repo_root)
     metadata = {
         ".agents/lock.json",
-        ".agents/current/TASKS.yaml",
-        ".agents/current/HANDOFF.md",
-        ".agents/current/PROGRESS.jsonl",
-        ".agents/current/RELEASE.json",
-        ".agents/current/L3-EVIDENCE.md",
+        coordination.COORDINATION_REL,
+        f"{goal_rel}/TASKS.yaml",
+        f"{goal_rel}/HANDOFF.md",
+        f"{goal_rel}/PROGRESS.jsonl",
+        f"{goal_rel}/RELEASE.json",
+        f"{goal_rel}/L3-EVIDENCE.md",
     }
     changed: set[str] = set()
     for args in (
@@ -1030,7 +1239,9 @@ def _candidate_changes(repo_root: Path, candidate: str) -> list[str]:
         changed.update(os.fsdecode(path) for path in result.stdout.split(b"\0") if path)
     return sorted(
         path for path in changed
-        if path not in metadata and not path.startswith(".agents/current/evidence/")
+        if path not in metadata
+        and not path.startswith(f"{goal_rel}/evidence/")
+        and not path.startswith(".agents/current/evidence/")
     )
 
 
@@ -1057,7 +1268,7 @@ def check_release(
         if drift:
             return [f"release: candidate differs from current product or baseline: {', '.join(drift)}"]
         # Read the anchored requirements; the comparison already checks index and worktree.
-        goal = (repo_root / ".agents/current/GOAL.md").read_text(encoding="utf-8")
+        goal = (_resolve_goal_dir(repo_root) / "GOAL.md").read_text(encoding="utf-8")
     except (OSError, UnicodeError, ValueError, RuntimeError) as exc:
         return [f"release: {exc}"]
 
@@ -1122,12 +1333,12 @@ def check_release(
     if parsed_tasks is not None:
         task_map = {str(t.get("id", "")).strip(): t for t in parsed_tasks.get("tasks", []) if isinstance(t, dict)}
     else:
-        tp = repo_root / ".agents/current/TASKS.yaml"
+        tp = _resolve_goal_dir(repo_root) / "TASKS.yaml"
         if tp.is_file():
             doc = parse_tasks_yaml(tp.read_text(encoding="utf-8"))
             task_map = {str(t.get("id", "")).strip(): t for t in doc.get("tasks", []) if isinstance(t, dict)}
 
-    ev_dir = repo_root / ".agents/current/evidence"
+    ev_dir = _resolve_goal_dir(repo_root) / "evidence"
     verify_receipts = sorted(ev_dir.glob("verify-*.json")) if ev_dir.is_dir() else []
     has_t998_receipt = (ev_dir / "verify-T998.json").is_file()
     checked_tids: set[str] = set()
@@ -1198,7 +1409,7 @@ def _release_task_errors(
 ) -> list[str]:
     gate = next((task for task in parsed.get("tasks", []) if task.get("id") == "T999"), None)
     if gate is None:
-        if require or (repo_root / ".agents/current/ACCEPTANCE.json").exists():
+        if require or (_resolve_goal_dir(repo_root) / "ACCEPTANCE.json").exists():
             return ["release: current Goal requires a T999 task"]
         return []
     status = gate.get("status")
@@ -1241,49 +1452,75 @@ def check_invariants(
     cfg = load_config(repo_root)["protocol"]
     errors: list[str] = []
 
+    is_unified = coordination.is_unified_state(repo_root)
+    goal_dir = _resolve_goal_dir(repo_root)
+    goal_rel = _resolve_goal_rel(repo_root)
     lock_path = repo_root / ".agents/lock.json"
-    tasks_path = repo_root / ".agents/current/TASKS.yaml"
-
-    # 1. lock.json (hard invariant whenever .agents/current/TASKS.yaml exists)
-    if tasks_path.is_file() and not lock_path.is_file():
-        errors.append(".agents/lock.json: missing while .agents/current/TASKS.yaml exists")
+    tasks_path = goal_dir / "TASKS.yaml"
 
     lock: dict[str, Any] = {}
-    if lock_path.is_file():
+    if is_unified:
+        # Unified v0.5 state invariant: zero dual-state + valid coordination.json
+        if lock_path.exists() or (repo_root / ".agents/current").exists():
+            errors.append(
+                "DUAL_STATE_DETECTED: .agents/coordination.json coexists with legacy .agents/lock.json or .agents/current/"
+            )
+        coord_path = repo_root / coordination.COORDINATION_REL
         try:
-            lock = json.loads(lock_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            errors.append(f".agents/lock.json: invalid JSON ({exc})")
-            lock = {}
-        if lock:
-            if lock.get("schema_version") != 2:
-                errors.append(".agents/lock.json: schema_version must be 2")
-            status = str(lock.get("status", ""))
-            if status not in VALID_LOCK_STATUSES:
-                errors.append(f".agents/lock.json: invalid status {status!r}")
-            if not isinstance(lock.get("fencing_token"), int) or lock["fencing_token"] < 0:
-                errors.append(".agents/lock.json: fencing_token must be non-negative int")
-            if status == "locked":
-                tid = str(lock.get("task_id", "")).strip()
-                if not tid:
-                    errors.append(".agents/lock.json: active locked lease missing task_id")
-                elif tid == "acquiring":
-                    if strict_lock:
-                        errors.append(
-                            ".agents/lock.json: active locked lease must not use legacy 'acquiring' placeholder"
-                        )
-                    else:
-                        print(
-                            "[proto] WARN: legacy task_id='acquiring' detected; "
-                            "active slots should pass concrete task_id."
-                        )
-                if not str(lock.get("owner", "")).strip():
-                    errors.append(".agents/lock.json: active locked lease missing owner")
-                if _parse_iso_utc(str(lock.get("expire_at", ""))) is None:
-                    errors.append(".agents/lock.json: active locked lease has invalid expire_at")
-            elif status == "releasing":
-                if _parse_iso_utc(str(lock.get("expire_at", ""))) is None:
-                    errors.append(".agents/lock.json: releasing lease has invalid/missing expire_at")
+            coord_raw = json.loads(coord_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(f".agents/coordination.json: invalid JSON ({exc})")
+            coord_raw = {}
+        if isinstance(coord_raw, dict) and coord_raw:
+            if coord_raw.get("schema_version") != 1:
+                errors.append(".agents/coordination.json: schema_version must be 1")
+            ft = coord_raw.get("fencing_token")
+            if not isinstance(ft, int) or isinstance(ft, bool) or ft < 0:
+                errors.append(".agents/coordination.json: fencing_token must be non-negative int")
+            mc = coord_raw.get("max_concurrency", 1)
+            if not isinstance(mc, int) or isinstance(mc, bool) or mc < 1:
+                errors.append(".agents/coordination.json: max_concurrency must be >= 1")
+            lock, _ = _load_lock_state(repo_root)
+    else:
+        # 1. Legacy lock.json (hard invariant whenever .agents/current/TASKS.yaml exists)
+        if tasks_path.is_file() and not lock_path.is_file():
+            errors.append(".agents/lock.json: missing while .agents/current/TASKS.yaml exists")
+
+        if lock_path.is_file():
+            try:
+                lock = json.loads(lock_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as exc:
+                errors.append(f".agents/lock.json: invalid JSON ({exc})")
+                lock = {}
+            if lock:
+                if lock.get("schema_version") != 2:
+                    errors.append(".agents/lock.json: schema_version must be 2")
+                status = str(lock.get("status", ""))
+                if status not in VALID_LOCK_STATUSES:
+                    errors.append(f".agents/lock.json: invalid status {status!r}")
+                if not isinstance(lock.get("fencing_token"), int) or lock["fencing_token"] < 0:
+                    errors.append(".agents/lock.json: fencing_token must be non-negative int")
+                if status == "locked":
+                    tid = str(lock.get("task_id", "")).strip()
+                    if not tid:
+                        errors.append(".agents/lock.json: active locked lease missing task_id")
+                    elif tid == "acquiring":
+                        if strict_lock:
+                            errors.append(
+                                ".agents/lock.json: active locked lease must not use legacy 'acquiring' placeholder"
+                            )
+                        else:
+                            print(
+                                "[proto] WARN: legacy task_id='acquiring' detected; "
+                                "active slots should pass concrete task_id."
+                            )
+                    if not str(lock.get("owner", "")).strip():
+                        errors.append(".agents/lock.json: active locked lease missing owner")
+                    if _parse_iso_utc(str(lock.get("expire_at", ""))) is None:
+                        errors.append(".agents/lock.json: active locked lease has invalid expire_at")
+                elif status == "releasing":
+                    if _parse_iso_utc(str(lock.get("expire_at", ""))) is None:
+                        errors.append(".agents/lock.json: releasing lease has invalid/missing expire_at")
 
     # 2. TASKS.yaml
     if tasks_path.is_file():
@@ -1293,7 +1530,7 @@ def check_invariants(
         releasing = has_release_task and lock.get("status") in {"releasing", "completed"}
         dormant_halted = lock.get("status") == "halted" and not tasks and not require_release
         if dormant_halted:
-            if (repo_root / ".agents/current/ACCEPTANCE.json").exists():
+            if (goal_dir / "ACCEPTANCE.json").exists():
                 errors.append(
                     ".agents/current/ACCEPTANCE.json: archive previous Goal's ACCEPTANCE.json "
                     "before resetting TASKS.yaml to empty in halted state"
@@ -1377,15 +1614,22 @@ def check_invariants(
         for tid in task_map:
             if color.get(tid, 0) == 0 and _dfs(tid):
                 errors.append(
-                    f".agents/current/TASKS.yaml: dependency cycle detected involving {tid}"
+                    f"{goal_rel}/TASKS.yaml: dependency cycle detected involving {tid}"
                 )
                 break
+        else:
+            combined_dag = coordination.detect_dag_cycles(tasks)
+            if not combined_dag["ok"]:
+                errors.append(
+                    f"{goal_rel}/TASKS.yaml: DAG_CYCLE_DETECTED across depends_on/artifact_deps: {combined_dag['cycle']}"
+                )
 
         # Kickoff review non-bypass: when T001 scopes ACCEPTANCE.json, every functional task
         # must transitively depend on T001 (rolling-wave tasks can depend on T001 or any downstream task).
         t001 = task_map.get("T001")
         if t001 and any(
             _matches_glob(".agents/current/ACCEPTANCE.json", str(entry))
+            or _matches_glob(f"{goal_rel}/ACCEPTANCE.json", str(entry))
             for entry in (t001.get("write_scope") or [])
         ):
             def _depends_on_t001(start_id: str) -> bool:
@@ -1427,13 +1671,13 @@ def check_invariants(
         errors.append("release: missing TASKS.yaml")
 
     # 3. DECISIONS.md soft line cap (advisory by default so doc length never blocks valid delivery)
-    decisions_path = repo_root / ".agents/current/DECISIONS.md"
+    decisions_path = goal_dir / "DECISIONS.md"
     if decisions_path.is_file():
         line_count = len(decisions_path.read_text(encoding="utf-8").splitlines())
         max_lines = int(cfg["max_decisions_lines"])
         if line_count > max_lines:
             msg = (
-                f".agents/current/DECISIONS.md: {line_count} lines exceeds soft cap of {max_lines} lines "
+                f"{goal_rel}/DECISIONS.md: {line_count} lines exceeds soft cap of {max_lines} lines "
                 "(consider pruning obsolete notes)"
             )
             if strict_soft_caps:
@@ -1442,7 +1686,7 @@ def check_invariants(
                 print(f"[proto] WARN: {msg}")
 
     # 4. PROGRESS.jsonl format (hard invariant)
-    progress_path = repo_root / ".agents/current/PROGRESS.jsonl"
+    progress_path = goal_dir / "PROGRESS.jsonl"
     if progress_path.is_file():
         for lineno, raw in enumerate(
             progress_path.read_text(encoding="utf-8").splitlines(), start=1
@@ -1471,10 +1715,9 @@ def check_invariants(
 def _resolve_base_ref(repo_root: Path, base_ref: str) -> str:
     if base_ref != "auto":
         return base_ref
-    lock_path = repo_root / ".agents/lock.json"
-    if lock_path.is_file():
+    if _has_lock_state(repo_root):
         try:
-            lock = json.loads(lock_path.read_text(encoding="utf-8"))
+            lock, _ = _load_lock_state(repo_root)
             base_sha = str(lock.get("base_sha", "")).strip()
             if base_sha:
                 chk = subprocess.run(
@@ -1661,7 +1904,7 @@ def verify_diff(
         result = _release_git(repo_root, "show", f"{ref}:{path}")
         return result.stdout.decode("utf-8") if result.returncode == 0 else ""
 
-    current = ".agents/current/"
+    current = _resolve_goal_rel(repo_root).rstrip("/") + "/"
     old_task_text = read_file(current + "TASKS.yaml", resolved_ref)
     new_task_text = read_file(current + "TASKS.yaml", target_ref)
     if not old_task_text or not new_task_text:
@@ -1678,6 +1921,7 @@ def verify_diff(
 
     protected_docs = list(dict.fromkeys([
         *cfg["protected_docs"],
+        current + "ACCEPTANCE.json",
         ".agents/current/ACCEPTANCE.json",
         ".agents/config.json",
         ".agents/project-state.json",
@@ -1877,8 +2121,11 @@ def verify_diff(
     non_state_changes = [
         f
         for f in changed_files
-        if f != ".agents/lock.json"
-        and (_is_protected_doc(f, protected_docs) or not f.startswith(state_prefix))
+        if f not in {".agents/lock.json", coordination.COORDINATION_REL}
+        and (
+            _is_protected_doc(f, protected_docs)
+            or (not f.startswith(state_prefix) and not f.startswith(current))
+        )
     ]
     has_code_or_protected_change = bool(protected_touched) or any(
         not _is_doc_only_path(f, protected_docs, doc_only_globs) for f in non_state_changes
@@ -2999,8 +3246,9 @@ def detect_pre_claim_anomaly(repo_root: Path) -> dict[str, Any]:
                 seen.add(cleaned)
                 dirty_files.append(cleaned)
 
-    lock_dirty = ".agents/lock.json" in seen
-    product_dirty = any(p != ".agents/lock.json" for p in dirty_files)
+    lock_rel = coordination.COORDINATION_REL if coordination.is_unified_state(repo_root) else ".agents/lock.json"
+    lock_dirty = lock_rel in seen
+    product_dirty = any(p != lock_rel for p in dirty_files)
     return {
         "lock_dirty": lock_dirty,
         "product_dirty": product_dirty,
@@ -3170,9 +3418,8 @@ def cmd_recover_preclaim(
 
 def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int:
     ok_branch, cur_branch, exp_branch = check_integration_branch(repo_root)
-    lock_path = repo_root / ".agents/lock.json"
-    tasks_path = repo_root / ".agents/current/TASKS.yaml"
-    lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.is_file() else {}
+    lock, _ = _load_lock_state(repo_root)
+    tasks_path = _resolve_goal_dir(repo_root) / "TASKS.yaml"
     tasks_doc = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")) if tasks_path.is_file() else {"tasks": []}
     counts: dict[str, int] = {}
     for t in tasks_doc.get("tasks", []):
@@ -3233,8 +3480,8 @@ def _slug_token(val: str) -> str:
 
 
 def _extract_goal_authority_refs(repo_root: Path) -> list[str]:
-    """Parse repo-relative file paths from the `## Authority Refs` section of `.agents/current/GOAL.md`."""
-    goal_path = repo_root / ".agents/current/GOAL.md"
+    """Parse repo-relative file paths from the `## Authority Refs` section of active `GOAL.md`."""
+    goal_path = _resolve_goal_dir(repo_root) / "GOAL.md"
     if not goal_path.is_file():
         return []
     try:
@@ -3378,14 +3625,13 @@ def build_dispatch_plan(
         mode = str(nxt.get("mode") or "")
         task_id = str(nxt.get("task_id") or "")
 
-    lock_path = repo_root / ".agents/lock.json"
-    lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.is_file() else {}
+    lock, _ = _load_lock_state(repo_root)
     cur_epoch = int(lock.get("fencing_token", 0) or 0)
     next_epoch = cur_epoch + 1
     head_sha = _current_head_sha(repo_root)
     sorted_caps = sorted(capabilities)
 
-    tasks_path = repo_root / ".agents/current/TASKS.yaml"
+    tasks_path = _resolve_goal_dir(repo_root) / "TASKS.yaml"
     tasks_doc = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")) if tasks_path.is_file() else {"tasks": []}
     task_obj = next((t for t in tasks_doc.get("tasks", []) if str(t.get("id", "")) == task_id), None)
     goal_id = str(tasks_doc.get("goal_id", "") or "")
@@ -4275,13 +4521,8 @@ def compute_project_decision(
         allow_any_branch=allow_any_branch,
         now=now,
     )
-    lock_path = repo_root / ".agents/lock.json"
-    lock_status = ""
-    if lock_path.is_file():
-        try:
-            lock_status = str(json.loads(lock_path.read_text(encoding="utf-8")).get("status", ""))
-        except (OSError, ValueError):
-            lock_status = ""
+    lock_view_pd, _ = _load_lock_state(repo_root, now=now)
+    lock_status = str(lock_view_pd.get("status", "")) if isinstance(lock_view_pd, dict) else ""
     anomaly = detect_pre_claim_anomaly(repo_root) if res.get("project_action") not in {"WRONG_BRANCH", "STOP_REVOKED"} else None
     exec_mode, auto_actions = auto_exec.classify_execution_mode(
         res,
@@ -4352,14 +4593,15 @@ def _compute_project_decision_core(
             "next": None,
         }
 
-    lock_path = repo_root / ".agents/lock.json"
-    lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.is_file() else {}
+    lock, is_unified_pd = _load_lock_state(repo_root, now=now_utc)
     lock_status = str(lock.get("status", "unlocked"))
     expire_dt = _parse_iso_utc(str(lock.get("expire_at", "")))
     is_expired = expire_dt is None or now_utc >= expire_dt
+    max_conc_pd = int(lock.get("max_concurrency", 1) or 1) if is_unified_pd else 1
+    active_cnt_pd = int(lock.get("active_lease_count", 0) or 0) if is_unified_pd else 0
 
     # 2. Active unexpired lease
-    if lock_status == "locked" and not is_expired:
+    if lock_status == "locked" and not is_expired and (not is_unified_pd or active_cnt_pd >= max_conc_pd):
         return {
             "project_action": "WAIT_ACTIVE_LEASE",
             "mode": policy["mode"],
@@ -4433,7 +4675,7 @@ def _compute_project_decision_core(
         }
 
     # 8. Dormant / no active Goal & continuous authorization active
-    tasks_path = repo_root / ".agents/current/TASKS.yaml"
+    tasks_path = _resolve_goal_dir(repo_root) / "TASKS.yaml"
     tasks_doc = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")) if tasks_path.is_file() else {"tasks": []}
     has_active_tasks = bool(tasks_doc.get("tasks"))
     if continuous_active and (lock_status == "halted" or not has_active_tasks):
@@ -5462,18 +5704,15 @@ def cmd_record_review(
         findings = _parse_review_findings(raw_findings, findings_json)
         quality_dimensions = _parse_quality_dimensions(raw_quality_dimensions, quality_dimensions_json)
         if epoch is None:
-            lock_path = repo_root / ".agents/lock.json"
-            if lock_path.is_file():
-                epoch = int(json.loads(lock_path.read_text(encoding="utf-8")).get("fencing_token", 0) or 0)
-            else:
-                epoch = 0
+            lock_view_rr, _ = _load_lock_state(repo_root)
+            epoch = int(lock_view_rr.get("fencing_token", 0) or 0) if isinstance(lock_view_rr, dict) else 0
         preview_grading = auto_exec.evaluate_review_findings(
             findings,
             required_obligations_passed=required_obligations_passed,
             quality_dimensions=quality_dimensions,
         )
+        prog_p = _resolve_goal_dir(repo_root) / "PROGRESS.jsonl"
         if not preview_grading["blocking"]:
-            prog_p = repo_root / ".agents/current/PROGRESS.jsonl"
             if prog_p.is_file():
                 for ev in reversed(_progress_entries(prog_p.read_text(encoding="utf-8"))):
                     if ev.get("task_id") == task_id and ev.get("action") in {"implement", "review_fix"}:
@@ -5484,17 +5723,36 @@ def cmd_record_review(
                                 "cannot self-approve review_pass."
                             )
                         break
-        entry = auto_exec.record_review_entry(
-            repo_root,
-            task_id=task_id,
-            node=node,
-            commit=commit,
-            summary=summary,
-            epoch=epoch,
-            findings=findings,
-            required_obligations_passed=required_obligations_passed,
-            quality_dimensions=quality_dimensions,
-        )
+        if coordination.is_unified_state(repo_root):
+            action = "review_reject" if preview_grading["blocking"] else "review_pass"
+            entry = {
+                "ts": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "node": node,
+                "epoch": int(epoch),
+                "task_id": task_id,
+                "action": action,
+                "commit": commit,
+                "verify_exit": 1 if preview_grading["blocking"] else 0,
+                "summary": summary,
+                "review_grading": preview_grading,
+            }
+            prog_p.parent.mkdir(parents=True, exist_ok=True)
+            existing = prog_p.read_text(encoding="utf-8") if prog_p.is_file() else ""
+            prefix = "" if (not existing or existing.endswith("\n")) else "\n"
+            with prog_p.open("a", encoding="utf-8") as fh:
+                fh.write(prefix + json.dumps(entry, ensure_ascii=False) + "\n")
+        else:
+            entry = auto_exec.record_review_entry(
+                repo_root,
+                task_id=task_id,
+                node=node,
+                commit=commit,
+                summary=summary,
+                epoch=epoch,
+                findings=findings,
+                required_obligations_passed=required_obligations_passed,
+                quality_dimensions=quality_dimensions,
+            )
     except (ValueError, OSError) as exc:
         if as_json:
             print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False, indent=2))
@@ -5762,7 +6020,7 @@ def _set_task_fields_in_yaml(
 
 
 def _append_handoff_note(repo_root: Path, task_id: str, owner: str, epoch: int, delivery_type: str, summary: str, handoff_notes: str) -> None:
-    hp = repo_root / ".agents/current/HANDOFF.md"
+    hp = _resolve_goal_dir(repo_root) / "HANDOFF.md"
     hp.parent.mkdir(parents=True, exist_ok=True)
     header = hp.read_text(encoding="utf-8") if hp.is_file() else "# Handoff\n\n"
     note_line = f"- [{task_id} | epoch {epoch} | {delivery_type} | {owner}] {summary}"
@@ -5813,6 +6071,28 @@ def _git_committed_tampered_paths(
 
     # Check if base_sha itself is already the Driver lock commit (e.g. caller passed lock commit SHA).
     def _is_matching_lock_commit(rev: str) -> bool:
+        if coordination.is_unified_state(repo_root):
+            ps = subprocess.run(
+                ["git", "show", f"{rev}:{coordination.COORDINATION_REL}"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+            )
+            if ps.returncode != 0:
+                return False
+            try:
+                cdata = json.loads(ps.stdout)
+            except ValueError:
+                return False
+            if not isinstance(cdata, dict) or int(cdata.get("fencing_token", 0) or 0) != int(active_epoch):
+                return False
+            for uk, lobj in (cdata.get("leases") or {}).items():
+                if not isinstance(lobj, dict):
+                    continue
+                ltid = str(lobj.get("task_id") or (uk.split("/", 1)[1] if "/" in uk else uk)).strip()
+                if ltid == active_task_id and str(lobj.get("owner") or "").strip() == active_owner:
+                    return True
+            return False
         ps = subprocess.run(
             ["git", "show", f"{rev}:.agents/lock.json"],
             cwd=repo_root,
@@ -5875,7 +6155,7 @@ def _git_committed_tampered_paths(
         if p_diff.returncode == 0:
             for rel in p_diff.stdout.splitlines():
                 rel = rel.strip()
-                if rel in auto_exec.AUTHORITATIVE_STATE_FILES:
+                if rel in auto_exec.AUTHORITATIVE_STATE_FILES or coordination.is_authoritative_state_path(rel):
                     tampered.add(rel)
     return tampered
 
@@ -5893,9 +6173,9 @@ def cmd_deliver_result(
     as_json: bool = False,
 ) -> int:
     """Driver-owned post-worker settlement (Forge v0.4.5 §4 / I-C4)."""
-    lock_path = repo_root / ".agents/lock.json"
-    tasks_path = repo_root / ".agents/current/TASKS.yaml"
-    prog_path = repo_root / ".agents/current/PROGRESS.jsonl"
+    goal_dir = _resolve_goal_dir(repo_root)
+    tasks_path = goal_dir / "TASKS.yaml"
+    prog_path = goal_dir / "PROGRESS.jsonl"
 
     def _emit(ok: bool, data: dict[str, Any], code: int) -> int:
         data["ok"] = ok
@@ -5907,9 +6187,9 @@ def cmd_deliver_result(
             print(f"[proto] deliver-result {status_word}: {msg}")
         return code
 
-    if not lock_path.is_file():
+    if not _has_lock_state(repo_root):
         return _emit(False, {"errors": ["Missing .agents/lock.json"]}, 1)
-    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    lock, _ = _load_lock_state(repo_root)
     if lock.get("status") != "locked":
         return _emit(False, {"errors": [f"Active lock required for deliver-result (status={lock.get('status')!r})"]}, 1)
 
@@ -6031,7 +6311,7 @@ def cmd_deliver_result(
 
     elif dtype == "accept":
         if norm["release_obligations"] is not None:
-            rel_path = repo_root / ".agents/current/RELEASE.json"
+            rel_path = goal_dir / "RELEASE.json"
             rel_doc = {
                 "schema_version": 1,
                 "goal_id": parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")).get("goal_id", ""),
@@ -6685,6 +6965,211 @@ def cmd_check_breaker(
     return 0 if not res["tripped"] else 1
 
 
+
+
+def cmd_claim_unit(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    ttl_minutes: int = 30,
+    resources_raw: str = "",
+    expected_fencing_token: int | None = None,
+    as_json: bool = False,
+) -> int:
+    resources = [r.strip() for r in str(resources_raw or "").split(",") if r.strip()]
+    goal_dir = _resolve_goal_dir(repo_root, goal_id=goal_id)
+    tasks_path = goal_dir / "TASKS.yaml"
+    tasks_list = (
+        parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")).get("tasks", [])
+        if tasks_path.is_file()
+        else None
+    )
+    res = coordination.claim_work_unit(
+        repo_root,
+        goal_id=goal_id,
+        task_id=task_id,
+        owner=owner,
+        ttl_minutes=ttl_minutes,
+        resources=resources,
+        expected_fencing_token=expected_fencing_token,
+        tasks=tasks_list,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        if res["ok"]:
+            print(
+                f"[proto] claim-unit OK: {res['unit_key']} owner={res['owner']} "
+                f"lease_epoch={res['lease_epoch']} expires_at={res['expires_at']}"
+            )
+        else:
+            print(f"[proto] claim-unit FAIL ({res.get('code')}): {res.get('error')}")
+    return 0 if res["ok"] else 1
+
+
+def cmd_renew_lease(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    lease_epoch: int,
+    ttl_minutes: int = 30,
+    as_json: bool = False,
+) -> int:
+    res = coordination.renew_work_unit_lease(
+        repo_root,
+        goal_id=goal_id,
+        task_id=task_id,
+        owner=owner,
+        lease_epoch=lease_epoch,
+        ttl_minutes=ttl_minutes,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        if res["ok"]:
+            print(
+                f"[proto] renew-lease OK: {res['unit_key']} lease_epoch={res['lease_epoch']} "
+                f"expires_at={res['expires_at']}"
+            )
+        else:
+            print(f"[proto] renew-lease FAIL ({res.get('code')}): {res.get('error')}")
+    return 0 if res["ok"] else 1
+
+
+def cmd_seal_unit(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    lease_epoch: int,
+    artifact_id: str = "",
+    artifact_digest: str = "",
+    verification_digest: str = "",
+    plan_revision: int | None = None,
+    as_json: bool = False,
+) -> int:
+    res = coordination.seal_work_unit(
+        repo_root,
+        goal_id=goal_id,
+        task_id=task_id,
+        owner=owner,
+        lease_epoch=lease_epoch,
+        artifact_id=artifact_id,
+        artifact_digest=artifact_digest,
+        verification_digest=verification_digest,
+        plan_revision=plan_revision,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        if res["ok"]:
+            print(
+                f"[proto] seal-unit OK: {res['unit_key']} lease_epoch={res['lease_epoch']} "
+                f"plan_revision={res['plan_revision']}"
+            )
+        else:
+            print(f"[proto] seal-unit FAIL ({res.get('code')}): {res.get('error')}")
+    return 0 if res["ok"] else 1
+
+
+def cmd_publish_artifact(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    producer_task: str,
+    artifact_id: str,
+    artifact_digest: str,
+    verified_by: str = "",
+    as_json: bool = False,
+) -> int:
+    res = coordination.publish_artifact(
+        repo_root,
+        goal_id=goal_id,
+        producer_task=producer_task,
+        artifact_id=artifact_id,
+        artifact_digest=artifact_digest,
+        verified_by=verified_by,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        if res["ok"]:
+            print(f"[proto] publish-artifact OK: {res['key']} status=VERIFIED")
+        else:
+            print(f"[proto] publish-artifact FAIL ({res.get('code')}): {res.get('error')}")
+    return 0 if res["ok"] else 1
+
+
+def cmd_invalidate_artifact(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    producer_task: str,
+    artifact_id: str,
+    reason: str = "",
+    as_json: bool = False,
+) -> int:
+    goal_dir = _resolve_goal_dir(repo_root, goal_id=goal_id)
+    tasks_path = goal_dir / "TASKS.yaml"
+    tasks_list = (
+        parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")).get("tasks", [])
+        if tasks_path.is_file()
+        else None
+    )
+    res = coordination.invalidate_artifact(
+        repo_root,
+        goal_id=goal_id,
+        producer_task=producer_task,
+        artifact_id=artifact_id,
+        reason=reason,
+        tasks=tasks_list,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        if res["ok"]:
+            print(
+                f"[proto] invalidate-artifact OK: {res['key']} "
+                f"frozen_units={res['frozen_units']} frozen_leases={res['frozen_leases']}"
+            )
+        else:
+            print(f"[proto] invalidate-artifact FAIL ({res.get('code')}): {res.get('error')}")
+    return 0 if res["ok"] else 1
+
+
+def cmd_plan_revision(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    reason: str,
+    expected_revision: int | None = None,
+    as_json: bool = False,
+) -> int:
+    res = coordination.bump_plan_revision(
+        repo_root,
+        goal_id=goal_id,
+        reason=reason,
+        expected_revision=expected_revision,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        if res["ok"]:
+            print(
+                f"[proto] plan-revision OK: goal={res['goal_id']} "
+                f"revision={res['previous_revision']}->{res['plan_revision']} "
+                f"flagged_leases={res['flagged_leases']}"
+            )
+        else:
+            print(f"[proto] plan-revision FAIL ({res.get('code')}): {res.get('error')}")
+    return 0 if res["ok"] else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
     parser.add_argument(
@@ -7033,6 +7518,55 @@ def main(argv: list[str] | None = None) -> int:
     p_brk.add_argument("--max-cost-units", type=float, default=None, help="Optional cost_units budget ceiling")
     p_brk.add_argument("--max-wall-seconds", type=float, default=None, help="Optional wall_seconds budget ceiling")
     p_brk.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_cu = sub.add_parser("claim-unit", help="Claim a per-work-unit lease in .agents/coordination.json")
+    p_cu.add_argument("--goal", required=True, dest="goal_id", help="Goal ID")
+    p_cu.add_argument("--task-id", required=True, help="Task ID")
+    p_cu.add_argument("--owner", required=True, help="Worker/Driver owner identity")
+    p_cu.add_argument("--ttl-minutes", type=int, default=30, help="Lease TTL in minutes")
+    p_cu.add_argument("--resources", default="", help="Comma-separated mutex resource names")
+    p_cu.add_argument("--expected-fencing-token", type=int, default=None, help="Expected coordination fencing_token")
+    p_cu.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_rl = sub.add_parser("renew-lease", help="Renew an active per-work-unit lease")
+    p_rl.add_argument("--goal", required=True, dest="goal_id", help="Goal ID")
+    p_rl.add_argument("--task-id", required=True, help="Task ID")
+    p_rl.add_argument("--owner", required=True, help="Lease owner")
+    p_rl.add_argument("--lease-epoch", type=int, required=True, help="Active lease_epoch")
+    p_rl.add_argument("--ttl-minutes", type=int, default=30, help="New TTL in minutes")
+    p_rl.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_su = sub.add_parser("seal-unit", help="Seal an active per-work-unit lease and release mutex resources")
+    p_su.add_argument("--goal", required=True, dest="goal_id", help="Goal ID")
+    p_su.add_argument("--task-id", required=True, help="Task ID")
+    p_su.add_argument("--owner", required=True, help="Lease owner")
+    p_su.add_argument("--lease-epoch", type=int, required=True, help="Active lease_epoch")
+    p_su.add_argument("--artifact-id", default="", help="Optional producer artifact ID")
+    p_su.add_argument("--artifact-digest", default="", help="Optional producer artifact SHA-256 digest")
+    p_su.add_argument("--verification-digest", default="", help="Optional verification_input_digest")
+    p_su.add_argument("--plan-revision", type=int, default=None, help="Expected plan_revision")
+    p_su.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_pa = sub.add_parser("publish-artifact", help="Publish an authoritatively verified producer artifact")
+    p_pa.add_argument("--goal", required=True, dest="goal_id", help="Goal ID")
+    p_pa.add_argument("--producer-task", "--task-id", required=True, dest="producer_task", help="Producer task ID")
+    p_pa.add_argument("--artifact-id", required=True, help="Artifact ID")
+    p_pa.add_argument("--artifact-digest", required=True, help="Authoritative SHA-256 digest")
+    p_pa.add_argument("--verified-by", default="", help="Verifier identity")
+    p_pa.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_ia = sub.add_parser("invalidate-artifact", help="Invalidate a producer artifact and atomically freeze downstream units")
+    p_ia.add_argument("--goal", required=True, dest="goal_id", help="Goal ID")
+    p_ia.add_argument("--producer-task", "--task-id", required=True, dest="producer_task", help="Producer task ID")
+    p_ia.add_argument("--artifact-id", required=True, help="Artifact ID")
+    p_ia.add_argument("--reason", default="", help="Invalidation reason")
+    p_ia.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_pr = sub.add_parser("plan-revision", help="Atomically increment plan_revision and flag older sealed leases for re-verification")
+    p_pr.add_argument("--goal", required=True, dest="goal_id", help="Goal ID")
+    p_pr.add_argument("--reason", required=True, help="Reason for plan revision")
+    p_pr.add_argument("--expected-revision", type=int, default=None, help="Expected current plan_revision")
+    p_pr.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
@@ -7477,6 +8011,73 @@ def main(argv: list[str] | None = None) -> int:
             from_json=args.from_json,
             max_cost_units=args.max_cost_units,
             max_wall_seconds=args.max_wall_seconds,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "claim-unit":
+        return cmd_claim_unit(
+            repo_root,
+            goal_id=args.goal_id,
+            task_id=args.task_id,
+            owner=args.owner,
+            ttl_minutes=args.ttl_minutes,
+            resources_raw=args.resources,
+            expected_fencing_token=args.expected_fencing_token,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "renew-lease":
+        return cmd_renew_lease(
+            repo_root,
+            goal_id=args.goal_id,
+            task_id=args.task_id,
+            owner=args.owner,
+            lease_epoch=args.lease_epoch,
+            ttl_minutes=args.ttl_minutes,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "seal-unit":
+        return cmd_seal_unit(
+            repo_root,
+            goal_id=args.goal_id,
+            task_id=args.task_id,
+            owner=args.owner,
+            lease_epoch=args.lease_epoch,
+            artifact_id=args.artifact_id,
+            artifact_digest=args.artifact_digest,
+            verification_digest=args.verification_digest,
+            plan_revision=args.plan_revision,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "publish-artifact":
+        return cmd_publish_artifact(
+            repo_root,
+            goal_id=args.goal_id,
+            producer_task=args.producer_task,
+            artifact_id=args.artifact_id,
+            artifact_digest=args.artifact_digest,
+            verified_by=args.verified_by,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "invalidate-artifact":
+        return cmd_invalidate_artifact(
+            repo_root,
+            goal_id=args.goal_id,
+            producer_task=args.producer_task,
+            artifact_id=args.artifact_id,
+            reason=args.reason,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "plan-revision":
+        return cmd_plan_revision(
+            repo_root,
+            goal_id=args.goal_id,
+            reason=args.reason,
+            expected_revision=args.expected_revision,
             as_json=args.as_json,
         )
 
