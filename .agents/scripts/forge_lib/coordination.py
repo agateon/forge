@@ -1,0 +1,3849 @@
+"""Unified authoritative state, v0.4.8 -> v0.5 migration, six-tuple trusted identity,
+and authority obligation-inheritance guards for Forge v0.5+.
+
+100% project-agnostic, Python 3.11+ stdlib-only (zero third-party dependencies).
+Implements docs/research/v0.5-unified-product-architecture.md (§3, §5.1, §5.2, §8.1).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+from collections import deque
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlparse
+
+COORDINATION_REL = ".agents/coordination.json"
+GOALS_DIR_REL = ".agents/goals"
+LEGACY_CURRENT_REL = ".agents/current"
+LEGACY_LOCK_REL = ".agents/lock.json"
+
+AUTHORITATIVE_GOAL_FILENAMES = frozenset({
+    "TASKS.yaml",
+    "PROGRESS.jsonl",
+    "HANDOFF.md",
+    "RELEASE.json",
+})
+
+UNIFIED_GOAL_AUTHORITATIVE_RE = re.compile(
+    r"^\.agents/goals/[^/]+/(?:TASKS\.yaml|PROGRESS\.jsonl|HANDOFF\.md|RELEASE\.json)$"
+)
+
+EXPERIENTIAL_OBLIGATION_KINDS = frozenset({
+    "visual",
+    "interactive",
+    "performance",
+    "model_behavior",
+    "experiential",
+    "non_deterministic",
+})
+
+ALLOWED_REUSE_CHANGE_KINDS = frozenset({
+    "coordination_only",
+    "unrelated_coordination",
+    "none",
+})
+
+OBLIGATION_ID_RE = re.compile(r"\b([A-Z][A-Z0-9]*\d+-C\d+)\b")
+EXACT_OBLIGATION_ID_RE = re.compile(r"^[A-Z][A-Z0-9]*\d+-C\d+$")
+
+BUILD_TEST_CONFIG_FILENAMES = frozenset({
+    "pyproject.toml",
+    "setup.cfg",
+    "setup.py",
+    "pytest.ini",
+    "tox.ini",
+    "package.json",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "tsconfig.json",
+    "Makefile",
+    "Cargo.toml",
+    "Cargo.lock",
+    "go.mod",
+    "go.sum",
+    "requirements.txt",
+})
+
+
+def _sha256_json(obj: Any) -> str:
+    payload = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _normalize_rel_path(rel_path: str) -> str:
+    norm = str(rel_path or "").replace("\\", "/").strip()
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm.rstrip("/")
+
+
+def is_unified_state(repo_root: Path) -> bool:
+    """Return True when the repository uses unified v0.5 state (.agents/coordination.json)."""
+    return (Path(repo_root) / COORDINATION_REL).is_file()
+
+
+def load_coordination(repo_root: Path) -> dict[str, Any]:
+    """Load `.agents/coordination.json` if present; otherwise return an empty dict."""
+    coord_path = Path(repo_root) / COORDINATION_REL
+    if not coord_path.is_file():
+        return {}
+    try:
+        data = json.loads(coord_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def resolve_active_goal_dir(repo_root: Path, goal_id: str | None = None) -> Path:
+    """Resolve the active goal directory across v0.5 unified and v0.4.8 legacy layouts.
+
+    - Post-migration (`.agents/coordination.json` present): returns `.agents/goals/<goal_id>/`.
+    - Pre-migration (legacy v0.4.8): returns `.agents/current/`.
+    """
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return root / LEGACY_CURRENT_REL
+
+    coord = load_coordination(root)
+    active_goals = coord.get("active_goals")
+    if isinstance(active_goals, dict) and active_goals:
+        if goal_id:
+            entry = active_goals.get(goal_id)
+            if isinstance(entry, dict) and entry.get("goal_dir"):
+                return root / _normalize_rel_path(str(entry["goal_dir"]))
+            return root / GOALS_DIR_REL / goal_id
+
+        # Prefer first ACTIVE goal (deterministic sorted order), else first registered goal.
+        for gid in sorted(active_goals):
+            entry = active_goals.get(gid)
+            if isinstance(entry, dict) and str(entry.get("status", "")).upper() == "ACTIVE":
+                goal_dir = entry.get("goal_dir") or f"{GOALS_DIR_REL}/{gid}"
+                return root / _normalize_rel_path(str(goal_dir))
+        first_gid = sorted(active_goals)[0]
+        first_entry = active_goals.get(first_gid)
+        if isinstance(first_entry, dict) and first_entry.get("goal_dir"):
+            return root / _normalize_rel_path(str(first_entry["goal_dir"]))
+        return root / GOALS_DIR_REL / first_gid
+
+    if goal_id:
+        return root / GOALS_DIR_REL / goal_id
+
+    goals_root = root / GOALS_DIR_REL
+    if goals_root.is_dir():
+        subdirs = sorted(p for p in goals_root.iterdir() if p.is_dir())
+        if len(subdirs) == 1:
+            return subdirs[0]
+    return goals_root
+
+
+def resolve_active_goal_rel(repo_root: Path, goal_id: str | None = None) -> str:
+    """Return the repo-relative POSIX path of the active goal directory."""
+    root = Path(repo_root).resolve()
+    target = resolve_active_goal_dir(root, goal_id=goal_id).resolve()
+    try:
+        return target.relative_to(root).as_posix()
+    except ValueError:
+        return LEGACY_CURRENT_REL
+
+
+def is_authoritative_state_path(rel_path: str) -> bool:
+    """Return True if `rel_path` is a Driver-owned authoritative protocol state file.
+
+    Covers both legacy v0.4.8 (`.agents/lock.json`, `.agents/current/{TASKS.yaml,
+    PROGRESS.jsonl,HANDOFF.md,RELEASE.json}`) and unified v0.5 (`.agents/coordination.json`,
+    `.agents/goals/<goal_id>/{TASKS.yaml,PROGRESS.jsonl,HANDOFF.md,RELEASE.json}`).
+    """
+    norm = _normalize_rel_path(rel_path)
+    if norm in {LEGACY_LOCK_REL, COORDINATION_REL}:
+        return True
+    if norm.startswith(f"{LEGACY_CURRENT_REL}/"):
+        name = norm[len(LEGACY_CURRENT_REL) + 1 :]
+        return "/" not in name and name in AUTHORITATIVE_GOAL_FILENAMES
+    return bool(UNIFIED_GOAL_AUTHORITATIVE_RE.match(norm))
+
+
+def _detect_legacy_goal_id(cur_dir: Path) -> str:
+    """Detect goal_id from legacy `.agents/current/TASKS.yaml` or `GOAL.md`."""
+    tasks_file = cur_dir / "TASKS.yaml"
+    if tasks_file.is_file():
+        for line in tasks_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            m = re.match(r"^\s*goal_id\s*:\s*['\"]?([A-Za-z0-9_.-]+)['\"]?\s*(?:#.*)?$", line)
+            if m and m.group(1):
+                return m.group(1).strip()
+
+    goal_file = cur_dir / "GOAL.md"
+    if goal_file.is_file():
+        for line in goal_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            m = re.match(r"^#\s+Goal\s+([A-Z][A-Z0-9]*\d+)\b", line.strip())
+            if m:
+                return m.group(1).strip()
+
+    return ""
+
+
+def migrate_v048_to_v05(
+    repo_root: Path,
+    *,
+    goal_id: str | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """One-time idempotent migration from v0.4.8 (`.agents/current/` + `.agents/lock.json`)
+    to unified v0.5 state (`.agents/coordination.json` + `.agents/goals/<goal_id>/`).
+
+    Preserves all files under `.agents/current/` (including `evidence/`) and monotonic
+    `fencing_token`, then removes `.agents/current/` and `.agents/lock.json` cleanly so
+    ZERO dual state remains. Re-running on an already-migrated repo is a clean no-op.
+    """
+    root = Path(repo_root)
+    coord_file = root / COORDINATION_REL
+    cur_dir = root / LEGACY_CURRENT_REL
+    lock_file = root / LEGACY_LOCK_REL
+
+    has_coord = coord_file.is_file()
+    has_legacy = cur_dir.exists() or lock_file.exists()
+
+    if has_coord and not has_legacy:
+        existing = load_coordination(root)
+        active = existing.get("active_goals") or {}
+        first_gid = sorted(active)[0] if isinstance(active, dict) and active else ""
+        return {
+            "status": "already_migrated",
+            "migrated": False,
+            "dual_state_detected": False,
+            "goal_id": first_gid,
+            "goal_dir": f"{GOALS_DIR_REL}/{first_gid}" if first_gid else "",
+            "fencing_token": int(existing.get("fencing_token", 0) or 0),
+            "coordination_path": COORDINATION_REL,
+            "coordination": existing,
+        }
+
+    if has_coord and has_legacy:
+        raise ValueError(
+            "DUAL_STATE_DETECTED: both .agents/coordination.json and legacy "
+            ".agents/current or .agents/lock.json exist; resolve dual state before migrating."
+        )
+
+    old_lock: dict[str, Any] = {}
+    if lock_file.is_file():
+        parsed = json.loads(lock_file.read_text(encoding="utf-8"))
+        if isinstance(parsed, dict):
+            old_lock = parsed
+
+    fencing_token = int(old_lock.get("fencing_token", old_lock.get("epoch", 0)) or 0)
+    legacy_status = str(old_lock.get("status", "halted")).strip().lower()
+
+    resolved_gid = (goal_id or "").strip() or (_detect_legacy_goal_id(cur_dir) if cur_dir.is_dir() else "")
+
+    active_goals: dict[str, dict[str, Any]] = {}
+    leases: dict[str, dict[str, Any]] = {}
+
+    if resolved_gid:
+        goal_status = "COMPLETED" if legacy_status == "completed" else "ACTIVE"
+        active_goals[resolved_gid] = {
+            "status": goal_status,
+            "umbrella_ref": None,
+            "goal_dir": f"{GOALS_DIR_REL}/{resolved_gid}",
+        }
+        if legacy_status in {"locked", "releasing"} and old_lock.get("task_id"):
+            unit_key = f"{resolved_gid}/{old_lock['task_id']}"
+            leases[unit_key] = {
+                "owner": str(old_lock.get("owner", "")),
+                "lease_epoch": fencing_token,
+                "base_sha": str(old_lock.get("base_sha", "")),
+                "plan_revision": 1,
+                "resources": [],
+                "acquired_at": str(old_lock.get("acquired_at", "")),
+                "heartbeat_at": str(old_lock.get("heartbeat_at", "")),
+                "expires_at": str(old_lock.get("expire_at", "")),
+            }
+
+    coord: dict[str, Any] = {
+        "schema_version": 1,
+        "max_concurrency": 1,
+        "fencing_token": fencing_token,
+        "active_goals": active_goals,
+        "leases": leases,
+        "resources": {},
+        "committed_tx_ids": [],
+    }
+
+    if dry_run:
+        return {
+            "status": "dry_run",
+            "migrated": False,
+            "dual_state_detected": False,
+            "goal_id": resolved_gid,
+            "goal_dir": f"{GOALS_DIR_REL}/{resolved_gid}" if resolved_gid else "",
+            "fencing_token": fencing_token,
+            "coordination_path": COORDINATION_REL,
+            "coordination": coord,
+        }
+
+    (root / ".agents").mkdir(parents=True, exist_ok=True)
+
+    if resolved_gid and cur_dir.is_dir():
+        target_goal_dir = root / GOALS_DIR_REL / resolved_gid
+        if target_goal_dir.exists():
+            raise ValueError(
+                f"TARGET_GOAL_DIR_EXISTS: {GOALS_DIR_REL}/{resolved_gid} already exists."
+            )
+        target_goal_dir.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(cur_dir), str(target_goal_dir))
+    elif cur_dir.exists():
+        # Dormant repo with no active goal: remove empty/dormant .agents/current
+        if cur_dir.is_dir():
+            shutil.rmtree(cur_dir)
+        else:
+            cur_dir.unlink()
+
+    coord_file.write_text(
+        json.dumps(coord, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+    if lock_file.exists():
+        lock_file.unlink()
+
+    return {
+        "status": "migrated",
+        "migrated": True,
+        "dual_state_detected": False,
+        "goal_id": resolved_gid,
+        "goal_dir": f"{GOALS_DIR_REL}/{resolved_gid}" if resolved_gid else "",
+        "fencing_token": fencing_token,
+        "coordination_path": COORDINATION_REL,
+        "coordination": coord,
+    }
+
+
+def build_trusted_identity(
+    *,
+    candidate_sha: str,
+    parent_base_sha: str,
+    product_tree_digest: str,
+    goal_id: str,
+    task_id: str,
+    plan_revision: int,
+    goal_obligation_digest: str,
+    owner: str,
+    lease_epoch: int,
+    authority_scope: list[str] | tuple[str, ...],
+    artifact_deps: list[dict[str, Any]] | None = None,
+    env_fingerprint: str = "",
+    source_provider: str = "local",
+    workflow_ref: str = "",
+    run_id: str = "",
+    run_attempt: int = 1,
+    build_test_config_digest: str = "",
+    trusted_controller_sha: str = "",
+    obligation_and_contract_digest: str = "",
+    dep_digests: dict[str, str] | list[str] | tuple[str, ...] | str = (),
+) -> dict[str, Any]:
+    """Construct the six-tuple trusted identity record (v0.5 architecture §5.1)."""
+    vid = compute_verification_input_digest(
+        product_tree_digest=product_tree_digest,
+        build_test_config_digest=build_test_config_digest,
+        trusted_controller_sha=trusted_controller_sha,
+        obligation_and_contract_digest=obligation_and_contract_digest or goal_obligation_digest,
+        dep_digests=dep_digests,
+        env_fingerprint=env_fingerprint,
+    )
+    return {
+        "schema_version": 1,
+        "candidate_identity": {
+            "candidate_sha": str(candidate_sha).strip(),
+            "parent_base_sha": str(parent_base_sha).strip(),
+            "product_tree_digest": str(product_tree_digest).strip(),
+        },
+        "plan_obligation_identity": {
+            "goal_id": str(goal_id).strip(),
+            "task_id": str(task_id).strip(),
+            "plan_revision": int(plan_revision),
+            "goal_obligation_digest": str(goal_obligation_digest).strip(),
+        },
+        "lease_identity": {
+            "owner": str(owner).strip(),
+            "lease_epoch": int(lease_epoch),
+            "authority_scope": sorted(str(x).strip() for x in authority_scope if str(x).strip()),
+        },
+        "artifact_dep_identity": list(artifact_deps or []),
+        "environment_source_identity": {
+            "env_fingerprint": str(env_fingerprint).strip(),
+            "source_provider": str(source_provider).strip(),
+            "workflow_ref": str(workflow_ref).strip(),
+            "run_id": str(run_id).strip(),
+            "run_attempt": int(run_attempt),
+        },
+        "verification_input_identity": {
+            "verification_input_digest": vid,
+            "product_tree_digest": str(product_tree_digest).strip(),
+            "build_test_config_digest": str(build_test_config_digest).strip(),
+            "trusted_controller_sha": str(trusted_controller_sha).strip(),
+            "obligation_and_contract_digest": str(obligation_and_contract_digest or goal_obligation_digest).strip(),
+            "dep_digests": _normalize_dep_digests(dep_digests),
+            "env_fingerprint": str(env_fingerprint).strip(),
+        },
+    }
+
+
+def _normalize_dep_digests(
+    dep_digests: dict[str, str] | list[str] | tuple[str, ...] | str | None,
+) -> Any:
+    if dep_digests is None:
+        return []
+    if isinstance(dep_digests, dict):
+        return {str(k).strip(): str(v).strip() for k, v in sorted(dep_digests.items())}
+    if isinstance(dep_digests, (list, tuple, set)):
+        return sorted(str(x).strip() for x in dep_digests)
+    return str(dep_digests).strip()
+
+
+def compute_verification_input_digest(
+    product_tree_digest: str,
+    build_test_config_digest: str,
+    trusted_controller_sha: str,
+    obligation_and_contract_digest: str,
+    dep_digests: dict[str, str] | list[str] | tuple[str, ...] | str,
+    env_fingerprint: str,
+) -> str:
+    """Compute the canonical SHA-256 `verification_input_digest` (§5.1).
+
+    H(product_tree_digest, build_test_config_digest, trusted_controller_sha,
+      obligation_and_contract_digest, dep_digests, env_fingerprint)
+    """
+    return _sha256_json({
+        "product_tree_digest": str(product_tree_digest).strip(),
+        "build_test_config_digest": str(build_test_config_digest).strip(),
+        "trusted_controller_sha": str(trusted_controller_sha).strip(),
+        "obligation_and_contract_digest": str(obligation_and_contract_digest).strip(),
+        "dep_digests": _normalize_dep_digests(dep_digests),
+        "env_fingerprint": str(env_fingerprint).strip(),
+    })
+
+
+def check_evidence_reuse_eligibility(
+    prior_digest: str,
+    current_digest: str,
+    *,
+    change_kind: str = "coordination_only",
+    obligation_kind: str = "deterministic",
+    obligation_kinds: list[str] | tuple[str, ...] | set[str] | None = None,
+) -> dict[str, Any]:
+    """Determine whether prior verification evidence may be reused (§5.2).
+
+    - Allows deterministic reuse ONLY when `prior_digest == current_digest` byte-for-byte,
+      `change_kind` is unrelated coordination churn, AND all obligations are deterministic.
+    - Mandates fresh observation on any digest drift, unproven equivalence, or any
+      non-deterministic/experiential obligation (`visual`, `interactive`, `performance`,
+      `model_behavior`, `experiential`, `non_deterministic`).
+    """
+    kinds: set[str] = set()
+    if obligation_kind:
+        kinds.add(str(obligation_kind).strip().lower())
+    if obligation_kinds:
+        for k in obligation_kinds:
+            if str(k).strip():
+                kinds.add(str(k).strip().lower())
+
+    blocked_kinds = sorted(kinds & EXPERIENTIAL_OBLIGATION_KINDS)
+    if blocked_kinds:
+        return {
+            "reusable": False,
+            "requires_fresh_observation": True,
+            "reason": "NON_DETERMINISTIC_OR_EXPERIENTIAL_OBLIGATION",
+            "blocked_kinds": blocked_kinds,
+        }
+
+    p_dig = str(prior_digest or "").strip()
+    c_dig = str(current_digest or "").strip()
+    if not p_dig or not c_dig or p_dig != c_dig:
+        return {
+            "reusable": False,
+            "requires_fresh_observation": True,
+            "reason": "VERIFICATION_INPUT_DRIFT",
+            "prior_digest": p_dig,
+            "current_digest": c_dig,
+        }
+
+    norm_change = str(change_kind or "").strip().lower()
+    if norm_change not in ALLOWED_REUSE_CHANGE_KINDS:
+        return {
+            "reusable": False,
+            "requires_fresh_observation": True,
+            "reason": "UNPROVEN_EQUIVALENCE",
+            "change_kind": norm_change,
+        }
+
+    return {
+        "reusable": True,
+        "requires_fresh_observation": False,
+        "reason": "DETERMINISTIC_DIGEST_MATCH",
+        "digest": c_dig,
+    }
+
+
+def _git_output(repo_root: Path, *args: str) -> str:
+    proc = subprocess.run(
+        ["git", "-C", str(repo_root), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.stdout if proc.returncode == 0 else ""
+
+
+def compute_repo_verification_input_digest(
+    repo_root: Path,
+    *,
+    goal_id: str | None = None,
+    task_id: str = "",
+    trusted_controller_sha: str = "",
+    env_fingerprint: str = "",
+    dep_digests: dict[str, str] | list[str] | tuple[str, ...] | str | None = None,
+    ref: str = "",
+) -> dict[str, Any]:
+    """Compute a repository's six-tuple `verification_input_digest` excluding coordination churn."""
+    root = Path(repo_root)
+    product_entries: list[str] = []
+    config_entries: list[str] = []
+
+    if ref:
+        raw_tree = _git_output(root, "ls-tree", "-r", ref)
+        for line in sorted(raw_tree.splitlines()):
+            if "\t" not in line:
+                continue
+            meta, path = line.split("\t", 1)
+            if path.startswith(".agents/"):
+                continue
+            product_entries.append(f"{meta}\t{path}")
+            if Path(path).name in BUILD_TEST_CONFIG_FILENAMES:
+                config_entries.append(f"{meta}\t{path}")
+    else:
+        raw_ls = _git_output(root, "ls-files", "-s")
+        for line in sorted(raw_ls.splitlines()):
+            if "\t" not in line:
+                continue
+            meta, path = line.split("\t", 1)
+            if path.startswith(".agents/"):
+                continue
+            fp = root / path
+            if fp.is_file():
+                blob_sha = hashlib.sha256(fp.read_bytes()).hexdigest()
+                entry = f"{path}:{blob_sha}"
+                product_entries.append(entry)
+                if fp.name in BUILD_TEST_CONFIG_FILENAMES:
+                    config_entries.append(entry)
+
+    product_tree_digest = _sha256_json(product_entries)
+    build_test_config_digest = _sha256_json(config_entries)
+
+    goal_dir = resolve_active_goal_dir(root, goal_id=goal_id)
+    goal_md_text = (goal_dir / "GOAL.md").read_text(encoding="utf-8") if (goal_dir / "GOAL.md").is_file() else ""
+    acceptance_text = (
+        (goal_dir / "ACCEPTANCE.json").read_text(encoding="utf-8")
+        if (goal_dir / "ACCEPTANCE.json").is_file()
+        else ""
+    )
+    obligation_and_contract_digest = _sha256_json({
+        "goal_id": goal_id or goal_dir.name,
+        "task_id": str(task_id or "").strip(),
+        "goal_md_sha256": hashlib.sha256(goal_md_text.encode("utf-8")).hexdigest(),
+        "acceptance_sha256": hashlib.sha256(acceptance_text.encode("utf-8")).hexdigest(),
+    })
+
+    ctrl_sha = str(trusted_controller_sha or "").strip() or _git_output(root, "rev-parse", "HEAD").strip()
+    env_fp = str(env_fingerprint or "").strip()
+    norm_deps = _normalize_dep_digests(dep_digests)
+    digest = compute_verification_input_digest(
+        product_tree_digest=product_tree_digest,
+        build_test_config_digest=build_test_config_digest,
+        trusted_controller_sha=ctrl_sha,
+        obligation_and_contract_digest=obligation_and_contract_digest,
+        dep_digests=norm_deps,
+        env_fingerprint=env_fp,
+    )
+    return {
+        "schema_version": 1,
+        "verification_input_digest": digest,
+        "product_tree_digest": product_tree_digest,
+        "build_test_config_digest": build_test_config_digest,
+        "trusted_controller_sha": ctrl_sha,
+        "obligation_and_contract_digest": obligation_and_contract_digest,
+        "dep_digests": norm_deps,
+        "env_fingerprint": env_fp,
+        "goal_dir": resolve_active_goal_rel(root, goal_id=goal_id),
+        "task_id": str(task_id or "").strip(),
+    }
+
+
+def compute_goal_obligation_digest(clauses: list[dict[str, Any]]) -> str:
+    """Compute a deterministic SHA-256 digest of a Goal's formal acceptance clauses."""
+    canonical: list[dict[str, Any]] = []
+    for item in clauses:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("id", "")).strip()
+        auth_id = str(item.get("authority_obligation_id", "")).strip()
+        text = str(item.get("text", "")).strip()
+        applicability = str(item.get("applicability") or "REQUIRED").strip().upper()
+        environment = str(item.get("environment") or "TARGET").strip().upper()
+        entry: dict[str, Any] = {
+            "id": cid,
+            "text": text,
+            "applicability": applicability,
+            "environment": environment,
+        }
+        if auth_id:
+            entry["authority_obligation_id"] = auth_id
+        canonical.append(entry)
+    canonical.sort(key=lambda x: (x["id"], x.get("authority_obligation_id", ""), x["text"]))
+    return _sha256_json(canonical)
+
+
+def extract_authority_obligation_ids(repo_root: Path, authority_refs: list[str]) -> dict[str, list[str]]:
+    """Extract formal obligation IDs (`[A-Z][A-Z0-9]*\\d+-C\\d+`) declared in `authority_refs`."""
+    root = Path(repo_root)
+    found: dict[str, list[str]] = {}
+    for ref in authority_refs:
+        ref_str = _normalize_rel_path(str(ref))
+        if not ref_str:
+            continue
+        fp = root / ref_str
+        if not fp.is_file():
+            continue
+        text = fp.read_text(encoding="utf-8", errors="ignore")
+        ids = sorted(set(OBLIGATION_ID_RE.findall(text)))
+        if ids:
+            found[ref_str] = ids
+    return found
+
+
+def verify_authority_obligation_inheritance(
+    repo_root: Path,
+    authority_refs: list[str],
+    clauses: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """L0 deterministic guard for authority obligation inheritance (Counterexample B).
+
+    - Computes deterministic `goal_obligation_digest`.
+    - Allows native authority obligation IDs (e.g. `U5-C1`) or explicit `authority_obligation_id`.
+    - Detects if an explicitly bound `authority_obligation_id` is missing from `authority_refs`,
+      or if formal authority obligations in `authority_refs` were stripped/paraphrased without
+      inheritance.
+    """
+    digest = compute_goal_obligation_digest(clauses)
+    ref_map = extract_authority_obligation_ids(repo_root, authority_refs)
+    discovered_ids = sorted({oid for ids in ref_map.values() for oid in ids})
+    discovered_set = set(discovered_ids)
+
+    bound_ids: set[str] = set()
+    errors: list[str] = []
+
+    for item in clauses:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("id", "")).strip()
+        auth_id = str(item.get("authority_obligation_id", "")).strip()
+        if auth_id:
+            if not EXACT_OBLIGATION_ID_RE.fullmatch(auth_id):
+                errors.append(
+                    f"INVALID_AUTHORITY_OBLIGATION_ID: clause {cid!r} has invalid authority_obligation_id {auth_id!r}."
+                )
+            elif discovered_set and auth_id not in discovered_set:
+                errors.append(
+                    f"MISSING_AUTHORITY_OBLIGATION_ID: clause {cid!r} binds authority_obligation_id "
+                    f"{auth_id!r}, which was not found in authority_refs {authority_refs}."
+                )
+            else:
+                bound_ids.add(auth_id)
+        if cid in discovered_set:
+            bound_ids.add(cid)
+
+    bound_prefixes = {oid.split("-C", 1)[0] for oid in bound_ids if "-C" in oid}
+    if bound_prefixes:
+        relevant_discovered = {
+            oid for oid in discovered_set if oid.split("-C", 1)[0] in bound_prefixes
+        }
+    else:
+        relevant_discovered = set(discovered_set)
+    missing_authority_ids = sorted(relevant_discovered - bound_ids)
+    if relevant_discovered and missing_authority_ids:
+        errors.append(
+            "AUTHORITY_OBLIGATION_STRIPPED_OR_MISSING: authority_refs declare formal obligation IDs "
+            f"{missing_authority_ids} not inherited by Goal clauses (use native IDs or explicit "
+            "`authority_obligation_id`)."
+        )
+
+    return {
+        "ok": len(errors) == 0,
+        "goal_obligation_digest": digest,
+        "discovered_authority_ids": discovered_ids,
+        "bound_authority_ids": sorted(bound_ids),
+        "missing_authority_ids": missing_authority_ids,
+        "errors": errors,
+    }
+
+
+# ---------------------------------------------------------------------------
+# v0.5.0 T502: Multi-party capability ensemble admission (§4.1),
+# dual-phase external artifact verification (§5.2),
+# isolated exploration Run Handles (§3 / §4.1),
+# and progress-aware adaptive circuit breaker (§4.2).
+# ---------------------------------------------------------------------------
+
+CAPABILITY_PREDICATE_DIMENSIONS = (
+    "intelligence",
+    "execution_env",
+    "observation_channels",
+    "permissions_and_resources",
+)
+
+VALID_PROBE_STATUSES = frozenset({
+    "required",
+    "discovered",
+    "configured",
+    "verified_available",
+    "blocked",
+})
+
+VALID_HANDOFF_CHANNELS = frozenset({
+    "immutable_commit",
+    "run_handle",
+    "artifact_digest",
+    "trusted_tx_boundary",
+})
+
+RUN_HANDLES_DIR_REL = ".agents/research/run-handles"
+
+FORBIDDEN_AUTO_PR_BRANCH_PREFIXES = (
+    "feat/",
+    "fix/",
+    "chore/",
+    "refactor/",
+    "docs/",
+)
+
+ALLOWED_EXPLORATION_BRANCH_PREFIXES = (
+    "research/",
+    "probe/",
+    "exp/",
+)
+
+UNRECOVERABLE_BLOCK_CATEGORIES = frozenset({
+    "capability_missing",
+    "auth_revoked",
+    "authorization_revoked",
+    "permission",
+    "env_unreachable",
+})
+
+_HEX_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+_HEX_COMMIT_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _extract_participant_probes(participant: dict[str, Any]) -> dict[str, str]:
+    """Normalize a participant's live probe facts into `{predicate: status}`."""
+    probe_map: dict[str, str] = {}
+    raw_probes = participant.get("probes")
+    if isinstance(raw_probes, dict):
+        for k, v in raw_probes.items():
+            if isinstance(v, dict):
+                # Dimension-keyed dict: {dimension: {predicate: status}}
+                for pred, status in v.items():
+                    p_str = str(pred).strip()
+                    if p_str:
+                        probe_map[p_str] = str(status or "").strip().lower()
+            else:
+                p_str = str(k).strip()
+                if p_str:
+                    probe_map[p_str] = str(v or "").strip().lower()
+    elif isinstance(raw_probes, list):
+        for entry in raw_probes:
+            if not isinstance(entry, dict):
+                continue
+            p_str = str(entry.get("predicate") or entry.get("capability") or "").strip()
+            if p_str:
+                probe_map[p_str] = str(entry.get("status") or "").strip().lower()
+
+    # Optional shorthand: capabilities + probe_status
+    raw_caps = participant.get("capabilities")
+    if isinstance(raw_caps, (list, tuple, set)):
+        default_status = str(participant.get("probe_status") or "").strip().lower()
+        for cap in raw_caps:
+            p_str = str(cap).strip()
+            if p_str and p_str not in probe_map:
+                probe_map[p_str] = default_status
+    elif isinstance(raw_caps, dict):
+        for pred, status in raw_caps.items():
+            p_str = str(pred).strip()
+            if p_str and p_str not in probe_map:
+                probe_map[p_str] = str(status or "").strip().lower()
+
+    return probe_map
+
+
+def _normalize_required_predicates(
+    required_predicates: dict[str, Any] | list[str] | tuple[str, ...] | set[str],
+) -> tuple[dict[str, list[str]], list[str], list[str]]:
+    """Normalize required predicates across the 4 dimensions.
+
+    Returns `(by_dimension, flat_unique_predicates, invalid_dimensions)`.
+    """
+    by_dim: dict[str, list[str]] = {d: [] for d in CAPABILITY_PREDICATE_DIMENSIONS}
+    invalid_dims: list[str] = []
+    flat: list[str] = []
+    seen: set[str] = set()
+
+    if isinstance(required_predicates, dict):
+        for raw_dim, raw_preds in required_predicates.items():
+            dim = str(raw_dim).strip()
+            if dim not in by_dim:
+                invalid_dims.append(dim)
+                continue
+            if isinstance(raw_preds, (list, tuple, set)):
+                items = raw_preds
+            elif isinstance(raw_preds, str) and raw_preds.strip():
+                items = [raw_preds]
+            else:
+                items = []
+            for item in items:
+                pred = str(item).strip()
+                if pred and pred not in by_dim[dim]:
+                    by_dim[dim].append(pred)
+                if pred and pred not in seen:
+                    seen.add(pred)
+                    flat.append(pred)
+    elif isinstance(required_predicates, (list, tuple, set)):
+        for item in required_predicates:
+            pred = str(item).strip()
+            if not pred or pred in seen:
+                continue
+            seen.add(pred)
+            flat.append(pred)
+            if pred.startswith("resource:") or pred.startswith("trusted_tx"):
+                by_dim["permissions_and_resources"].append(pred)
+            elif pred.startswith(("os:", "browser:")) or pred == "gpu":
+                by_dim["execution_env"].append(pred)
+            elif "screenshot" in pred or "trace" in pred or "observe" in pred:
+                by_dim["observation_channels"].append(pred)
+            else:
+                by_dim["intelligence"].append(pred)
+    else:
+        invalid_dims.append(type(required_predicates).__name__)
+
+    return by_dim, flat, invalid_dims
+
+
+def admit_capability_ensemble(
+    required_predicates: dict[str, Any] | list[str] | tuple[str, ...] | set[str],
+    participants: list[dict[str, Any]],
+    handoff_edges: list[dict[str, Any] | tuple[str, str, str]] | None = None,
+    *,
+    held_resources: dict[str, str] | list[str] | tuple[str, ...] | set[str] | None = None,
+    requester_owner: str = "",
+    repo_root: Path | None = None,
+) -> dict[str, Any]:
+    """Evaluate multi-party capability ensemble admission across 4 predicate dimensions (§4.1).
+
+    Checks:
+    1. Union coverage of all required predicates using ONLY authorized participants whose
+       live probe status is `verified_available` (strictly rejecting `discovered`,
+       `configured`, and `blocked` probes).
+    2. Mutex resource availability for `resource:*` predicates against `held_resources`
+       (and `.agents/coordination.json` `resources` when `repo_root` is provided).
+    3. Legal handoff connectivity (BFS over valid channels: `immutable_commit`,
+       `run_handle`, `artifact_digest`, `trusted_tx_boundary`) spanning all selected
+       participants.
+    """
+    by_dim, flat_required, invalid_dims = _normalize_required_predicates(required_predicates)
+    if invalid_dims:
+        return {
+            "schema_version": 1,
+            "admitted": False,
+            "status": "REJECTED",
+            "reason": "INVALID_SPEC",
+            "reasons": [f"INVALID_PREDICATE_DIMENSION:{','.join(sorted(invalid_dims))}"],
+            "required_by_dimension": by_dim,
+            "covered": {},
+            "missing_capabilities": [],
+            "unverified_probes": [],
+            "unavailable_resources": [],
+            "used_participants": [],
+            "handoff_connected": False,
+            "disconnected_participants": [],
+            "rejected_handoff_edges": [],
+        }
+
+    # Build participant index
+    participant_index: dict[str, dict[str, Any]] = {}
+    participant_probes: dict[str, dict[str, str]] = {}
+    ordered_ids: list[str] = []
+    for p in participants or []:
+        if not isinstance(p, dict):
+            continue
+        pid = str(p.get("id") or "").strip()
+        if not pid:
+            continue
+        participant_index[pid] = p
+        participant_probes[pid] = _extract_participant_probes(p)
+        if pid not in ordered_ids:
+            ordered_ids.append(pid)
+
+    # Build legal handoff adjacency graph
+    adj: dict[str, set[str]] = {pid: set() for pid in ordered_ids}
+    rejected_edges: list[dict[str, Any]] = []
+    for raw_edge in handoff_edges or []:
+        src = ""
+        dst = ""
+        channel = ""
+        verified = True
+        if isinstance(raw_edge, dict):
+            src = str(raw_edge.get("from") or raw_edge.get("source") or "").strip()
+            dst = str(raw_edge.get("to") or raw_edge.get("target") or "").strip()
+            channel = str(raw_edge.get("channel") or "").strip().lower()
+            verified = bool(raw_edge.get("verified", True))
+        elif isinstance(raw_edge, (list, tuple)) and len(raw_edge) >= 3:
+            src = str(raw_edge[0]).strip()
+            dst = str(raw_edge[1]).strip()
+            channel = str(raw_edge[2]).strip().lower()
+        else:
+            rejected_edges.append({"edge": repr(raw_edge), "reason": "INVALID_EDGE_FORMAT"})
+            continue
+
+        if not src or not dst:
+            rejected_edges.append({"from": src, "to": dst, "channel": channel, "reason": "MISSING_ENDPOINT"})
+            continue
+        if channel not in VALID_HANDOFF_CHANNELS:
+            rejected_edges.append({"from": src, "to": dst, "channel": channel, "reason": "ILLEGAL_HANDOFF_CHANNEL"})
+            continue
+        if not verified:
+            rejected_edges.append({"from": src, "to": dst, "channel": channel, "reason": "UNVERIFIED_HANDOFF_EDGE"})
+            continue
+        adj.setdefault(src, set()).add(dst)
+        adj.setdefault(dst, set()).add(src)
+
+    # Merge mutex resource locks from held_resources + optional coordination.json
+    active_locks: dict[str, str] = {}
+    if repo_root is not None and is_unified_state(repo_root):
+        coord_res = load_coordination(repo_root).get("resources")
+        if isinstance(coord_res, dict):
+            for rname, holder in coord_res.items():
+                r_key = str(rname).strip()
+                if r_key:
+                    active_locks[r_key] = str(holder or "locked").strip()
+    if isinstance(held_resources, dict):
+        for rname, holder in held_resources.items():
+            r_key = str(rname).strip()
+            if r_key:
+                active_locks[r_key] = str(holder or "locked").strip()
+    elif isinstance(held_resources, (list, tuple, set)):
+        for rname in held_resources:
+            r_key = str(rname).strip()
+            if r_key:
+                active_locks[r_key] = "locked"
+
+    # Evaluate union coverage across required predicates
+    covered: dict[str, str] = {}
+    missing_capabilities: list[str] = []
+    unverified_probes: list[dict[str, Any]] = []
+    unavailable_resources: list[dict[str, Any]] = []
+    selected_set: set[str] = set()
+
+    for pred in flat_required:
+        # Check mutex resource availability if predicate represents a mutex resource
+        if pred.startswith("resource:"):
+            res_short = pred[len("resource:") :].strip()
+            holder = active_locks.get(pred) or active_locks.get(res_short)
+            if holder and (not requester_owner or holder != requester_owner):
+                unavailable_resources.append({
+                    "resource": pred,
+                    "held_by": holder,
+                })
+
+        # Candidate authorized participants with verified_available probe
+        candidates: list[str] = []
+        non_verified_hits: list[dict[str, Any]] = []
+        for pid in ordered_ids:
+            p = participant_index[pid]
+            probes = participant_probes[pid]
+            if pred not in probes:
+                continue
+            status = probes[pred]
+            if p.get("authorized", True) is not True:
+                non_verified_hits.append({
+                    "predicate": pred,
+                    "participant_id": pid,
+                    "status": "unauthorized",
+                })
+                continue
+            if status == "verified_available":
+                candidates.append(pid)
+            else:
+                non_verified_hits.append({
+                    "predicate": pred,
+                    "participant_id": pid,
+                    "status": status or "unknown",
+                })
+
+        if candidates:
+            # Prefer an already-selected participant, else one connected to selected_set
+            chosen = ""
+            for cid in candidates:
+                if cid in selected_set:
+                    chosen = cid
+                    break
+            if not chosen and selected_set:
+                for cid in candidates:
+                    if adj.get(cid, set()) & selected_set:
+                        chosen = cid
+                        break
+            if not chosen:
+                chosen = candidates[0]
+            covered[pred] = chosen
+            selected_set.add(chosen)
+        else:
+            missing_capabilities.append(pred)
+            unverified_probes.extend(non_verified_hits)
+
+    used_participants = sorted(selected_set)
+
+    # BFS handoff connectivity check across all used participants
+    disconnected_participants: list[str] = []
+    handoff_connected = True
+    if len(used_participants) > 1:
+        start = used_participants[0]
+        visited: set[str] = {start}
+        queue: deque[str] = deque([start])
+        while queue:
+            cur = queue.popleft()
+            for nxt in sorted(adj.get(cur, set())):
+                if nxt not in visited:
+                    # Only traverse through authorized participants (or known endpoints)
+                    p_info = participant_index.get(nxt)
+                    if p_info is not None and p_info.get("authorized", True) is not True:
+                        continue
+                    visited.add(nxt)
+                    queue.append(nxt)
+        disconnected_participants = [pid for pid in used_participants if pid not in visited]
+        handoff_connected = len(disconnected_participants) == 0
+
+    reasons: list[str] = []
+    if missing_capabilities:
+        unverified_preds = {u["predicate"] for u in unverified_probes}
+        if all(m in unverified_preds for m in missing_capabilities):
+            reasons.append("UNVERIFIED_OR_BLOCKED_PROBE")
+        else:
+            reasons.append("MISSING_CAPABILITY")
+            if unverified_probes:
+                reasons.append("UNVERIFIED_OR_BLOCKED_PROBE")
+    if unavailable_resources:
+        reasons.append("MUTEX_RESOURCE_UNAVAILABLE")
+    if not handoff_connected:
+        reasons.append("BROKEN_HANDOFF_CONNECTIVITY")
+
+    admitted = len(reasons) == 0
+    primary_reason = "ENSEMBLE_ADMITTED" if admitted else reasons[0]
+
+    return {
+        "schema_version": 1,
+        "admitted": admitted,
+        "status": "ADMITTED" if admitted else "REJECTED",
+        "reason": primary_reason,
+        "reasons": reasons,
+        "required_by_dimension": by_dim,
+        "covered": covered,
+        "missing_capabilities": missing_capabilities,
+        "unverified_probes": unverified_probes,
+        "unavailable_resources": unavailable_resources,
+        "used_participants": used_participants,
+        "handoff_connected": handoff_connected,
+        "disconnected_participants": disconnected_participants,
+        "rejected_handoff_edges": rejected_edges,
+    }
+
+
+def _resolve_external_artifact_path(repo_root: Path, ext: dict[str, Any]) -> Path | None:
+    local_path = str(ext.get("local_path") or "").strip()
+    if local_path:
+        p = Path(local_path)
+        return p if p.is_absolute() else (Path(repo_root) / p)
+    uri = str(ext.get("uri") or "").strip()
+    if uri.lower().startswith("file://"):
+        parsed = urlparse(uri)
+        decoded = unquote(parsed.path)
+        if decoded:
+            return Path(decoded)
+    return None
+
+
+def verify_evidence_artifact(
+    repo_root: Path,
+    evidence: dict[str, Any],
+    *,
+    phase: str = "acceptance",
+    expected_candidate_sha: str = "",
+    expected_run_id: str = "",
+    expected_run_attempt: int | None = None,
+    expected_env_fingerprint: str = "",
+    sealed: bool | None = None,
+) -> dict[str, Any]:
+    """Dual-phase verification for controlled local files and external large artifacts (§5.2).
+
+    - `phase="acceptance"`: reads actual bytes and verifies `sha256`, `candidate_sha`,
+      `run_id`/`run_attempt`, and `env_fingerprint`; rejects tampered/expired/unreadable/
+      wrong-env artifacts as `FAIL` or `UNKNOWN`.
+    - `phase="archive"`: once sealed into immutable `ACCEPTANCE.json`/`RELEASE.json`,
+      remote temporary artifact expiry does not retroactively invalidate archived evidence,
+      while reusing an expired artifact for a different/new candidate is strictly forbidden.
+    """
+    norm_phase = str(phase or "acceptance").strip().lower()
+    if norm_phase not in {"acceptance", "archive"}:
+        return {
+            "schema_version": 1,
+            "ok": False,
+            "verdict": "FAIL",
+            "phase": norm_phase,
+            "artifact_kind": "unknown",
+            "reason": "INVALID_PHASE",
+            "detail": f"Unsupported verification phase {phase!r}; expected 'acceptance' or 'archive'.",
+        }
+
+    if not isinstance(evidence, dict):
+        return {
+            "schema_version": 1,
+            "ok": False,
+            "verdict": "FAIL",
+            "phase": norm_phase,
+            "artifact_kind": "unknown",
+            "reason": "INVALID_EVIDENCE_OBJECT",
+            "detail": "Evidence payload must be a JSON object.",
+        }
+
+    root = Path(repo_root)
+    ext_obj = evidence.get("external_artifact")
+    is_external = isinstance(ext_obj, dict) or (
+        "artifact" not in evidence
+        and any(k in evidence for k in ("uri", "local_path", "run_id", "env_fingerprint", "candidate_sha"))
+    )
+
+    if not is_external:
+        relpath = evidence.get("artifact")
+        digest = evidence.get("sha256")
+        if not isinstance(relpath, str) or not isinstance(digest, str) or not _HEX_SHA256_RE.fullmatch(digest.strip()):
+            return {
+                "schema_version": 1,
+                "ok": False,
+                "verdict": "FAIL",
+                "phase": norm_phase,
+                "artifact_kind": "local",
+                "reason": "INVALID_LOCAL_ARTIFACT_SPEC",
+                "detail": "Local artifact requires repo-relative `artifact` path and 64-hex `sha256`.",
+            }
+        rel = Path(relpath)
+        if rel.is_absolute() or ".." in rel.parts:
+            return {
+                "schema_version": 1,
+                "ok": False,
+                "verdict": "FAIL",
+                "phase": norm_phase,
+                "artifact_kind": "local",
+                "reason": "OUT_OF_SCOPE_ARTIFACT_PATH",
+                "detail": f"Artifact path must be repo-relative without traversal: {relpath!r}",
+            }
+        path = root / rel
+        allowed_roots: list[Path] = []
+        if is_unified_state(root):
+            allowed_roots.append(resolve_active_goal_dir(root) / "evidence")
+        allowed_roots.append(root / ".agents/current/evidence")
+
+        in_scope = False
+        try:
+            resolved_target = path.resolve()
+            for ev_root in allowed_roots:
+                if ev_root.exists() and ev_root.resolve() == ev_root and resolved_target.is_relative_to(ev_root):
+                    in_scope = True
+                    break
+            if not in_scope:
+                return {
+                    "schema_version": 1,
+                    "ok": False,
+                    "verdict": "FAIL",
+                    "phase": norm_phase,
+                    "artifact_kind": "local",
+                    "reason": "OUT_OF_SCOPE_ARTIFACT_PATH",
+                    "detail": f"Local artifact {relpath!r} is outside controlled evidence directory.",
+                }
+            if path.is_symlink() or not path.is_file():
+                return {
+                    "schema_version": 1,
+                    "ok": False,
+                    "verdict": "FAIL",
+                    "phase": norm_phase,
+                    "artifact_kind": "local",
+                    "reason": "MISSING_OR_SYMLINK_ARTIFACT",
+                    "detail": f"Local artifact {relpath!r} is missing or is a symlink.",
+                }
+            with path.open("rb") as stream:
+                actual_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        except (OSError, ValueError, RuntimeError) as exc:
+            return {
+                "schema_version": 1,
+                "ok": False,
+                "verdict": "UNKNOWN",
+                "phase": norm_phase,
+                "artifact_kind": "local",
+                "reason": "UNREADABLE_LOCAL_ARTIFACT",
+                "detail": str(exc),
+            }
+
+        if actual_digest != digest.strip().lower():
+            return {
+                "schema_version": 1,
+                "ok": False,
+                "verdict": "FAIL",
+                "phase": norm_phase,
+                "artifact_kind": "local",
+                "reason": "ARTIFACT_SHA256_MISMATCH",
+                "expected_sha256": digest.strip().lower(),
+                "actual_sha256": actual_digest,
+                "detail": f"Local artifact {relpath!r} digest mismatch.",
+            }
+        return {
+            "schema_version": 1,
+            "ok": True,
+            "verdict": "PASS",
+            "phase": norm_phase,
+            "artifact_kind": "local",
+            "reason": "LOCAL_ARTIFACT_VERIFIED",
+            "artifact": relpath,
+            "sha256": actual_digest,
+        }
+
+    # External large artifact verification
+    ext: dict[str, Any] = ext_obj if isinstance(ext_obj, dict) else evidence
+    uri = str(ext.get("uri") or "").strip()
+    local_path = str(ext.get("local_path") or "").strip()
+    declared_sha = str(ext.get("sha256") or evidence.get("sha256") or "").strip().lower()
+    cand_sha = str(ext.get("candidate_sha") or evidence.get("candidate_sha") or "").strip()
+    run_id = str(ext.get("run_id") or evidence.get("run_id") or "").strip()
+    raw_attempt = ext.get("run_attempt", evidence.get("run_attempt"))
+    env_fp = str(ext.get("env_fingerprint") or evidence.get("env_fingerprint") or "").strip()
+    expired = bool(ext.get("expired", evidence.get("expired", False)))
+
+    if not (uri or local_path):
+        return {
+            "schema_version": 1,
+            "ok": False,
+            "verdict": "FAIL",
+            "phase": norm_phase,
+            "artifact_kind": "external",
+            "reason": "MISSING_EXTERNAL_LOCATOR",
+            "detail": "External artifact requires `uri` or `local_path`.",
+        }
+    if not _HEX_SHA256_RE.fullmatch(declared_sha):
+        return {
+            "schema_version": 1,
+            "ok": False,
+            "verdict": "FAIL",
+            "phase": norm_phase,
+            "artifact_kind": "external",
+            "reason": "INVALID_ARTIFACT_SHA256",
+            "detail": "External artifact requires a valid 64-hex `sha256` digest.",
+        }
+    if not cand_sha or not run_id or not env_fp or type(raw_attempt) is not int or raw_attempt < 1:
+        return {
+            "schema_version": 1,
+            "ok": False,
+            "verdict": "FAIL",
+            "phase": norm_phase,
+            "artifact_kind": "external",
+            "reason": "INCOMPLETE_EXTERNAL_IDENTITY",
+            "detail": "External artifact requires `candidate_sha`, `run_id`, positive integer `run_attempt`, and `env_fingerprint`.",
+        }
+
+    exp_cand = str(expected_candidate_sha or "").strip()
+    if exp_cand and cand_sha != exp_cand:
+        reason = "EXPIRED_ARTIFACT_REUSE_FORBIDDEN" if expired else "CANDIDATE_SHA_MISMATCH"
+        return {
+            "schema_version": 1,
+            "ok": False,
+            "verdict": "FAIL",
+            "phase": norm_phase,
+            "artifact_kind": "external",
+            "reason": reason,
+            "candidate_sha": cand_sha,
+            "expected_candidate_sha": exp_cand,
+            "detail": (
+                "Reusing an expired external artifact for a new candidate is strictly forbidden."
+                if expired
+                else f"External artifact candidate_sha {cand_sha!r} != expected {exp_cand!r}."
+            ),
+        }
+
+    exp_run = str(expected_run_id or "").strip()
+    if (exp_run and run_id != exp_run) or (expected_run_attempt is not None and raw_attempt != expected_run_attempt):
+        return {
+            "schema_version": 1,
+            "ok": False,
+            "verdict": "FAIL",
+            "phase": norm_phase,
+            "artifact_kind": "external",
+            "reason": "RUN_IDENTITY_MISMATCH",
+            "run_id": run_id,
+            "run_attempt": raw_attempt,
+            "detail": "External artifact run_id/run_attempt does not match expected run identity.",
+        }
+
+    exp_env = str(expected_env_fingerprint or "").strip()
+    if exp_env and env_fp != exp_env:
+        return {
+            "schema_version": 1,
+            "ok": False,
+            "verdict": "FAIL",
+            "phase": norm_phase,
+            "artifact_kind": "external",
+            "reason": "ENV_FINGERPRINT_MISMATCH",
+            "env_fingerprint": env_fp,
+            "expected_env_fingerprint": exp_env,
+            "detail": f"External artifact env_fingerprint {env_fp!r} != expected {exp_env!r}.",
+        }
+
+    if norm_phase == "archive":
+        is_sealed = bool(sealed) if sealed is not None else bool(ext.get("sealed", evidence.get("sealed", False)))
+        if not is_sealed:
+            return {
+                "schema_version": 1,
+                "ok": False,
+                "verdict": "FAIL",
+                "phase": norm_phase,
+                "artifact_kind": "external",
+                "reason": "UNSEALED_EXPIRED_ARTIFACT" if expired else "ARCHIVE_NOT_SEALED",
+                "detail": "Archive-phase exemption applies only to artifacts sealed into immutable ACCEPTANCE.json/RELEASE.json.",
+            }
+        return {
+            "schema_version": 1,
+            "ok": True,
+            "verdict": "PASS",
+            "phase": norm_phase,
+            "artifact_kind": "external",
+            "reason": "ARCHIVED_SEALED_ARTIFACT_VALID",
+            "sealed": True,
+            "remote_expired": expired,
+            "sha256": declared_sha,
+            "candidate_sha": cand_sha,
+            "run_id": run_id,
+            "run_attempt": raw_attempt,
+            "env_fingerprint": env_fp,
+        }
+
+    # Acceptance phase: must not be expired, must read actual bytes, must match sha256
+    if expired:
+        return {
+            "schema_version": 1,
+            "ok": False,
+            "verdict": "FAIL",
+            "phase": norm_phase,
+            "artifact_kind": "external",
+            "reason": "EXTERNAL_ARTIFACT_EXPIRED",
+            "detail": "Expired external artifact cannot be accepted in acceptance phase.",
+        }
+
+    byte_path = _resolve_external_artifact_path(root, ext)
+    if byte_path is None:
+        return {
+            "schema_version": 1,
+            "ok": False,
+            "verdict": "UNKNOWN",
+            "phase": norm_phase,
+            "artifact_kind": "external",
+            "reason": "EXTERNAL_ARTIFACT_UNREADABLE",
+            "detail": "External artifact has no readable local byte source for acceptance-phase digest check.",
+        }
+    try:
+        if byte_path.is_symlink() or not byte_path.is_file():
+            return {
+                "schema_version": 1,
+                "ok": False,
+                "verdict": "UNKNOWN",
+                "phase": norm_phase,
+                "artifact_kind": "external",
+                "reason": "EXTERNAL_ARTIFACT_UNREADABLE",
+                "detail": f"External artifact path {str(byte_path)!r} is missing, unreadable, or a symlink.",
+            }
+        with byte_path.open("rb") as stream:
+            actual_sha = hashlib.file_digest(stream, "sha256").hexdigest()
+    except (OSError, ValueError, RuntimeError) as exc:
+        return {
+            "schema_version": 1,
+            "ok": False,
+            "verdict": "UNKNOWN",
+            "phase": norm_phase,
+            "artifact_kind": "external",
+            "reason": "EXTERNAL_ARTIFACT_UNREADABLE",
+            "detail": str(exc),
+        }
+
+    if actual_sha != declared_sha:
+        return {
+            "schema_version": 1,
+            "ok": False,
+            "verdict": "FAIL",
+            "phase": norm_phase,
+            "artifact_kind": "external",
+            "reason": "ARTIFACT_SHA256_MISMATCH",
+            "expected_sha256": declared_sha,
+            "actual_sha256": actual_sha,
+            "detail": "External artifact bytes do not match declared sha256 (tampered or corrupted).",
+        }
+
+    return {
+        "schema_version": 1,
+        "ok": True,
+        "verdict": "PASS",
+        "phase": norm_phase,
+        "artifact_kind": "external",
+        "reason": "EXTERNAL_ARTIFACT_VERIFIED",
+        "sha256": actual_sha,
+        "candidate_sha": cand_sha,
+        "run_id": run_id,
+        "run_attempt": raw_attempt,
+        "env_fingerprint": env_fp,
+        "uri": uri,
+        "local_path": local_path,
+    }
+
+
+def _safe_handle_id(raw: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", str(raw).strip()).strip("-.")
+    if not cleaned or ".." in cleaned:
+        raise ValueError(f"INVALID_HANDLE_ID: {raw!r}")
+    return cleaned
+
+
+def validate_exploration_branch(branch: str) -> tuple[bool, str]:
+    """Validate that an isolated exploration branch uses an exploration prefix and never an auto-PR prefix."""
+    norm = str(branch or "").strip()
+    if not norm:
+        return False, "MISSING_EXPLORATION_BRANCH"
+    lower = norm.lower()
+    for forbidden in FORBIDDEN_AUTO_PR_BRANCH_PREFIXES:
+        if lower.startswith(forbidden):
+            return False, f"FORBIDDEN_AUTO_PR_BRANCH_PREFIX:{forbidden}"
+    for allowed in ALLOWED_EXPLORATION_BRANCH_PREFIXES:
+        if lower.startswith(allowed) and len(norm) > len(allowed):
+            return True, "ALLOWED_EXPLORATION_BRANCH"
+    return False, f"INVALID_EXPLORATION_BRANCH_PREFIX:{norm}"
+
+
+def record_run_handle(
+    repo_root: Path,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Persist an isolated exploration native Run Handle under `.agents/research/run-handles/`.
+
+    Requires NO write lease and NEVER mutates authoritative coordination or goal state.
+    Rejects auto-PR branch prefixes (`feat/`, `fix/`, `chore/`, `refactor/`, `docs/`),
+    allowing only isolated exploration prefixes (`research/`, `probe/`, `exp/`).
+    """
+    if not isinstance(payload, dict):
+        raise ValueError("INVALID_RUN_HANDLE_PAYLOAD: payload must be a JSON object.")
+
+    branch = str(payload.get("branch") or "").strip()
+    branch_ok, branch_reason = validate_exploration_branch(branch)
+    if not branch_ok:
+        raise ValueError(f"{branch_reason}: isolated Run Handle branch {branch!r} rejected.")
+
+    commit_sha = str(payload.get("commit_sha") or "").strip()
+    if not _HEX_COMMIT_RE.fullmatch(commit_sha):
+        raise ValueError(f"INVALID_COMMIT_SHA: expected immutable commit SHA, got {commit_sha!r}.")
+
+    run_id = str(payload.get("run_id") or "").strip()
+    if not run_id:
+        raise ValueError("MISSING_RUN_ID: Run Handle requires non-empty `run_id`.")
+
+    raw_attempt = payload.get("run_attempt", 1)
+    if type(raw_attempt) is not int or raw_attempt < 1:
+        raise ValueError(f"INVALID_RUN_ATTEMPT: expected positive integer, got {raw_attempt!r}.")
+
+    provider = str(payload.get("source_provider") or payload.get("provider") or "ci_runner").strip()
+    if not provider:
+        raise ValueError("MISSING_SOURCE_PROVIDER: Run Handle requires non-empty `source_provider`.")
+
+    raw_hid = str(payload.get("handle_id") or f"rh-{run_id}-a{raw_attempt}").strip()
+    handle_id = _safe_handle_id(raw_hid)
+
+    artifact_digests = payload.get("artifact_digests")
+    if artifact_digests is None:
+        norm_digests: dict[str, str] | list[str] = {}
+    elif isinstance(artifact_digests, dict):
+        norm_digests = {str(k).strip(): str(v).strip() for k, v in sorted(artifact_digests.items()) if str(k).strip()}
+    elif isinstance(artifact_digests, list):
+        norm_digests = [str(x).strip() for x in artifact_digests if str(x).strip()]
+    else:
+        raise ValueError("INVALID_ARTIFACT_DIGESTS: expected dict or list.")
+
+    record: dict[str, Any] = {
+        "schema_version": 1,
+        "handle_id": handle_id,
+        "branch": branch,
+        "commit_sha": commit_sha,
+        "source_provider": provider,
+        "run_id": run_id,
+        "run_attempt": raw_attempt,
+        "workflow_ref": str(payload.get("workflow_ref") or "").strip(),
+        "env_fingerprint": str(payload.get("env_fingerprint") or "").strip(),
+        "artifact_digests": norm_digests,
+        "goal_id": str(payload.get("goal_id") or "").strip(),
+        "task_id": str(payload.get("task_id") or "").strip(),
+        "summary": str(payload.get("summary") or "").strip(),
+        "recorded_at": str(payload.get("recorded_at") or _utc_now_iso()).strip(),
+        "requires_write_lease": False,
+        "mutates_authoritative_state": False,
+    }
+
+    root = Path(repo_root)
+    handles_dir = root / RUN_HANDLES_DIR_REL
+    handles_dir.mkdir(parents=True, exist_ok=True)
+    target = handles_dir / f"{handle_id}.json"
+    target.write_text(json.dumps(record, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    return {
+        "ok": True,
+        "handle_id": handle_id,
+        "path": f"{RUN_HANDLES_DIR_REL}/{handle_id}.json",
+        "requires_write_lease": False,
+        "mutates_authoritative_state": False,
+        "handle": record,
+    }
+
+
+def load_run_handles(
+    repo_root: Path,
+    *,
+    handle_id: str | None = None,
+    branch: str | None = None,
+    run_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted Run Handles from `.agents/research/run-handles/`."""
+    handles_dir = Path(repo_root) / RUN_HANDLES_DIR_REL
+    if not handles_dir.is_dir():
+        return []
+
+    if handle_id:
+        safe_id = _safe_handle_id(handle_id)
+        fp = handles_dir / f"{safe_id}.json"
+        if not fp.is_file():
+            return []
+        try:
+            data = json.loads(fp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return [data] if isinstance(data, dict) else []
+
+    results: list[dict[str, Any]] = []
+    for fp in sorted(handles_dir.glob("*.json")):
+        if not fp.is_file():
+            continue
+        try:
+            data = json.loads(fp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        if branch and str(data.get("branch", "")).strip() != branch.strip():
+            continue
+        if run_id and str(data.get("run_id", "")).strip() != run_id.strip():
+            continue
+        results.append(data)
+    return results
+
+
+def evaluate_adaptive_circuit_breaker(
+    attempts: list[dict[str, Any]],
+    *,
+    budgets: dict[str, float | int] | None = None,
+    max_cost_units: float | int | None = None,
+    max_wall_seconds: float | int | None = None,
+) -> dict[str, Any]:
+    """Progress-aware adaptive circuit breaker with NO fixed rework round cap (§4.2).
+
+    Allows arbitrary multi-round convergence (4+ rounds) while verified progress is
+    observed within configured resource budgets. Immediately trips/degrades on:
+    1. Unrecoverable capability / authorization / environment block.
+    2. Explicit resource or budget exhaustion.
+    3. Repeated identical failure root-cause signature with zero verified progress.
+    """
+    merged_budgets: dict[str, float] = {}
+    for k, v in (budgets or {}).items():
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+            merged_budgets[str(k).strip()] = float(v)
+    if max_cost_units is not None and not isinstance(max_cost_units, bool) and max_cost_units > 0:
+        merged_budgets["cost_units"] = float(max_cost_units)
+    if max_wall_seconds is not None and not isinstance(max_wall_seconds, bool) and max_wall_seconds > 0:
+        merged_budgets["wall_seconds"] = float(max_wall_seconds)
+
+    totals: dict[str, float] = {k: 0.0 for k in merged_budgets}
+    prev_failure_sig: str | None = None
+    prev_open_defects: int | None = None
+    progress_rounds = 0
+
+    for idx, att in enumerate(attempts or [], start=1):
+        if not isinstance(att, dict):
+            continue
+
+        # 1. Unrecoverable capability / auth / environment block
+        fcat = str(att.get("failure_category") or "").strip().lower()
+        if bool(att.get("unrecoverable_block", False)) or fcat in UNRECOVERABLE_BLOCK_CATEGORIES:
+            return {
+                "schema_version": 1,
+                "status": "TRIPPED",
+                "tripped": True,
+                "action": "BLOCK_OR_ESCALATE",
+                "reason": "UNRECOVERABLE_CAPABILITY_OR_AUTH_BLOCK",
+                "round": idx,
+                "fixed_round_cap": None,
+                "failure_category": fcat or "unrecoverable_block",
+                "block_detail": str(att.get("block_reason") or att.get("failure_signature") or "").strip(),
+                "totals": totals,
+                "budgets": merged_budgets,
+                "progress_rounds": progress_rounds,
+            }
+
+        # 2. Accumulate resource usage and check explicit budgets
+        if "cost_units" in att or "cost" in att:
+            val = att.get("cost_units", att.get("cost", 0))
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                totals["cost_units"] = totals.get("cost_units", 0.0) + float(val)
+        if "wall_seconds" in att:
+            val = att.get("wall_seconds", 0)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                totals["wall_seconds"] = totals.get("wall_seconds", 0.0) + float(val)
+        raw_usage = att.get("usage")
+        if isinstance(raw_usage, dict):
+            for uk, uv in raw_usage.items():
+                if isinstance(uv, (int, float)) and not isinstance(uv, bool):
+                    uk_str = str(uk).strip()
+                    totals[uk_str] = totals.get(uk_str, 0.0) + float(uv)
+
+        exceeded: list[dict[str, Any]] = []
+        for bkey, blimit in merged_budgets.items():
+            used = totals.get(bkey, 0.0)
+            if used > blimit:
+                exceeded.append({"budget": bkey, "used": used, "limit": blimit})
+        if exceeded:
+            return {
+                "schema_version": 1,
+                "status": "TRIPPED",
+                "tripped": True,
+                "action": "DEGRADE_OR_HALT",
+                "reason": "RESOURCE_BUDGET_EXCEEDED",
+                "round": idx,
+                "fixed_round_cap": None,
+                "exceeded_budgets": exceeded,
+                "totals": totals,
+                "budgets": merged_budgets,
+                "progress_rounds": progress_rounds,
+            }
+
+        # Check convergence
+        open_defects = att.get("open_defects")
+        if (isinstance(open_defects, int) and not isinstance(open_defects, bool) and open_defects == 0) or bool(
+            att.get("converged", False)
+        ):
+            progress_rounds += 1
+            return {
+                "schema_version": 1,
+                "status": "CONVERGED",
+                "tripped": False,
+                "action": "COMPLETE",
+                "reason": "OBLIGATIONS_SATISFIED",
+                "round": idx,
+                "fixed_round_cap": None,
+                "totals": totals,
+                "budgets": merged_budgets,
+                "progress_rounds": progress_rounds,
+            }
+
+        # 3. Repeated identical failure root-cause signature with zero verified progress
+        sig = str(att.get("failure_signature") or "").strip()
+        same_cause = bool(sig) and prev_failure_sig is not None and sig == prev_failure_sig
+
+        cur_defects: int | None = (
+            open_defects if isinstance(open_defects, int) and not isinstance(open_defects, bool) else None
+        )
+        explicit_progress = att.get("verified_progress")
+        if cur_defects is not None and prev_open_defects is not None:
+            made_progress = (cur_defects < prev_open_defects) or (explicit_progress is True and cur_defects <= prev_open_defects)
+        elif explicit_progress is not None:
+            made_progress = bool(explicit_progress)
+        else:
+            made_progress = not same_cause
+
+        if same_cause and not made_progress:
+            return {
+                "schema_version": 1,
+                "status": "TRIPPED",
+                "tripped": True,
+                "action": "DEGRADE_SERIAL_OR_REPLAN",
+                "reason": "NO_PROGRESS_REPEAT_FAILURE",
+                "round": idx,
+                "fixed_round_cap": None,
+                "repeated_failure_signature": sig,
+                "open_defects": cur_defects,
+                "totals": totals,
+                "budgets": merged_budgets,
+                "progress_rounds": progress_rounds,
+            }
+
+        if idx == 1 or made_progress:
+            progress_rounds += 1
+        prev_failure_sig = sig
+        prev_open_defects = cur_defects
+
+    return {
+        "schema_version": 1,
+        "status": "CONTINUE",
+        "tripped": False,
+        "action": "CONTINUE",
+        "reason": "VERIFIED_PROGRESS_WITHIN_BUDGET",
+        "round": len(attempts or []),
+        "fixed_round_cap": None,
+        "totals": totals,
+        "budgets": merged_budgets,
+        "progress_rounds": progress_rounds,
+    }
+# ---------------------------------------------------------------------------
+# v0.5.1 T505: Unified lock adapter, bounded same-goal concurrency (per-work-unit
+# lease CLI), artifact-driven DAG early release / cycle rejection / invalidation
+# freeze, and controlled plan-revision transactions (§3, §5.1, §5.3).
+# ---------------------------------------------------------------------------
+
+
+def _parse_iso_utc(raw: str) -> datetime | None:
+    if not raw or not str(raw).strip():
+        return None
+    normalized = str(raw).strip().replace("Z", "+00:00")
+    try:
+        dt = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
+def _format_iso_utc(dt: datetime) -> str:
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _ensure_coord_defaults(coord: dict[str, Any]) -> dict[str, Any]:
+    out = dict(coord)
+    out.setdefault("schema_version", 1)
+    max_conc = out.get("max_concurrency", 1)
+    if not isinstance(max_conc, int) or isinstance(max_conc, bool) or max_conc < 1:
+        max_conc = 1
+    out["max_concurrency"] = max_conc
+    ft = out.get("fencing_token", 0)
+    if not isinstance(ft, int) or isinstance(ft, bool) or ft < 0:
+        ft = 0
+    out["fencing_token"] = ft
+    pr = out.get("plan_revision", 1)
+    if not isinstance(pr, int) or isinstance(pr, bool) or pr < 1:
+        pr = 1
+    out["plan_revision"] = pr
+    if not isinstance(out.get("plan_revisions"), list):
+        out["plan_revisions"] = []
+    if not isinstance(out.get("active_goals"), dict):
+        out["active_goals"] = {}
+    if not isinstance(out.get("leases"), dict):
+        out["leases"] = {}
+    if not isinstance(out.get("resources"), dict):
+        out["resources"] = {}
+    if not isinstance(out.get("artifacts"), dict):
+        out["artifacts"] = {}
+    if not isinstance(out.get("frozen_units"), dict):
+        out["frozen_units"] = {}
+    if not isinstance(out.get("committed_tx_ids"), list):
+        out["committed_tx_ids"] = []
+    if not isinstance(out.get("committed_tx_meta"), dict):
+        out["committed_tx_meta"] = {}
+    if not isinstance(out.get("integration_queue"), list):
+        out["integration_queue"] = []
+    if not isinstance(out.get("conflict_history"), list):
+        out["conflict_history"] = []
+    return out
+
+
+def save_coordination(repo_root: Path, coord: dict[str, Any]) -> Path:
+    """Persist `.agents/coordination.json` deterministically."""
+    root = Path(repo_root)
+    coord_path = root / COORDINATION_REL
+    coord_path.parent.mkdir(parents=True, exist_ok=True)
+    coord_path.write_text(
+        json.dumps(coord, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return coord_path
+
+
+def _lease_state(lease: dict[str, Any]) -> str:
+    return str(lease.get("state") or "ACTIVE").strip().upper()
+
+
+def _lease_expires_at(lease: dict[str, Any]) -> str:
+    return str(lease.get("expires_at") or lease.get("expire_at") or "").strip()
+
+
+def _is_lease_expired(lease: dict[str, Any], now_utc: datetime) -> bool:
+    exp_dt = _parse_iso_utc(_lease_expires_at(lease))
+    return exp_dt is None or now_utc >= exp_dt
+
+
+def _is_lease_active(lease: dict[str, Any], now_utc: datetime) -> bool:
+    if not isinstance(lease, dict):
+        return False
+    if _lease_state(lease) not in {"ACTIVE", "LOCKED", "RELEASING"}:
+        return False
+    return not _is_lease_expired(lease, now_utc)
+
+
+def _prune_expired_resources(coord: dict[str, Any], now_utc: datetime) -> None:
+    leases = coord.get("leases") or {}
+    active_res_owners: dict[str, str] = {}
+    for unit_key, lease in leases.items():
+        if not isinstance(lease, dict):
+            continue
+        if _is_lease_active(lease, now_utc):
+            for res in lease.get("resources") or []:
+                r = str(res).strip()
+                if r:
+                    active_res_owners[r] = str(lease.get("owner") or unit_key).strip()
+    existing_res = coord.get("resources") or {}
+    # Preserve any manually injected resource locks that do not belong to an expired lease,
+    # while dropping resources belonging to expired/non-active leases.
+    inactive_res: set[str] = set()
+    for lease in leases.values():
+        if isinstance(lease, dict) and not _is_lease_active(lease, now_utc):
+            for res in lease.get("resources") or []:
+                r = str(res).strip()
+                if r:
+                    inactive_res.add(r)
+    new_res: dict[str, str] = {}
+    for r, holder in existing_res.items():
+        r_key = str(r).strip()
+        if not r_key:
+            continue
+        if r_key in active_res_owners:
+            new_res[r_key] = active_res_owners[r_key]
+        elif r_key not in inactive_res:
+            new_res[r_key] = str(holder).strip()
+    for r, holder in active_res_owners.items():
+        new_res[r] = holder
+    coord["resources"] = new_res
+
+
+def _resolve_default_goal_id(coord: dict[str, Any], goal_id: str | None = None) -> str:
+    if goal_id and str(goal_id).strip():
+        return str(goal_id).strip()
+    active_goals = coord.get("active_goals") or {}
+    if isinstance(active_goals, dict) and active_goals:
+        for gid in sorted(active_goals):
+            entry = active_goals.get(gid)
+            if isinstance(entry, dict) and str(entry.get("status", "")).upper() == "ACTIVE":
+                return gid
+        return sorted(active_goals)[0]
+    return ""
+
+
+def read_lock_view(
+    repo_root: Path,
+    *,
+    goal_id: str | None = None,
+    now: datetime | None = None,
+) -> tuple[dict[str, Any], bool]:
+    """Return `(lock_dict, is_unified)` across legacy `.agents/lock.json` and unified `.agents/coordination.json`."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        lock_path = root / LEGACY_LOCK_REL
+        if not lock_path.is_file():
+            return {}, False
+        try:
+            data = json.loads(lock_path.read_text(encoding="utf-8"))
+            return (data if isinstance(data, dict) else {}), False
+        except (OSError, ValueError):
+            return {}, False
+
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    coord = _ensure_coord_defaults(load_coordination(root))
+    gid = _resolve_default_goal_id(coord, goal_id=goal_id)
+    token = int(coord.get("fencing_token", 0) or 0)
+    max_conc = int(coord.get("max_concurrency", 1) or 1)
+    active_goals = coord.get("active_goals") or {}
+    goal_entry = active_goals.get(gid) if isinstance(active_goals, dict) and gid else None
+    goal_status = str(goal_entry.get("status", "ACTIVE")).strip().upper() if isinstance(goal_entry, dict) else "HALTED"
+
+    leases = coord.get("leases") or {}
+    active_leases: list[tuple[str, dict[str, Any]]] = []
+    expired_active_leases: list[tuple[str, dict[str, Any]]] = []
+    for unit_key in sorted(leases):
+        lease = leases.get(unit_key)
+        if not isinstance(lease, dict):
+            continue
+        l_state = _lease_state(lease)
+        if l_state not in {"ACTIVE", "LOCKED", "RELEASING"}:
+            continue
+        if _is_lease_expired(lease, now_utc):
+            expired_active_leases.append((unit_key, lease))
+        else:
+            active_leases.append((unit_key, lease))
+
+    base_view: dict[str, Any] = {
+        "schema_version": 2,
+        "status": "unlocked",
+        "owner": "",
+        "task_id": "",
+        "goal_id": gid,
+        "fencing_token": token,
+        "acquired_at": "",
+        "heartbeat_at": "",
+        "expire_at": "",
+        "base_sha": "",
+        "max_concurrency": max_conc,
+        "active_lease_count": len(active_leases),
+        "plan_revision": int(coord.get("plan_revision", 1) or 1),
+    }
+
+    if goal_status == "COMPLETED":
+        base_view["status"] = "completed"
+        return base_view, True
+    if goal_status == "HALTED" and not active_leases:
+        base_view["status"] = "halted"
+        return base_view, True
+
+    chosen: tuple[str, dict[str, Any]] | None = None
+    if active_leases:
+        # Prefer a lease belonging to the resolved goal_id
+        for item in active_leases:
+            uk, lobj = item
+            if gid and (str(lobj.get("goal_id") or "") == gid or uk.startswith(f"{gid}/")):
+                chosen = item
+                break
+        if chosen is None:
+            chosen = active_leases[0]
+        uk, lobj = chosen
+        tid = str(lobj.get("task_id") or (uk.split("/", 1)[1] if "/" in uk else uk)).strip()
+        l_st = "releasing" if _lease_state(lobj) == "RELEASING" else "locked"
+        base_view.update({
+            "status": l_st,
+            "owner": str(lobj.get("owner") or "").strip(),
+            "task_id": tid,
+            "acquired_at": str(lobj.get("acquired_at") or "").strip(),
+            "heartbeat_at": str(lobj.get("heartbeat_at") or "").strip(),
+            "expire_at": _lease_expires_at(lobj),
+            "base_sha": str(lobj.get("base_sha") or "").strip(),
+            "lease_epoch": int(lobj.get("lease_epoch", token) or token),
+        })
+        return base_view, True
+
+    if expired_active_leases:
+        uk, lobj = expired_active_leases[0]
+        tid = str(lobj.get("task_id") or (uk.split("/", 1)[1] if "/" in uk else uk)).strip()
+        l_st = "releasing" if _lease_state(lobj) == "RELEASING" else "locked"
+        base_view.update({
+            "status": l_st,
+            "owner": str(lobj.get("owner") or "").strip(),
+            "task_id": tid,
+            "acquired_at": str(lobj.get("acquired_at") or "").strip(),
+            "heartbeat_at": str(lobj.get("heartbeat_at") or "").strip(),
+            "expire_at": _lease_expires_at(lobj),
+            "base_sha": str(lobj.get("base_sha") or "").strip(),
+            "lease_epoch": int(lobj.get("lease_epoch", token) or token),
+        })
+        return base_view, True
+
+    return base_view, True
+
+
+def write_unified_lock(
+    repo_root: Path,
+    *,
+    status: str,
+    owner: str = "",
+    task_id: str = "",
+    goal_id: str = "",
+    fencing_token: int | None = None,
+    base_sha: str = "",
+    acquired_at: str = "",
+    heartbeat_at: str = "",
+    expire_at: str = "",
+) -> dict[str, Any]:
+    """Update `.agents/coordination.json` for `lock`/`unlock` transitions without ever creating `.agents/lock.json`."""
+    root = Path(repo_root)
+    coord = _ensure_coord_defaults(load_coordination(root))
+    gid = _resolve_default_goal_id(coord, goal_id=goal_id)
+    cur_token = int(coord.get("fencing_token", 0) or 0)
+    new_token = max(cur_token, int(fencing_token)) if fencing_token is not None else cur_token
+    coord["fencing_token"] = new_token
+
+    norm_status = str(status or "unlocked").strip().lower()
+    leases = coord["leases"]
+    resources = coord["resources"]
+
+    def _release_lease_resources(lobj: dict[str, Any]) -> None:
+        for res in lobj.get("resources") or []:
+            r_key = str(res).strip()
+            if r_key and r_key in resources:
+                del resources[r_key]
+
+    if norm_status in {"locked", "releasing"} and task_id:
+        if gid and gid not in coord["active_goals"]:
+            coord["active_goals"][gid] = {
+                "status": "ACTIVE",
+                "umbrella_ref": None,
+                "goal_dir": f"{GOALS_DIR_REL}/{gid}",
+            }
+        unit_key = f"{gid}/{task_id}" if gid else task_id
+        # Clear any stale expired leases on the same unit or (when max_concurrency == 1) other units
+        if int(coord.get("max_concurrency", 1) or 1) == 1:
+            for uk in list(leases.keys()):
+                if uk != unit_key and _lease_state(leases[uk]) in {"ACTIVE", "LOCKED", "RELEASING"}:
+                    _release_lease_resources(leases[uk])
+                    del leases[uk]
+        leases[unit_key] = {
+            "goal_id": gid,
+            "task_id": task_id,
+            "owner": owner,
+            "lease_epoch": new_token,
+            "state": "RELEASING" if norm_status == "releasing" else "ACTIVE",
+            "base_sha": base_sha,
+            "plan_revision": int(coord.get("plan_revision", 1) or 1),
+            "resources": [],
+            "acquired_at": acquired_at,
+            "heartbeat_at": heartbeat_at,
+            "expires_at": expire_at,
+        }
+    elif norm_status == "unlocked":
+        if task_id:
+            unit_key = f"{gid}/{task_id}" if gid else task_id
+            if unit_key in leases:
+                _release_lease_resources(leases[unit_key])
+                del leases[unit_key]
+        else:
+            for uk in list(leases.keys()):
+                lobj = leases[uk]
+                if not isinstance(lobj, dict):
+                    continue
+                if _lease_state(lobj) in {"ACTIVE", "LOCKED", "RELEASING"}:
+                    if not gid or str(lobj.get("goal_id") or "") == gid or uk.startswith(f"{gid}/"):
+                        _release_lease_resources(lobj)
+                        del leases[uk]
+    elif norm_status in {"completed", "halted"}:
+        if gid and gid in coord["active_goals"]:
+            coord["active_goals"][gid]["status"] = norm_status.upper()
+        for uk in list(leases.keys()):
+            lobj = leases[uk]
+            if isinstance(lobj, dict) and (not gid or str(lobj.get("goal_id") or "") == gid or uk.startswith(f"{gid}/")):
+                _release_lease_resources(lobj)
+                del leases[uk]
+
+    save_coordination(root, coord)
+    return coord
+
+
+def normalize_artifact_deps(raw_deps: Any) -> list[dict[str, str]]:
+    """Normalize `artifact_deps` from list of `{producer_task, artifact_id}` dicts or `producer_task:artifact_id` strings."""
+    if not raw_deps:
+        return []
+    items = raw_deps if isinstance(raw_deps, (list, tuple)) else [raw_deps]
+    normalized: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for item in items:
+        producer = ""
+        art_id = ""
+        if isinstance(item, dict):
+            producer = str(item.get("producer_task") or item.get("producer") or item.get("task_id") or "").strip()
+            art_id = str(item.get("artifact_id") or item.get("artifact") or item.get("id") or "").strip()
+        elif isinstance(item, str):
+            s = item.strip()
+            if ":" in s:
+                left, right = s.split(":", 1)
+                producer = left.strip()
+                art_id = right.strip()
+        if producer and art_id and (producer, art_id) not in seen:
+            seen.add((producer, art_id))
+            normalized.append({"producer_task": producer, "artifact_id": art_id})
+    return normalized
+
+
+def artifact_registry_key(goal_id: str, producer_task: str, artifact_id: str) -> str:
+    return f"{str(goal_id).strip()}:{str(producer_task).strip()}:{str(artifact_id).strip()}"
+
+
+def detect_dag_cycles(tasks: list[dict[str, Any]]) -> dict[str, Any]:
+    """Detect dependency cycles across the combined `depends_on` + `artifact_deps` graph."""
+    task_map: dict[str, dict[str, Any]] = {}
+    for t in tasks or []:
+        if isinstance(t, dict):
+            tid = str(t.get("id") or "").strip()
+            if tid:
+                task_map[tid] = t
+
+    adj: dict[str, list[str]] = {}
+    unknown_deps: list[dict[str, str]] = []
+    for tid, t in task_map.items():
+        edges: list[str] = []
+        seen_e: set[str] = set()
+        for dep in t.get("depends_on") or []:
+            d = str(dep).strip()
+            if not d:
+                continue
+            if d not in task_map:
+                unknown_deps.append({"task_id": tid, "dep": d, "edge_type": "depends_on"})
+            elif d not in seen_e:
+                seen_e.add(d)
+                edges.append(d)
+        for adep in normalize_artifact_deps(t.get("artifact_deps")):
+            p = adep["producer_task"]
+            if p not in task_map:
+                unknown_deps.append({"task_id": tid, "dep": p, "edge_type": "artifact_deps"})
+            elif p not in seen_e:
+                seen_e.add(p)
+                edges.append(p)
+        adj[tid] = edges
+
+    color: dict[str, int] = {}
+    stack: list[str] = []
+    cycle_path: list[str] = []
+
+    def _dfs(node: str) -> bool:
+        nonlocal cycle_path
+        color[node] = 1
+        stack.append(node)
+        for nxt in adj.get(node, []):
+            c = color.get(nxt, 0)
+            if c == 1:
+                idx = stack.index(nxt)
+                cycle_path = stack[idx:] + [nxt]
+                return True
+            if c == 0 and _dfs(nxt):
+                return True
+        stack.pop()
+        color[node] = 2
+        return False
+
+    for tid in task_map:
+        if color.get(tid, 0) == 0 and _dfs(tid):
+            return {
+                "ok": False,
+                "has_cycle": True,
+                "code": "DAG_CYCLE_DETECTED",
+                "cycle": cycle_path,
+                "unknown_deps": unknown_deps,
+            }
+
+    return {
+        "ok": True,
+        "has_cycle": False,
+        "code": "OK",
+        "cycle": [],
+        "unknown_deps": unknown_deps,
+    }
+
+
+def _load_goal_tasks_lightweight(repo_root: Path, goal_id: str | None = None) -> list[dict[str, Any]]:
+    """Minimal stdlib YAML reader for TASKS.yaml (`id`, `status`, `depends_on`, `artifact_deps`)."""
+    goal_dir = resolve_active_goal_dir(repo_root, goal_id=goal_id)
+    tasks_path = goal_dir / "TASKS.yaml"
+    if not tasks_path.is_file():
+        return []
+    text = tasks_path.read_text(encoding="utf-8", errors="ignore")
+    tasks: list[dict[str, Any]] = []
+    cur_task: dict[str, Any] | None = None
+    cur_list_key: str | None = None
+    cur_dict_item: dict[str, Any] | None = None
+    in_tasks = False
+    item_indent: int | None = None
+    key_indent: int | None = None
+
+    def _strip_val(v: str) -> str:
+        s = v.strip()
+        if (s.startswith('"') and s.endswith('"')) or (s.startswith("'") and s.endswith("'")):
+            return s[1:-1]
+        return s
+
+    def _parse_inline(v: str) -> Any:
+        s = v.strip()
+        if s == "[]":
+            return []
+        if s.startswith("[") and s.endswith("]"):
+            inner = s[1:-1].strip()
+            if not inner:
+                return []
+            if "{" in inner:
+                try:
+                    return json.loads(s)
+                except ValueError:
+                    pass
+            return [_strip_val(part) for part in inner.split(",") if part.strip()]
+        return _strip_val(s)
+
+    for raw in text.splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        stripped = raw.strip()
+        if indent == 0 and not (in_tasks and stripped.startswith("- ")):
+            if stripped == "tasks:":
+                in_tasks = True
+            else:
+                in_tasks = False
+            cur_task = None
+            cur_list_key = None
+            cur_dict_item = None
+            item_indent = None
+            key_indent = None
+            continue
+        if not in_tasks:
+            continue
+        if cur_task is not None and cur_list_key is not None and key_indent is not None:
+            if indent >= key_indent and stripped.startswith("- "):
+                rest = stripped[2:].strip()
+                lst = cur_task.setdefault(cur_list_key, [])
+                if (
+                    not rest.startswith(('"', "'"))
+                    and re.match(r"^[A-Za-z_][A-Za-z0-9_]*\s*:\s*", rest)
+                    and (": " in rest or rest.endswith(":"))
+                ):
+                    dk, dv = rest.split(":", 1)
+                    cur_dict_item = {dk.strip(): _parse_inline(dv)}
+                    lst.append(cur_dict_item)
+                else:
+                    cur_dict_item = None
+                    lst.append(_parse_inline(rest))
+                continue
+            if cur_dict_item is not None and indent > key_indent and ":" in stripped and not stripped.startswith("- "):
+                dk, dv = stripped.split(":", 1)
+                cur_dict_item[dk.strip()] = _parse_inline(dv)
+                continue
+        if stripped.startswith("- ") and (item_indent is None or indent == item_indent):
+            item_indent = indent
+            key_indent = indent + 2
+            cur_task = {}
+            tasks.append(cur_task)
+            cur_list_key = None
+            cur_dict_item = None
+            rest = stripped[2:].strip()
+            if ":" in rest:
+                k, v = rest.split(":", 1)
+                key = k.strip()
+                vs = v.strip()
+                if vs == "":
+                    cur_task[key] = []
+                    cur_list_key = key
+                else:
+                    cur_task[key] = _parse_inline(vs)
+            continue
+        if cur_task is not None and item_indent is not None and indent > item_indent and ":" in stripped:
+            if key_indent is None or indent < key_indent:
+                key_indent = indent
+            if indent == key_indent:
+                cur_dict_item = None
+                k, v = stripped.split(":", 1)
+                key = k.strip()
+                vs = v.strip()
+                if vs == "":
+                    cur_task[key] = []
+                    cur_list_key = key
+                else:
+                    cur_task[key] = _parse_inline(vs)
+                    cur_list_key = None
+    return tasks
+
+
+def check_artifact_deps_ready(
+    coord: dict[str, Any],
+    goal_id: str,
+    task: dict[str, Any],
+) -> tuple[bool, str, list[str]]:
+    """Check whether a task's `artifact_deps` are all authoritatively VERIFIED and not frozen."""
+    tid = str(task.get("id") or "").strip()
+    unit_key = f"{goal_id}/{tid}" if goal_id else tid
+    frozen_units = coord.get("frozen_units") or {}
+    if unit_key in frozen_units:
+        return False, "UPSTREAM_ARTIFACT_INVALIDATED", [unit_key]
+
+    artifacts = coord.get("artifacts") or {}
+    missing_or_unverified: list[str] = []
+    invalidated: list[str] = []
+    for dep in normalize_artifact_deps(task.get("artifact_deps")):
+        key = artifact_registry_key(goal_id, dep["producer_task"], dep["artifact_id"])
+        entry = artifacts.get(key)
+        if isinstance(entry, dict) and str(entry.get("status") or "").strip().upper() == "INVALIDATED":
+            invalidated.append(key)
+        elif (
+            not isinstance(entry, dict)
+            or str(entry.get("status") or "").strip().upper() != "VERIFIED"
+            or not str(entry.get("artifact_digest") or "").strip()
+        ):
+            missing_or_unverified.append(key)
+
+    if invalidated:
+        return False, "UPSTREAM_ARTIFACT_INVALIDATED", invalidated
+    if missing_or_unverified:
+        return False, "ARTIFACT_NOT_VERIFIED", missing_or_unverified
+    return True, "OK", []
+
+
+def publish_artifact(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    producer_task: str,
+    artifact_id: str,
+    artifact_digest: str,
+    verified_by: str = "",
+    metadata: dict[str, Any] | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Record an authoritatively VERIFIED producer artifact in `.agents/coordination.json`."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required for publish-artifact.",
+        }
+    gid = str(goal_id or "").strip()
+    ptask = str(producer_task or "").strip()
+    aid = str(artifact_id or "").strip()
+    digest = str(artifact_digest or "").strip()
+    if not gid or not ptask or not aid or not digest:
+        return {
+            "ok": False,
+            "code": "INVALID_ARTIFACT_PARAMS",
+            "error": "goal_id, producer_task, artifact_id, and artifact_digest must be non-empty.",
+        }
+
+    now_iso = _format_iso_utc(now or datetime.now(UTC))
+    coord = _ensure_coord_defaults(load_coordination(root))
+    key = artifact_registry_key(gid, ptask, aid)
+    entry: dict[str, Any] = {
+        "goal_id": gid,
+        "producer_task": ptask,
+        "artifact_id": aid,
+        "artifact_digest": digest,
+        "status": "VERIFIED",
+        "verified_by": str(verified_by or "").strip(),
+        "plan_revision": int(coord.get("plan_revision", 1) or 1),
+        "published_at": now_iso,
+        "metadata": dict(metadata) if isinstance(metadata, dict) else {},
+    }
+    coord["artifacts"][key] = entry
+
+    # Unfreeze downstream units whose invalidated_artifacts list is cleared by re-verification.
+    unfrozen: list[str] = []
+    frozen_units = coord["frozen_units"]
+    for uk in list(frozen_units.keys()):
+        finfo = frozen_units.get(uk)
+        if not isinstance(finfo, dict):
+            continue
+        inv_list = [str(x) for x in (finfo.get("invalidated_artifacts") or []) if str(x) != key]
+        if key in (finfo.get("invalidated_artifacts") or []):
+            if not inv_list:
+                del frozen_units[uk]
+                unfrozen.append(uk)
+            else:
+                finfo["invalidated_artifacts"] = inv_list
+
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "ARTIFACT_PUBLISHED",
+        "key": key,
+        "artifact": entry,
+        "unfrozen_units": sorted(unfrozen),
+    }
+
+
+def invalidate_artifact(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    producer_task: str,
+    artifact_id: str,
+    reason: str = "",
+    tasks: list[dict[str, Any]] | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Mark a producer artifact INVALIDATED and atomically freeze all downstream `artifact_deps` tasks."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required for invalidate-artifact.",
+        }
+    gid = str(goal_id or "").strip()
+    ptask = str(producer_task or "").strip()
+    aid = str(artifact_id or "").strip()
+    if not gid or not ptask or not aid:
+        return {
+            "ok": False,
+            "code": "INVALID_ARTIFACT_PARAMS",
+            "error": "goal_id, producer_task, and artifact_id must be non-empty.",
+        }
+
+    now_iso = _format_iso_utc(now or datetime.now(UTC))
+    coord = _ensure_coord_defaults(load_coordination(root))
+    key = artifact_registry_key(gid, ptask, aid)
+
+    existing = coord["artifacts"].get(key)
+    art_entry = dict(existing) if isinstance(existing, dict) else {
+        "goal_id": gid,
+        "producer_task": ptask,
+        "artifact_id": aid,
+        "artifact_digest": "",
+    }
+    art_entry["status"] = "INVALIDATED"
+    art_entry["invalidated_at"] = now_iso
+    art_entry["invalidation_reason"] = str(reason or "upstream artifact invalidated").strip()
+    coord["artifacts"][key] = art_entry
+
+    goal_tasks = tasks if tasks is not None else _load_goal_tasks_lightweight(root, goal_id=gid)
+
+    # Direct downstream consumers of (producer_task, artifact_id) + transitive dependents
+    direct_downstream: set[str] = set()
+    dependents_map: dict[str, set[str]] = {}
+    for t in goal_tasks:
+        if not isinstance(t, dict):
+            continue
+        tid = str(t.get("id") or "").strip()
+        if not tid:
+            continue
+        for dep in t.get("depends_on") or []:
+            d = str(dep).strip()
+            if d:
+                dependents_map.setdefault(d, set()).add(tid)
+        for adep in normalize_artifact_deps(t.get("artifact_deps")):
+            dependents_map.setdefault(adep["producer_task"], set()).add(tid)
+            if adep["producer_task"] == ptask and adep["artifact_id"] == aid:
+                direct_downstream.add(tid)
+
+    affected: set[str] = set(direct_downstream)
+    queue: deque[str] = deque(sorted(direct_downstream))
+    while queue:
+        cur = queue.popleft()
+        for nxt in sorted(dependents_map.get(cur, set())):
+            if nxt not in affected:
+                affected.add(nxt)
+                queue.append(nxt)
+
+    frozen_unit_keys: list[str] = []
+    frozen_lease_keys: list[str] = []
+    resources = coord["resources"]
+
+    for dtid in sorted(affected):
+        unit_key = f"{gid}/{dtid}"
+        prev_f = coord["frozen_units"].get(unit_key)
+        inv_arts = list(prev_f.get("invalidated_artifacts") or []) if isinstance(prev_f, dict) else []
+        if key not in inv_arts:
+            inv_arts.append(key)
+        coord["frozen_units"][unit_key] = {
+            "goal_id": gid,
+            "task_id": dtid,
+            "reason": "UPSTREAM_ARTIFACT_INVALIDATED",
+            "invalidated_artifacts": inv_arts,
+            "frozen_at": now_iso,
+            "detail": art_entry["invalidation_reason"],
+        }
+        frozen_unit_keys.append(unit_key)
+
+        lease = coord["leases"].get(unit_key)
+        if isinstance(lease, dict):
+            lease["state"] = "FROZEN"
+            lease["frozen_reason"] = "UPSTREAM_ARTIFACT_INVALIDATED"
+            lease["frozen_by"] = key
+            lease["frozen_at"] = now_iso
+            for res in lease.get("resources") or []:
+                r_key = str(res).strip()
+                if r_key and r_key in resources:
+                    del resources[r_key]
+            frozen_lease_keys.append(unit_key)
+
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "ARTIFACT_INVALIDATED",
+        "key": key,
+        "status": "INVALIDATED",
+        "reason": art_entry["invalidation_reason"],
+        "frozen_units": sorted(frozen_unit_keys),
+        "frozen_leases": sorted(frozen_lease_keys),
+    }
+
+
+def claim_work_unit(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    ttl_minutes: int = 30,
+    resources: list[str] | tuple[str, ...] | None = None,
+    expected_fencing_token: int | None = None,
+    tasks: list[dict[str, Any]] | None = None,
+    base_sha: str = "",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Claim a per-work-unit lease in `.agents/coordination.json` enforcing bounded concurrency,
+    single-winner isolation, mutex resources, DAG acyclicity, and `artifact_deps` verification."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required for claim-unit.",
+        }
+    gid = str(goal_id or "").strip()
+    tid = str(task_id or "").strip()
+    own = str(owner or "").strip()
+    if not gid or not tid or not own:
+        return {
+            "ok": False,
+            "code": "INVALID_CLAIM_PARAMS",
+            "error": "goal_id, task_id, and owner must be non-empty.",
+        }
+    if ttl_minutes < 1:
+        return {
+            "ok": False,
+            "code": "INVALID_TTL",
+            "error": "ttl_minutes must be >= 1.",
+        }
+
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    coord = _ensure_coord_defaults(load_coordination(root))
+    _prune_expired_resources(coord, now_utc)
+
+    cur_token = int(coord.get("fencing_token", 0) or 0)
+    if expected_fencing_token is not None and cur_token != int(expected_fencing_token):
+        return {
+            "ok": False,
+            "code": "FENCING_TOKEN_MISMATCH",
+            "expected_fencing_token": int(expected_fencing_token),
+            "actual_fencing_token": cur_token,
+            "error": f"Expected fencing_token {expected_fencing_token}, actual {cur_token}.",
+        }
+
+    unit_key = f"{gid}/{tid}"
+    if unit_key in (coord.get("frozen_units") or {}):
+        return {
+            "ok": False,
+            "code": "UPSTREAM_ARTIFACT_INVALIDATED",
+            "unit_key": unit_key,
+            "frozen": coord["frozen_units"][unit_key],
+            "error": f"Work unit {unit_key} is frozen due to invalidated upstream artifact.",
+        }
+
+    goal_tasks = tasks if tasks is not None else _load_goal_tasks_lightweight(root, goal_id=gid)
+    if goal_tasks:
+        dag_check = detect_dag_cycles(goal_tasks)
+        if not dag_check["ok"]:
+            return {
+                "ok": False,
+                "code": "DAG_CYCLE_DETECTED",
+                "cycle": dag_check["cycle"],
+                "error": f"Dependency cycle detected across depends_on/artifact_deps: {dag_check['cycle']}",
+            }
+        task_map = {str(t.get("id") or "").strip(): t for t in goal_tasks if isinstance(t, dict) and str(t.get("id") or "").strip()}
+        if tid in task_map:
+            t_obj = task_map[tid]
+            done_ids = {
+                k for k, v in task_map.items()
+                if str(v.get("status") or "").strip().upper() in {"DONE", "DEFERRED"}
+            }
+            unmet_deps = [
+                str(d).strip() for d in (t_obj.get("depends_on") or [])
+                if str(d).strip() and str(d).strip() not in done_ids
+            ]
+            if unmet_deps:
+                return {
+                    "ok": False,
+                    "code": "DEPENDENCY_NOT_MET",
+                    "unit_key": unit_key,
+                    "unmet_dependencies": unmet_deps,
+                    "error": f"Work unit {unit_key} has unfinished depends_on: {unmet_deps}",
+                }
+            art_ok, art_code, art_details = check_artifact_deps_ready(coord, gid, t_obj)
+            if not art_ok:
+                return {
+                    "ok": False,
+                    "code": art_code,
+                    "unit_key": unit_key,
+                    "artifacts": art_details,
+                    "error": f"Work unit {unit_key} blocked by artifact_deps ({art_code}): {art_details}",
+                }
+
+    leases = coord["leases"]
+    existing = leases.get(unit_key)
+    if isinstance(existing, dict):
+        if _lease_state(existing) == "FROZEN":
+            return {
+                "ok": False,
+                "code": "UPSTREAM_ARTIFACT_INVALIDATED",
+                "unit_key": unit_key,
+                "error": f"Work unit {unit_key} lease is FROZEN.",
+            }
+        if _is_lease_active(existing, now_utc):
+            return {
+                "ok": False,
+                "code": "UNIT_ALREADY_LEASED",
+                "unit_key": unit_key,
+                "current_owner": existing.get("owner", ""),
+                "lease_epoch": existing.get("lease_epoch", 0),
+                "error": f"Work unit {unit_key} is already leased by {existing.get('owner', '')}.",
+            }
+
+    active_leases = [
+        (uk, lobj) for uk, lobj in leases.items()
+        if isinstance(lobj, dict) and _is_lease_active(lobj, now_utc)
+    ]
+    max_conc = int(coord.get("max_concurrency", 1) or 1)
+    if len(active_leases) >= max_conc:
+        return {
+            "ok": False,
+            "code": "CONCURRENCY_LIMIT_REACHED",
+            "max_concurrency": max_conc,
+            "active_leases": len(active_leases),
+            "error": f"Active leases ({len(active_leases)}) reached max_concurrency ({max_conc}).",
+        }
+
+    norm_resources = sorted({str(r).strip() for r in (resources or []) if str(r).strip()})
+    if norm_resources:
+        # Check against both active leases and coordination.json resources map
+        held_by_unit: dict[str, str] = {}
+        for uk, lobj in active_leases:
+            if uk == unit_key:
+                continue
+            for r in lobj.get("resources") or []:
+                rs = str(r).strip()
+                if rs:
+                    held_by_unit[rs] = uk
+        for r in norm_resources:
+            if r in held_by_unit:
+                return {
+                    "ok": False,
+                    "code": "RESOURCE_LOCKED",
+                    "resource": r,
+                    "held_by": held_by_unit[r],
+                    "error": f"Resource {r!r} is locked by active lease {held_by_unit[r]}.",
+                }
+            if r in coord["resources"]:
+                return {
+                    "ok": False,
+                    "code": "RESOURCE_LOCKED",
+                    "resource": r,
+                    "held_by": coord["resources"][r],
+                    "error": f"Resource {r!r} is locked by {coord['resources'][r]}.",
+                }
+
+    new_token = cur_token + 1
+    coord["fencing_token"] = new_token
+    if gid not in coord["active_goals"]:
+        coord["active_goals"][gid] = {
+            "status": "ACTIVE",
+            "umbrella_ref": None,
+            "goal_dir": f"{GOALS_DIR_REL}/{gid}",
+        }
+
+    now_iso = _format_iso_utc(now_utc)
+    expire_iso = _format_iso_utc(now_utc + timedelta(minutes=int(ttl_minutes)))
+    plan_rev = int(coord.get("plan_revision", 1) or 1)
+    head_sha = str(base_sha or "").strip() or _git_output(root, "rev-parse", "HEAD").strip()
+
+    lease_rec: dict[str, Any] = {
+        "goal_id": gid,
+        "task_id": tid,
+        "owner": own,
+        "lease_epoch": new_token,
+        "state": "ACTIVE",
+        "base_sha": head_sha,
+        "plan_revision": plan_rev,
+        "resources": norm_resources,
+        "acquired_at": now_iso,
+        "heartbeat_at": now_iso,
+        "expires_at": expire_iso,
+    }
+    leases[unit_key] = lease_rec
+    for r in norm_resources:
+        coord["resources"][r] = own
+
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "CLAIMED",
+        "unit_key": unit_key,
+        "goal_id": gid,
+        "task_id": tid,
+        "owner": own,
+        "lease_epoch": new_token,
+        "fencing_token": new_token,
+        "plan_revision": plan_rev,
+        "resources": norm_resources,
+        "expires_at": expire_iso,
+        "lease": lease_rec,
+    }
+
+
+def renew_work_unit_lease(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    lease_epoch: int,
+    ttl_minutes: int = 30,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Renew an active per-work-unit lease after validating owner and `lease_epoch`."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required for renew-lease.",
+        }
+    gid = str(goal_id or "").strip()
+    tid = str(task_id or "").strip()
+    own = str(owner or "").strip()
+    unit_key = f"{gid}/{tid}"
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    coord = _ensure_coord_defaults(load_coordination(root))
+
+    lease = coord["leases"].get(unit_key)
+    if not isinstance(lease, dict):
+        return {
+            "ok": False,
+            "code": "LEASE_NOT_FOUND",
+            "unit_key": unit_key,
+            "error": f"No lease found for {unit_key}.",
+        }
+    if _lease_state(lease) == "FROZEN" or unit_key in coord["frozen_units"]:
+        return {
+            "ok": False,
+            "code": "UPSTREAM_ARTIFACT_INVALIDATED",
+            "unit_key": unit_key,
+            "error": f"Lease {unit_key} is FROZEN due to invalidated upstream artifact.",
+        }
+    if int(lease.get("lease_epoch", 0) or 0) != int(lease_epoch):
+        return {
+            "ok": False,
+            "code": "STALE_LEASE_EPOCH",
+            "unit_key": unit_key,
+            "expected_lease_epoch": int(lease.get("lease_epoch", 0) or 0),
+            "provided_lease_epoch": int(lease_epoch),
+            "error": f"Stale lease_epoch {lease_epoch} (active is {lease.get('lease_epoch')}).",
+        }
+    if str(lease.get("owner") or "").strip() != own:
+        return {
+            "ok": False,
+            "code": "LEASE_OWNER_MISMATCH",
+            "unit_key": unit_key,
+            "expected_owner": str(lease.get("owner") or "").strip(),
+            "provided_owner": own,
+            "error": f"Lease owner mismatch for {unit_key}.",
+        }
+    if _lease_state(lease) != "ACTIVE":
+        return {
+            "ok": False,
+            "code": "LEASE_NOT_ACTIVE",
+            "unit_key": unit_key,
+            "state": _lease_state(lease),
+            "error": f"Lease {unit_key} is not ACTIVE (state={_lease_state(lease)}).",
+        }
+    if _is_lease_expired(lease, now_utc):
+        return {
+            "ok": False,
+            "code": "LEASE_EXPIRED",
+            "unit_key": unit_key,
+            "error": f"Lease {unit_key} already expired at {_lease_expires_at(lease)}.",
+        }
+
+    now_iso = _format_iso_utc(now_utc)
+    new_expire = _format_iso_utc(now_utc + timedelta(minutes=int(ttl_minutes)))
+    lease["heartbeat_at"] = now_iso
+    lease["expires_at"] = new_expire
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "RENEWED",
+        "unit_key": unit_key,
+        "goal_id": gid,
+        "task_id": tid,
+        "owner": own,
+        "lease_epoch": int(lease_epoch),
+        "expires_at": new_expire,
+        "lease": lease,
+    }
+
+
+def seal_work_unit(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    lease_epoch: int,
+    artifact_id: str = "",
+    artifact_digest: str = "",
+    verification_digest: str = "",
+    plan_revision: int | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Seal an active per-work-unit lease, validating `lease_epoch`, `plan_revision`, and upstream freeze state."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required for seal-unit.",
+        }
+    gid = str(goal_id or "").strip()
+    tid = str(task_id or "").strip()
+    own = str(owner or "").strip()
+    unit_key = f"{gid}/{tid}"
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    coord = _ensure_coord_defaults(load_coordination(root))
+
+    lease = coord["leases"].get(unit_key)
+    if unit_key in coord["frozen_units"] or (isinstance(lease, dict) and _lease_state(lease) == "FROZEN"):
+        return {
+            "ok": False,
+            "code": "UPSTREAM_ARTIFACT_INVALIDATED",
+            "unit_key": unit_key,
+            "error": f"Cannot seal frozen work unit {unit_key} (upstream artifact invalidated).",
+        }
+    if not isinstance(lease, dict):
+        return {
+            "ok": False,
+            "code": "LEASE_NOT_FOUND",
+            "unit_key": unit_key,
+            "error": f"No lease found for {unit_key}.",
+        }
+    if int(lease.get("lease_epoch", 0) or 0) != int(lease_epoch):
+        return {
+            "ok": False,
+            "code": "STALE_LEASE_EPOCH",
+            "unit_key": unit_key,
+            "expected_lease_epoch": int(lease.get("lease_epoch", 0) or 0),
+            "provided_lease_epoch": int(lease_epoch),
+            "error": f"Stale lease_epoch {lease_epoch} (active is {lease.get('lease_epoch')}).",
+        }
+    if str(lease.get("owner") or "").strip() != own:
+        return {
+            "ok": False,
+            "code": "LEASE_OWNER_MISMATCH",
+            "unit_key": unit_key,
+            "expected_owner": str(lease.get("owner") or "").strip(),
+            "provided_owner": own,
+            "error": f"Lease owner mismatch for {unit_key}.",
+        }
+
+    current_rev = int(coord.get("plan_revision", 1) or 1)
+    lease_rev = int(lease.get("plan_revision", 1) or 1)
+    provided_rev = int(plan_revision) if plan_revision is not None else lease_rev
+    if _lease_state(lease) == "NEEDS_REVERIFY" or lease_rev < current_rev or provided_rev < current_rev:
+        return {
+            "ok": False,
+            "code": "STALE_PLAN_REVISION",
+            "unit_key": unit_key,
+            "current_plan_revision": current_rev,
+            "lease_plan_revision": lease_rev,
+            "provided_plan_revision": provided_rev,
+            "error": (
+                f"Stale plan_revision for {unit_key}: current={current_rev}, "
+                f"lease={lease_rev}, provided={provided_rev}; re-verification required."
+            ),
+        }
+
+    if _lease_state(lease) != "ACTIVE":
+        return {
+            "ok": False,
+            "code": "LEASE_NOT_ACTIVE",
+            "unit_key": unit_key,
+            "state": _lease_state(lease),
+            "error": f"Lease {unit_key} is not ACTIVE (state={_lease_state(lease)}).",
+        }
+    if _is_lease_expired(lease, now_utc):
+        return {
+            "ok": False,
+            "code": "LEASE_EXPIRED",
+            "unit_key": unit_key,
+            "error": f"Lease {unit_key} expired at {_lease_expires_at(lease)}.",
+        }
+
+    now_iso = _format_iso_utc(now_utc)
+    released_resources = list(lease.get("resources") or [])
+    for res in released_resources:
+        r_key = str(res).strip()
+        if r_key and r_key in coord["resources"]:
+            del coord["resources"][r_key]
+
+    lease["state"] = "SEALED"
+    lease["sealed_at"] = now_iso
+    lease["heartbeat_at"] = now_iso
+    lease["verification_input_digest"] = str(verification_digest or "").strip()
+    lease["plan_revision"] = current_rev
+    lease["resources"] = []
+    lease["released_resources"] = released_resources
+
+    art_id = str(artifact_id or "").strip()
+    art_dig = str(artifact_digest or "").strip()
+    published_key = ""
+    if art_id and art_dig:
+        published_key = artifact_registry_key(gid, tid, art_id)
+        art_meta = {
+            "goal_id": gid,
+            "producer_task": tid,
+            "artifact_id": art_id,
+            "artifact_digest": art_dig,
+            "status": "VERIFIED",
+            "verified_by": own,
+            "plan_revision": current_rev,
+            "published_at": now_iso,
+        }
+        lease["artifact"] = art_meta
+        coord["artifacts"][published_key] = art_meta
+
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "SEALED",
+        "unit_key": unit_key,
+        "goal_id": gid,
+        "task_id": tid,
+        "owner": own,
+        "lease_epoch": int(lease_epoch),
+        "plan_revision": current_rev,
+        "verification_input_digest": lease["verification_input_digest"],
+        "released_resources": released_resources,
+        "published_artifact_key": published_key,
+        "lease": lease,
+    }
+
+
+def bump_plan_revision(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    reason: str,
+    expected_revision: int | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Atomically increment `plan_revision` in `.agents/coordination.json` and flag older SEALED leases as NEEDS_REVERIFY."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required for plan-revision.",
+        }
+    gid = str(goal_id or "").strip()
+    rsn = str(reason or "").strip()
+    if not gid or not rsn:
+        return {
+            "ok": False,
+            "code": "INVALID_PLAN_REVISION_PARAMS",
+            "error": "goal_id and reason must be non-empty.",
+        }
+
+    now_iso = _format_iso_utc(now or datetime.now(UTC))
+    coord = _ensure_coord_defaults(load_coordination(root))
+    cur_rev = int(coord.get("plan_revision", 1) or 1)
+    if expected_revision is not None and cur_rev != int(expected_revision):
+        return {
+            "ok": False,
+            "code": "PLAN_REVISION_MISMATCH",
+            "expected_revision": int(expected_revision),
+            "actual_revision": cur_rev,
+            "error": f"Expected plan_revision {expected_revision}, actual {cur_rev}.",
+        }
+
+    new_rev = cur_rev + 1
+    coord["plan_revision"] = new_rev
+    coord["plan_revisions"].append({
+        "revision": new_rev,
+        "previous_revision": cur_rev,
+        "goal_id": gid,
+        "reason": rsn,
+        "recorded_at": now_iso,
+    })
+
+    flagged_leases: list[str] = []
+    for uk, lease in coord["leases"].items():
+        if not isinstance(lease, dict):
+            continue
+        same_goal = str(lease.get("goal_id") or "") == gid or uk.startswith(f"{gid}/")
+        if not same_goal:
+            continue
+        l_rev = int(lease.get("plan_revision", 1) or 1)
+        if l_rev < new_rev and _lease_state(lease) == "SEALED":
+            lease["state"] = "NEEDS_REVERIFY"
+            lease["reverify_reason"] = "STALE_PLAN_REVISION"
+            lease["invalidated_by_revision"] = new_rev
+            flagged_leases.append(uk)
+
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "PLAN_REVISION_BUMPED",
+        "goal_id": gid,
+        "previous_revision": cur_rev,
+        "plan_revision": new_rev,
+        "reason": rsn,
+        "flagged_leases": sorted(flagged_leases),
+    }
+
+
+# ---------------------------------------------------------------------------
+# v0.5.1 T506: Optimistic Prepare + verification_input_digest Equivalence CAS,
+# Bounded Fair Ordering, committed_tx_ids Crash Recovery & Conflict
+# Classification / Automatic Serial Degradation (U5-C4).
+# ---------------------------------------------------------------------------
+
+_COORDINATION_CHURN_RE = re.compile(
+    r"^(?:\.agents/coordination\.json|\.agents/lock\.json|"
+    r"\.agents/current/(?:PROGRESS\.jsonl|HANDOFF\.md)|"
+    r"\.agents/goals/[^/]+/(?:PROGRESS\.jsonl|HANDOFF\.md))$"
+)
+
+DEFAULT_PRIORITY_AFTER_RETRIES = 2
+DEFAULT_DEGRADATION_THRESHOLD = 2
+
+
+def _is_coordination_churn_path(path: str) -> bool:
+    norm = _normalize_rel_path(path)
+    return bool(norm and _COORDINATION_CHURN_RE.match(norm))
+
+
+def _normalize_str_list(items: list[str] | tuple[str, ...] | set[str] | None, *, as_paths: bool = False) -> list[str]:
+    if not items:
+        return []
+    out: set[str] = set()
+    for raw in items:
+        val = _normalize_rel_path(str(raw)) if as_paths else str(raw or "").strip()
+        if val:
+            out.add(val)
+    return sorted(out)
+
+
+def classify_integration_conflict(
+    *,
+    unit_changed_files: list[str] | tuple[str, ...] | None = None,
+    sibling_changed_files: list[str] | tuple[str, ...] | None = None,
+    unit_shared_contracts: list[str] | tuple[str, ...] | None = None,
+    sibling_shared_contracts: list[str] | tuple[str, ...] | None = None,
+    contract_changed_files: list[str] | tuple[str, ...] | None = None,
+) -> dict[str, Any]:
+    """Classify an integration candidate's overlap against sibling changes (§5.3, U5-C4).
+
+    Categories:
+    - `FILE_OVERLAP_CONFLICT`: direct overlap on non-coordination modified files.
+    - `SHARED_CONTRACT_SEMANTIC_CONFLICT`: disjoint files that touch overlapping
+      `shared_contracts` identifiers.
+    - `COORDINATION_CHURN_NON_CONFLICT`: only `.agents/coordination.json` / unrelated
+      sibling coordination state changed -> benign, eligible for verification reuse.
+    - `DISJOINT_PRODUCT_CHANGE`: disjoint non-coordination files with no shared-contract
+      overlap (no direct conflict, though digest drift still requires re-verification).
+    """
+    unit_files = _normalize_str_list(
+        list(unit_changed_files or []) + list(contract_changed_files or []),
+        as_paths=True,
+    )
+    sib_files = _normalize_str_list(sibling_changed_files, as_paths=True)
+    unit_contracts = _normalize_str_list(unit_shared_contracts, as_paths=False)
+    sib_contracts = _normalize_str_list(sibling_shared_contracts, as_paths=False)
+
+    unit_prod = sorted(p for p in unit_files if not _is_coordination_churn_path(p))
+    sib_prod = sorted(p for p in sib_files if not _is_coordination_churn_path(p))
+
+    overlapping_files = sorted(set(unit_prod) & set(sib_prod))
+    overlapping_contracts = sorted(set(unit_contracts) & set(sib_contracts))
+
+    if overlapping_files:
+        cause_key = f"FILE_OVERLAP_CONFLICT:{','.join(overlapping_files)}"
+        return {
+            "ok": False,
+            "category": "FILE_OVERLAP_CONFLICT",
+            "code": "FILE_OVERLAP_CONFLICT",
+            "is_conflict": True,
+            "disjoint_files": False,
+            "eligible_for_reuse": False,
+            "overlapping_files": overlapping_files,
+            "overlapping_contracts": overlapping_contracts,
+            "unit_product_files": unit_prod,
+            "sibling_product_files": sib_prod,
+            "cause_key": cause_key,
+            "error": f"Direct file overlap conflict on: {overlapping_files}",
+        }
+
+    if overlapping_contracts:
+        cause_key = f"SHARED_CONTRACT_SEMANTIC_CONFLICT:{','.join(overlapping_contracts)}"
+        return {
+            "ok": False,
+            "category": "SHARED_CONTRACT_SEMANTIC_CONFLICT",
+            "code": "SHARED_CONTRACT_SEMANTIC_CONFLICT",
+            "is_conflict": True,
+            "disjoint_files": True,
+            "eligible_for_reuse": False,
+            "overlapping_files": [],
+            "overlapping_contracts": overlapping_contracts,
+            "unit_product_files": unit_prod,
+            "sibling_product_files": sib_prod,
+            "cause_key": cause_key,
+            "error": (
+                "Disjoint files touch overlapping shared contracts "
+                f"({overlapping_contracts}); semantic conflict rejected."
+            ),
+        }
+
+    if not sib_prod and not _normalize_str_list(contract_changed_files, as_paths=True):
+        return {
+            "ok": True,
+            "category": "COORDINATION_CHURN_NON_CONFLICT",
+            "code": "COORDINATION_CHURN_NON_CONFLICT",
+            "is_conflict": False,
+            "disjoint_files": True,
+            "eligible_for_reuse": True,
+            "overlapping_files": [],
+            "overlapping_contracts": [],
+            "unit_product_files": unit_prod,
+            "sibling_product_files": sib_prod,
+            "cause_key": "",
+        }
+
+    return {
+        "ok": True,
+        "category": "DISJOINT_PRODUCT_CHANGE",
+        "code": "DISJOINT_PRODUCT_CHANGE",
+        "is_conflict": False,
+        "disjoint_files": True,
+        "eligible_for_reuse": False,
+        "overlapping_files": [],
+        "overlapping_contracts": [],
+        "unit_product_files": unit_prod,
+        "sibling_product_files": sib_prod,
+        "cause_key": "",
+    }
+
+
+def _record_conflict_and_maybe_degrade(
+    coord: dict[str, Any],
+    *,
+    unit_key: str,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    classification: dict[str, Any],
+    degradation_threshold: int = DEFAULT_DEGRADATION_THRESHOLD,
+    now_iso: str = "",
+) -> dict[str, Any]:
+    """Append a conflict to `coord['conflict_history']` and auto-degrade to serial on repeated identical causes."""
+    cause_key = str(classification.get("cause_key") or "").strip()
+    is_conflict = bool(classification.get("is_conflict"))
+    cur_max = int(coord.get("max_concurrency", 1) or 1)
+    if not is_conflict or not cause_key:
+        return {
+            "degraded_to_serial": bool(coord.get("degraded_to_serial", False)),
+            "degradation_reason": str(coord.get("degradation_reason") or ""),
+            "max_concurrency": cur_max,
+            "consecutive_identical_conflicts": 0,
+            "cause_key": cause_key,
+        }
+
+    ts = now_iso or _format_iso_utc(datetime.now(UTC))
+    history = coord.setdefault("conflict_history", [])
+    if not isinstance(history, list):
+        history = []
+        coord["conflict_history"] = history
+
+    history.append({
+        "unit_key": unit_key,
+        "goal_id": goal_id,
+        "task_id": task_id,
+        "owner": owner,
+        "category": str(classification.get("category") or ""),
+        "cause_key": cause_key,
+        "overlapping_files": list(classification.get("overlapping_files") or []),
+        "overlapping_contracts": list(classification.get("overlapping_contracts") or []),
+        "recorded_at": ts,
+    })
+
+    consecutive = 0
+    for item in reversed(history):
+        if isinstance(item, dict) and str(item.get("cause_key") or "").strip() == cause_key:
+            consecutive += 1
+        else:
+            break
+
+    threshold = max(1, int(degradation_threshold))
+    degraded = bool(coord.get("degraded_to_serial", False))
+    degradation_reason = str(coord.get("degradation_reason") or "")
+    if consecutive >= threshold:
+        coord["max_concurrency"] = 1
+        coord["degraded_to_serial"] = True
+        coord["degradation_reason"] = "REPEATED_IDENTICAL_CONFLICT"
+        coord["degraded_at"] = ts
+        degraded = True
+        degradation_reason = "REPEATED_IDENTICAL_CONFLICT"
+
+    return {
+        "degraded_to_serial": degraded,
+        "degradation_reason": degradation_reason,
+        "max_concurrency": int(coord.get("max_concurrency", 1) or 1),
+        "consecutive_identical_conflicts": consecutive,
+        "cause_key": cause_key,
+        "conflict_history_len": len(history),
+    }
+
+
+def record_integration_conflict(
+    repo_root: Path,
+    *,
+    classification: dict[str, Any],
+    goal_id: str = "",
+    task_id: str = "",
+    owner: str = "",
+    degradation_threshold: int = DEFAULT_DEGRADATION_THRESHOLD,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Persist a classified integration conflict into `.agents/coordination.json` and apply serial degradation."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required to record integration conflicts.",
+        }
+    coord = _ensure_coord_defaults(load_coordination(root))
+    gid = str(goal_id or "").strip()
+    tid = str(task_id or "").strip()
+    unit_key = f"{gid}/{tid}" if gid and tid else (tid or gid)
+    now_iso = _format_iso_utc(now or datetime.now(UTC))
+    deg = _record_conflict_and_maybe_degrade(
+        coord,
+        unit_key=unit_key,
+        goal_id=gid,
+        task_id=tid,
+        owner=str(owner or "").strip(),
+        classification=classification,
+        degradation_threshold=degradation_threshold,
+        now_iso=now_iso,
+    )
+    save_coordination(root, coord)
+    return {"ok": True, **deg}
+
+
+def _find_queue_index(queue: list[dict[str, Any]], unit_key: str) -> int:
+    for idx, entry in enumerate(queue):
+        if isinstance(entry, dict) and str(entry.get("unit_key") or "").strip() == unit_key:
+            return idx
+    return -1
+
+
+def _upsert_queue_entry(
+    queue: list[dict[str, Any]],
+    *,
+    unit_key: str,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    tx_id: str,
+    priority_after_retries: int,
+    now_iso: str,
+) -> tuple[dict[str, Any], int]:
+    threshold = max(1, int(priority_after_retries))
+    idx = _find_queue_index(queue, unit_key)
+    if idx >= 0:
+        entry = queue[idx]
+        retries = int(entry.get("retries", 0) or 0) + 1
+        entry["retries"] = retries
+        entry["owner"] = owner or str(entry.get("owner") or "")
+        if tx_id:
+            entry["tx_id"] = tx_id
+        entry["last_attempt_at"] = now_iso
+        entry["priority_promoted"] = bool(entry.get("priority_promoted", False)) or (retries >= threshold)
+        return entry, idx
+
+    entry = {
+        "unit_key": unit_key,
+        "goal_id": goal_id,
+        "task_id": task_id,
+        "owner": owner,
+        "tx_id": tx_id,
+        "retries": 1,
+        "enqueued_at": now_iso,
+        "last_attempt_at": now_iso,
+        "priority_promoted": 1 >= threshold,
+    }
+    queue.append(entry)
+    return entry, len(queue) - 1
+
+
+def _remove_queue_entry(queue: list[dict[str, Any]], unit_key: str) -> bool:
+    idx = _find_queue_index(queue, unit_key)
+    if idx >= 0:
+        queue.pop(idx)
+        return True
+    return False
+
+
+def check_fair_cas_turn(
+    coord: dict[str, Any],
+    unit_key: str,
+    *,
+    priority_after_retries: int = DEFAULT_PRIORITY_AFTER_RETRIES,
+) -> tuple[bool, dict[str, Any] | None]:
+    """Return `(allowed, head_priority_waiter)` for bounded fair CAS ordering."""
+    threshold = max(1, int(priority_after_retries))
+    queue = coord.get("integration_queue") or []
+    head_waiter: dict[str, Any] | None = None
+    for entry in queue:
+        if not isinstance(entry, dict):
+            continue
+        retries = int(entry.get("retries", 0) or 0)
+        promoted = bool(entry.get("priority_promoted", False)) or (retries >= threshold)
+        if promoted:
+            head_waiter = entry
+            break
+    if head_waiter is not None and str(head_waiter.get("unit_key") or "").strip() != unit_key:
+        return False, head_waiter
+    return True, head_waiter
+
+
+def enqueue_fair_cas_waiter(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    tx_id: str = "",
+    priority_after_retries: int = DEFAULT_PRIORITY_AFTER_RETRIES,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Record CAS contention for a work unit in the bounded fair `integration_queue`."""
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required for fair CAS queue.",
+        }
+    gid = str(goal_id or "").strip()
+    tid = str(task_id or "").strip()
+    own = str(owner or "").strip()
+    if not gid or not tid or not own:
+        return {
+            "ok": False,
+            "code": "INVALID_QUEUE_PARAMS",
+            "error": "goal_id, task_id, and owner must be non-empty.",
+        }
+    unit_key = f"{gid}/{tid}"
+    now_iso = _format_iso_utc(now or datetime.now(UTC))
+    coord = _ensure_coord_defaults(load_coordination(root))
+    queue = coord["integration_queue"]
+    entry, pos = _upsert_queue_entry(
+        queue,
+        unit_key=unit_key,
+        goal_id=gid,
+        task_id=tid,
+        owner=own,
+        tx_id=str(tx_id or "").strip(),
+        priority_after_retries=priority_after_retries,
+        now_iso=now_iso,
+    )
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "ENQUEUED",
+        "unit_key": unit_key,
+        "retries": entry["retries"],
+        "priority_promoted": entry["priority_promoted"],
+        "priority_after_retries": max(1, int(priority_after_retries)),
+        "queue_position": pos,
+        "queue_length": len(queue),
+        "entry": entry,
+    }
+
+
+def _reconcile_committed_tx_lease(
+    coord: dict[str, Any],
+    *,
+    tx_id: str,
+    unit_key: str = "",
+    now_iso: str = "",
+) -> tuple[str, bool]:
+    """Reconcile any lingering in-flight lease for an already-committed `tx_id` to `INTEGRATED`."""
+    ts = now_iso or _format_iso_utc(datetime.now(UTC))
+    meta = coord.get("committed_tx_meta") or {}
+    target_uk = str(unit_key or "").strip()
+    if not target_uk and isinstance(meta.get(tx_id), dict):
+        target_uk = str(meta[tx_id].get("unit_key") or "").strip()
+
+    leases = coord.get("leases") or {}
+    if not target_uk:
+        for uk, lobj in leases.items():
+            if isinstance(lobj, dict) and str(lobj.get("tx_id") or "").strip() == tx_id:
+                target_uk = uk
+                break
+
+    reconciled = False
+    if target_uk and isinstance(leases.get(target_uk), dict):
+        lease = leases[target_uk]
+        if _lease_state(lease) != "INTEGRATED" or str(lease.get("tx_id") or "").strip() != tx_id:
+            for res in lease.get("resources") or []:
+                r_key = str(res).strip()
+                if r_key and r_key in coord["resources"]:
+                    del coord["resources"][r_key]
+            lease["state"] = "INTEGRATED"
+            lease["tx_id"] = tx_id
+            lease["resources"] = []
+            lease["reconciled_at"] = ts
+            lease.setdefault("integrated_at", ts)
+            reconciled = True
+        if _remove_queue_entry(coord["integration_queue"], target_uk):
+            reconciled = True
+
+    return target_uk, reconciled
+
+
+def confirm_committed_tx(
+    repo_root: Path,
+    *,
+    tx_id: str,
+    goal_id: str = "",
+    task_id: str = "",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Idempotent crash recovery via `committed_tx_ids` (§5.3, U5-C4).
+
+    - If `tx_id` is in `committed_tx_ids`: returns `ok: True, status: "ALREADY_COMMITTED",
+      idempotent_replay: True, duplicate_merge_prevented: True` and reconciles any lingering
+      in-flight lease cleanly to `INTEGRATED` with zero duplicate merges.
+    - If `tx_id` is NOT in `committed_tx_ids`: returns `ok: False, status: "NOT_COMMITTED",
+      error_code: "TX_NOT_FOUND"` so the caller knows it is safe to retry.
+    """
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error_code": "UNIFIED_STATE_REQUIRED",
+            "status": "ERROR",
+            "error": "Unified state (.agents/coordination.json) is required for confirm-tx.",
+        }
+    tx = str(tx_id or "").strip()
+    if not tx:
+        return {
+            "ok": False,
+            "code": "INVALID_TX_ID",
+            "error_code": "INVALID_TX_ID",
+            "status": "ERROR",
+            "error": "tx_id must be non-empty.",
+        }
+
+    gid = str(goal_id or "").strip()
+    tid = str(task_id or "").strip()
+    unit_key = f"{gid}/{tid}" if gid and tid else ""
+    now_iso = _format_iso_utc(now or datetime.now(UTC))
+    coord = _ensure_coord_defaults(load_coordination(root))
+
+    if tx in coord["committed_tx_ids"]:
+        reconciled_uk, changed = _reconcile_committed_tx_lease(
+            coord, tx_id=tx, unit_key=unit_key, now_iso=now_iso
+        )
+        if changed:
+            save_coordination(root, coord)
+        return {
+            "ok": True,
+            "code": "ALREADY_COMMITTED",
+            "status": "ALREADY_COMMITTED",
+            "tx_id": tx,
+            "unit_key": reconciled_uk,
+            "idempotent_replay": True,
+            "duplicate_merge_prevented": True,
+            "lease_reconciled": changed,
+        }
+
+    return {
+        "ok": False,
+        "code": "TX_NOT_FOUND",
+        "error_code": "TX_NOT_FOUND",
+        "status": "NOT_COMMITTED",
+        "tx_id": tx,
+        "unit_key": unit_key,
+        "idempotent_replay": False,
+        "duplicate_merge_prevented": False,
+        "error": f"Transaction {tx!r} not found in committed_tx_ids; safe to retry.",
+    }
+
+
+def integrate_work_unit(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    lease_epoch: int,
+    tx_id: str,
+    base_digest: str,
+    current_digest: str,
+    product_changed_files: list[str] | tuple[str, ...] | None = None,
+    contract_changed_files: list[str] | tuple[str, ...] | None = None,
+    shared_contracts: list[str] | tuple[str, ...] | None = None,
+    sibling_changed_files: list[str] | tuple[str, ...] | None = None,
+    sibling_shared_contracts: list[str] | tuple[str, ...] | None = None,
+    max_cas_retries: int = DEFAULT_PRIORITY_AFTER_RETRIES,
+    priority_after_retries: int | None = None,
+    expected_fencing_token: int | None = None,
+    cas_contention: bool = False,
+    plan_revision: int | None = None,
+    degradation_threshold: int = DEFAULT_DEGRADATION_THRESHOLD,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Optimistic prepare + `verification_input_digest` equivalence CAS integration (§5.2–§5.3, U5-C4).
+
+    Enforces:
+    1. Idempotent replay check against `committed_tx_ids` (`ALREADY_COMMITTED`).
+    2. Upstream artifact freeze (`UPSTREAM_ARTIFACT_INVALIDATED`), stale `lease_epoch`
+       (`STALE_LEASE_EPOCH`), owner match (`LEASE_OWNER_MISMATCH`), and stale `plan_revision`
+       (`STALE_PLAN_REVISION`).
+    3. Bounded fair CAS ordering (`FAIRNESS_YIELD` / `CAS_CONTENTION` with aging promotion).
+    4. Conflict classification (`FILE_OVERLAP_CONFLICT`, `SHARED_CONTRACT_SEMANTIC_CONFLICT`,
+       `COORDINATION_CHURN_NON_CONFLICT`) + automatic serial degradation (`max_concurrency=1`)
+       on repeated identical-cause conflicts.
+    5. Verification digest equivalence CAS:
+       - Unrelated coordination churn with `base_digest == current_digest` -> deterministic reuse
+         (`verification_reused: True`), preserving sibling leases, recording `tx_id` in
+         `committed_tx_ids`, and marking unit `INTEGRATED`.
+       - Digest mismatch or product/contract drift -> reject with `VERIFICATION_DIGEST_DRIFT`
+         (`verification_reused: False`, `requires_reverify: True`) without losing sibling state.
+    """
+    root = Path(repo_root)
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "verification_reused": False,
+            "error": "Unified state (.agents/coordination.json) is required for integrate-unit.",
+        }
+
+    gid = str(goal_id or "").strip()
+    tid = str(task_id or "").strip()
+    own = str(owner or "").strip()
+    tx = str(tx_id or "").strip()
+    if not gid or not tid or not own or not tx:
+        return {
+            "ok": False,
+            "code": "INVALID_INTEGRATE_PARAMS",
+            "verification_reused": False,
+            "error": "goal_id, task_id, owner, and tx_id must be non-empty.",
+        }
+
+    unit_key = f"{gid}/{tid}"
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+    now_iso = _format_iso_utc(now_utc)
+    coord = _ensure_coord_defaults(load_coordination(root))
+
+    # 1. Idempotent replay check against committed_tx_ids FIRST
+    if tx in coord["committed_tx_ids"]:
+        reconciled_uk, changed = _reconcile_committed_tx_lease(
+            coord, tx_id=tx, unit_key=unit_key, now_iso=now_iso
+        )
+        if changed:
+            save_coordination(root, coord)
+        return {
+            "ok": True,
+            "code": "ALREADY_COMMITTED",
+            "status": "ALREADY_COMMITTED",
+            "tx_id": tx,
+            "unit_key": reconciled_uk or unit_key,
+            "goal_id": gid,
+            "task_id": tid,
+            "owner": own,
+            "idempotent_replay": True,
+            "duplicate_merge_prevented": True,
+            "lease_reconciled": changed,
+            "verification_reused": False,
+        }
+
+    # 2. Upstream freeze & lease validation
+    lease = coord["leases"].get(unit_key)
+    if unit_key in coord["frozen_units"] or (isinstance(lease, dict) and _lease_state(lease) == "FROZEN"):
+        return {
+            "ok": False,
+            "code": "UPSTREAM_ARTIFACT_INVALIDATED",
+            "unit_key": unit_key,
+            "verification_reused": False,
+            "requires_reverify": True,
+            "error": f"Cannot integrate frozen work unit {unit_key} (upstream artifact invalidated).",
+        }
+    if not isinstance(lease, dict):
+        return {
+            "ok": False,
+            "code": "LEASE_NOT_FOUND",
+            "unit_key": unit_key,
+            "verification_reused": False,
+            "error": f"No lease found for {unit_key}.",
+        }
+    if int(lease.get("lease_epoch", 0) or 0) != int(lease_epoch):
+        return {
+            "ok": False,
+            "code": "STALE_LEASE_EPOCH",
+            "unit_key": unit_key,
+            "expected_lease_epoch": int(lease.get("lease_epoch", 0) or 0),
+            "provided_lease_epoch": int(lease_epoch),
+            "verification_reused": False,
+            "error": f"Stale lease_epoch {lease_epoch} (active is {lease.get('lease_epoch')}).",
+        }
+    if str(lease.get("owner") or "").strip() != own:
+        return {
+            "ok": False,
+            "code": "LEASE_OWNER_MISMATCH",
+            "unit_key": unit_key,
+            "expected_owner": str(lease.get("owner") or "").strip(),
+            "provided_owner": own,
+            "verification_reused": False,
+            "error": f"Lease owner mismatch for {unit_key}.",
+        }
+
+    current_rev = int(coord.get("plan_revision", 1) or 1)
+    lease_rev = int(lease.get("plan_revision", 1) or 1)
+    provided_rev = int(plan_revision) if plan_revision is not None else lease_rev
+    if _lease_state(lease) == "NEEDS_REVERIFY" or lease_rev < current_rev or provided_rev < current_rev:
+        return {
+            "ok": False,
+            "code": "STALE_PLAN_REVISION",
+            "unit_key": unit_key,
+            "current_plan_revision": current_rev,
+            "lease_plan_revision": lease_rev,
+            "provided_plan_revision": provided_rev,
+            "verification_reused": False,
+            "requires_reverify": True,
+            "error": (
+                f"Stale plan_revision for {unit_key}: current={current_rev}, "
+                f"lease={lease_rev}, provided={provided_rev}; re-verification required."
+            ),
+        }
+
+    l_state = _lease_state(lease)
+    if l_state not in {"ACTIVE", "SEALED"}:
+        return {
+            "ok": False,
+            "code": "LEASE_NOT_INTEGRATABLE",
+            "unit_key": unit_key,
+            "state": l_state,
+            "verification_reused": False,
+            "error": f"Lease {unit_key} cannot be integrated from state={l_state}.",
+        }
+    if l_state == "ACTIVE" and _is_lease_expired(lease, now_utc):
+        return {
+            "ok": False,
+            "code": "LEASE_EXPIRED",
+            "unit_key": unit_key,
+            "verification_reused": False,
+            "error": f"Lease {unit_key} expired at {_lease_expires_at(lease)}.",
+        }
+
+    # 3. Bounded fair CAS ordering check
+    fair_threshold = (
+        max(1, int(priority_after_retries))
+        if priority_after_retries is not None
+        else max(1, int(max_cas_retries))
+    )
+    allowed, head_waiter = check_fair_cas_turn(coord, unit_key, priority_after_retries=fair_threshold)
+    if not allowed and head_waiter is not None:
+        entry, pos = _upsert_queue_entry(
+            coord["integration_queue"],
+            unit_key=unit_key,
+            goal_id=gid,
+            task_id=tid,
+            owner=own,
+            tx_id=tx,
+            priority_after_retries=fair_threshold,
+            now_iso=now_iso,
+        )
+        save_coordination(root, coord)
+        return {
+            "ok": False,
+            "code": "FAIRNESS_YIELD",
+            "unit_key": unit_key,
+            "priority_unit_key": str(head_waiter.get("unit_key") or ""),
+            "priority_owner": str(head_waiter.get("owner") or ""),
+            "retries": entry["retries"],
+            "priority_promoted": entry["priority_promoted"],
+            "queue_position": pos,
+            "queue_length": len(coord["integration_queue"]),
+            "verification_reused": False,
+            "error": (
+                f"Yielding to aged head-of-line priority waiter {head_waiter.get('unit_key')} "
+                f"(retries={head_waiter.get('retries')})."
+            ),
+        }
+
+    cur_token = int(coord.get("fencing_token", 0) or 0)
+    if cas_contention or (expected_fencing_token is not None and cur_token != int(expected_fencing_token)):
+        entry, pos = _upsert_queue_entry(
+            coord["integration_queue"],
+            unit_key=unit_key,
+            goal_id=gid,
+            task_id=tid,
+            owner=own,
+            tx_id=tx,
+            priority_after_retries=fair_threshold,
+            now_iso=now_iso,
+        )
+        save_coordination(root, coord)
+        return {
+            "ok": False,
+            "code": "CAS_CONTENTION",
+            "unit_key": unit_key,
+            "expected_fencing_token": expected_fencing_token,
+            "actual_fencing_token": cur_token,
+            "retries": entry["retries"],
+            "priority_promoted": entry["priority_promoted"],
+            "priority_after_retries": fair_threshold,
+            "queue_position": pos,
+            "queue_length": len(coord["integration_queue"]),
+            "verification_reused": False,
+            "error": (
+                f"CAS contention for {unit_key} (retries={entry['retries']}, "
+                f"priority_promoted={entry['priority_promoted']})."
+            ),
+        }
+
+    # 4. Conflict classification & auto-degradation to serial
+    classification = classify_integration_conflict(
+        unit_changed_files=product_changed_files,
+        sibling_changed_files=sibling_changed_files,
+        unit_shared_contracts=shared_contracts,
+        sibling_shared_contracts=sibling_shared_contracts,
+        contract_changed_files=contract_changed_files,
+    )
+    if classification["is_conflict"]:
+        deg = _record_conflict_and_maybe_degrade(
+            coord,
+            unit_key=unit_key,
+            goal_id=gid,
+            task_id=tid,
+            owner=own,
+            classification=classification,
+            degradation_threshold=degradation_threshold,
+            now_iso=now_iso,
+        )
+        save_coordination(root, coord)
+        return {
+            "ok": False,
+            "code": classification["category"],
+            "category": classification["category"],
+            "unit_key": unit_key,
+            "verification_reused": False,
+            "requires_reverify": True,
+            "conflict": classification,
+            "cause_key": deg["cause_key"],
+            "consecutive_identical_conflicts": deg["consecutive_identical_conflicts"],
+            "degraded_to_serial": deg["degraded_to_serial"],
+            "degradation_reason": deg["degradation_reason"],
+            "max_concurrency": deg["max_concurrency"],
+            "error": classification.get("error") or f"Integration conflict: {classification['category']}",
+        }
+
+    # 5. Verification digest & product/contract drift check
+    b_dig = str(base_digest or "").strip()
+    c_dig = str(current_digest or "").strip()
+    prod_drift = [p for p in _normalize_str_list(product_changed_files, as_paths=True) if not _is_coordination_churn_path(p)]
+    contract_drift = [p for p in _normalize_str_list(contract_changed_files, as_paths=True) if not _is_coordination_churn_path(p)]
+    sib_prod_drift = [p for p in _normalize_str_list(sibling_changed_files, as_paths=True) if not _is_coordination_churn_path(p)]
+
+    if not b_dig or not c_dig or b_dig != c_dig or prod_drift or contract_drift or sib_prod_drift:
+        return {
+            "ok": False,
+            "code": "VERIFICATION_DIGEST_DRIFT",
+            "unit_key": unit_key,
+            "base_digest": b_dig,
+            "current_digest": c_dig,
+            "product_changed_files": prod_drift,
+            "contract_changed_files": contract_drift,
+            "sibling_changed_files": sib_prod_drift,
+            "verification_reused": False,
+            "requires_reverify": True,
+            "error": (
+                "Verification reuse rejected due to digest or product/contract drift; "
+                "fresh re-verification required."
+            ),
+        }
+
+    # 6. Deterministic verification reuse & commit (preserving all sibling leases/state)
+    released_resources = list(lease.get("resources") or [])
+    for res in released_resources:
+        r_key = str(res).strip()
+        if r_key and r_key in coord["resources"]:
+            del coord["resources"][r_key]
+
+    lease["state"] = "INTEGRATED"
+    lease["integrated_at"] = now_iso
+    lease["heartbeat_at"] = now_iso
+    lease["tx_id"] = tx
+    lease["verification_input_digest"] = c_dig
+    lease["verification_reused"] = True
+    lease["resources"] = []
+    if released_resources:
+        lease["released_resources"] = released_resources
+
+    if tx not in coord["committed_tx_ids"]:
+        coord["committed_tx_ids"].append(tx)
+    coord["committed_tx_meta"][tx] = {
+        "unit_key": unit_key,
+        "goal_id": gid,
+        "task_id": tid,
+        "owner": own,
+        "lease_epoch": int(lease_epoch),
+        "verification_input_digest": c_dig,
+        "verification_reused": True,
+        "committed_at": now_iso,
+    }
+    _remove_queue_entry(coord["integration_queue"], unit_key)
+    coord["fencing_token"] = cur_token + 1
+
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "INTEGRATED",
+        "status": "INTEGRATED",
+        "unit_key": unit_key,
+        "goal_id": gid,
+        "task_id": tid,
+        "owner": own,
+        "lease_epoch": int(lease_epoch),
+        "tx_id": tx,
+        "fencing_token": coord["fencing_token"],
+        "plan_revision": current_rev,
+        "verification_input_digest": c_dig,
+        "verification_reused": True,
+        "requires_reverify": False,
+        "idempotent_replay": False,
+        "duplicate_merge_prevented": False,
+        "conflict_category": classification["category"],
+        "released_resources": released_resources,
+        "lease": lease,
+    }
