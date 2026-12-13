@@ -88,7 +88,13 @@ def test_ordinary_candidate_turn_cannot_tamper_root_controller_or_ci(tmp_path: P
     (repo / ".github" / "workflows").mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO_ROOT / ".github/workflows/ci.yml", repo / ".github/workflows/ci.yml")
 
-    # Clean copied live-Goal acceptance/release artifacts so the minimal dummy Goal (without T999) is isolated
+    # Clean copied live-Goal state (both unified and legacy) so the minimal dummy Goal F1 is isolated
+    for unified_path in (repo / ".agents/coordination.json",):
+        if unified_path.exists():
+            unified_path.unlink()
+    if (repo / ".agents/goals").exists():
+        shutil.rmtree(repo / ".agents/goals")
+    (repo / ".agents/current").mkdir(parents=True, exist_ok=True)
     for stale_name in ("ACCEPTANCE.json", "RELEASE.json"):
         stale_file = repo / ".agents/current" / stale_name
         if stale_file.exists():

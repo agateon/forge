@@ -2,9 +2,9 @@
 
 ## Authority Refs
 
-- [`docs/research/v0.5-unified-product-architecture.md`](../../docs/research/v0.5-unified-product-architecture.md)
-- [`docs/research/consolidation-provenance.md`](../../docs/research/consolidation-provenance.md)
-- [`.agents/archive/F12/evidence/f12-abort-findings.md`](../../.agents/archive/F12/evidence/f12-abort-findings.md)
+- [`docs/research/v0.5-unified-product-architecture.md`](../../../docs/research/v0.5-unified-product-architecture.md)
+- [`docs/research/consolidation-provenance.md`](../../../docs/research/consolidation-provenance.md)
+- [`.agents/archive/F12/evidence/f12-abort-findings.md`](../../../.agents/archive/F12/evidence/f12-abort-findings.md)
 
 ## Acceptance Clauses
 
