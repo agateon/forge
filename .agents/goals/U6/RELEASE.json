@@ -8,9 +8,9 @@
     "v0.5.2",
     "v0.5.3"
   ],
-  "candidate": "078b4fcae75d8a1f4a87bf0ea2ade91a859ca202",
-  "candidate_sha": "078b4fcae75d8a1f4a87bf0ea2ade91a859ca202",
-  "product_tree_digest": "ae6a01202ca437e35ce30651c51dc5abeb3d9226a19928b84e81b1222d58d224",
+  "candidate": "33df686f94b0d36e4b6b34a2c2d46271c54d22e9",
+  "candidate_sha": "33df686f94b0d36e4b6b34a2c2d46271c54d22e9",
+  "product_tree_digest": "8bc0dd19c7a34723d019beab286be7c1445b13f1e069a9e38c1bd36f52f90684",
   "verdict": "PASS",
   "accepted": true,
   "accepted_obligations": [
@@ -146,7 +146,7 @@
       "supporting_artifacts": [
         {
           "path": ".agents/goals/U6/evidence/verify-T998.json",
-          "sha256": "27219e335e577880ff4b2f06e4218a0fdc682c5e891b07135f27f946e7f1fccc"
+          "sha256": "1c5c26c0bf363be6173cf1b10196f3623421829ef30dd27896c1996bb5bdb45c"
         }
       ]
     }
