@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -71,6 +72,80 @@ BUILD_TEST_CONFIG_FILENAMES = frozenset({
     "go.sum",
     "requirements.txt",
 })
+
+DEFAULT_SHARED_CONTRACT_PATHS: tuple[str, ...] = (
+    "VERSION",
+    "pyproject.toml",
+    "setup.cfg",
+    "setup.py",
+    "pytest.ini",
+    "tox.ini",
+    "package.json",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "tsconfig.json",
+    "Cargo.toml",
+    "Cargo.lock",
+    "go.mod",
+    "go.sum",
+    "requirements.txt",
+    "Makefile",
+    "runtime/scripts/forge_lib/coordination.py",
+    "runtime/scripts/proto.py",
+    ".agents/config.json",
+    ".agents/goals/*/GOAL.md",
+    ".agents/goals/*/ACCEPTANCE.json",
+    ".agents/current/GOAL.md",
+    ".agents/current/ACCEPTANCE.json",
+)
+
+
+def _scope_glob_to_regex(pattern: str) -> re.Pattern[str]:
+    i = 0
+    n = len(pattern)
+    out: list[str] = ["^"]
+    while i < n:
+        if pattern[i : i + 3] == "**/":
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern[i : i + 2] == "**":
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    out.append("$")
+    return re.compile("".join(out))
+
+
+def _scope_path_matches(rel_path: str, pattern: str) -> bool:
+    p = _normalize_rel_path(rel_path)
+    raw_pat = str(pattern or "").replace("\\", "/").strip()
+    while raw_pat.startswith("./"):
+        raw_pat = raw_pat[2:]
+    if not p or not raw_pat:
+        return False
+    if raw_pat.endswith("/"):
+        return p == raw_pat.rstrip("/") or p.startswith(raw_pat)
+    norm_pat = raw_pat.rstrip("/")
+    if p == norm_pat:
+        return True
+    if "*" not in norm_pat and "?" not in norm_pat and p.startswith(norm_pat + "/"):
+        return True
+    return bool(_scope_glob_to_regex(norm_pat).match(p))
+
+
+def _path_matches_any_scope(rel_path: str, patterns: list[str] | tuple[str, ...] | None) -> bool:
+    if not patterns:
+        return False
+    return any(_scope_path_matches(rel_path, pat) for pat in patterns if str(pat or "").strip())
 
 
 def _sha256_json(obj: Any) -> str:
@@ -482,20 +557,35 @@ def compute_verification_input_digest(
     obligation_and_contract_digest: str,
     dep_digests: dict[str, str] | list[str] | tuple[str, ...] | str,
     env_fingerprint: str,
+    *,
+    scope_paths: list[str] | tuple[str, ...] | None = None,
+    shared_contract_paths: list[str] | tuple[str, ...] | None = None,
 ) -> str:
     """Compute the canonical SHA-256 `verification_input_digest` (§5.1).
 
     H(product_tree_digest, build_test_config_digest, trusted_controller_sha,
       obligation_and_contract_digest, dep_digests, env_fingerprint)
+
+    When `scope_paths` or `shared_contract_paths` are provided, binds the digest
+    canonically to those normalized scope/contract paths while keeping the legacy
+    six-tuple digest bit-identical when both are omitted.
     """
-    return _sha256_json({
+    payload: dict[str, Any] = {
         "product_tree_digest": str(product_tree_digest).strip(),
         "build_test_config_digest": str(build_test_config_digest).strip(),
         "trusted_controller_sha": str(trusted_controller_sha).strip(),
         "obligation_and_contract_digest": str(obligation_and_contract_digest).strip(),
         "dep_digests": _normalize_dep_digests(dep_digests),
         "env_fingerprint": str(env_fingerprint).strip(),
-    })
+    }
+    if scope_paths is not None or shared_contract_paths is not None:
+        payload["scope_paths"] = sorted(
+            {_normalize_rel_path(str(p)) for p in (scope_paths or []) if _normalize_rel_path(str(p))}
+        )
+        payload["shared_contract_paths"] = sorted(
+            {_normalize_rel_path(str(p)) for p in (shared_contract_paths or []) if _normalize_rel_path(str(p))}
+        )
+    return _sha256_json(payload)
 
 
 def check_evidence_reuse_eligibility(
@@ -569,6 +659,13 @@ def _git_output(repo_root: Path, *args: str) -> str:
     return proc.stdout if proc.returncode == 0 else ""
 
 
+_CONTROLLER_TREE_EXACT = frozenset({
+    ".agents/PROTOCOL.md",
+    ".agents/RELEASE-ACCEPTANCE.md",
+    ".agents/controller-version.json",
+})
+
+
 def compute_repo_verification_input_digest(
     repo_root: Path,
     *,
@@ -578,11 +675,19 @@ def compute_repo_verification_input_digest(
     env_fingerprint: str = "",
     dep_digests: dict[str, str] | list[str] | tuple[str, ...] | str | None = None,
     ref: str = "",
+    scope_paths: list[str] | tuple[str, ...] | None = None,
+    shared_contract_paths: list[str] | tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
-    """Compute a repository's six-tuple `verification_input_digest` excluding coordination churn."""
+    """Compute a repository's six-tuple `verification_input_digest` excluding coordination churn.
+
+    When `scope_paths` is provided, also computes a scoped digest restricted to `scope_paths`
+    plus `shared_contract_paths` (defaulting to `DEFAULT_SHARED_CONTRACT_PATHS`).
+    """
     root = Path(repo_root)
     product_entries: list[str] = []
+    product_pairs: list[tuple[str, str]] = []
     config_entries: list[str] = []
+    ctrl_tree_lines: list[str] = []
 
     if ref:
         raw_tree = _git_output(root, "ls-tree", "-r", ref)
@@ -591,10 +696,14 @@ def compute_repo_verification_input_digest(
                 continue
             meta, path = line.split("\t", 1)
             if path.startswith(".agents/"):
+                if path.startswith(".agents/scripts/") or path in _CONTROLLER_TREE_EXACT:
+                    ctrl_tree_lines.append(line)
                 continue
-            product_entries.append(f"{meta}\t{path}")
+            entry = f"{meta}\t{path}"
+            product_entries.append(entry)
+            product_pairs.append((path, entry))
             if Path(path).name in BUILD_TEST_CONFIG_FILENAMES:
-                config_entries.append(f"{meta}\t{path}")
+                config_entries.append(entry)
     else:
         raw_ls = _git_output(root, "ls-files", "-s")
         for line in sorted(raw_ls.splitlines()):
@@ -608,6 +717,7 @@ def compute_repo_verification_input_digest(
                 blob_sha = hashlib.sha256(fp.read_bytes()).hexdigest()
                 entry = f"{path}:{blob_sha}"
                 product_entries.append(entry)
+                product_pairs.append((path, entry))
                 if fp.name in BUILD_TEST_CONFIG_FILENAMES:
                     config_entries.append(entry)
 
@@ -640,18 +750,7 @@ def compute_repo_verification_input_digest(
     ctrl_sha = str(trusted_controller_sha or "").strip()
     if not ctrl_sha:
         if ref:
-            ctrl_tree = _git_output(
-                root,
-                "ls-tree",
-                "-r",
-                ref,
-                "--",
-                ".agents/scripts",
-                ".agents/PROTOCOL.md",
-                ".agents/RELEASE-ACCEPTANCE.md",
-                ".agents/controller-version.json",
-            )
-            ctrl_sha = _sha256_json(sorted(ln for ln in ctrl_tree.splitlines() if ln.strip())) if ctrl_tree.strip() else "controller-none"
+            ctrl_sha = _sha256_json(sorted(ctrl_tree_lines)) if ctrl_tree_lines else "controller-none"
         else:
             ctrl_sha = _git_output(root, "rev-parse", "HEAD").strip()
     env_fp = str(env_fingerprint or "").strip()
@@ -664,7 +763,7 @@ def compute_repo_verification_input_digest(
         dep_digests=norm_deps,
         env_fingerprint=env_fp,
     )
-    return {
+    result: dict[str, Any] = {
         "schema_version": 1,
         "verification_input_digest": digest,
         "product_tree_digest": product_tree_digest,
@@ -673,9 +772,43 @@ def compute_repo_verification_input_digest(
         "obligation_and_contract_digest": obligation_and_contract_digest,
         "dep_digests": norm_deps,
         "env_fingerprint": env_fp,
-        "goal_dir": resolve_active_goal_rel(root, goal_id=goal_id),
+        "goal_dir": goal_rel,
         "task_id": str(task_id or "").strip(),
     }
+
+    norm_scope = sorted(
+        {_normalize_rel_path(str(p)) for p in (scope_paths or []) if _normalize_rel_path(str(p))}
+    )
+    if norm_scope:
+        eff_shared = (
+            list(shared_contract_paths)
+            if shared_contract_paths is not None
+            else list(DEFAULT_SHARED_CONTRACT_PATHS)
+        )
+        norm_shared = sorted(
+            {_normalize_rel_path(str(p)) for p in eff_shared if _normalize_rel_path(str(p))}
+        )
+        scoped_entries = [
+            entry
+            for path, entry in product_pairs
+            if _path_matches_any_scope(path, norm_scope) or _path_matches_any_scope(path, norm_shared)
+        ]
+        scoped_tree_digest = _sha256_json(scoped_entries)
+        scoped_digest = compute_verification_input_digest(
+            product_tree_digest=scoped_tree_digest,
+            build_test_config_digest=build_test_config_digest,
+            trusted_controller_sha=ctrl_sha,
+            obligation_and_contract_digest=obligation_and_contract_digest,
+            dep_digests=norm_deps,
+            env_fingerprint=env_fp,
+            scope_paths=norm_scope,
+            shared_contract_paths=norm_shared,
+        )
+        result["scoped_digest"] = scoped_digest
+        result["scoped_product_tree_digest"] = scoped_tree_digest
+        result["scope_paths"] = norm_scope
+        result["shared_contract_paths"] = norm_shared
+    return result
 
 
 def compute_goal_obligation_digest(clauses: list[dict[str, Any]]) -> str:
@@ -2600,7 +2733,7 @@ def publish_artifact(
             root,
             goal_id=gid,
             task_id=ptask,
-            ref="HEAD" if bound_candidate_sha else "",
+            ref=bound_candidate_sha,
         )
         bound_verification_digest = str(vid_info.get("verification_input_digest") or "")
 
@@ -2780,13 +2913,27 @@ def _git_run(repo_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _git_ensure_identity(wt_dir: Path, owner: str = "forge") -> None:
-    if not _git_output(wt_dir, "config", "--get", "user.name").strip():
+    existing = _git_output(wt_dir, "config", "--get-regexp", r"^user\.(name|email)$")
+    has_name = False
+    has_email = False
+    for line in existing.splitlines():
+        if line.startswith("user.name ") and line.split(" ", 1)[1].strip():
+            has_name = True
+        elif line.startswith("user.email ") and line.split(" ", 1)[1].strip():
+            has_email = True
+    if not has_name:
         _git_run(wt_dir, "config", "user.name", owner or "forge")
-    if not _git_output(wt_dir, "config", "--get", "user.email").strip():
+    if not has_email:
         _git_run(wt_dir, "config", "user.email", f"{owner or 'forge'}@forge.local")
 
 
-def _sync_local_after_remote_cas(repo_root: Path, remote: str, branch: str) -> bool:
+def _sync_local_after_remote_cas(
+    repo_root: Path,
+    remote: str,
+    branch: str,
+    *,
+    target_sha: str = "",
+) -> bool:
     """Fast-forward local repo_root to <remote>/<branch> if clean and checked out on <branch>."""
     cur_branch = _git_output(repo_root, "rev-parse", "--abbrev-ref", "HEAD").strip()
     if cur_branch != branch:
@@ -2794,6 +2941,9 @@ def _sync_local_after_remote_cas(repo_root: Path, remote: str, branch: str) -> b
     status = _git_output(repo_root, "status", "--porcelain").strip()
     if status:
         return False
+    if target_sha:
+        if _git_run(repo_root, "merge", "--ff-only", target_sha).returncode == 0:
+            return True
     if _git_run(repo_root, "fetch", "--no-tags", remote, f"refs/heads/{branch}").returncode != 0:
         return False
     return _git_run(repo_root, "merge", "--ff-only", "FETCH_HEAD").returncode == 0
@@ -2890,7 +3040,7 @@ def claim_work_unit(
                 claim_sha = _git_output(wt_dir, "rev-parse", "HEAD").strip()
                 push_proc = _git_run(wt_dir, "push", norm_remote, f"HEAD:refs/heads/{norm_branch}")
                 if push_proc.returncode == 0:
-                    _sync_local_after_remote_cas(root, norm_remote, norm_branch)
+                    _sync_local_after_remote_cas(root, norm_remote, norm_branch, target_sha=claim_sha)
                     res["remote"] = norm_remote
                     res["branch"] = norm_branch
                     res["commit_sha"] = claim_sha
@@ -4008,6 +4158,11 @@ def integrate_work_unit(
     cas_contention: bool = False,
     plan_revision: int | None = None,
     degradation_threshold: int = DEFAULT_DEGRADATION_THRESHOLD,
+    scope_paths: list[str] | tuple[str, ...] | None = None,
+    shared_contract_paths: list[str] | tuple[str, ...] | None = None,
+    base_scoped_digest: str = "",
+    current_scoped_digest: str = "",
+    verified_base_sha: str = "",
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Optimistic prepare + `verification_input_digest` equivalence CAS integration (§5.2–§5.3, U5-C4).
@@ -4133,38 +4288,52 @@ def integrate_work_unit(
                     "error": f"No lease found for {unit_key} on {norm_remote}/{norm_branch}.",
                 }
 
-            lease_base = str(lease.get("base_sha") or "").strip()
-            if lease_base and _git_run(root, "cat-file", "-e", f"{lease_base}^{{commit}}").returncode == 0:
+            explicit_base = str(verified_base_sha or "").strip()
+            lease_base = explicit_base or str(lease.get("base_sha") or "").strip()
+            if lease_base == remote_tip:
+                worker_base_sha = remote_tip
+            elif lease_base and _git_run(root, "cat-file", "-e", f"{lease_base}^{{commit}}").returncode == 0:
                 worker_base_sha = lease_base
             else:
                 worker_base_sha = _git_output(root, "merge-base", target_worker_sha, remote_tip).strip()
             if not worker_base_sha:
                 worker_base_sha = _git_output(root, "rev-parse", f"{target_worker_sha}~1").strip()
 
-            computed_base_digest = str(
-                compute_repo_verification_input_digest(
-                    root,
-                    goal_id=gid,
-                    task_id=tid,
-                    ref=worker_base_sha,
-                ).get("verification_input_digest")
-                or ""
+            norm_scope_git = _normalize_str_list(scope_paths, as_paths=True)
+            eff_shared_git = (
+                _normalize_str_list(shared_contract_paths, as_paths=True)
+                if shared_contract_paths is not None
+                else list(DEFAULT_SHARED_CONTRACT_PATHS)
             )
-            computed_current_digest = str(
-                compute_repo_verification_input_digest(
+            base_dig_info = compute_repo_verification_input_digest(
+                root,
+                goal_id=gid,
+                task_id=tid,
+                ref=worker_base_sha,
+                scope_paths=norm_scope_git or None,
+                shared_contract_paths=eff_shared_git if norm_scope_git else None,
+            )
+            if worker_base_sha == remote_tip:
+                cur_dig_info = base_dig_info
+                remote_changed: list[str] = []
+            else:
+                cur_dig_info = compute_repo_verification_input_digest(
                     root,
                     goal_id=gid,
                     task_id=tid,
                     ref=remote_tip,
-                ).get("verification_input_digest")
-                or ""
-            )
-
-            remote_changed = [
-                p.strip()
-                for p in _git_output(root, "diff", "--name-only", f"{worker_base_sha}..{remote_tip}").splitlines()
-                if p.strip()
-            ]
+                    scope_paths=norm_scope_git or None,
+                    shared_contract_paths=eff_shared_git if norm_scope_git else None,
+                )
+                remote_changed = [
+                    p.strip()
+                    for p in _git_output(root, "diff", "--name-only", f"{worker_base_sha}..{remote_tip}").splitlines()
+                    if p.strip()
+                ]
+            computed_base_digest = str(base_dig_info.get("verification_input_digest") or "")
+            computed_current_digest = str(cur_dig_info.get("verification_input_digest") or "")
+            computed_base_scoped = str(base_dig_info.get("scoped_digest") or "")
+            computed_cur_scoped = str(cur_dig_info.get("scoped_digest") or "")
             remote_non_coord = [p for p in remote_changed if not _is_coordination_churn_path(p)]
 
             worker_changed = [
@@ -4208,6 +4377,11 @@ def integrate_work_unit(
                     cas_contention=cas_contention,
                     plan_revision=plan_revision,
                     degradation_threshold=degradation_threshold,
+                    scope_paths=norm_scope_git or None,
+                    shared_contract_paths=eff_shared_git if norm_scope_git else shared_contract_paths,
+                    base_scoped_digest=base_scoped_digest or computed_base_scoped,
+                    current_scoped_digest=current_scoped_digest or computed_cur_scoped,
+                    verified_base_sha=worker_base_sha,
                     now=now_utc,
                 )
                 if not eval_res.get("ok"):
@@ -4231,11 +4405,14 @@ def integrate_work_unit(
                 commits_to_pick = [c.strip() for c in rev_list_out if c.strip()]
                 picked_any = False
                 for csha in commits_to_pick:
-                    c_files = [
-                        f.strip()
-                        for f in _git_output(root, "diff-tree", "--no-commit-id", "--name-only", "-r", csha).splitlines()
-                        if f.strip()
-                    ]
+                    if len(commits_to_pick) == 1 and worker_product:
+                        c_files = worker_product
+                    else:
+                        c_files = [
+                            f.strip()
+                            for f in _git_output(root, "diff-tree", "--no-commit-id", "--name-only", "-r", csha).splitlines()
+                            if f.strip()
+                        ]
                     if not c_files or all(_is_coordination_churn_path(f) for f in c_files):
                         continue
                     cp_proc = _git_run(wt_dir, "cherry-pick", "--no-commit", csha)
@@ -4269,7 +4446,7 @@ def integrate_work_unit(
                 integrated_sha = _git_output(wt_dir, "rev-parse", "HEAD").strip()
                 push_proc = _git_run(wt_dir, "push", norm_remote, f"HEAD:refs/heads/{norm_branch}")
                 if push_proc.returncode == 0:
-                    _sync_local_after_remote_cas(root, norm_remote, norm_branch)
+                    _sync_local_after_remote_cas(root, norm_remote, norm_branch, target_sha=integrated_sha)
                     eval_res["remote"] = norm_remote
                     eval_res["branch"] = norm_branch
                     eval_res["commit_sha"] = integrated_sha
@@ -4499,30 +4676,62 @@ def integrate_work_unit(
             "error": classification.get("error") or f"Integration conflict: {classification['category']}",
         }
 
-    # 5. Verification digest & product/contract drift check
+    # 5. Verification digest & product/contract drift check (with U6-C4 scoped disjoint reuse)
     b_dig = str(base_digest or "").strip()
     c_dig = str(current_digest or "").strip()
     prod_drift = [p for p in _normalize_str_list(product_changed_files, as_paths=True) if not _is_coordination_churn_path(p)]
     contract_drift = [p for p in _normalize_str_list(contract_changed_files, as_paths=True) if not _is_coordination_churn_path(p)]
     sib_prod_drift = [p for p in _normalize_str_list(sibling_changed_files, as_paths=True) if not _is_coordination_churn_path(p)]
 
-    if not b_dig or not c_dig or b_dig != c_dig or prod_drift or contract_drift or sib_prod_drift:
-        return {
-            "ok": False,
-            "code": "VERIFICATION_DIGEST_DRIFT",
-            "unit_key": unit_key,
-            "base_digest": b_dig,
-            "current_digest": c_dig,
-            "product_changed_files": prod_drift,
-            "contract_changed_files": contract_drift,
-            "sibling_changed_files": sib_prod_drift,
-            "verification_reused": False,
-            "requires_reverify": True,
-            "error": (
-                "Verification reuse rejected due to digest or product/contract drift; "
-                "fresh re-verification required."
-            ),
-        }
+    verification_reuse_mode = "full_digest_match"
+    full_match_ok = bool(
+        b_dig and c_dig and b_dig == c_dig and not prod_drift and not contract_drift and not sib_prod_drift
+    )
+    if not full_match_ok:
+        norm_scope = _normalize_str_list(scope_paths, as_paths=True)
+        eff_shared = (
+            _normalize_str_list(shared_contract_paths, as_paths=True)
+            if shared_contract_paths is not None
+            else list(DEFAULT_SHARED_CONTRACT_PATHS)
+        )
+        b_scoped = str(base_scoped_digest or "").strip()
+        c_scoped = str(current_scoped_digest or "").strip()
+        drift_files = sorted(set(sib_prod_drift) | set(prod_drift))
+        overlapping_scope = [p for p in drift_files if _path_matches_any_scope(p, norm_scope)]
+        overlapping_shared = [p for p in drift_files if _path_matches_any_scope(p, eff_shared)]
+        scoped_disjoint_ok = bool(
+            norm_scope
+            and not contract_drift
+            and b_scoped
+            and c_scoped
+            and b_scoped == c_scoped
+            and not overlapping_scope
+            and not overlapping_shared
+        )
+        if scoped_disjoint_ok:
+            verification_reuse_mode = "scoped_disjoint"
+        else:
+            return {
+                "ok": False,
+                "code": "VERIFICATION_DIGEST_DRIFT",
+                "unit_key": unit_key,
+                "base_digest": b_dig,
+                "current_digest": c_dig,
+                "base_scoped_digest": b_scoped,
+                "current_scoped_digest": c_scoped,
+                "product_changed_files": prod_drift,
+                "contract_changed_files": contract_drift,
+                "sibling_changed_files": sib_prod_drift,
+                "overlapping_scope_files": overlapping_scope,
+                "overlapping_shared_contract_files": overlapping_shared,
+                "verification_reused": False,
+                "verification_reuse": "rejected",
+                "requires_reverify": True,
+                "error": (
+                    "Verification reuse rejected due to digest or product/contract drift; "
+                    "fresh re-verification required."
+                ),
+            }
 
     # 6. Deterministic verification reuse & commit (preserving all sibling leases/state)
     released_resources = list(lease.get("resources") or [])
@@ -4537,6 +4746,7 @@ def integrate_work_unit(
     lease["tx_id"] = tx
     lease["verification_input_digest"] = c_dig
     lease["verification_reused"] = True
+    lease["verification_reuse"] = verification_reuse_mode
     lease["resources"] = []
     if released_resources:
         lease["released_resources"] = released_resources
@@ -4551,6 +4761,7 @@ def integrate_work_unit(
         "lease_epoch": int(lease_epoch),
         "verification_input_digest": c_dig,
         "verification_reused": True,
+        "verification_reuse": verification_reuse_mode,
         "committed_at": now_iso,
     }
     _remove_queue_entry(coord["integration_queue"], unit_key)
@@ -4571,12 +4782,133 @@ def integrate_work_unit(
         "plan_revision": current_rev,
         "verification_input_digest": c_dig,
         "verification_reused": True,
+        "verification_reuse": verification_reuse_mode,
         "requires_reverify": False,
         "idempotent_replay": False,
         "duplicate_merge_prevented": False,
         "conflict_category": classification["category"],
         "released_resources": released_resources,
         "lease": lease,
+    }
+
+
+# ---------------------------------------------------------------------------
+# v0.5.3 U6-C4: Smart Concurrency Admission (`recommend_execution_mode`)
+# ---------------------------------------------------------------------------
+
+def _scopes_overlap(scope_a: list[str] | tuple[str, ...], scope_b: list[str] | tuple[str, ...]) -> bool:
+    norm_a = [_normalize_rel_path(str(p)) for p in scope_a if _normalize_rel_path(str(p))]
+    norm_b = [_normalize_rel_path(str(p)) for p in scope_b if _normalize_rel_path(str(p))]
+    if not norm_a or not norm_b:
+        return True
+    for pa in norm_a:
+        for pb in norm_b:
+            if _scope_path_matches(pa, pb) or _scope_path_matches(pb, pa):
+                return True
+            a_base = pa.split("*", 1)[0].rstrip("/")
+            b_base = pb.split("*", 1)[0].rstrip("/")
+            if a_base and b_base and (
+                a_base == b_base or a_base.startswith(b_base + "/") or b_base.startswith(a_base + "/")
+            ):
+                return True
+    return False
+
+
+def are_task_scopes_disjoint(tasks: list[dict[str, Any]]) -> bool:
+    """Return True when all provided runnable tasks declare pairwise disjoint write_scope patterns."""
+    if len(tasks) <= 1:
+        return True
+    scopes = [list(t.get("write_scope") or []) for t in tasks]
+    for i in range(len(scopes)):
+        if not scopes[i]:
+            return False
+        for j in range(i + 1, len(scopes)):
+            if _scopes_overlap(scopes[i], scopes[j]):
+                return False
+    return True
+
+
+def recommend_execution_mode(
+    *,
+    runnable_count: int,
+    scopes_disjoint: bool = True,
+    cpu_count: int | None = None,
+    avg_verify_seconds: float | None = None,
+    max_parallel: int = 4,
+) -> dict[str, Any]:
+    """Smart concurrency admission policy (U6-C4).
+
+    Recommends:
+      - `serial` (`max_workers=1`) when `runnable_count <= 1`, `not scopes_disjoint`,
+        `max_parallel <= 1`, or (`cpu_count <= 2` and `avg_verify_seconds < 5.0`),
+        avoiding CPU/CAS contention penalty on short CPU-bound tasks.
+      - bounded `parallel` (`max_workers = min(runnable_count, max_parallel, max(2, cpu_count // 2))`)
+        when `runnable_count >= 2`, `scopes_disjoint`, `max_parallel >= 2`, and
+        (`cpu_count >= 4` or `avg_verify_seconds >= 5.0`).
+    """
+    eff_runnable = max(0, int(runnable_count))
+    eff_cpu = max(1, int(cpu_count if cpu_count is not None else (os.cpu_count() or 1)))
+    eff_max_parallel = max(1, int(max_parallel or 1))
+    eff_avg_verify = float(avg_verify_seconds) if avg_verify_seconds is not None else 0.0
+
+    factors = {
+        "runnable_count": eff_runnable,
+        "scopes_disjoint": bool(scopes_disjoint),
+        "cpu_count": eff_cpu,
+        "avg_verify_seconds": round(float(avg_verify_seconds), 4) if avg_verify_seconds is not None else None,
+        "max_parallel": eff_max_parallel,
+    }
+
+    if eff_runnable <= 1:
+        return {
+            "mode": "serial",
+            "max_workers": 1,
+            "reason": "Only 0 or 1 runnable work unit available; serial avoids unnecessary CAS overhead.",
+            "factors": factors,
+        }
+    if not scopes_disjoint:
+        return {
+            "mode": "serial",
+            "max_workers": 1,
+            "reason": "Runnable work units have overlapping or undeclared write_scope; serial prevents merge conflicts.",
+            "factors": factors,
+        }
+    if eff_max_parallel <= 1:
+        return {
+            "mode": "serial",
+            "max_workers": 1,
+            "reason": "Configured max_parallel <= 1; enforcing serial execution.",
+            "factors": factors,
+        }
+    if eff_cpu <= 2 and eff_avg_verify < 5.0:
+        return {
+            "mode": "serial",
+            "max_workers": 1,
+            "reason": (
+                f"Low vCPU host (cpu_count={eff_cpu}) with short verification "
+                f"(avg_verify_seconds={eff_avg_verify:.2f}s < 5.0s); serial avoids CPU/CAS contention."
+            ),
+            "factors": factors,
+        }
+    if eff_cpu >= 4 or eff_avg_verify >= 5.0:
+        workers = min(eff_runnable, eff_max_parallel, max(2, eff_cpu // 2))
+        return {
+            "mode": "parallel",
+            "max_workers": max(2, workers),
+            "reason": (
+                f"{eff_runnable} disjoint runnable units on cpu_count={eff_cpu} "
+                f"(avg_verify_seconds={eff_avg_verify:.2f}s); bounded parallel with {max(2, workers)} workers."
+            ),
+            "factors": factors,
+        }
+    return {
+        "mode": "serial",
+        "max_workers": 1,
+        "reason": (
+            f"Moderate vCPU host (cpu_count={eff_cpu}) with short verification "
+            f"(avg_verify_seconds={eff_avg_verify:.2f}s < 5.0s); defaulting to serial."
+        ),
+        "factors": factors,
     }
 
 
@@ -5128,6 +5460,9 @@ def decide_next_multigoal(
         "waiting_goals": waiting_goals,
         "goal_summaries": goal_summaries,
     }
+
+
+select_next_multigoal_work = decide_next_multigoal
 
 
 def _read_json_dict(path: Path) -> dict[str, Any] | None:

@@ -59,6 +59,36 @@ AGENT_PROJECT_ACTIONS = {
 
 HEX_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 
+SUPPORTED_ORCHESTRATION_MODES: tuple[str, ...] = (
+    "external_loop",
+    "harness_session",
+    "timer_event",
+    "agent_wakeup",
+    "restricted_handoff",
+)
+
+
+def build_orchestration_context(
+    *,
+    state_layout: str,
+    runnable_units_count: int,
+    active_goals_count: int,
+    selected_goal_id: str = "",
+    evaluated_goals: list[str] | None = None,
+) -> dict[str, Any]:
+    """Build mode-neutral orchestration metadata for dispatch responses (U6-C2)."""
+    ctx: dict[str, Any] = {
+        "state_layout": "unified" if state_layout == "unified" else "legacy",
+        "runnable_units_count": max(0, int(runnable_units_count)),
+        "active_goals_count": max(0, int(active_goals_count)),
+        "supported_modes": list(SUPPORTED_ORCHESTRATION_MODES),
+    }
+    if selected_goal_id:
+        ctx["selected_goal_id"] = str(selected_goal_id)
+    if evaluated_goals:
+        ctx["evaluated_goals"] = [str(g) for g in evaluated_goals]
+    return ctx
+
 
 def classify_execution_mode(
     project_decision: dict[str, Any],

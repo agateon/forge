@@ -1,0 +1,127 @@
+goal_id: U6
+goal_title: Forge v0.5.3 使用体验、运行完整性与工程效能稳定化
+tasks:
+  - id: T000
+    title: U6 基线与 v0.5.2 收口状态核验
+    status: DONE
+    priority: P0
+    depends_on: []
+    write_scope:
+      - .agents/goals/U6/evidence/**
+    verify_cmd: python3 .agents/scripts/proto.py check
+    fail_count: 0
+
+  - id: T001
+    title: U6 验收契约基线与立项独立复核
+    status: DONE
+    priority: P0
+    depends_on:
+      - T000
+    write_scope:
+      - tests/unit/test_u6_contract_baseline.py
+      - .agents/goals/U6/evidence/**
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
+    fail_count: 0
+
+  - id: T601
+    title: 统一状态全生命周期闭环（archive/init-goal/verify-history/T999/install.sh）
+    status: DONE
+    priority: P0
+    depends_on:
+      - T001
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/coordination.py
+      - templates/install.sh
+      - tests/unit/test_v053_lifecycle_and_modes.py
+      - tests/unit/test_u6_contract_baseline.py
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+    fail_count: 0
+
+  - id: T602
+    title: forge-loop.sh 统一状态收敛、多运行模式协同与主路径调度融合
+    status: DONE
+    priority: P0
+    depends_on:
+      - T601
+    write_scope:
+      - runtime/scripts/forge-loop.sh
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/coordination.py
+      - tests/unit/test_v053_lifecycle_and_modes.py
+      - tests/unit/test_u6_contract_baseline.py
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+    fail_count: 0
+
+  - id: T603
+    title: Skill/Adapter/定时模板收敛、产品入口与零绕过采用体验优化
+    status: DONE
+    priority: P0
+    depends_on:
+      - T602
+    write_scope:
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/adapters/**
+      - runtime/scripts/proto.py
+      - templates/**
+      - docs/**
+      - tests/unit/test_v053_ux_and_efficiency.py
+      - tests/unit/test_u6_contract_baseline.py
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+    fail_count: 0
+
+  - id: T604
+    title: 作用域感知摘要、智能并发准入与零 sleep 工程效能对照优化
+    status: DONE
+    priority: P0
+    depends_on:
+      - T602
+    write_scope:
+      - runtime/scripts/forge_lib/coordination.py
+      - runtime/scripts/proto.py
+      - tests/unit/test_v053_ux_and_efficiency.py
+      - tests/unit/test_u6_contract_baseline.py
+      - .agents/goals/U6/evidence/**
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+    fail_count: 0
+
+  - id: T605
+    title: 真实宿主工程实践、原生 Harness 可比验证与 v0.5.3 版本/控制器同步
+    status: DONE
+    priority: P0
+    depends_on:
+      - T603
+      - T604
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+      - .github/workflows/ci.yml
+      - .agents/**
+      - tests/unit/test_u6_contract_baseline.py
+      - .agents/goals/U6/evidence/**
+    verify_cmd: python3 scripts/bump_version.py check
+    fail_count: 0
+
+  - id: T998
+    title: U6 全局四轴集成复核（含 live Gitea 零跳过验证）
+    status: DONE
+    priority: P0
+    depends_on:
+      - T605
+    write_scope:
+      - .agents/goals/U6/evidence/**
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
+    fail_count: 0
+
+  - id: T999
+    title: Forge v0.5.3 发布验收封版与 U6 收敛
+    status: DONE
+    priority: P0
+    depends_on:
+      - T998
+    write_scope:
+      - .agents/goals/U6/RELEASE.json
+      - .agents/goals/U6/evidence/**
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
+    fail_count: 0

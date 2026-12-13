@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "execution_source": "proto.run-verify",
+  "goal_id": "U6",
+  "task_id": "T998",
+  "verify_cmd": "python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts",
+  "exit_code": 0,
+  "head_sha": "33df686f94b0d36e4b6b34a2c2d46271c54d22e9",
+  "product_tree_digest": "8bc0dd19c7a34723d019beab286be7c1445b13f1e069a9e38c1bd36f52f90684",
+  "executed_at": "2026-12-13T23:17:36Z",
+  "owner": "",
+  "fencing_token": 168,
+  "output_sha256": "bd1d4e08c9121fdb3eaba2663c49787a8d1fdb9c1ae3fd06780b511eb4c0aa5b",
+  "output_truncated": false,
+  "stdout_tail": "[hygiene] Goal contract clauses: 6/6 mapped to contract tests\n[hygiene] OK (114 Markdown files checked, 0 broken links, 0 stale claims).\n",
+  "stderr_tail": "",
+  "receipt_sha256": "76b7e6233a58b15d633d1de41ab1acae6a793e1f7d2e9dc5abeb033b9e42275b"
+}

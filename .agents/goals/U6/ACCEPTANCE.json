@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "goal_id": "U6",
+  "authority_refs": [
+    "docs/research/v0.5-unified-product-architecture.md",
+    ".agents/archive/U5/RELEASE.json",
+    ".agents/archive/U5/evidence/wave2-comparable-economics.md"
+  ],
+  "obligations": {
+    "U6-C1": {
+      "criterion": "基线收口与统一生命周期闭环：proto.py archive、init-goal、verify-history 跨布局回放、T999 deliver-result 无死锁结算及 install.sh controller-version.json 完整元数据刷新在统一状态仓库上 100% 跑通且零双轨泄漏。",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "U6-C2": {
+      "criterion": "多运行模式协同与主路径收敛：forge-loop.sh 完整兼容统一状态，外部程序驱动、Harness 会话、定时/事件触发、Agent 唤醒、受限交接与跨模式接续均可启动、持续运行、中断恢复、撤权停机，且有界并发/动态 DAG/多 Goal 进入 dispatch/run-auto 主路径。",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "U6-C3": {
+      "criterion": "产品入口与低采用成本：SKILL.md、adapters/*.md、定时模板及自然语言/仓库自发现入口统一收敛；陌生 Agent 无需人工搬运即可自主发现并正确执行 Forge；保持宿主低侵入与原生资产独立。",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "U6-C4": {
+      "criterion": "专业工程与并发运行效能优化：实现作用域感知 verification_input_digest 与智能串/并行模式选择（不盲目并发、不弱化安全门禁），在同负载零 sleep 基准下较 v0.5.2 呈现可复现的事务与重验开销改善。",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "U6-C5": {
+      "criterion": "真实宿主研发实践与原生 Harness 可比价值验证：在真实宿主（Forge 自举、Agateon/Recteon）完成接入、陌生 Agent 接续、模式切换、专业工程观察改进闭环及异常恢复，并给出与原生 Harness 路径的诚实可比评估（未暴露计费指标记 UNKNOWN）。",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "U6-C6": {
+      "criterion": "独立裁决、四平台零回归与正式发布收口：live Gitea + Offline + Bare Git + GitHub Actions 全绿、v0.5.3 版本与自托管控制器晋升、独立复核 T998/T999 通过并合入 main。",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    }
+  }
+}

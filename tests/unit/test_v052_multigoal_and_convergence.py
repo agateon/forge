@@ -818,7 +818,7 @@ tasks:
         text=True,
     )
     assert inst_52.returncode == 0, inst_52.stdout + inst_52.stderr
-    assert json.loads((host / ".agents/forge-install.json").read_text(encoding="utf-8"))["version"] == "0.5.2"
+    assert json.loads((host / ".agents/forge-install.json").read_text(encoding="utf-8"))["version"] == (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
     def run_host_proto(*args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
