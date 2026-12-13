@@ -105,7 +105,7 @@ tasks:
 
   - id: T998
     title: U6 全局四轴集成复核（含 live Gitea 零跳过验证）
-    status: TODO
+    status: DONE
     priority: P0
     depends_on:
       - T605
