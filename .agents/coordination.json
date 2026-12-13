@@ -10,10 +10,24 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 157,
+  "fencing_token": 158,
   "frozen_units": {},
   "integration_queue": [],
-  "leases": {},
+  "leases": {
+    "U5/T508": {
+      "acquired_at": "2026-12-13T02:44:13Z",
+      "base_sha": "bef88c8eb4ecfcc4038aea6f646a53053283d13d",
+      "expires_at": "2026-12-13T03:29:13Z",
+      "goal_id": "U5",
+      "heartbeat_at": "2026-12-13T02:44:13Z",
+      "lease_epoch": 158,
+      "owner": "u5-coord-e158-review-T508",
+      "plan_revision": 1,
+      "resources": [],
+      "state": "ACTIVE",
+      "task_id": "T508"
+    }
+  },
   "max_concurrency": 1,
   "plan_revision": 1,
   "plan_revisions": [],
