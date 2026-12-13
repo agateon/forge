@@ -10,10 +10,24 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 160,
+  "fencing_token": 161,
   "frozen_units": {},
   "integration_queue": [],
-  "leases": {},
+  "leases": {
+    "U5/T998": {
+      "acquired_at": "2026-12-13T03:17:24Z",
+      "base_sha": "e1ec6e277537d56ae0b8b5ae147c3277889d2dc2",
+      "expires_at": "2026-12-13T04:02:24Z",
+      "goal_id": "U5",
+      "heartbeat_at": "2026-12-13T03:17:24Z",
+      "lease_epoch": 161,
+      "owner": "u5-coord-e161-implement-T998",
+      "plan_revision": 1,
+      "resources": [],
+      "state": "ACTIVE",
+      "task_id": "T998"
+    }
+  },
   "max_concurrency": 1,
   "plan_revision": 1,
   "plan_revisions": [],
