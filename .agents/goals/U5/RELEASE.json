@@ -7,9 +7,9 @@
     "v0.5.1",
     "v0.5.2"
   ],
-  "candidate": "50a656c338bbfefc5caac096f92aa29b13f8138b",
-  "candidate_sha": "50a656c338bbfefc5caac096f92aa29b13f8138b",
-  "product_tree_digest": "d8b9b72f74d9446e608324f750e33b65b95e5889c7f4a9ffdbf808d1c98d647e",
+  "candidate": "f74f6d2700c38a7aa13b38b05c78f418c189cc77",
+  "candidate_sha": "f74f6d2700c38a7aa13b38b05c78f418c189cc77",
+  "product_tree_digest": "f6a9f90b6546ae6a8591bc52eb0a2c8cddfd86386281f2cd833858475782b1d3",
   "verdict": "PASS",
   "accepted": true,
   "accepted_obligations": [
