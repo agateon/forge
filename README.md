@@ -10,7 +10,7 @@ All discovery, configuration, branch switching, lock checks, trigger capability 
 
 | User Intent | Say to Your Agent |
 | :--- | :--- |
-| **Install / Adopt** | `Set up https://github.com/agateon/forge (pinned release v0.4.8) and verify readiness` |
+| **Install / Adopt** | `Set up https://github.com/agateon/forge (pinned release v0.5.2) and verify readiness` |
 | **Enable & Configure** | `Configure Forge for continuous maintenance on <owner/repo> and probe trigger capabilities` |
 | **Adjust Policy / Goal** | `Adjust Forge policy (e.g. switch mode or add requirement X) without dropping existing obligations` |
 | **Check Real Status** | `Check Forge status` |
@@ -30,16 +30,16 @@ All discovery, configuration, branch switching, lock checks, trigger capability 
 
 ## Manual Install & Safe Upgrade
 
-Pin a stable release tag (e.g. `v0.4.8`) with `--ref` / `FORGE_REF` (and `--require-sha` or `--expected-sha <sha40>`) for reproducible installs. Re-running the same command in an already-adopted repository safely updates runtime assets (with staged atomic rollback on partial failure) and refreshes only the delimited Forge pointer block in `AGENTS.md`/`CLAUDE.md` **without overwriting** project-private `config.json`, `PLAYBOOK.md`, existing `AGENTS.md`/`CLAUDE.md` user content, or active Goal state:
+Pin a stable release tag (e.g. `v0.5.2`) with `--ref` / `FORGE_REF` (and `--require-sha` or `--expected-sha <sha40>`) for reproducible installs. Re-running the same command in an already-adopted repository safely updates runtime assets (with staged atomic rollback on partial failure) and refreshes only the delimited Forge pointer block in `AGENTS.md`/`CLAUDE.md` **without overwriting** project-private `config.json`, `PLAYBOOK.md`, existing `AGENTS.md`/`CLAUDE.md` user content, or active Goal state (`.agents/current/`, `.agents/goals/`, `.agents/coordination.json`):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.4.8/templates/install.sh | FORGE_REF=v0.4.8 bash -s -- . --ref v0.4.8 --require-sha --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.5.2/templates/install.sh | FORGE_REF=v0.5.2 bash -s -- . --ref v0.5.2 --require-sha --with-ci
 ```
 
-**Air-Gapped / Offline Bundle Install** (zero public network fallback; verifies local `bundle-meta.json` and `--expected-sha`):
+**Air-Gapped / Offline Bundle Install** (zero public network fallback; verifies local `bundle-meta.json`, `--expected-sha`, and out-of-band `--expected-manifest-sha256`):
 
 ```bash
-sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/forge-bundle --require-sha --expected-sha <sha40> --with-ci
+sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/forge-bundle --require-sha --expected-sha <sha40> --expected-manifest-sha256 <sha256> --with-ci
 ```
 
 *(Pass `--with-auto-pr` to also install `auto-pr.yml`, or omit `--ref` / `FORGE_REF` for online installs from `main`.)*

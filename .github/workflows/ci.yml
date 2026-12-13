@@ -29,7 +29,7 @@ permissions:
   contents: read
 
 env:
-  TRUSTED_CONTROLLER_SHA: 018bebc9d0906b2f79b007a100cd30ce51aeba26
+  TRUSTED_CONTROLLER_SHA: 7aa9a3d771d3fd11bbf66981f6a59f66be310dc8
 
 jobs:
   protocol-gate:
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Extract pinned trusted controller (v0.4.7) & verify root .agents integrity
+      - name: Extract pinned trusted controller (v0.5.2) & verify root .agents integrity
         run: |
           rm -rf /tmp/forge-trusted-controller
           mkdir -p /tmp/forge-trusted-controller
@@ -113,8 +113,7 @@ jobs:
             if [ -n "$CANDIDATE" ]; then
               test "$(git rev-parse HEAD)" = "$CANDIDATE"
             fi
-            git diff --quiet HEAD^2 HEAD -- .agents/current/TASKS.yaml .agents/current/GOAL.md \
-              .agents/current/ACCEPTANCE.json .agents/current/PROGRESS.jsonl
+            git diff --quiet HEAD^2 HEAD -- .agents/current/ .agents/goals/
             python3 "$PROTO" --repo-root . verify-history --base-ref HEAD^1 --head-ref HEAD^2
           elif [ "$EVENT" = pull_request ]; then
             python3 "$PROTO" --repo-root . verify-history --base-ref HEAD^1 --head-ref HEAD^2 --allow-pending-review

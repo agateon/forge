@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "goal_id": "F12",
+  "disposition": "aborted_incomplete",
+  "reason": "Premature F12 initialization paraphrased/weakened formal obligations U5-C1..U5-C6 into F12-C1..F12-C4 and unlocked prior to independent kickoff review; archived cleanly with T000 baseline evidence preserved for root-cause analysis and clean re-initialization.",
+  "unfulfilled_tasks": [
+    "T000",
+    "T001",
+    "T1201",
+    "T1202",
+    "T1203",
+    "T998",
+    "T999"
+  ],
+  "unfulfilled_release": true,
+  "release_errors": [
+    "release: T999 must be DONE with valid target-environment evidence"
+  ],
+  "archived_at": "2026-12-12T14:52:42Z",
+  "fencing_token": 137
+}

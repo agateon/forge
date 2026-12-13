@@ -1,0 +1,164 @@
+{
+  "schema_version": 1,
+  "task_id": "T504",
+  "clauses": [
+    "U5-C2",
+    "U5-C3",
+    "U5-C6"
+  ],
+  "executed_at_utc": "2026-12-13T00:10:15Z",
+  "forge_head_sha": "c6b0f44331e39f6476c8d6eab303d995704c44f2",
+  "base_sha": "a31f7ec",
+  "files_changed_between_base_and_head": [
+    ".agents/lock.json"
+  ],
+  "v048_tag_sha": "018bebc9d0906b2f79b007a100cd30ce51aeba26",
+  "isolated_workspace": "/tmp/u5_t504_migration",
+  "verdict": "PASS",
+  "steps": {
+    "1_v048_install_and_precheck": {
+      "install_returncode": 0,
+      "installed_version": "0.4.8",
+      "installed_commit_sha": "018bebc9d0906b2f79b007a100cd30ce51aeba26",
+      "manifest_sha256": "985eec33575db7a51e75f0a2dc0a3737bd68cafa2342ac1f8b0d895d79e957e3",
+      "asset_count": 19,
+      "proto_check_pre_upgrade": {
+        "returncode": 0,
+        "stdout": "[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid."
+      }
+    },
+    "2_v050_controller_upgrade": {
+      "install_returncode": 0,
+      "installed_version": "0.5.0",
+      "installed_commit_sha": "c6b0f44331e39f6476c8d6eab303d995704c44f2",
+      "manifest_sha256": "060e8d08522b01cbbcfcb9e9c6bca0b5e21305d42c4b9ddee543c5c8450086b2",
+      "asset_count": 20,
+      "source_dirty": false
+    },
+    "3_migrate_v05_first_run": {
+      "returncode": 0,
+      "result": {
+        "ok": true,
+        "status": "migrated",
+        "migrated": true,
+        "dual_state_detected": false,
+        "goal_id": "H1",
+        "goal_dir": ".agents/goals/H1",
+        "fencing_token": 7,
+        "coordination_path": ".agents/coordination.json",
+        "coordination": {
+          "schema_version": 1,
+          "max_concurrency": 1,
+          "fencing_token": 7,
+          "active_goals": {
+            "H1": {
+              "status": "ACTIVE",
+              "umbrella_ref": null,
+              "goal_dir": ".agents/goals/H1"
+            }
+          },
+          "leases": {},
+          "resources": {},
+          "committed_tx_ids": []
+        }
+      },
+      "zero_dual_state_verification": {
+        "legacy_lock_removed": true,
+        "legacy_current_removed": true,
+        "coordination_json_exists": true,
+        "goal_dir_exists": true,
+        "all_6_artifacts_digest_identical": true
+      },
+      "preserved_artifact_sha256": {
+        "GOAL.md": "86c03a51e9a229af24f3e343de876b463dcbf1178549825521176a7bd1fd42fe",
+        "TASKS.yaml": "47ee02c0d69fba08ec8aaf4c2ac96d322fce6e38b72b7d744bfa055a623a8fbf",
+        "ACCEPTANCE.json": "d83baff367b71f0cd0c35fb72702f9491277aa06aa75b12cd0eba2de3048b4c3",
+        "PROGRESS.jsonl": "2a89c6d4dd6814eae28d4e75e5b4eabcd105dc906ec712d6c70541c09c150a70",
+        "HANDOFF.md": "0a1f0b0859136f9e72cc0fd0b85611e8a90d0928d02d827591417031756bb76e",
+        "evidence/verify-T001.json": "85420916b40881625d26e994ae158edfd02189a7bbee9da7bd41e5cdb617d588"
+      }
+    },
+    "4_migrate_v05_idempotent_second_run": {
+      "returncode": 0,
+      "result": {
+        "ok": true,
+        "status": "already_migrated",
+        "migrated": false,
+        "dual_state_detected": false,
+        "goal_id": "H1",
+        "goal_dir": ".agents/goals/H1",
+        "fencing_token": 7,
+        "coordination_path": ".agents/coordination.json",
+        "coordination": {
+          "active_goals": {
+            "H1": {
+              "goal_dir": ".agents/goals/H1",
+              "status": "ACTIVE",
+              "umbrella_ref": null
+            }
+          },
+          "committed_tx_ids": [],
+          "fencing_token": 7,
+          "leases": {},
+          "max_concurrency": 1,
+          "resources": {},
+          "schema_version": 1
+        }
+      }
+    },
+    "5_v050_post_migration_checks": {
+      "proto_check": {
+        "returncode": 0,
+        "stdout": "[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid."
+      },
+      "hygiene_check_strict_contracts": {
+        "returncode": 0,
+        "stdout": "[hygiene] OK (14 Markdown files checked, 0 broken links, 0 stale claims)."
+      }
+    },
+    "6_v048_rollback": {
+      "git_revert_returncode": 0,
+      "install_v048_returncode": 0,
+      "restored_version": "0.4.8",
+      "restored_commit_sha": "018bebc9d0906b2f79b007a100cd30ce51aeba26",
+      "restored_manifest_sha256": "985eec33575db7a51e75f0a2dc0a3737bd68cafa2342ac1f8b0d895d79e957e3",
+      "rollback_state_verification": {
+        "coordination_json_removed": true,
+        "goals_dir_removed": true,
+        "legacy_lock_restored": true,
+        "legacy_current_restored": true,
+        "all_6_artifacts_digest_identical_to_pre_upgrade": true
+      },
+      "proto_check_post_rollback": {
+        "returncode": 0,
+        "stdout": "[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid."
+      }
+    }
+  },
+  "full_regression_suite": {
+    "command": "pytest -q -n auto --dist worksteal tests/unit",
+    "returncode": 0,
+    "duration_s": 93.557,
+    "junit_xml_sha256": "0ed7bf189f7d5f285a2917086497acd8d7ef84648e1d20918794d1fe8ac3f9fb",
+    "total": 200,
+    "passed": 199,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 1,
+    "skipped_cases": [
+      {
+        "classname": "tests.unit.test_v045_hosting_neutrality",
+        "name": "test_real_gitea_instance_unified_lifecycle_end_to_end",
+        "message": "No live local Gitea instance available in this runner environment."
+      }
+    ],
+    "per_module_counts": {
+      "tests": {
+        "total": 200,
+        "passed": 199,
+        "skipped": 1,
+        "failed": 0
+      }
+    }
+  }
+}

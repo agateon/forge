@@ -1,0 +1,399 @@
+{
+  "schema_version": 1,
+  "task_id": "T998",
+  "goal_id": "U5",
+  "owner": "u5-coord-e161-implement-T998",
+  "epoch": 161,
+  "base_sha": "e1ec6e2",
+  "head_sha_at_claim": "66de1f0",
+  "branch": "dev/auto-dev",
+  "audited_at_utc": "2026-12-13T03:24:00Z",
+  "verdict": "PASS",
+  "gaps_found": 0,
+  "live_verification_gates": {
+    "hygiene_check_strict_contracts": {
+      "command": "python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts",
+      "returncode": 0,
+      "clauses_mapped": "6/6",
+      "markdown_files_checked": 101,
+      "broken_links": 0,
+      "stale_claims": 0
+    },
+    "proto_check": {
+      "command": "python3 .agents/scripts/proto.py check",
+      "returncode": 0,
+      "stdout": "[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid."
+    },
+    "version_check": {
+      "command": "python3 scripts/bump_version.py check",
+      "returncode": 0,
+      "version": "0.5.2",
+      "stdout": "[version] OK: VERSION=0.5.2 and CHANGELOG.md are valid and consistent."
+    },
+    "unit_test_suite": {
+      "command": "pytest -q -n auto --dist worksteal tests/unit",
+      "returncode": 0,
+      "total": 218,
+      "passed": 217,
+      "skipped": 1,
+      "failed": 0,
+      "errors": 0,
+      "skipped_cases": [
+        {
+          "test": "tests/unit/test_v045_hosting_neutrality.py::test_real_gitea_instance_unified_lifecycle_end_to_end",
+          "reason": "No live local Gitea instance available in this runner environment."
+        }
+      ]
+    },
+    "baseline_immutability": {
+      "command": "git diff 354ec94..HEAD -- docs/research/v0.5-unified-product-architecture.md",
+      "returncode": 0,
+      "diff_lines": 0,
+      "sha256": "890cf1e08aa40c055616066824250c8a4f9eb3e2f8d250017c588f5bc6464609",
+      "immutable": true
+    }
+  },
+  "axis_1_local_module_integrity": {
+    "status": "PASS",
+    "zero_dual_state": {
+      "coordination_json_exists": true,
+      "goals_u5_dir_exists": true,
+      "legacy_lock_json_exists": false,
+      "legacy_current_dir_exists": false,
+      "live_controller_version": "0.5.1",
+      "live_controller_sha": "6136baa39af417a306c956c5166e543a02588916",
+      "candidate_version": "0.5.2"
+    },
+    "stdlib_only_ast_audit": [
+      {
+        "module": "runtime/scripts/forge_lib/coordination.py",
+        "lines": 5017,
+        "non_stdlib_imports": [],
+        "bare_import_coordination": false
+      },
+      {
+        "module": "runtime/scripts/forge_lib/auto_exec.py",
+        "lines": 2393,
+        "non_stdlib_imports": [],
+        "bare_import_coordination": false
+      },
+      {
+        "module": "runtime/scripts/forge_lib/research_evidence.py",
+        "lines": 994,
+        "non_stdlib_imports": [],
+        "bare_import_coordination": false
+      },
+      {
+        "module": "runtime/scripts/proto.py",
+        "lines": 8564,
+        "non_stdlib_imports": [],
+        "bare_import_coordination": false
+      },
+      {
+        "module": "runtime/scripts/connector_turn.py",
+        "lines": 851,
+        "non_stdlib_imports": [],
+        "bare_import_coordination": false
+      },
+      {
+        "module": "runtime/scripts/hygiene_check.py",
+        "lines": 522,
+        "non_stdlib_imports": [],
+        "bare_import_coordination": false
+      }
+    ],
+    "manifest_inventory": {
+      "file": "runtime/manifest.json",
+      "runtime_assets": 20,
+      "init_templates": 4,
+      "optional_ci_templates": 2,
+      "legacy_migrations": 1,
+      "preserved_host_paths": 8
+    },
+    "proto_cli_parity": {
+      "total_subcommands": 56,
+      "unified_and_legacy_lifecycle_verified": true,
+      "key_v05_subcommands": [
+        "migrate-v05",
+        "check-ensemble",
+        "verify-artifact",
+        "record-run-handle",
+        "list-run-handles",
+        "check-breaker",
+        "claim-unit",
+        "renew-lease",
+        "seal-unit",
+        "publish-artifact",
+        "invalidate-artifact",
+        "plan-revision",
+        "integrate-unit",
+        "confirm-tx",
+        "classify-conflict",
+        "register-goal",
+        "next-multigoal",
+        "check-umbrella",
+        "record-umbrella-acceptance",
+        "check-release-gate"
+      ]
+    },
+    "install_sh_out_of_band_source_identity": {
+      "file": "templates/install.sh",
+      "expected_manifest_sha256_flag": true,
+      "expected_sha_flag": true,
+      "git_show_byte_for_byte_check": true,
+      "git_rev_parse_show_toplevel_exact_check": true,
+      "verify_trusted_source_identity_fn": true,
+      "dirty_source_accepted_closed": true
+    }
+  },
+  "axis_2_vertical_e2e_flow": {
+    "status": "PASS",
+    "version_progression": [
+      {
+        "stage": "v0.4.8 baseline",
+        "tasks": ["T000", "T001"],
+        "commits": ["25f0220", "a0d1b17", "b9426b7"],
+        "verified": true
+      },
+      {
+        "stage": "M1-v0.5.0 unified foundation",
+        "tasks": ["T501", "T502", "T503", "T504"],
+        "commits": ["58c7f0a", "99abc30", "a31f7ec", "a203d75"],
+        "evidence": [
+          ".agents/goals/U5/evidence/v050-migration-upgrade-rollback.json",
+          ".agents/goals/U5/evidence/v050-source-identity-and-discriminability.json",
+          ".agents/goals/U5/evidence/v050-stage1-host-loop-and-gate.md"
+        ],
+        "verified": true
+      },
+      {
+        "stage": "M2-v0.5.1 bounded concurrency & live self-hosting",
+        "tasks": ["T505", "T506", "T507"],
+        "commits": ["91c2213", "631f1e9", "a4dd793", "f2753d2", "6136baa", "f00f137"],
+        "live_self_hosting_chain": ["f00f137", "bef88c8", "11d8b14", "e1ec6e2"],
+        "verified": true
+      },
+      {
+        "stage": "M3-v0.5.2 multi-goal convergence & attribution",
+        "tasks": ["T508", "T509"],
+        "commits": ["f5cee8e", "e1ec6e2"],
+        "evidence": [
+          ".agents/goals/U5/evidence/v052-end-to-end-closed-loop-and-economics.json",
+          ".agents/goals/U5/evidence/v052-stage3-attribution-report.md"
+        ],
+        "verified": true
+      }
+    ],
+    "end_to_end_cli_and_rollback_test": "tests/unit/test_v052_multigoal_and_convergence.py::test_v048_to_v052_real_upgrade_full_cli_surface_and_clean_rollback",
+    "cli_flow_verified": [
+      "init-goal (KICKOFF_REVIEW_REQUIRED + goal_obligation_digest)",
+      "migrate-v05 (zero-dual-state + idempotent)",
+      "claim-unit / renew-lease / seal-unit",
+      "publish-artifact / invalidate-artifact",
+      "plan-revision",
+      "integrate-unit / confirm-tx",
+      "register-goal / next-multigoal",
+      "check-umbrella / record-umbrella-acceptance",
+      "check-release-gate (UNACCEPTED_GOAL_PIGGYBACK)",
+      "clean rollback to v0.4.8"
+    ]
+  },
+  "axis_3_horizontal_cross_feature_and_counterexamples": {
+    "status": "PASS",
+    "zero_model_cost_regressions": [
+      {
+        "counterexample_id": "CE-A",
+        "description": "Concise <=12-line natural Forge entrypoints (AGENTS.md 9L, templates/AGENTS.md 8L, templates/CLAUDE.md 8L) preventing bypass of Forge protocol",
+        "fix_task": "T503",
+        "fix_commit": "a31f7ec",
+        "regression_test": "tests/unit/test_v050_unified_foundation.py::test_counterexample_a_concise_natural_entrypoints_and_host_injection"
+      },
+      {
+        "counterexample_id": "CE-B",
+        "description": "Authority obligation verbatim inheritance via goal_obligation_digest, KICKOFF_REVIEW_REQUIRED gate, and self-explanatory delivery_contract",
+        "fix_task": "T501",
+        "fix_commit": "58c7f0a",
+        "regression_test": "tests/unit/test_v050_unified_foundation.py::test_counterexample_b_obligation_inheritance_kickoff_gate_and_delivery_contract"
+      },
+      {
+        "counterexample_id": "F12-TMP-GIT-LEAK",
+        "description": "install.sh exact git rev-parse --show-toplevel check preventing non-Git offline bundles under .tmp/ from inheriting parent repo HEAD",
+        "fix_task": "T503",
+        "fix_commit": "a31f7ec",
+        "regression_test": "tests/unit/test_v050_unified_foundation.py::test_install_sh_tmp_subdir_does_not_leak_parent_git_head"
+      },
+      {
+        "counterexample_id": "DIRTY_SOURCE_ACCEPTED",
+        "description": "5-cell out-of-band source identity verification (--expected-sha git show byte-for-byte & --expected-manifest-sha256) rejecting dirty Git trees and tampered offline bundles with zero leftovers",
+        "fix_task": "T503",
+        "fix_commit": "a31f7ec",
+        "regression_test": "tests/unit/test_v050_unified_foundation.py::test_install_sh_five_cell_out_of_band_source_identity_and_v05_upgrade_preservation"
+      },
+      {
+        "counterexample_id": "T501-R1-BARE-IMPORT",
+        "description": "Replaced bare import coordination in auto_exec.py with stdlib importlib.util.spec_from_file_location and locked stdlib-only AST guard",
+        "fix_task": "T501",
+        "fix_commit": "19c821e",
+        "regression_test": "tests/unit/test_v052_multigoal_and_convergence.py::test_u5_dogfooding_counterexamples_precipitated_as_deterministic_regressions"
+      },
+      {
+        "counterexample_id": "STAGE1-LIVE-MIGRATION-PROTO-LIFECYCLE",
+        "description": "Stage 1 promotion (91c2213 -> rollback 631f1e9) fixed across all 11 proto.py lifecycle commands with zero dual-state resurrection, verified live on f00f137..e1ec6e2",
+        "fix_task": "T505",
+        "fix_commit": "c97e011",
+        "regression_test": "tests/unit/test_v051_concurrency_and_dag.py::test_unified_layout_full_lifecycle_regression_no_dual_state"
+      },
+      {
+        "counterexample_id": "MULTI-WORKTREE-CONCURRENCY-AND-PIGGYBACK",
+        "description": "Real multi-worktree bare-Git overlapping workers + artifact_deps early release/invalidation freeze, stale lease_epoch/FAIRNESS_YIELD/confirm-tx/semantic-conflict degradation, and UNACCEPTED_GOAL_PIGGYBACK rejection with clean candidate extraction",
+        "fix_tasks": ["T505", "T506", "T507", "T508"],
+        "fix_commits": ["a4dd793", "f2753d2", "6136baa", "f5cee8e"],
+        "regression_tests": [
+          "tests/unit/test_v051_concurrency_and_dag.py::test_real_multi_worktree_bare_git_concurrent_stress_and_counterexamples",
+          "tests/unit/test_v052_multigoal_and_convergence.py::test_real_bare_git_anti_piggyback_and_clean_candidate_extraction"
+        ]
+      }
+    ]
+  },
+  "axis_4_global_goal_u5_and_unobserved_ledger": {
+    "status": "PASS",
+    "clauses": {
+      "U5-C1": {
+        "tasks": ["T001", "T501", "T502", "T504", "T509"],
+        "commits": ["b9426b7", "58c7f0a", "99abc30", "a203d75", "e1ec6e2"],
+        "tests": [
+          "tests/unit/test_u5_contract_baseline.py::test_u5_c1_verbatim_inheritance_and_acceptance_schema",
+          "tests/unit/test_v050_unified_foundation.py::test_counterexample_b_obligation_inheritance_kickoff_gate_and_delivery_contract",
+          "tests/unit/test_v050_unified_foundation.py::test_multi_party_capability_ensemble_admission_and_counterexamples"
+        ],
+        "evidence": [
+          ".agents/goals/U5/ACCEPTANCE.json",
+          ".agents/goals/U5/evidence/v050-source-identity-and-discriminability.json",
+          ".agents/goals/U5/evidence/v050-stage1-host-loop-and-gate.md",
+          ".agents/goals/U5/evidence/v052-end-to-end-closed-loop-and-economics.json"
+        ],
+        "status": "VERIFIED_WITH_EXPLICIT_BOUNDARIES"
+      },
+      "U5-C2": {
+        "tasks": ["T001", "T501", "T502", "T503", "T504", "T509"],
+        "commits": ["b9426b7", "58c7f0a", "99abc30", "a31f7ec", "a203d75", "e1ec6e2"],
+        "tests": [
+          "tests/unit/test_u5_contract_baseline.py::test_u5_c2_real_host_closed_loop_and_offline_anchor_non_weakening",
+          "tests/unit/test_v050_unified_foundation.py::test_dual_phase_external_artifact_verification_and_research_alignment",
+          "tests/unit/test_v050_unified_foundation.py::test_install_sh_five_cell_out_of_band_source_identity_and_v05_upgrade_preservation",
+          "tests/unit/test_v050_unified_foundation.py::test_install_sh_tmp_subdir_does_not_leak_parent_git_head"
+        ],
+        "evidence": [
+          ".agents/goals/U5/evidence/v050-source-identity-and-discriminability.json",
+          ".agents/goals/U5/evidence/v050-stage1-host-loop-and-gate.md",
+          ".agents/goals/U5/evidence/v052-end-to-end-closed-loop-and-economics.json",
+          ".agents/goals/U5/evidence/v052-stage3-attribution-report.md"
+        ],
+        "status": "VERIFIED_WITH_EXPLICIT_BOUNDARIES"
+      },
+      "U5-C3": {
+        "tasks": ["T001", "T501", "T505", "T507", "T508"],
+        "commits": ["b9426b7", "58c7f0a", "a4dd793", "6136baa", "f00f137", "f5cee8e"],
+        "tests": [
+          "tests/unit/test_u5_contract_baseline.py::test_u5_c3_tasks_dag_acyclicity_and_post_migration_write_scope",
+          "tests/unit/test_v050_unified_foundation.py::test_v048_to_v05_migration_zero_dual_state_idempotent_hygiene_and_tamper_guard",
+          "tests/unit/test_v051_concurrency_and_dag.py::test_unified_layout_full_lifecycle_regression_no_dual_state",
+          "tests/unit/test_v051_concurrency_and_dag.py::test_bounded_concurrency_single_winner_mutex_renew_and_seal_cli",
+          "tests/unit/test_v051_concurrency_and_dag.py::test_artifact_deps_early_release_and_atomic_invalidation_freeze",
+          "tests/unit/test_v051_concurrency_and_dag.py::test_cross_edge_dag_cycle_detection_rejected",
+          "tests/unit/test_v051_concurrency_and_dag.py::test_real_multi_worktree_bare_git_concurrent_stress_and_counterexamples",
+          "tests/unit/test_v052_multigoal_and_convergence.py::test_multi_independent_goals_auto_continuation_api_and_cli",
+          "tests/unit/test_v052_multigoal_and_convergence.py::test_shared_umbrella_ref_continuation_and_top_level_acceptance_gate"
+        ],
+        "evidence": [
+          ".agents/goals/U5/evidence/v050-migration-upgrade-rollback.json",
+          ".agents/goals/U5/evidence/v052-end-to-end-closed-loop-and-economics.json"
+        ],
+        "status": "VERIFIED"
+      },
+      "U5-C4": {
+        "tasks": ["T001", "T502", "T505", "T506", "T507", "T508"],
+        "commits": ["b9426b7", "99abc30", "a4dd793", "f2753d2", "6136baa", "f5cee8e"],
+        "tests": [
+          "tests/unit/test_u5_contract_baseline.py::test_u5_c4_pre_promotion_gate_separation_and_anti_piggyback_anchor",
+          "tests/unit/test_v050_unified_foundation.py::test_six_tuple_trusted_identity_verification_digest_and_reuse_rules",
+          "tests/unit/test_v050_unified_foundation.py::test_progress_aware_adaptive_circuit_breaker_and_cli",
+          "tests/unit/test_v051_concurrency_and_dag.py::test_controlled_plan_revision_invalidates_older_seals",
+          "tests/unit/test_v051_concurrency_and_dag.py::test_integrate_unit_reuses_verification_on_coordination_churn_and_preserves_siblings",
+          "tests/unit/test_v051_concurrency_and_dag.py::test_integrate_unit_rejects_drift_stale_epoch_stale_revision_and_frozen_unit",
+          "tests/unit/test_v051_concurrency_and_dag.py::test_bounded_fair_cas_ordering_prevents_starvation_under_continuous_contention",
+          "tests/unit/test_v051_concurrency_and_dag.py::test_committed_tx_ids_crash_recovery_and_idempotent_replay_zero_duplicate_merges",
+          "tests/unit/test_v051_concurrency_and_dag.py::test_conflict_classifier_shared_contract_semantic_conflict_and_auto_serial_degradation",
+          "tests/unit/test_v052_multigoal_and_convergence.py::test_real_bare_git_anti_piggyback_and_clean_candidate_extraction"
+        ],
+        "evidence": [
+          ".agents/goals/U5/evidence/v050-source-identity-and-discriminability.json",
+          ".agents/goals/U5/evidence/v052-end-to-end-closed-loop-and-economics.json"
+        ],
+        "status": "VERIFIED"
+      },
+      "U5-C5": {
+        "tasks": ["T001", "T502", "T504", "T509"],
+        "commits": ["b9426b7", "99abc30", "a203d75", "e1ec6e2"],
+        "tests": [
+          "tests/unit/test_u5_contract_baseline.py::test_u5_c5_f12_counterexample_evidence_and_regression_tracking",
+          "tests/unit/test_v050_unified_foundation.py::test_isolated_exploration_run_handles_and_branch_prefix_guard",
+          "tests/unit/test_v052_multigoal_and_convergence.py::test_u5_dogfooding_counterexamples_precipitated_as_deterministic_regressions"
+        ],
+        "evidence": [
+          ".agents/goals/U5/evidence/v050-source-identity-and-discriminability.json",
+          ".agents/goals/U5/evidence/v050-stage1-host-loop-and-gate.md",
+          ".agents/goals/U5/evidence/v052-end-to-end-closed-loop-and-economics.json",
+          ".agents/goals/U5/evidence/v052-stage3-attribution-report.md"
+        ],
+        "status": "VERIFIED"
+      },
+      "U5-C6": {
+        "tasks": ["T001", "T503", "T504", "T507", "T509"],
+        "commits": ["b9426b7", "a31f7ec", "a203d75", "6136baa", "f00f137", "11d8b14", "e1ec6e2"],
+        "tests": [
+          "tests/unit/test_u5_contract_baseline.py::test_u5_c6_baseline_version_and_protocol_integrity",
+          "tests/unit/test_v050_unified_foundation.py::test_counterexample_a_concise_natural_entrypoints_and_host_injection",
+          "tests/unit/test_v052_multigoal_and_convergence.py::test_v048_to_v052_real_upgrade_full_cli_surface_and_clean_rollback",
+          "tests/unit/test_v052_multigoal_and_convergence.py::test_v05_unified_architecture_baseline_remains_immutable"
+        ],
+        "evidence": [
+          ".agents/goals/U5/evidence/v050-migration-upgrade-rollback.json",
+          ".agents/goals/U5/evidence/v052-end-to-end-closed-loop-and-economics.json",
+          ".agents/goals/U5/evidence/v052-stage3-attribution-report.md"
+        ],
+        "status": "VERIFIED_WITH_EXPLICIT_BOUNDARIES"
+      }
+    },
+    "historical_unobserved_ledger_audit": {
+      "preserve_unobserved_and_unknown_policy_enforced": true,
+      "zero_silent_fabrication": true,
+      "zero_obligation_weakening": true,
+      "preserved_historical_refs": [
+        {
+          "path": "docs/research/consolidation-provenance.md",
+          "exists": true,
+          "sha256": "b063ef9e128ada47b20046f9c8aad05313603b5ddf0d1a9cf8194f344f32084c"
+        },
+        {
+          "path": ".agents/archive/F12/evidence/f12-abort-findings.md",
+          "exists": true,
+          "sha256": "41ca5246bddf0e655033293bf505ae2bfe062adc2d6d2cf79f0a3aeb7f6a1ecc"
+        }
+      ],
+      "entries": {
+        "gemini_cloud_approval_ui": "UNOBSERVED",
+        "live_local_gitea_server": "UNOBSERVED_IN_SANDBOX",
+        "agateon_external_host": "UNOBSERVED_IN_SANDBOX",
+        "recteon_external_host": "UNOBSERVED_IN_SANDBOX",
+        "llm_token_usage": "UNKNOWN",
+        "cloud_ci_billing_minutes": "UNKNOWN",
+        "external_host_wall_time": "UNKNOWN"
+      }
+    }
+  },
+  "t999_readiness": {
+    "ready_for_t999_release_seal": true,
+    "blocking_defects": []
+  }
+}

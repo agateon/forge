@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -22,6 +23,18 @@ import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable
+
+try:
+    from . import coordination
+except ImportError:  # pragma: no cover
+    _coord_spec = importlib.util.spec_from_file_location(
+        "forge_lib.coordination",
+        Path(__file__).resolve().with_name("coordination.py"),
+    )
+    if _coord_spec is None or _coord_spec.loader is None:
+        raise
+    coordination = importlib.util.module_from_spec(_coord_spec)
+    _coord_spec.loader.exec_module(coordination)
 
 STOP_PROJECT_ACTIONS = {
     "WRONG_BRANCH",
@@ -151,15 +164,60 @@ def snapshot_state(
         file = repo_root / path
         return file.read_text(encoding="utf-8") if file.is_file() else ""
 
-    try:
-        lock_data = json.loads(read(".agents/lock.json") or "{}")
-    except (OSError, ValueError):
-        lock_data = {}
-    if not isinstance(lock_data, dict):
-        lock_data = {}
+    coord_raw = read(coordination.COORDINATION_REL)
+    goal_rel = ".agents/current"
+    if coord_raw.strip():
+        try:
+            coord_data = json.loads(coord_raw)
+        except (OSError, ValueError):
+            coord_data = {}
+        if isinstance(coord_data, dict) and coord_data:
+            active_goals = coord_data.get("active_goals") or {}
+            first_gid = sorted(active_goals)[0] if isinstance(active_goals, dict) and active_goals else ""
+            if first_gid:
+                entry = active_goals.get(first_gid) if isinstance(active_goals.get(first_gid), dict) else {}
+                goal_rel = str(entry.get("goal_dir") or f"{coordination.GOALS_DIR_REL}/{first_gid}").rstrip("/")
+            if not ref and coordination.is_unified_state(repo_root):
+                lock_data, _ = coordination.read_lock_view(repo_root)
+            else:
+                leases = coord_data.get("leases") or {}
+                active_lease = next(
+                    (
+                        (uk, lv)
+                        for uk, lv in leases.items()
+                        if isinstance(lv, dict) and str(lv.get("state", "ACTIVE")).upper() == "ACTIVE"
+                    ),
+                    None,
+                )
+                if active_lease:
+                    uk, lv = active_lease
+                    lock_data = {
+                        "status": "locked",
+                        "owner": str(lv.get("owner", "")),
+                        "task_id": str(lv.get("task_id") or (uk.split("/", 1)[1] if "/" in uk else uk)),
+                        "fencing_token": int(coord_data.get("fencing_token", 0) or 0),
+                        "expire_at": str(lv.get("expires_at") or lv.get("expire_at") or ""),
+                    }
+                else:
+                    lock_data = {
+                        "status": "unlocked" if active_goals else "halted",
+                        "owner": "",
+                        "task_id": "",
+                        "fencing_token": int(coord_data.get("fencing_token", 0) or 0),
+                        "expire_at": "",
+                    }
+        else:
+            lock_data = {}
+    else:
+        try:
+            lock_data = json.loads(read(".agents/lock.json") or "{}")
+        except (OSError, ValueError):
+            lock_data = {}
+        if not isinstance(lock_data, dict):
+            lock_data = {}
 
     try:
-        tasks = parse_tasks_fn(read(".agents/current/TASKS.yaml"))
+        tasks = parse_tasks_fn(read(f"{goal_rel}/TASKS.yaml"))
     except (OSError, ValueError):
         tasks = {}
     task_statuses = {
@@ -169,7 +227,7 @@ def snapshot_state(
     tasks_done_or_review = sum(st in {"DONE", "IN_REVIEW"} for st in task_statuses.values())
 
     try:
-        progress_entries = progress_entries_fn(read(".agents/current/PROGRESS.jsonl"))
+        progress_entries = progress_entries_fn(read(f"{goal_rel}/PROGRESS.jsonl"))
     except (OSError, ValueError):
         progress_entries = []
 
@@ -270,8 +328,33 @@ def _task_turn_completed(
     elif epoch == before["fencing_token"] + 1:
         base = before["head_sha"]
         head = after["head_sha"]
-        commits = _git_cmd(repo_root, "rev-list", "--first-parent", f"{base}..{head}", "--", ".agents/lock.json")
+        commits = _git_cmd(
+            repo_root,
+            "rev-list",
+            "--first-parent",
+            f"{base}..{head}",
+            "--",
+            coordination.COORDINATION_REL,
+            ".agents/lock.json",
+        )
         for revision in commits.stdout.splitlines():
+            coord = _read_json_from_git_ref(repo_root, revision, coordination.COORDINATION_REL)
+            if coord:
+                coord_epoch = int(coord.get("fencing_token", 0) or 0)
+                leases = coord.get("leases") or {}
+                if coord_epoch == epoch and isinstance(leases, dict):
+                    for uk, lv in leases.items():
+                        if not isinstance(lv, dict):
+                            continue
+                        if str(lv.get("state", "ACTIVE")).upper() != "ACTIVE":
+                            continue
+                        lease_tid = str(lv.get("task_id") or (uk.split("/", 1)[1] if "/" in uk else uk))
+                        lease_epoch = int(lv.get("lease_epoch", coord_epoch) or coord_epoch)
+                        if lease_tid == task_id and lease_epoch == epoch and lv.get("base_sha") == base:
+                            claimed_owner = str(lv.get("owner") or "")
+                            break
+                    if claimed_owner:
+                        break
             lock = _read_json_from_git_ref(repo_root, revision, ".agents/lock.json")
             if (
                 lock.get("status") == "locked" and lock.get("task_id") == task_id
@@ -501,7 +584,11 @@ def run_auto_action(
             goal = before["goal_id"] or "archived-goal"
             if not re.fullmatch(r"[A-Za-z0-9._-]+", goal) or ".." in goal:
                 return 1, {"execution_mode": "AUTO", "action": action_name, "reason": "Invalid archive goal"}
-            paths.extend([".agents/current", ".agents/lock.json", f".agents/archive/{goal}"])
+            if coordination.is_unified_state(repo_root):
+                goal_rel_cur = coordination.resolve_active_goal_rel(repo_root)
+                paths.extend([goal_rel_cur, coordination.COORDINATION_REL, f".agents/archive/{goal}"])
+            else:
+                paths.extend([".agents/current", ".agents/lock.json", f".agents/archive/{goal}"])
         pre_cas_ok = True
         if apply and action_name in {"execute_writeback", "archive"}:
             scoped = _git_cmd(repo_root, "status", "--porcelain", "--untracked-files=all", "--", *paths)
@@ -521,13 +608,14 @@ def run_auto_action(
         if not pre_cas_ok:
             pass
         elif action_name == "recover_preclaim":
+            lock_label = coordination.COORDINATION_REL if coordination.is_unified_state(repo_root) else ".agents/lock.json"
             if apply:
                 rc, out = _call_quiet(cmd_recover_preclaim_fn, repo_root, as_json=False)
                 executed = True
                 details["output"] = out
-                reason = "Recovered uncommitted .agents/lock.json pre-claim anomaly." if rc == 0 else out
+                reason = f"Recovered uncommitted {lock_label} pre-claim anomaly." if rc == 0 else out
             else:
-                reason = "DRY_RUN: would execute recover_preclaim for uncommitted .agents/lock.json."
+                reason = f"DRY_RUN: would execute recover_preclaim for uncommitted {lock_label}."
         elif action_name == "execute_writeback":
             pstate = load_project_state_fn(repo_root)
             pending_wbs = [
@@ -796,7 +884,7 @@ def record_review_entry(
         "summary": summary,
         "review_grading": grading,
     }
-    progress_path = repo_root / ".agents/current/PROGRESS.jsonl"
+    progress_path = coordination.resolve_active_goal_dir(repo_root) / "PROGRESS.jsonl"
     progress_path.parent.mkdir(parents=True, exist_ok=True)
     existing = progress_path.read_text(encoding="utf-8") if progress_path.is_file() else ""
     prefix = "" if (not existing or existing.endswith("\n")) else "\n"
@@ -1166,7 +1254,7 @@ def validate_verify_receipt(
     if not expected_cmd:
         return []
 
-    rel_receipt = f".agents/current/evidence/verify-{tid}.json"
+    rel_receipt = f"{coordination.resolve_active_goal_rel(repo_root)}/evidence/verify-{tid}.json"
     effective_receipt_ref = ref if receipt_ref is None else receipt_ref
     if effective_receipt_ref is not None and str(effective_receipt_ref).strip().upper() != "WORKTREE":
         rref = str(effective_receipt_ref).strip()
@@ -1518,7 +1606,7 @@ def compute_engineering_cost(
         "agents_claude_pointer_diverged": agents_claude_diverged,
     }
 
-    ev_dir = repo_root / ".agents/current/evidence"
+    ev_dir = coordination.resolve_active_goal_dir(repo_root) / "evidence"
     total_records = 0
     fresh_count = 0
     stale_count = 0
@@ -1601,7 +1689,7 @@ def compute_metrics(
     load_project_state_fn: Callable[[Path], dict[str, Any]],
 ) -> dict[str, Any]:
     """Compute frozen §6.2 objective effectiveness metrics from PROGRESS.jsonl, TASKS.yaml, and project-state.json."""
-    prog_path = progress_file if progress_file is not None else (repo_root / ".agents/current/PROGRESS.jsonl")
+    prog_path = progress_file if progress_file is not None else (coordination.resolve_active_goal_dir(repo_root) / "PROGRESS.jsonl")
     entries: list[dict[str, Any]] = []
     if prog_path.is_file():
         entries = progress_entries_fn(prog_path.read_text(encoding="utf-8"))
@@ -1665,7 +1753,7 @@ def compute_metrics(
     elif progress_file is not None and (prog_path.parent / "TASKS.yaml").is_file():
         tasks_path = prog_path.parent / "TASKS.yaml"
     else:
-        tasks_path = repo_root / ".agents/current/TASKS.yaml"
+        tasks_path = coordination.resolve_active_goal_dir(repo_root) / "TASKS.yaml"
     tasks: list[dict[str, Any]] = []
     tasks_total = 0
     tasks_done = 0
@@ -2119,17 +2207,49 @@ def fetch_remote_authoritative_state(
                 "error": err,
                 "failure_classification": classify_failure(err, exit_code=1, context="recover_preclaim_ref"),
             }
-        remote_lock = _read_json_from_git_ref(repo_root, remote_ref, ".agents/lock.json")
+        remote_coord = _read_json_from_git_ref(repo_root, remote_ref, coordination.COORDINATION_REL)
+        if remote_coord:
+            leases = remote_coord.get("leases") or {}
+            active_lease = next(
+                (
+                    (uk, lv)
+                    for uk, lv in leases.items()
+                    if isinstance(lv, dict) and str(lv.get("state", "ACTIVE")).upper() == "ACTIVE"
+                ),
+                None,
+            )
+            if active_lease:
+                uk, lv = active_lease
+                remote_lock = {
+                    "status": "locked",
+                    "owner": str(lv.get("owner", "")),
+                    "task_id": str(lv.get("task_id") or (uk.split("/", 1)[1] if "/" in uk else uk)),
+                    "fencing_token": int(remote_coord.get("fencing_token", 0) or 0),
+                    "expire_at": str(lv.get("expires_at") or lv.get("expire_at") or ""),
+                }
+            else:
+                remote_lock = {
+                    "status": "unlocked" if (remote_coord.get("active_goals") or {}) else "halted",
+                    "owner": "",
+                    "task_id": "",
+                    "fencing_token": int(remote_coord.get("fencing_token", 0) or 0),
+                    "expire_at": "",
+                }
+        else:
+            remote_lock = _read_json_from_git_ref(repo_root, remote_ref, ".agents/lock.json")
         remote_pstate = _read_json_from_git_ref(repo_root, remote_ref, ".agents/project-state.json")
     else:
-        lock_path = repo_root / ".agents/lock.json"
-        if lock_path.is_file():
-            try:
-                loaded = json.loads(lock_path.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    remote_lock = loaded
-            except (OSError, ValueError):
-                remote_lock = {}
+        if coordination.is_unified_state(repo_root):
+            remote_lock, _ = coordination.read_lock_view(repo_root)
+        else:
+            lock_path = repo_root / ".agents/lock.json"
+            if lock_path.is_file():
+                try:
+                    loaded = json.loads(lock_path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        remote_lock = loaded
+                except (OSError, ValueError):
+                    remote_lock = {}
         pstate_path = repo_root / ".agents/project-state.json"
         if pstate_path.is_file():
             try:
@@ -2275,6 +2395,7 @@ def validate_worker_delivery(
     expected_epoch: int,
     expected_base_sha: str = "",
     dirty_paths: set[str] | list[str] | None = None,
+    allowed_authoritative_paths: set[str] | list[str] | None = None,
 ) -> tuple[bool, list[str], dict[str, Any]]:
     """Validate structured Driver-Worker delivery contract (Forge v0.4.5 §4 / I-C4).
 
@@ -2284,7 +2405,13 @@ def validate_worker_delivery(
     """
     errors: list[str] = []
     dirty = set(dirty_paths or ())
-    tampered = sorted(p for p in dirty if p in AUTHORITATIVE_STATE_FILES)
+    allowed_auth = {str(p).strip().replace("\\", "/").lstrip("./") for p in (allowed_authoritative_paths or ()) if str(p).strip()}
+    tampered = sorted(
+        p
+        for p in dirty
+        if (p in AUTHORITATIVE_STATE_FILES or coordination.is_authoritative_state_path(p))
+        and p.replace("\\", "/").lstrip("./") not in allowed_auth
+    )
     if tampered:
         errors.append(
             f"WORKER_STATE_TAMPERED: Worker directly modified authoritative protocol files: {', '.join(tampered)}"

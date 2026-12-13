@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-12
+### Added
+- **Multi-Independent-Goal & Shared `umbrella_ref` Auto-Continuation (`U5-C3`)**: Added `proto.py register-goal` and `proto.py next-multigoal` (`--umbrella-ref`) in `runtime/scripts/forge_lib/coordination.py` and `runtime/scripts/proto.py` to manage multiple concurrent independent Goals and shared-umbrella member Goals on the single unified `.agents/coordination.json` without state migration, respecting `max_concurrency`, per-unit leases, `artifact_deps`, and `frozen_units`.
+- **Umbrella Top-Level Acceptance Gate (`U5-C3`)**: Added `proto.py check-umbrella` and `proto.py record-umbrella-acceptance`, rejecting incomplete member Goals/obligations (`UMBRELLA_OBLIGATION_INCOMPLETE`) and unverified integrated candidates (`UMBRELLA_INTEGRATED_CANDIDATE_MISSING`) before allowing umbrella-level acceptance.
+- **Anti-Piggyback Release Gate & Clean Candidate Extraction (`U5-C4`)**: Added `proto.py check-release-gate` (`check_release_piggyback`) and `prepare_clean_release_candidate`, hard-rejecting shared integration branches carrying unaccepted Goal commits with `UNACCEPTED_GOAL_PIGGYBACK` (both explicit `--branch-goals` and Git ancestry inference) and requiring re-verification (`CANDIDATE_REVERIFICATION_REQUIRED`) on extracted clean candidate branches.
+- **Real-Host `U5-C1`–`U5-C6` Closed-Loop Regression, Attribution Economics & `v0.4.8 -> v0.5.2` Upgrade/Rollback Convergence (`U5-C1`, `U5-C2`, `U5-C5`, `U5-C6`)**: Extended `tests/unit/test_v052_multigoal_and_convergence.py` with end-to-end `v0.4.8 -> v0.5.2` upgrade/`migrate-v05`/full-CLI-surface/rollback verification, deterministic precipitation of real `U5` dogfooding counterexamples, and `v0.5` baseline immutability checks, alongside real-host closed-loop and serial-vs-parallel benchmark evidence in `.agents/goals/U5/evidence/`.
+
+### Changed
+- **`v0.5.2` Versioning & Docs Convergence (`U5-C6`)**: Bumped `VERSION` to `0.5.2`, updated pinned release references in `README.md`, `README.zh-CN.md`, `docs/ADOPTION-GUIDE.md`, and `docs/research/README.md`, and documented `v0.5.2` multi-goal, umbrella acceptance, and anti-piggyback release gate commands across `runtime/PROTOCOL.md`, `runtime/RELEASE-ACCEPTANCE.md`, and `runtime/skills/autodev-protocol/SKILL.md`.
+
+## [0.5.1] - 2026-12-12
+### Added
+- **Bounded Same-Goal Concurrency, Per-Work-Unit Leases & Artifact-Driven DAG (`U5-C3`, `U5-C4`)**: Added `proto.py claim-unit`, `renew-lease`, `seal-unit`, `publish-artifact`, `invalidate-artifact`, and `plan-revision` in `runtime/scripts/forge_lib/coordination.py` and `runtime/scripts/proto.py` supporting `max_concurrency > 1` parallel work-unit claims, mutex resource isolation, cross-edge (`depends_on` + `artifact_deps`) DAG cycle rejection (`DAG_CYCLE_DETECTED`), early downstream release on authoritatively verified artifacts, atomic upstream invalidation freeze (`UPSTREAM_ARTIFACT_INVALIDATED`), and controlled `plan_revision` invalidation of older seals (`STALE_PLAN_REVISION`).
+- **Optimistic Prepare + `verification_input_digest` CAS, Bounded Fair Ordering, Crash Recovery & Conflict Degradation (`U5-C4`)**: Added `proto.py integrate-unit`, `confirm-tx`, and `classify-conflict` implementing deterministic verification reuse on unrelated coordination churn vs. hard rejection on product/contract drift (`VERIFICATION_DIGEST_DRIFT`), head-of-line bounded fair CAS ordering (`FAIRNESS_YIELD`), `committed_tx_ids` lost-confirmation crash recovery (`ALREADY_COMMITTED` with zero duplicate merges), and disjoint-file shared-contract semantic conflict classification (`SHARED_CONTRACT_SEMANTIC_CONFLICT`) with automatic serial degradation (`max_concurrency -> 1`, `REPEATED_IDENTICAL_CONFLICT`).
+- **Real Multi-Worktree Bare-Git Concurrent Stress & Counterexample Suite (`U5-C3`, `U5-C4`)**: Extended `tests/unit/test_v051_concurrency_and_dag.py` with a real `git init --bare` + `git worktree add` multi-worktree concurrent stress test verifying true wall-clock overlap across isolated worktrees, early release of a 3rd worker via `artifact_deps`, and all negative counterexamples deterministically.
+
+### Fixed
+- **Unified-Layout Full Lifecycle Regression (`U5-C3`, `U5-C5`)**: Resolved the Stage 1 dogfooding defect so `status`, `next`, `dispatch`, `project-decide`, `lock`, `deliver-result`, `record-review`, `run-verify`, `unlock`, `verify-diff`, and `check` run end-to-end on unified `.agents/coordination.json` + `.agents/goals/<goal_id>/` without ever recreating `.agents/lock.json` or `.agents/current/`.
+
+### Changed
+- **`v0.5.1` Versioning & Docs Convergence (`U5-C6`)**: Bumped `VERSION` to `0.5.1`, updated pinned release references in `README.md`, `README.zh-CN.md`, and `docs/ADOPTION-GUIDE.md`, and documented `v0.5.1` concurrency/DAG/CAS CLI commands across `runtime/PROTOCOL.md`, `runtime/RELEASE-ACCEPTANCE.md`, and `runtime/skills/autodev-protocol/SKILL.md`.
+
+## [0.5.0] - 2026-12-12
+### Added
+- **Unified Authoritative State & Zero-Dual-State Migration (`U5-C3`, `proto.py migrate-v05`)**: Added `runtime/scripts/forge_lib/coordination.py` (registered 20/20 in `runtime/manifest.json`) supporting one-time idempotent migration from legacy `.agents/current/` + `.agents/lock.json` to `.agents/coordination.json` + `.agents/goals/<goal_id>/` (default `max_concurrency: 1`), dual-state detection (`DUAL_STATE_DETECTED`), and authoritative-state tamper guards across `auto_exec.py`, `connector_turn.py`, and `hygiene_check.py`.
+- **Six-Tuple Trusted Identity, `verification-digest` & Out-of-Band Source Verification (`U5-C2`)**: Added `proto.py verification-digest` (deterministic evidence reuse on coordination-only churn vs. fresh observation for product drift or non-deterministic/experiential obligations) and hardened `templates/install.sh` with `--expected-manifest-sha256` and `_verify_trusted_source_identity` (closing `DIRTY_SOURCE_ACCEPTED` across Git trees and offline bundles with zero target residue).
+- **Multi-Party Capability Ensemble, Dual-Phase External Artifact Verification, Isolated Run Handles & Adaptive Circuit Breaker (`U5-C1`, `U5-C2`, `U5-C4`, `U5-C5`)**: Added `proto.py check-ensemble`, `proto.py verify-artifact`, `proto.py record-run-handle` / `list-run-handles` (under `.agents/research/run-handles/` with zero write lease and auto-PR branch prefix guard), `proto.py check-breaker` (progress-aware breaker with no fixed round cap), and `KICKOFF_REVIEW_REQUIRED` / authority obligation inheritance enforcement on `proto.py init-goal`.
+
+### Fixed
+- **`.tmp/` Parent-`.git` Leak in `templates/install.sh` (`U5-C2`, `U5-C6`)**: Restricted Git repository detection in `templates/install.sh` to exact `git rev-parse --show-toplevel == source_root` resolution so non-Git offline bundles placed inside a Git repository subdirectory (such as `.tmp/` during `pytest --basetemp=.tmp/...`) never inherit parent HEAD.
+- **Research Index Hygiene (`docs/research/README.md`)**: Linked `consolidation-provenance.md` and `experiments/README.md` cleanly and removed stale cleanup phrasing.
+
+### Changed
+- **Concise Natural Entrypoints & `v0.5.0` Docs Convergence (`U5-C6`)**: Aligned root `AGENTS.md`, `templates/AGENTS.md`, and `templates/CLAUDE.md` (<= 12 lines each) with the one-line Forge natural entrypoint (`integration_branch` + `proto.py project-decide --json` / `status` + `SKILL.md`), preserved `.agents/coordination.json` and `.agents/goals/` on `install.sh` upgrades, and converged `README.md`, `README.zh-CN.md`, `docs/ADOPTION-GUIDE.md`, `runtime/PROTOCOL.md`, `runtime/RELEASE-ACCEPTANCE.md`, and `runtime/skills/autodev-protocol/SKILL.md` for `v0.5.0`.
+
 ## [0.4.8] - 2026-12-12
 ### Fixed
 - **Immutable Verified SHA Integration (`proto.py integrate-bare`)**: Passed the resolved immutable 40-char `source_sha` (instead of mutable `source_ref`) into `controlled_bare_integrate` and verified `confirmed_sha == source_sha` (`IMMUTABLE_SHA_MISMATCH`), closing the TOCTOU window between content-binding verification and `git update-ref`.
@@ -173,7 +208,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.4.8...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/agateon/forge/compare/v0.5.1...v0.5.2
+[0.5.1]: https://github.com/agateon/forge/compare/v0.5.0...v0.5.1
+[0.5.0]: https://github.com/agateon/forge/compare/v0.4.8...v0.5.0
 [0.4.8]: https://github.com/agateon/forge/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/agateon/forge/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/agateon/forge/compare/v0.4.5...v0.4.6

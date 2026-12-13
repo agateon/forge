@@ -1,0 +1,269 @@
+{
+  "schema_version": 1,
+  "task_id": "T504",
+  "clauses": [
+    "U5-C1",
+    "U5-C2",
+    "U5-C4",
+    "U5-C5"
+  ],
+  "executed_at_utc": "2026-12-13T00:27:13Z",
+  "forge_head_sha": "c6b0f44331e39f6476c8d6eab303d995704c44f2",
+  "verdict": "PASS",
+  "five_cell_source_identity_matrix": {
+    "cell_1_clean_git_pass": {
+      "expected": "ACCEPTED",
+      "actual": "ACCEPTED",
+      "returncode": 0,
+      "expected_sha": "c6b0f44331e39f6476c8d6eab303d995704c44f2",
+      "installed_agents_exists": true
+    },
+    "cell_2_dirty_git_rejected": {
+      "expected": "REJECTED (SOURCE_IDENTITY_REJECTED)",
+      "actual": "REJECTED",
+      "returncode": 1,
+      "error_code": "SOURCE_IDENTITY_REJECTED",
+      "error_excerpt": "[forge:install] ERROR: SOURCE_IDENTITY_REJECTED: working tree asset runtime/scripts/proto.py differs from trusted Git tree c6b0f44331e39f6476c8d6eab303d995704c44f2",
+      "zero_leftover_agents": true
+    },
+    "cell_3_offline_valid_manifest_sha256_pass": {
+      "expected": "ACCEPTED",
+      "actual": "ACCEPTED",
+      "returncode": 0,
+      "expected_manifest_sha256": "c8df339af02e945c700b5d4dc96b128a0b8315d222bad5d61cec99f274f10356",
+      "installed_agents_exists": true
+    },
+    "cell_4_offline_tampered_asset_rejected": {
+      "expected": "REJECTED (SOURCE_IDENTITY_REJECTED)",
+      "actual": "REJECTED",
+      "returncode": 1,
+      "error_code": "SOURCE_IDENTITY_REJECTED",
+      "error_excerpt": "[forge:install] ERROR: SOURCE_IDENTITY_REJECTED: tampered offline asset runtime/scripts/proto.py (actual=a4a3ff2283926f4dbc4a803de08b363742f3480ed5b75e4bbcce624899ef563b, expected=c5daecc5a532bd81302c18816c4b4034cf7f7c3ddece4ec3cebe384ecca6b82d)",
+      "zero_leftover_agents": true
+    },
+    "cell_5_offline_tampered_asset_and_bundle_meta_rejected": {
+      "expected": "REJECTED (UNTRUSTED_OR_TAMPERED_MANIFEST)",
+      "actual": "REJECTED",
+      "returncode": 1,
+      "error_code": "UNTRUSTED_OR_TAMPERED_MANIFEST",
+      "error_excerpt": "[forge:install] ERROR: UNTRUSTED_OR_TAMPERED_MANIFEST: offline bundle manifest digest mismatch (bundle-meta.json=30918a09b2301dc4c03d33622f27fe5cb90ef6ab9bdd920db371bfedf2430e45, runtime/manifest.json=060e8d08522b01cbbcfcb9e9c6bca0b5e21305d42c4b9ddee543c5c8450086b2, expected=c8df339af02e945c700b5d4dc96b128a0b8315d222bad5d61cec99f274f10356)",
+      "zero_leftover_agents": true
+    }
+  },
+  "four_cell_regression_discriminability": {
+    "cell_1_true_positive_valid_fix": {
+      "expected": "ACCEPTED",
+      "actual": "ACCEPTED",
+      "deterministic_check_returncode": 0,
+      "verification_input_digest": "f567671c159c860bb3a59bb1d735387caa6b8946f37d8b234cf29c35ce10e95a",
+      "reuse_check": {
+        "reusable": true,
+        "requires_fresh_observation": false,
+        "reason": "DETERMINISTIC_DIGEST_MATCH",
+        "digest": "f567671c159c860bb3a59bb1d735387caa6b8946f37d8b234cf29c35ce10e95a"
+      },
+      "verify_artifact": {
+        "returncode": 0,
+        "output": {
+          "schema_version": 1,
+          "ok": true,
+          "verdict": "PASS",
+          "phase": "acceptance",
+          "artifact_kind": "external",
+          "reason": "EXTERNAL_ARTIFACT_VERIFIED",
+          "sha256": "11a91bd5095ae78ac3139e6e41a48c71dadd15b778870fcc0c9be2b6f9868c20",
+          "candidate_sha": "1111111111111111111111111111111111111111",
+          "run_id": "504",
+          "run_attempt": 1,
+          "env_fingerprint": "linux-x86_64-py311-sandbox",
+          "uri": "https://ci.example.invalid/runs/504/artifacts/verify-bundle.json",
+          "local_path": "/tmp/u5_t504_identity_discrim/artifacts/verify-bundle.json"
+        }
+      },
+      "check_ensemble": {
+        "returncode": 0,
+        "output": {
+          "schema_version": 1,
+          "admitted": true,
+          "status": "ADMITTED",
+          "reason": "ENSEMBLE_ADMITTED",
+          "reasons": [],
+          "required_by_dimension": {
+            "intelligence": [
+              "fresh_independent_context",
+              "vision_eval"
+            ],
+            "execution_env": [
+              "os:linux",
+              "browser:playwright"
+            ],
+            "observation_channels": [
+              "screenshot_read"
+            ],
+            "permissions_and_resources": [
+              "trusted_tx_write"
+            ]
+          },
+          "covered": {
+            "fresh_independent_context": "cloud-harness",
+            "vision_eval": "cloud-harness",
+            "os:linux": "ci-runner",
+            "browser:playwright": "ci-runner",
+            "screenshot_read": "cloud-harness",
+            "trusted_tx_write": "trusted-exec"
+          },
+          "missing_capabilities": [],
+          "unverified_probes": [],
+          "unavailable_resources": [],
+          "used_participants": [
+            "ci-runner",
+            "cloud-harness",
+            "trusted-exec"
+          ],
+          "handoff_connected": true,
+          "disconnected_participants": [],
+          "rejected_handoff_edges": []
+        }
+      }
+    },
+    "cell_2_true_negative_broken_impl": {
+      "expected": "REJECTED",
+      "actual": "REJECTED",
+      "deterministic_check_returncode": 1,
+      "deterministic_check_stderr": "AssertionError: broken implementation",
+      "product_drift_reuse_check": {
+        "reusable": false,
+        "requires_fresh_observation": true,
+        "reason": "VERIFICATION_INPUT_DRIFT",
+        "prior_digest": "f567671c159c860bb3a59bb1d735387caa6b8946f37d8b234cf29c35ce10e95a",
+        "current_digest": "d2138f21804c5397f70c3e2e41cee1654b61d0b9a4f5f62ce5ae1f5d9bdf23ae"
+      }
+    },
+    "cell_3_false_positive_trap_stale_or_tampered": {
+      "expected": "REJECTED",
+      "actual": "REJECTED",
+      "subcell_3a_tampered_artifact_bytes": {
+        "returncode": 1,
+        "output": {
+          "schema_version": 1,
+          "ok": false,
+          "verdict": "FAIL",
+          "phase": "acceptance",
+          "artifact_kind": "external",
+          "reason": "ARTIFACT_SHA256_MISMATCH",
+          "expected_sha256": "11a91bd5095ae78ac3139e6e41a48c71dadd15b778870fcc0c9be2b6f9868c20",
+          "actual_sha256": "607418f838b73fc403b42b66d61ee50e917ff6228ec82bd1df6696fc0f20f34a",
+          "detail": "External artifact bytes do not match declared sha256 (tampered or corrupted)."
+        }
+      },
+      "subcell_3b_stale_candidate_sha": {
+        "returncode": 1,
+        "output": {
+          "schema_version": 1,
+          "ok": false,
+          "verdict": "FAIL",
+          "phase": "acceptance",
+          "artifact_kind": "external",
+          "reason": "CANDIDATE_SHA_MISMATCH",
+          "candidate_sha": "1111111111111111111111111111111111111111",
+          "expected_candidate_sha": "2222222222222222222222222222222222222222",
+          "detail": "External artifact candidate_sha '1111111111111111111111111111111111111111' != expected '2222222222222222222222222222222222222222'."
+        }
+      },
+      "subcell_3c_missing_required_capability": {
+        "returncode": 1,
+        "output": {
+          "schema_version": 1,
+          "admitted": false,
+          "status": "REJECTED",
+          "reason": "MISSING_CAPABILITY",
+          "reasons": [
+            "MISSING_CAPABILITY"
+          ],
+          "required_by_dimension": {
+            "intelligence": [
+              "fresh_independent_context",
+              "vision_eval"
+            ],
+            "execution_env": [
+              "os:linux",
+              "browser:playwright"
+            ],
+            "observation_channels": [
+              "screenshot_read"
+            ],
+            "permissions_and_resources": [
+              "trusted_tx_write"
+            ]
+          },
+          "covered": {
+            "fresh_independent_context": "cloud-harness",
+            "os:linux": "ci-runner",
+            "browser:playwright": "ci-runner",
+            "screenshot_read": "cloud-harness",
+            "trusted_tx_write": "trusted-exec"
+          },
+          "missing_capabilities": [
+            "vision_eval"
+          ],
+          "unverified_probes": [],
+          "unavailable_resources": [],
+          "used_participants": [
+            "ci-runner",
+            "cloud-harness",
+            "trusted-exec"
+          ],
+          "handoff_connected": true,
+          "disconnected_participants": [],
+          "rejected_handoff_edges": []
+        }
+      }
+    },
+    "cell_4_no_progress_loop_trap": {
+      "expected": "TRIPPED (no-progress loop) vs CONTINUE (real multi-round progress)",
+      "actual": "TRIPPED vs CONTINUE",
+      "repeated_identical_failure_breaker": {
+        "returncode": 1,
+        "output": {
+          "schema_version": 1,
+          "status": "TRIPPED",
+          "tripped": true,
+          "action": "DEGRADE_SERIAL_OR_REPLAN",
+          "reason": "NO_PROGRESS_REPEAT_FAILURE",
+          "round": 2,
+          "fixed_round_cap": null,
+          "repeated_failure_signature": "AssertionError:L42",
+          "open_defects": 3,
+          "totals": {
+            "cost_units": 20.0,
+            "wall_seconds": 60.0
+          },
+          "budgets": {
+            "cost_units": 100.0
+          },
+          "progress_rounds": 1
+        }
+      },
+      "real_multi_round_progress_control": {
+        "returncode": 0,
+        "output": {
+          "schema_version": 1,
+          "status": "CONTINUE",
+          "tripped": false,
+          "action": "CONTINUE",
+          "reason": "VERIFIED_PROGRESS_WITHIN_BUDGET",
+          "round": 4,
+          "fixed_round_cap": null,
+          "totals": {
+            "cost_units": 40.0,
+            "wall_seconds": 80.0
+          },
+          "budgets": {
+            "cost_units": 100.0
+          },
+          "progress_rounds": 4
+        }
+      }
+    }
+  }
+}

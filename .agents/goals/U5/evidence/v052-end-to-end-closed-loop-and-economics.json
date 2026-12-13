@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "task_id": "T509",
+  "goal_id": "U5",
+  "owner": "u5-coord-e159-implement-T509",
+  "epoch": 159,
+  "base_sha": "11d8b14",
+  "head_sha_at_claim": "382a0c443caf31662392831224b7e1de1eaff13f",
+  "clauses": [
+    "U5-C1",
+    "U5-C2",
+    "U5-C3",
+    "U5-C4",
+    "U5-C5",
+    "U5-C6"
+  ],
+  "executed_at_utc": "2026-12-13T03:04:00Z",
+  "verdict": "PASS",
+  "sandbox_inventory_and_boundaries": {
+    "workspace_parent": "/working_dir/c_1141b197ee610ff2",
+    "mounted_entries": [
+      "artifacts",
+      "forge"
+    ],
+    "hosts": {
+      "forge_dogfooding_host": {
+        "status": "OBSERVED_AND_VERIFIED",
+        "branch": "dev/auto-dev",
+        "layout": "unified (.agents/coordination.json + .agents/goals/U5/)"
+      },
+      "agateon_external_host": {
+        "status": "UNOBSERVED_IN_SANDBOX",
+        "reason": "External Agateon repository and live browser are not mounted in /working_dir/c_1141b197ee610ff2."
+      },
+      "recteon_external_host": {
+        "status": "UNOBSERVED_IN_SANDBOX",
+        "reason": "External Recteon repository and live browser are not mounted in /working_dir/c_1141b197ee610ff2."
+      },
+      "live_local_gitea_server": {
+        "status": "UNOBSERVED_IN_SANDBOX",
+        "reason": "test_real_gitea_instance_unified_lifecycle_end_to_end skipped by pytest (No live local Gitea instance available in this runner environment)."
+      },
+      "gemini_cloud_approval_ui": {
+        "status": "UNOBSERVED",
+        "reason": "Cloud approval UI is not directly observable from the local CLI sandbox."
+      }
+    }
+  },
+  "real_host_closed_loops_u5_c5": [
+    {
+      "loop_id": "LOOP-1-LIVE-MIGRATION-REGRESSION",
+      "surface": "forge (dynamic runtime/protocol behavior loop)",
+      "observation": "Live Stage 1 controller promotion and migration to .agents/coordination.json + .agents/goals/U5/ in commit 91c2213 exposed legacy .agents/lock.json/.agents/current/ assumptions in proto.py status/lock.",
+      "rollback_commit": "631f1e9",
+      "fix_commit": "c97e011",
+      "fix_task": "T505",
+      "live_reverification_commits": [
+        "f00f137",
+        "bef88c8"
+      ],
+      "precipitated_zero_model_cost_regression": "tests/unit/test_v052_multigoal_and_convergence.py::test_u5_dogfooding_counterexamples_precipitated_as_deterministic_regressions"
+    },
+    {
+      "loop_id": "LOOP-2-T501-BARE-IMPORT-AND-F12-COUNTEREXAMPLES",
+      "surface": "forge (independent reviewer gate + bootstrap/install trust boundary)",
+      "observation": "Independent Reviewer R1 (c_1382fae9204abef2) REJECTED T501 (P1) on bare import coordination in runtime/scripts/forge_lib/auto_exec.py; archived F12 findings recorded install.sh .tmp/ parent-.git leak and Counterexample A/B (natural entrypoints & KICKOFF_REVIEW_REQUIRED).",
+      "fix_commit": "19c821e",
+      "fix_tasks": [
+        "T501",
+        "T503"
+      ],
+      "precipitated_zero_model_cost_regressions": [
+        "tests/unit/test_v050_unified_foundation.py::test_install_sh_tmp_subdir_does_not_leak_parent_git_head",
+        "tests/unit/test_v050_unified_foundation.py::test_counterexample_a_concise_natural_entrypoints_and_host_injection",
+        "tests/unit/test_v050_unified_foundation.py::test_counterexample_b_obligation_inheritance_kickoff_gate_and_delivery_contract",
+        "tests/unit/test_v052_multigoal_and_convergence.py::test_u5_dogfooding_counterexamples_precipitated_as_deterministic_regressions"
+      ]
+    },
+    {
+      "loop_id": "LOOP-3-POST-V051-PROMOTION-UNIFIED-LAYOUT",
+      "surface": "forge (post-v0.5.1 controller promotion hygiene & test isolation)",
+      "observation": "After promoting v0.5.1 controller (f00f137), AGENTS.md duplication, GOAL.md relative link depth under .agents/goals/U5/, and test_bootstrap_trust_boundary.py unified-layout isolation required remediation.",
+      "fix_commit": "11d8b14",
+      "precipitated_zero_model_cost_regressions": [
+        "tests/unit/test_bootstrap_trust_boundary.py",
+        "python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts"
+      ]
+    }
+  ],
+  "serial_vs_parallel_economics_benchmark": {
+    "benchmark_dir": "/tmp/u5_t509_bench",
+    "temp_dir_cleaned": true,
+    "host_runtime": "Python 3.11.2 + Git worktree + local sandbox CPU",
+    "workload_spec_ms": {
+      "T1_pre_artifact": 350,
+      "T1_post_artifact": 350,
+      "T2_independent": 700,
+      "T3_artifact_consumer": 400,
+      "theoretical_serial_work_ms": 1800,
+      "theoretical_parallel_critical_path_ms": 750
+    },
+    "serial": {
+      "max_concurrency": 1,
+      "wall_time_ms": 1864.8,
+      "wall_time_s": 1.865,
+      "spans": {
+        "T1": {
+          "start_ms": 0.0,
+          "end_ms": 722.5
+        },
+        "T2": {
+          "start_ms": 722.5,
+          "end_ms": 1442.7
+        },
+        "T3": {
+          "start_ms": 1442.7,
+          "end_ms": 1864.8
+        }
+      },
+      "human_touches": 0
+    },
+    "bounded_parallel_early_release": {
+      "max_concurrency": 3,
+      "wall_time_ms": 784.7,
+      "wall_time_s": 0.785,
+      "spans": {
+        "T1": {
+          "start_ms": 0.3,
+          "end_ms": 723.5
+        },
+        "T2": {
+          "start_ms": 0.8,
+          "end_ms": 730.6
+        },
+        "T3": {
+          "start_ms": 362.8,
+          "end_ms": 784.6
+        }
+      },
+      "human_touches": 0,
+      "t3_started_before_t1_ended": true
+    },
+    "speedup_ratio": 2.376,
+    "critical_path_ratio": 0.421,
+    "unavailable_billing_metrics": {
+      "llm_token_usage": "UNKNOWN",
+      "cloud_ci_billing_minutes": "UNKNOWN",
+      "external_host_wall_time": "UNKNOWN"
+    },
+    "attribution_separation": {
+      "forge_mechanisms": [
+        "per-work-unit lease CAS (claim_work_unit / integrate_work_unit)",
+        "artifact_deps early release (publish_artifact -> T3 released at 362.8ms while T1 finished at 723.5ms)",
+        "verification_input_digest reuse on unrelated coordination churn",
+        "anti-piggyback release gate (check-release-gate / UNACCEPTED_GOAL_PIGGYBACK)",
+        "independent fresh-context reviewer gate (caught T501 R1 P1 bare-import before merge)"
+      ],
+      "underlying_host_and_tools": [
+        "Python 3.11.2 stdlib + pytest/pytest-xdist execution engine",
+        "Git CLI + bare remote + git worktree isolation",
+        "local sandbox CPU scheduler & POSIX filesystem"
+      ]
+    }
+  },
+  "upgrade_rollback_and_zero_regression": {
+    "upgrade_path": "v0.4.8 -> v0.5.2 via templates/install.sh + zero-dual-state migrate-v05 + full U5-C1..U5-C6 CLI surface + clean rollback to v0.4.8",
+    "upgrade_rollback_test": "tests/unit/test_v052_multigoal_and_convergence.py::test_v048_to_v052_real_upgrade_full_cli_surface_and_clean_rollback",
+    "hosting_surfaces_verified": {
+      "offline_bundle": "PASS",
+      "bare_git": "PASS",
+      "mock_gitea_and_github_lifecycle": "PASS",
+      "live_gitea_server": "SKIPPED_NO_LOCAL_INSTANCE"
+    },
+    "baseline_immutability": {
+      "file": "docs/research/v0.5-unified-product-architecture.md",
+      "baseline_commit": "354ec94",
+      "sha256": "890cf1e08aa40c055616066824250c8a4f9eb3e2f8d250017c588f5bc6464609",
+      "git_diff_354ec94_to_head_lines": 0,
+      "immutable": true
+    },
+    "full_regression_suite": {
+      "command": "pytest -q -n auto --dist worksteal tests/unit",
+      "returncode": 0,
+      "total": 218,
+      "passed": 217,
+      "skipped": 1,
+      "failed": 0,
+      "errors": 0,
+      "skipped_cases": [
+        {
+          "test": "tests/unit/test_v045_hosting_neutrality.py::test_real_gitea_instance_unified_lifecycle_end_to_end",
+          "reason": "No live local Gitea instance available in this runner environment."
+        }
+      ]
+    }
+  }
+}

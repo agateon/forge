@@ -4,7 +4,7 @@ This guide explains how to adopt **Forge (AutoDev Protocol)** in any Git reposit
 
 ## 1. Quick Start (Install -> Ready State -> Init Goal)
 
-Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.4.8`):
+Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.5.2`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/agateon/forge/<FORGE_TAG>/templates/install.sh | FORGE_REF=<FORGE_TAG> sh -s -- . --ref <FORGE_TAG> --require-sha --with-auto-pr
@@ -18,7 +18,7 @@ sh /path/to/forge/templates/install.sh /path/to/your-repo --with-auto-pr
 
 ### Air-Gapped / Offline Bundle Installation (`--offline`)
 
-In network-isolated environments, pass `--offline --source-dir <local-bundle> --require-sha --expected-sha <sha40>` (or set `FORGE_OFFLINE=1`). Public network fallback is strictly disabled; `install.sh` verifies the local bundle's `bundle-meta.json` (or local Git `HEAD`) against `--expected-sha` and performs staged atomic replacement with automatic rollback on any failure:
+In network-isolated environments, pass `--offline --source-dir <local-bundle> --require-sha --expected-sha <sha40> --expected-manifest-sha256 <sha256>` (or set `FORGE_OFFLINE=1`). Public network fallback is strictly disabled; `install.sh` verifies Git sources byte-for-byte against `git show <expected_sha>` and verifies offline bundles against the out-of-band `--expected-manifest-sha256` + `bundle-meta.json` `asset_sha256` before staged atomic replacement with automatic rollback on any failure:
 
 ```bash
 sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
@@ -26,16 +26,17 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
   --source-dir /path/to/forge-bundle \
   --require-sha \
   --expected-sha <40-char-commit-sha> \
+  --expected-manifest-sha256 <64-char-manifest-sha256> \
   --with-ci
 ```
 
 ### What `install.sh` Does (and Does Not Do)
 
-- Installs versioned runtime assets from `runtime/manifest.json` (19 runtime assets) into `.agents/` (including `proto.py`, `hygiene_check.py`, `forge-loop.sh`, `connector_turn.py`, `forge_lib/{config_policy,auto_exec,research_evidence,hosting}.py`, `skills/autodev-protocol/SKILL.md`, `PROTOCOL.md`, `RELEASE-ACCEPTANCE.md`, `TEMPLATES.md`, and `adapters/`).
+- Installs versioned runtime assets from `runtime/manifest.json` (20 runtime assets) into `.agents/` (including `proto.py`, `hygiene_check.py`, `forge-loop.sh`, `connector_turn.py`, `forge_lib/{config_policy,auto_exec,research_evidence,hosting,coordination}.py`, `skills/autodev-protocol/SKILL.md`, `PROTOCOL.md`, `RELEASE-ACCEPTANCE.md`, `TEMPLATES.md`, and `adapters/`).
 - Generates `.agents/config.json` from the single authoritative `forge_lib/config_policy.py` `DEFAULT_CONFIG`.
 - Initializes a **genuine ready state** (`status: "halted"`, empty `TASKS.yaml`, no fake `G1` Goal, no fake `ACCEPTANCE.json`) that passes `python3 .agents/scripts/proto.py check` immediately.
 - Non-destructively merges delimited `<!-- FORGE:BEGIN -->`...`<!-- FORGE:END -->` pointers into `AGENTS.md` and `CLAUDE.md`.
-- On **upgrade** (e.g. `v0.4.7` -> `v0.4.8`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/current/*`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and `.agents/lock.json`.
+- On **upgrade** (e.g. `v0.4.8` -> `v0.5.2`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/current/*`, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and `.agents/lock.json`.
 
 ## 2. Configure Your Repository
 
