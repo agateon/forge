@@ -531,6 +531,11 @@ def _merge_forge_pointer_block(existing_text: str, template_text: str) -> str:
         if after_end < len(existing_text) and existing_text[after_end] == "\n":
             after_end += 1
         return existing_text[:begin_idx] + block + existing_text[after_end:]
+    if (
+        "proto.py project-decide" in existing_text
+        or ".agents/skills/autodev-protocol/SKILL.md" in existing_text
+    ):
+        return existing_text
     if not existing_text.strip():
         return block
     sep = "\n\n" if not existing_text.endswith("\n\n") else ""
@@ -789,6 +794,29 @@ def main() -> int:
         identity_staged.parent.mkdir(parents=True, exist_ok=True)
         identity_staged.write_text(json.dumps(identity_payload, indent=2) + "\n", encoding="utf-8")
         planned.append((identity_rel, True, False, False))
+
+        controller_rel = ".agents/controller-version.json"
+        controller_target = target_dir / controller_rel
+        if controller_target.is_file():
+            try:
+                ctrl_payload = json.loads(controller_target.read_text(encoding="utf-8"))
+                if not isinstance(ctrl_payload, dict):
+                    ctrl_payload = {"schema_version": 1}
+            except Exception:
+                ctrl_payload = {"schema_version": 1}
+            ctrl_payload["schema_version"] = int(ctrl_payload.get("schema_version", 1) or 1)
+            ctrl_payload["controller_version"] = installed_version
+            if commit_sha and HEX40_RE.match(commit_sha):
+                ctrl_payload["controller_sha"] = commit_sha
+            elif not HEX40_RE.match(str(ctrl_payload.get("controller_sha", ""))):
+                ctrl_payload["controller_sha"] = "0" * 40
+            ctrl_payload.setdefault("controller_source_prefix", "runtime/")
+            ctrl_payload["assets"] = dict(runtime_digests)
+            ctrl_payload["promoted_at"] = identity_payload["installed_at"]
+            ctrl_staged = stage_files_dir / controller_rel
+            ctrl_staged.parent.mkdir(parents=True, exist_ok=True)
+            ctrl_staged.write_text(json.dumps(ctrl_payload, indent=2) + "\n", encoding="utf-8")
+            planned.append((controller_rel, True, False, False))
 
         migrations_to_apply: list[tuple[str, str]] = []
         for mig in manifest.get("legacy_migrations", []):

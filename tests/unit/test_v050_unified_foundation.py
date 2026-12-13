@@ -1363,3 +1363,254 @@ def test_counterexample_a_concise_natural_entrypoints_and_host_injection(tmp_pat
     assert "proto.py project-decide --json" in merged_agents
     assert "<!-- FORGE:BEGIN -->" in created_claude and "proto.py project-decide --json" in created_claude
     assert merged_agents.count("<!-- FORGE:BEGIN -->") == 1
+
+
+# contract: U5-C1
+def test_wave1_migrate_v05_adjusts_relative_markdown_links_for_strict_hygiene(tmp_path: Path) -> None:
+    """migrate-v05 automatically adjusts repo-root-relative Markdown links (../../ -> ../../../)
+    in GOAL/DECISIONS/HANDOFF.md so hygiene_check.py --strict-contracts passes with zero manual edits."""
+    repo = _seed_v048_repo(tmp_path, "mig-links-repo", goal_id="G60", fencing_token=3)
+    (repo / "docs").mkdir(parents=True, exist_ok=True)
+    (repo / "docs" / "spec.md").write_text("# Spec\n", encoding="utf-8")
+    (repo / "README.md").write_text("# Repo\n\nSee [Spec](docs/spec.md).\n", encoding="utf-8")
+    (repo / ".agents/current/GOAL.md").write_text(
+        "# Goal G60\n\nSee [Spec](../../docs/spec.md#top) and [README](../../README.md).\n",
+        encoding="utf-8",
+    )
+    (repo / ".agents/current/DECISIONS.md").write_text(
+        "# Decisions\n\nRef: [Spec](../../docs/spec.md).\n",
+        encoding="utf-8",
+    )
+    (repo / ".agents/current/HANDOFF.md").write_text(
+        "# Handoff\n\nNext: [README](../../README.md).\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "seed links")
+
+    mig = _proto(repo, "migrate-v05", "--json")
+    assert mig.returncode == 0, mig.stdout + mig.stderr
+    payload = json.loads(mig.stdout)
+    assert payload["migrated"] is True
+    assert len(payload.get("adjusted_link_files") or []) == 3
+
+    goal_md = (repo / ".agents/goals/G60/GOAL.md").read_text(encoding="utf-8")
+    assert "](../../../docs/spec.md#top)" in goal_md
+    assert "](../../../README.md)" in goal_md
+    assert "](../../../docs/spec.md)" in (repo / ".agents/goals/G60/DECISIONS.md").read_text(encoding="utf-8")
+    assert "](../../../README.md)" in (repo / ".agents/goals/G60/HANDOFF.md").read_text(encoding="utf-8")
+
+    hyg = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "runtime/scripts/hygiene_check.py"), "--repo-root", str(repo), "--strict-contracts"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert hyg.returncode == 0, hyg.stdout + hyg.stderr
+
+
+# contract: U5-C1
+def test_wave1_unified_deliver_result_t999_release_scope_and_leak_free_paths(tmp_path: Path) -> None:
+    """Unified state Driver-Worker path convergence:
+    - deliver-result allows T999 to create/update .agents/goals/<gid>/RELEASE.json ONLY when in write_scope;
+    - non-T999 tasks touching RELEASE.json remain hard-rejected with WORKER_STATE_TAMPERED;
+    - recover-preclaim and dispatch operate leak-free on .agents/coordination.json + .agents/goals/<gid>/."""
+    repo = _seed_v048_repo(tmp_path, "unified-dw-repo", goal_id="G61", fencing_token=4)
+    (repo / ".agents/current/TASKS.yaml").write_text(
+        "goal_id: G61\n"
+        "tasks:\n"
+        "  - id: T101\n"
+        "    title: Normal task\n"
+        "    phase: P1\n"
+        "    status: TODO\n"
+        "    depends_on: []\n"
+        "    write_scope: [src/**]\n"
+        "    verify_cmd: \"python3 -c 'print(1)'\"\n"
+        "    fail_count: 0\n"
+        "    review_rounds: 0\n"
+        "    last_error: null\n"
+        "  - id: T999\n"
+        "    title: Release validation\n"
+        "    phase: P2\n"
+        "    status: TODO\n"
+        "    depends_on: [T101]\n"
+        "    write_scope: [.agents/goals/G61/RELEASE.json]\n"
+        "    verify_cmd: \"python3 -c 'print(1)'\"\n"
+        "    fail_count: 0\n"
+        "    review_rounds: 0\n"
+        "    last_error: null\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "seed tasks")
+    assert _proto(repo, "migrate-v05", "--json").returncode == 0
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "migrated to unified")
+
+    # 1. dispatch emits unified paths without .agents/lock.json or .agents/current/ leaks
+    disp = _proto(repo, "dispatch", "--owner", "worker-1", "--driver-managed", "--json")
+    assert disp.returncode == 0, disp.stdout + disp.stderr
+    disp_data = json.loads(disp.stdout)
+    assert ".agents/coordination.json" in disp_data["worker_prompt"]
+    assert ".agents/goals/G61/" in disp_data["worker_prompt"]
+    assert ".agents/lock.json" not in disp_data["worker_prompt"]
+    assert ".agents/current/" not in disp_data["worker_prompt"]
+
+    # 2. recover-preclaim restores uncommitted .agents/coordination.json cleanly
+    coord_p = repo / ".agents/coordination.json"
+    orig_coord = coord_p.read_text(encoding="utf-8")
+    coord_p.write_text(orig_coord + "\n", encoding="utf-8")
+    rec = _proto(repo, "recover-preclaim", "--json")
+    assert rec.returncode == 0, rec.stdout + rec.stderr
+    rec_data = json.loads(rec.stdout)
+    assert rec_data["recovered"] is True
+    assert rec_data["restored_file"] == ".agents/coordination.json"
+
+    # 3. Non-T999 task (T101) tampering with RELEASE.json MUST be hard-rejected
+    base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    assert _proto(repo, "lock", "--owner", "w1", "--task-id", "T101").returncode == 0
+    _git(repo, "add", ".agents/coordination.json")
+    _git(repo, "commit", "-m", "lock T101")
+    lock_view, _ = coordination.read_lock_view(repo)
+    (repo / ".agents/goals/G61/RELEASE.json").write_text('{"tamper": true}\n', encoding="utf-8")
+    res_bad_file = tmp_path / "res_t101.json"
+    res_bad_file.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "delivery_type": "implement",
+                "task_id": "T101",
+                "owner": "w1",
+                "epoch": lock_view["fencing_token"],
+                "base_sha": base_sha,
+                "verdict": "PASS",
+                "summary": "tried to tamper RELEASE.json",
+            }
+        ),
+        encoding="utf-8",
+    )
+    deliv_bad = _proto(
+        repo,
+        "deliver-result",
+        "--result-file",
+        str(res_bad_file),
+        "--owner",
+        "w1",
+        "--expected-epoch",
+        str(lock_view["fencing_token"]),
+        "--base-sha",
+        base_sha,
+        "--json",
+    )
+    assert deliv_bad.returncode != 0
+    assert "WORKER_STATE_TAMPERED" in deliv_bad.stdout
+    (repo / ".agents/goals/G61/RELEASE.json").unlink()
+    assert _proto(repo, "unlock").returncode == 0
+
+    # 4. T999 with RELEASE.json explicitly in write_scope IS allowed to create/update RELEASE.json
+    tasks_p = repo / ".agents/goals/G61/TASKS.yaml"
+    tasks_p.write_text(tasks_p.read_text(encoding="utf-8").replace("status: TODO", "status: DONE", 1), encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "complete T101")
+    base_t999 = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    assert _proto(repo, "lock", "--owner", "w-rel", "--task-id", "T999").returncode == 0
+    _git(repo, "add", ".agents/coordination.json")
+    _git(repo, "commit", "-m", "lock T999")
+    lock_t999, _ = coordination.read_lock_view(repo)
+    (repo / ".agents/goals/G61/RELEASE.json").write_text(
+        json.dumps({"schema_version": 1, "goal_id": "G61", "verdict": "PASS"}) + "\n",
+        encoding="utf-8",
+    )
+    res_t999_file = tmp_path / "res_t999.json"
+    res_t999_file.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "delivery_type": "accept",
+                "task_id": "T999",
+                "owner": "w-rel",
+                "epoch": lock_t999["fencing_token"],
+                "base_sha": base_t999,
+                "verdict": "PASS",
+                "evidence_refs": [".agents/goals/G61/RELEASE.json"],
+                "summary": "Release accepted with RELEASE.json",
+            }
+        ),
+        encoding="utf-8",
+    )
+    deliv_ok = _proto(
+        repo,
+        "deliver-result",
+        "--result-file",
+        str(res_t999_file),
+        "--owner",
+        "w-rel",
+        "--expected-epoch",
+        str(lock_t999["fencing_token"]),
+        "--base-sha",
+        base_t999,
+        "--json",
+    )
+    assert deliv_ok.returncode == 0, deliv_ok.stdout + deliv_ok.stderr
+    assert json.loads(deliv_ok.stdout[deliv_ok.stdout.index("{"):])["ok"] is True
+
+
+# contract: U5-C2
+def test_wave1_verify_artifact_binds_real_git_candidate_and_digest(tmp_path: Path) -> None:
+    """verify-artifact in acceptance phase verifies bound candidate_sha and verification_input_digest
+    against actual Git repo state, rejecting stale/drifted artifacts while preserving archive semantics."""
+    repo = _seed_v048_repo(tmp_path, "bind-art-repo", goal_id="G62", fencing_token=2)
+    assert _proto(repo, "migrate-v05", "--json").returncode == 0
+    (repo / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "initial app")
+    head_v1 = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    ev_file = repo / ".agents/goals/G62/evidence/report.txt"
+    ev_file.parent.mkdir(parents=True, exist_ok=True)
+    ev_file.write_bytes(b"verified-output-v1")
+    real_sha = hashlib.sha256(b"verified-output-v1").hexdigest()
+    vid_v1 = coordination.compute_repo_verification_input_digest(repo, goal_id="G62", ref="HEAD")["verification_input_digest"]
+
+    spec_path = tmp_path / "local_bound.json"
+    spec_path.write_text(
+        json.dumps(
+            {
+                "artifact": ".agents/goals/G62/evidence/report.txt",
+                "sha256": real_sha,
+                "goal_id": "G62",
+                "candidate_sha": head_v1,
+                "verification_input_digest": vid_v1,
+            }
+        ),
+        encoding="utf-8",
+    )
+    ok_res = _proto(repo, "verify-artifact", "--from-json", str(spec_path), "--phase", "acceptance", "--json")
+    assert ok_res.returncode == 0, ok_res.stdout + ok_res.stderr
+    assert json.loads(ok_res.stdout)["verdict"] == "PASS"
+
+    # Mutate product file & commit -> HEAD and verification_input_digest drift; acceptance MUST reject
+    (repo / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
+    _git(repo, "add", "app.py")
+    _git(repo, "commit", "-m", "product drift")
+    bad_cand = _proto(repo, "verify-artifact", "--from-json", str(spec_path), "--phase", "acceptance", "--json")
+    assert bad_cand.returncode == 1
+    assert json.loads(bad_cand.stdout)["reason"] == "CANDIDATE_SHA_MISMATCH"
+
+    # Even if candidate_sha is updated to new HEAD, stale verification_input_digest MUST fail
+    head_v2 = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    spec_path.write_text(
+        json.dumps(
+            {
+                "artifact": ".agents/goals/G62/evidence/report.txt",
+                "sha256": real_sha,
+                "goal_id": "G62",
+                "candidate_sha": head_v2,
+                "verification_input_digest": vid_v1,
+            }
+        ),
+        encoding="utf-8",
+    )
+    bad_vid = _proto(repo, "verify-artifact", "--from-json", str(spec_path), "--phase", "acceptance", "--json")
+    assert bad_vid.returncode == 1
+    assert json.loads(bad_vid.stdout)["reason"] == "VERIFICATION_INPUT_DIGEST_MISMATCH"

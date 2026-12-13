@@ -1129,3 +1129,478 @@ def test_v05_unified_architecture_baseline_remains_immutable() -> None:
 
     diff = _git(REPO_ROOT, "diff", "354ec94..HEAD", "--", "docs/research/v0.5-unified-product-architecture.md")
     assert diff.stdout == "", f"Baseline doc modified since 354ec94:\n{diff.stdout}"
+
+
+# contract: U5-C4
+# contract: U5-C6
+def test_wave1_release_gate_auto_inspect_and_extract_clean_branch_cli(tmp_path: Path) -> None:
+    """check-release-gate auto-detects UNACCEPTED_GOAL_PIGGYBACK directly from Git repo
+    (WITHOUT --branch-goals) AND extracts a clean candidate branch via --extract-clean-branch."""
+    repo = tmp_path / "auto-gate-repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Forge Test")
+    _git(repo, "config", "user.email", "forge@example.com")
+    (repo / "README.md").write_text("# Base\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base main")
+
+    _git(repo, "checkout", "-b", "dev/auto-dev")
+    (repo / ".agents" / "goals" / "G_ACC").mkdir(parents=True)
+    (repo / ".agents" / "goals" / "G_WIP").mkdir(parents=True)
+    (repo / ".agents" / "config.json").write_text(
+        json.dumps({"integration_branch": "dev/auto-dev", "default_branch": "main"}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (repo / ".agents" / "coordination.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "max_concurrency": 2,
+                "fencing_token": 1,
+                "active_goals": {
+                    "G_ACC": {"status": "ACCEPTED", "umbrella_ref": None, "goal_dir": ".agents/goals/G_ACC"},
+                    "G_WIP": {"status": "ACTIVE", "umbrella_ref": None, "goal_dir": ".agents/goals/G_WIP"},
+                },
+                "leases": {},
+                "resources": {},
+                "committed_tx_ids": [],
+                "goal_commits": {},
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (repo / ".agents" / "goals" / "G_ACC" / "TASKS.yaml").write_text(
+        "goal_id: G_ACC\ntasks:\n  - id: T1\n    title: Done\n    status: DONE\n",
+        encoding="utf-8",
+    )
+    (repo / ".agents" / "goals" / "G_ACC" / "RELEASE.json").write_text(
+        json.dumps({"schema_version": 1, "goal_id": "G_ACC", "verdict": "PASS"}) + "\n",
+        encoding="utf-8",
+    )
+    (repo / "acc_feature.py").write_text("ACC = True\n", encoding="utf-8")
+    _git(repo, "add", ".agents/config.json", ".agents/coordination.json", ".agents/goals/G_ACC", "acc_feature.py")
+    _git(repo, "commit", "-m", "feat(G_ACC): accepted feature")
+    sha_acc = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    (repo / ".agents" / "goals" / "G_WIP" / "TASKS.yaml").write_text(
+        "goal_id: G_WIP\ntasks:\n  - id: T1\n    title: In progress\n    status: TODO\n",
+        encoding="utf-8",
+    )
+    (repo / "wip_feature.py").write_text("WIP = True\n", encoding="utf-8")
+    _git(repo, "add", ".agents/goals/G_WIP", "wip_feature.py")
+    _git(repo, "commit", "-m", "wip(G_WIP): unaccepted feature")
+    sha_wip = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    # Register goal_commits in coordination.json
+    coord = json.loads((repo / ".agents/coordination.json").read_text(encoding="utf-8"))
+    coord["goal_commits"] = {"G_ACC": [sha_acc], "G_WIP": [sha_wip]}
+    (repo / ".agents/coordination.json").write_text(json.dumps(coord, indent=2) + "\n", encoding="utf-8")
+    _git(repo, "add", ".agents/coordination.json")
+    _git(repo, "commit", "-m", "record goal commits")
+
+    # 1. Auto-inspect mode (NO --branch-goals passed!) MUST auto-detect G_WIP piggyback
+    gate_bad = _run_proto(repo, "check-release-gate", "--target-goals", "G_ACC", "--json")
+    assert gate_bad.returncode == 1
+    bad_data = json.loads(gate_bad.stdout)
+    assert bad_data["error_code"] == "UNACCEPTED_GOAL_PIGGYBACK"
+    assert "G_WIP" in bad_data["piggyback_goals"]
+
+    # 2. Extract clean candidate branch via Forge CLI --extract-clean-branch --base-ref main
+    ext_res = _run_proto(
+        repo,
+        "check-release-gate",
+        "--target-goals",
+        "G_ACC",
+        "--extract-clean-branch",
+        "release/clean-g-acc",
+        "--base-ref",
+        "main",
+        "--json",
+    )
+    assert ext_res.returncode == 0, ext_res.stdout + ext_res.stderr
+    ext_data = json.loads(ext_res.stdout)
+    assert ext_data["ok"] is True
+    assert ext_data["candidate_branch"] == "release/clean-g-acc"
+    clean_sha = ext_data["candidate_sha"]
+    assert len(clean_sha) == 40
+    # Verify extracted branch contains acc_feature.py and EXCLUDES wip_feature.py!
+    clean_files = set(_git(repo, "ls-tree", "-r", "--name-only", clean_sha).stdout.splitlines())
+    assert "acc_feature.py" in clean_files
+    assert "wip_feature.py" not in clean_files
+
+    # 3. Clean candidate without --candidate-reverified requires reverification; with it passes!
+    gate_need_rev = _run_proto(
+        repo, "check-release-gate", "--target-goals", "G_ACC", "--candidate-sha", clean_sha, "--json"
+    )
+    assert gate_need_rev.returncode == 1
+    assert json.loads(gate_need_rev.stdout)["error_code"] == "CANDIDATE_REVERIFICATION_REQUIRED"
+
+    gate_ok = _run_proto(
+        repo,
+        "check-release-gate",
+        "--target-goals",
+        "G_ACC",
+        "--candidate-sha",
+        clean_sha,
+        "--candidate-reverified",
+        "--json",
+    )
+    assert gate_ok.returncode == 0, gate_ok.stdout + gate_ok.stderr
+    assert json.loads(gate_ok.stdout)["release_allowed"] is True
+
+
+# contract: U5-C6
+def test_wave1_install_sh_zero_agents_duplication_and_controller_version_refresh(tmp_path: Path) -> None:
+    """install.sh:
+    1. Does NOT append a duplicate Forge block to AGENTS.md when AGENTS.md already mentions
+       `proto.py project-decide` or `.agents/skills/autodev-protocol/SKILL.md` (without FORGE:BEGIN).
+    2. Automatically refreshes `.agents/controller-version.json` (controller_version, controller_sha,
+       and all 20 assets SHA-256s) when upgrading a repo that has one."""
+    host = tmp_path / "selfhost-upgrade"
+    host.mkdir()
+    _git(host, "init", "-b", "main")
+    _git(host, "config", "user.name", "Forge Test")
+    _git(host, "config", "user.email", "forge@example.com")
+
+    # Seed AGENTS.md without FORGE:BEGIN markers (like Forge's own root AGENTS.md)
+    custom_agents = (
+        "# Project Agent Entry\n"
+        "Run `python3 .agents/scripts/proto.py project-decide --json` and follow "
+        "`.agents/skills/autodev-protocol/SKILL.md`.\n"
+    )
+    (host / "AGENTS.md").write_text(custom_agents, encoding="utf-8")
+
+    # Seed an outdated .agents/controller-version.json
+    (host / ".agents").mkdir(parents=True)
+    (host / ".agents/controller-version.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "controller_version": "0.4.8",
+                "controller_sha": "0" * 40,
+                "controller_source_prefix": "runtime/",
+                "assets": {".agents/scripts/proto.py": "stale"},
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    res = subprocess.run(
+        ["sh", str(REPO_ROOT / "templates/install.sh"), str(host), "--source-dir", str(REPO_ROOT)],
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+
+    # 1. Zero duplication on AGENTS.md
+    after_agents = (host / "AGENTS.md").read_text(encoding="utf-8")
+    assert after_agents == custom_agents
+    assert "<!-- FORGE:BEGIN -->" not in after_agents
+
+    # 2. controller-version.json refreshed with exact version, 40-char sha, and all 20 runtime assets SHA-256s
+    ctrl = json.loads((host / ".agents/controller-version.json").read_text(encoding="utf-8"))
+    expected_version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    assert ctrl["controller_version"] == expected_version
+    assert len(ctrl["controller_sha"]) == 40
+    assert len(ctrl["assets"]) == 20
+    for rel, expected_digest in ctrl["assets"].items():
+        fp = host / rel
+        assert fp.is_file(), f"Missing installed controller asset: {rel}"
+        assert _sha256_file(fp) == expected_digest
+
+
+# contract: U5-C5
+def test_wave1_clean_release_candidate_conflict_leaves_no_leaked_branch(tmp_path: Path) -> None:
+    """prepare_clean_release_candidate uses a detached worktree during cherry-pick and only
+    creates/updates candidate_branch after all cherry-picks succeed — so a conflict leaves
+    zero leaked branch."""
+    repo = tmp_path / "clean-conflict"
+    repo.mkdir()
+    _git(repo, "init", "-b", "dev/auto-dev")
+    _git(repo, "config", "user.name", "Forge Test")
+    _git(repo, "config", "user.email", "forge@example.com")
+
+    (repo / "shared.txt").write_text("line0\n", encoding="utf-8")
+    g_acc = repo / ".agents/goals/G_ACC"
+    g_skip = repo / ".agents/goals/G_SKIP"
+    g_acc.mkdir(parents=True)
+    g_skip.mkdir(parents=True)
+    (g_acc / "TASKS.yaml").write_text(
+        "goal_id: G_ACC\ntasks:\n  - id: T999\n    title: Release\n    status: DONE\n",
+        encoding="utf-8",
+    )
+    (g_acc / "RELEASE.json").write_text(
+        json.dumps({"goal_id": "G_ACC", "status": "PASSED"}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (g_skip / "TASKS.yaml").write_text(
+        "goal_id: G_SKIP\ntasks:\n  - id: T001\n    title: WIP\n    status: IN_PROGRESS\n",
+        encoding="utf-8",
+    )
+    coordination.save_coordination(
+        repo,
+        {
+            "schema_version": 2,
+            "fencing_token": 1,
+            "active_goals": {
+                "G_ACC": {"goal_dir": ".agents/goals/G_ACC", "status": "ACCEPTED"},
+                "G_SKIP": {"goal_dir": ".agents/goals/G_SKIP", "status": "ACTIVE"},
+            },
+            "leases": {},
+            "artifacts": {},
+            "committed_tx_ids": [],
+        },
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "base")
+    base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    # Unaccepted goal commit modifies shared.txt
+    (repo / "shared.txt").write_text("line0\nunaccepted-change\n", encoding="utf-8")
+    _git(repo, "add", "shared.txt")
+    _git(repo, "commit", "-m", "G_SKIP: modify shared.txt")
+
+    # Accepted goal commit modifies the same lines on top of G_SKIP (causes conflict on base_sha)
+    (repo / "shared.txt").write_text("line0\naccepted-over-unaccepted\n", encoding="utf-8")
+    _git(repo, "add", "shared.txt")
+    _git(repo, "commit", "-m", "G_ACC: modify shared.txt")
+    acc_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    branch_name = "release/clean-conflict-test"
+    res = coordination.prepare_clean_release_candidate(
+        repo,
+        target_goals=["G_ACC"],
+        base_ref=base_sha,
+        goal_commits={"G_ACC": [acc_sha]},
+        candidate_branch=branch_name,
+    )
+    assert res["ok"] is False
+    assert res["code"] == "CLEAN_CANDIDATE_CONFLICT"
+    branches = _git(repo, "branch", "--list", branch_name).stdout.strip()
+    assert branches == "", f"Leaked branch found after cherry-pick conflict: {branches!r}"
+
+
+# contract: U5-C4
+def test_wave1_publish_artifact_rejects_symlink_parent_and_external_path(tmp_path: Path) -> None:
+    """publish_artifact --artifact-path enforces symlink-free component traversal and strict
+    containment within repo_root, rejecting symlinked parents, '..' traversal, and external files."""
+    repo = tmp_path / "art-security"
+    repo.mkdir()
+    _git(repo, "init", "-b", "dev/auto-dev")
+    _git(repo, "config", "user.name", "Forge Test")
+    _git(repo, "config", "user.email", "forge@example.com")
+
+    goal_dir = repo / ".agents/goals/G_ART"
+    goal_dir.mkdir(parents=True)
+    (goal_dir / "TASKS.yaml").write_text(
+        "goal_id: G_ART\ntasks:\n  - id: T1\n    title: Produce\n    status: IN_PROGRESS\n",
+        encoding="utf-8",
+    )
+    coordination.save_coordination(
+        repo,
+        {
+            "schema_version": 2,
+            "fencing_token": 1,
+            "active_goals": {"G_ART": {"goal_dir": ".agents/goals/G_ART", "status": "ACTIVE"}},
+            "leases": {},
+            "artifacts": {},
+            "committed_tx_ids": [],
+        },
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "init unified repo")
+
+    ext_dir = tmp_path / "outside_dir"
+    ext_dir.mkdir()
+    ext_file = ext_dir / "secret.txt"
+    ext_file.write_text("outside payload\n", encoding="utf-8")
+
+    # 1. Symlinked parent directory inside repo pointing outside
+    (repo / "link_dir").symlink_to(ext_dir, target_is_directory=True)
+    r_sym = _run_proto(
+        repo,
+        "publish-artifact",
+        "--goal", "G_ART",
+        "--artifact-id", "A_SYM",
+        "--producer-task", "T1",
+        "--artifact-path", "link_dir/secret.txt",
+        "--json",
+    )
+    assert r_sym.returncode != 0
+    assert json.loads(r_sym.stdout)["code"] == "INVALID_ARTIFACT_FILE"
+
+    # 2. Relative '..' escape outside repo
+    r_dotdot = _run_proto(
+        repo,
+        "publish-artifact",
+        "--goal", "G_ART",
+        "--artifact-id", "A_DOTDOT",
+        "--producer-task", "T1",
+        "--artifact-path", "../outside_dir/secret.txt",
+        "--json",
+    )
+    assert r_dotdot.returncode != 0
+    assert json.loads(r_dotdot.stdout)["code"] == "INVALID_ARTIFACT_FILE"
+
+    # 3. Absolute external path outside repo
+    r_abs = _run_proto(
+        repo,
+        "publish-artifact",
+        "--goal", "G_ART",
+        "--artifact-id", "A_ABS",
+        "--producer-task", "T1",
+        "--artifact-path", str(ext_file),
+        "--json",
+    )
+    assert r_abs.returncode != 0
+    assert json.loads(r_abs.stdout)["code"] == "INVALID_ARTIFACT_FILE"
+
+
+# contract: U5-C1
+def test_wave1_unified_candidate_binding_and_auto_exec_lock_transition(tmp_path: Path) -> None:
+    """Verify both auto_exec lock-transition progress check and proto._verify_integration_candidate_binding
+    work cleanly on pure unified layout (.agents/coordination.json + .agents/goals/<gid>/)
+    with zero .agents/lock.json or .agents/current/ files."""
+    import sys
+    runtime_scripts = str(REPO_ROOT / "runtime/scripts")
+    if runtime_scripts not in sys.path:
+        sys.path.insert(0, runtime_scripts)
+    import proto as proto_mod
+    from forge_lib import auto_exec
+
+    repo = tmp_path / "unified-binding"
+    repo.mkdir()
+    _git(repo, "init", "-b", "dev/auto-dev")
+    _git(repo, "config", "user.name", "Forge Test")
+    _git(repo, "config", "user.email", "forge@example.com")
+
+    goal_dir = repo / ".agents/goals/G_UNI"
+    goal_dir.mkdir(parents=True)
+    (repo / "src.txt").write_text("v1\n", encoding="utf-8")
+    (goal_dir / "TASKS.yaml").write_text(
+        "goal_id: G_UNI\ntasks:\n  - id: T001\n    title: Impl\n    status: TODO\n",
+        encoding="utf-8",
+    )
+    (goal_dir / "PROGRESS.jsonl").write_text("", encoding="utf-8")
+    (goal_dir / "HANDOFF.md").write_text("# Handoff\n", encoding="utf-8")
+    coordination.save_coordination(
+        repo,
+        {
+            "schema_version": 2,
+            "fencing_token": 1,
+            "active_goals": {"G_UNI": {"goal_dir": ".agents/goals/G_UNI", "status": "ACTIVE"}},
+            "leases": {},
+            "artifacts": {},
+            "committed_tx_ids": [],
+        },
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "init unified state")
+
+    assert not (repo / ".agents/lock.json").exists()
+    assert not (repo / ".agents/current").exists()
+
+    before_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    before = auto_exec.snapshot_state(
+        repo,
+        parse_tasks_fn=proto_mod.parse_tasks_yaml,
+        progress_entries_fn=proto_mod._progress_entries,
+        load_project_state_fn=lambda _p: {},
+        ref=before_sha,
+    )
+
+    # Commit 2: claim T001 via unified coordination.json (epoch 2)
+    coordination.save_coordination(
+        repo,
+        {
+            "schema_version": 2,
+            "fencing_token": 2,
+            "active_goals": {"G_UNI": {"goal_dir": ".agents/goals/G_UNI", "status": "ACTIVE"}},
+            "leases": {
+                "G_UNI/T001": {
+                    "goal_id": "G_UNI",
+                    "task_id": "T001",
+                    "owner": "worker-1",
+                    "state": "ACTIVE",
+                    "lease_epoch": 2,
+                    "base_sha": before["head_sha"],
+                }
+            },
+            "artifacts": {},
+            "committed_tx_ids": [],
+        },
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "claim G_UNI/T001")
+
+    # Commit 3: release lease, complete T001, append progress
+    (repo / "src.txt").write_text("v2\n", encoding="utf-8")
+    (goal_dir / "TASKS.yaml").write_text(
+        "goal_id: G_UNI\ntasks:\n  - id: T001\n    title: Impl\n    status: DONE\n",
+        encoding="utf-8",
+    )
+    (goal_dir / "PROGRESS.jsonl").write_text(
+        json.dumps({"task_id": "T001", "node": "worker-1", "epoch": 2, "action": "implement", "verify_exit": 0}) + "\n",
+        encoding="utf-8",
+    )
+    coordination.save_coordination(
+        repo,
+        {
+            "schema_version": 2,
+            "fencing_token": 2,
+            "active_goals": {"G_UNI": {"goal_dir": ".agents/goals/G_UNI", "status": "ACTIVE"}},
+            "leases": {},
+            "artifacts": {},
+            "committed_tx_ids": [],
+        },
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "complete G_UNI/T001")
+
+    after_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    after = auto_exec.snapshot_state(
+        repo,
+        parse_tasks_fn=proto_mod.parse_tasks_yaml,
+        progress_entries_fn=proto_mod._progress_entries,
+        load_project_state_fn=lambda _p: {},
+        ref=after_sha,
+    )
+    cmp = auto_exec.compare_snapshots(repo, before, after, task_id="T001", owner="worker-1")
+    assert cmp["state_advanced"] is True and "task_statuses" in cmp["changes"], cmp
+
+    # Commit 4: release-seal metadata commit after candidate_sha (unified paths only)
+    candidate_sha = after["head_sha"]
+    (goal_dir / "RELEASE.json").write_text(
+        json.dumps({"goal_id": "G_UNI", "candidate": candidate_sha, "status": "PASSED"}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (goal_dir / "HANDOFF.md").write_text("# Handoff sealed\n", encoding="utf-8")
+    coordination.save_coordination(
+        repo,
+        {
+            "schema_version": 2,
+            "fencing_token": 3,
+            "active_goals": {"G_UNI": {"goal_dir": ".agents/goals/G_UNI", "status": "ACTIVE"}},
+            "leases": {},
+            "artifacts": {},
+            "committed_tx_ids": [],
+        },
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "seal RELEASE.json")
+    target_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    digest = proto_mod._verify_integration_candidate_binding(
+        repo,
+        repo_root=repo,
+        candidate_sha=candidate_sha,
+        target_sha=target_sha,
+        target_label="HEAD",
+    )
+    assert isinstance(digest, str) and len(digest) == 64

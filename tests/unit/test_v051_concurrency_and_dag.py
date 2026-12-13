@@ -9,6 +9,7 @@ controlled plan-revision transactions, and unified layout full lifecycle support
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -2140,3 +2141,327 @@ tasks:
                     text=True,
                     check=False,
                 )
+
+
+# contract: U5-C3
+# contract: U5-C4
+def test_wave1_forge_cli_real_git_cas_claim_publish_integrate_and_confirm_tx(tmp_path: Path) -> None:
+    """Proves Forge CLI itself (zero test-script git CAS plumbing!) executes:
+    1. claim-unit --remote origin --branch dev/auto-dev concurrent race with single winner;
+    2. publish-artifact --artifact-path <file> computing real SHA-256 + candidate_sha + verification_input_digest;
+    3. integrate-unit --worktree <wt> --remote origin --branch dev/auto-dev reusing verification on real remote
+       coordination churn AND rejecting real remote product drift (VERIFICATION_DIGEST_DRIFT);
+    4. confirm-tx --remote origin --branch dev/auto-dev reconciling a lost-confirmation crash with zero duplicate merges."""
+    import concurrent.futures
+
+    bare = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "--bare", "-b", "dev/auto-dev", str(bare)], check=True, capture_output=True)
+
+    seed = tmp_path / "seed"
+    _git(tmp_path, "clone", str(bare), str(seed))
+    _git(seed, "checkout", "-b", "dev/auto-dev")
+    _git(seed, "config", "user.name", "Forge Seed")
+    _git(seed, "config", "user.email", "seed@forge.local")
+
+    (seed / "src").mkdir()
+    (seed / "src" / "core.py").write_text("CORE = 1\n", encoding="utf-8")
+    (seed / ".agents" / "goals" / "G1").mkdir(parents=True)
+    (seed / ".agents" / "config.json").write_text(
+        json.dumps({"integration_branch": "dev/auto-dev", "default_branch": "main"}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (seed / ".agents" / "coordination.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "max_concurrency": 3,
+                "fencing_token": 1,
+                "plan_revision": 1,
+                "active_goals": {"G1": {"status": "ACTIVE", "umbrella_ref": None, "goal_dir": ".agents/goals/G1"}},
+                "leases": {},
+                "resources": {},
+                "artifacts": {},
+                "frozen_units": {},
+                "committed_tx_ids": [],
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (seed / ".agents" / "goals" / "G1" / "GOAL.md").write_text("# Goal G1\n", encoding="utf-8")
+    (seed / ".agents" / "goals" / "G1" / "TASKS.yaml").write_text(
+        "goal_id: G1\n"
+        "tasks:\n"
+        "  - id: T1\n"
+        "    title: Unit 1\n"
+        "    status: TODO\n"
+        "    depends_on: []\n"
+        "  - id: T2\n"
+        "    title: Unit 2\n"
+        "    status: TODO\n"
+        "    depends_on: []\n"
+        "  - id: T3\n"
+        "    title: Unit 3\n"
+        "    status: TODO\n"
+        "    depends_on: []\n",
+        encoding="utf-8",
+    )
+    _git(seed, "add", ".")
+    _git(seed, "commit", "-m", "bootstrap unified G1")
+    _git(seed, "push", "-u", "origin", "dev/auto-dev")
+
+    # Clone two independent worker repositories
+    w1 = tmp_path / "worker1"
+    w2 = tmp_path / "worker2"
+    for w, name in ((w1, "w1"), (w2, "w2")):
+        _git(tmp_path, "clone", "-b", "dev/auto-dev", str(bare), str(w))
+        _git(w, "config", "user.name", name)
+        _git(w, "config", "user.email", f"{name}@forge.local")
+
+    # 1. Concurrent same-unit claim-unit --remote origin --branch dev/auto-dev race: exactly 1 winner!
+    def _race_claim(repo_dir: Path, owner_name: str) -> dict:
+        proc = _run_proto(
+            repo_dir,
+            "claim-unit",
+            "--goal",
+            "G1",
+            "--task-id",
+            "T1",
+            "--owner",
+            owner_name,
+            "--remote",
+            "origin",
+            "--branch",
+            "dev/auto-dev",
+            "--json",
+        )
+        return json.loads(proc.stdout)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(_race_claim, w1, "worker-1")
+        f2 = pool.submit(_race_claim, w2, "worker-2")
+        r1, r2 = f1.result(), f2.result()
+
+    winners = [r for r in (r1, r2) if r.get("ok")]
+    losers = [r for r in (r1, r2) if not r.get("ok")]
+    assert len(winners) == 1, f"Expected single winner, got: {r1}, {r2}"
+    assert len(losers) == 1
+    assert losers[0]["code"] == "UNIT_ALREADY_LEASED"
+    winner_repo = w1 if r1.get("ok") else w2
+    winner_owner = winners[0]["owner"]
+    winner_epoch = winners[0]["lease_epoch"]
+    sibling_repo = w2 if r1.get("ok") else w1
+    sibling_owner = "worker-2" if winner_owner == "worker-1" else "worker-1"
+
+    # 2. publish-artifact --artifact-path computes real SHA-256 + candidate_sha + verification_input_digest
+    art_file = winner_repo / "schema_out.json"
+    art_bytes = b'{"schema": "v1", "ok": true}\n'
+    art_file.write_bytes(art_bytes)
+    expected_sha = hashlib.sha256(art_bytes).hexdigest()
+    head_before_pub = _git(winner_repo, "rev-parse", "HEAD").stdout.strip()
+
+    pub_ok = _run_proto(
+        winner_repo,
+        "publish-artifact",
+        "--goal",
+        "G1",
+        "--producer-task",
+        "T1",
+        "--artifact-id",
+        "schema-v1",
+        "--artifact-path",
+        str(art_file),
+        "--verified-by",
+        winner_owner,
+        "--json",
+    )
+    assert pub_ok.returncode == 0, pub_ok.stdout + pub_ok.stderr
+    pub_data = json.loads(pub_ok.stdout)
+    assert pub_data["artifact"]["artifact_digest"] == expected_sha
+    assert pub_data["artifact"]["candidate_sha"] == head_before_pub
+    assert len(pub_data["artifact"]["verification_input_digest"]) == 64
+
+    # Negative: explicit digest mismatch or empty file rejected
+    empty_file = winner_repo / "empty.bin"
+    empty_file.write_bytes(b"")
+    pub_empty = _run_proto(
+        winner_repo,
+        "publish-artifact",
+        "--goal",
+        "G1",
+        "--producer-task",
+        "T1",
+        "--artifact-id",
+        "bad-empty",
+        "--artifact-path",
+        str(empty_file),
+        "--json",
+    )
+    assert pub_empty.returncode == 1
+    assert json.loads(pub_empty.stdout)["code"] == "EMPTY_ARTIFACT_FILE"
+
+    pub_mismatch = _run_proto(
+        winner_repo,
+        "publish-artifact",
+        "--goal",
+        "G1",
+        "--producer-task",
+        "T1",
+        "--artifact-id",
+        "bad-mismatch",
+        "--artifact-path",
+        str(art_file),
+        "--artifact-digest",
+        "0" * 64,
+        "--json",
+    )
+    assert pub_mismatch.returncode == 1
+    assert json.loads(pub_mismatch.stdout)["code"] == "ARTIFACT_DIGEST_MISMATCH"
+    # Restore winner_repo clean before product commit
+    _git(winner_repo, "checkout", "--", ".agents/coordination.json")
+    art_file.unlink()
+
+    # 3. Worker commits product change on its worktree, while sibling causes REAL remote coordination churn
+    (winner_repo / "src" / "feature_t1.py").write_text("FEATURE_T1 = True\n", encoding="utf-8")
+    _git(winner_repo, "add", "src/feature_t1.py")
+    _git(winner_repo, "commit", "-m", "implement T1 feature")
+    t1_worker_commit = _git(winner_repo, "rev-parse", "HEAD").stdout.strip()
+
+    # Sibling claims T2 via real remote CAS (causes unrelated coordination.json churn on origin/dev/auto-dev!)
+    sib_claim = _run_proto(
+        sibling_repo,
+        "claim-unit",
+        "--goal",
+        "G1",
+        "--task-id",
+        "T2",
+        "--owner",
+        sibling_owner,
+        "--remote",
+        "origin",
+        "--branch",
+        "dev/auto-dev",
+        "--json",
+    )
+    assert sib_claim.returncode == 0, sib_claim.stdout + sib_claim.stderr
+    sib_epoch = json.loads(sib_claim.stdout)["lease_epoch"]
+
+    # Forge CLI integrate-unit --worktree ... --remote origin --branch dev/auto-dev (NO caller-supplied digests!)
+    integ_t1 = _run_proto(
+        seed,
+        "integrate-unit",
+        "--goal",
+        "G1",
+        "--task-id",
+        "T1",
+        "--owner",
+        winner_owner,
+        "--lease-epoch",
+        str(winner_epoch),
+        "--tx-id",
+        "tx-real-git-t1",
+        "--worktree",
+        str(winner_repo),
+        "--remote",
+        "origin",
+        "--branch",
+        "dev/auto-dev",
+        "--worker-commit",
+        t1_worker_commit,
+        "--json",
+    )
+    assert integ_t1.returncode == 0, integ_t1.stdout + integ_t1.stderr
+    integ_t1_data = json.loads(integ_t1.stdout)
+    assert integ_t1_data["ok"] is True
+    assert integ_t1_data["verification_reused"] is True
+    assert integ_t1_data["tx_id"] == "tx-real-git-t1"
+
+    # Verify sibling lease G1/T2 is preserved on origin AND product file src/feature_t1.py landed on origin!
+    _git(seed, "fetch", "origin", "dev/auto-dev")
+    remote_coord = json.loads(_git(seed, "show", "FETCH_HEAD:.agents/coordination.json").stdout)
+    assert "tx-real-git-t1" in remote_coord["committed_tx_ids"]
+    assert remote_coord["leases"]["G1/T1"]["state"] == "INTEGRATED"
+    assert remote_coord["leases"]["G1/T2"]["state"] == "ACTIVE"
+    assert "FEATURE_T1 = True" in _git(seed, "show", "FETCH_HEAD:src/feature_t1.py").stdout
+
+    # 4. Now T2's base predates T1's product commit (src/feature_t1.py) -> REAL product drift MUST reject!
+    (sibling_repo / "src" / "feature_t2.py").write_text("FEATURE_T2 = True\n", encoding="utf-8")
+    _git(sibling_repo, "add", "src/feature_t2.py")
+    _git(sibling_repo, "commit", "-m", "implement T2 feature")
+    t2_worker_commit = _git(sibling_repo, "rev-parse", "HEAD").stdout.strip()
+    remote_tip_before_drift = _git(seed, "rev-parse", "FETCH_HEAD").stdout.strip()
+
+    integ_t2_drift = _run_proto(
+        seed,
+        "integrate-unit",
+        "--goal",
+        "G1",
+        "--task-id",
+        "T2",
+        "--owner",
+        sibling_owner,
+        "--lease-epoch",
+        str(sib_epoch),
+        "--tx-id",
+        "tx-real-git-t2-drift",
+        "--worktree",
+        str(sibling_repo),
+        "--remote",
+        "origin",
+        "--branch",
+        "dev/auto-dev",
+        "--worker-commit",
+        t2_worker_commit,
+        "--json",
+    )
+    assert integ_t2_drift.returncode == 1
+    drift_data = json.loads(integ_t2_drift.stdout)
+    assert drift_data["code"] == "VERIFICATION_DIGEST_DRIFT"
+    assert drift_data["verification_reused"] is False
+    # Verify remote tip was NOT pushed / mutated
+    _git(seed, "fetch", "origin", "dev/auto-dev")
+    assert _git(seed, "rev-parse", "FETCH_HEAD").stdout.strip() == remote_tip_before_drift
+
+    # 5. confirm-tx --remote origin --branch dev/auto-dev reconciles lost-confirmation crash with zero duplicate merges
+    # Simulate stale local clone (winner_repo still at pre-integration commit)
+    commits_before_confirm = len(_git(seed, "rev-list", "FETCH_HEAD").stdout.splitlines())
+    conf_ok = _run_proto(
+        winner_repo,
+        "confirm-tx",
+        "--tx-id",
+        "tx-real-git-t1",
+        "--goal",
+        "G1",
+        "--task-id",
+        "T1",
+        "--remote",
+        "origin",
+        "--branch",
+        "dev/auto-dev",
+        "--json",
+    )
+    assert conf_ok.returncode == 0, conf_ok.stdout + conf_ok.stderr
+    conf_data = json.loads(conf_ok.stdout)
+    assert conf_data["status"] == "ALREADY_COMMITTED"
+    assert conf_data["idempotent_replay"] is True
+    assert conf_data["duplicate_merge_prevented"] is True
+
+    # Remote commit count unchanged (zero duplicate merges)
+    _git(seed, "fetch", "origin", "dev/auto-dev")
+    assert len(_git(seed, "rev-list", "FETCH_HEAD").stdout.splitlines()) == commits_before_confirm
+
+    # Unknown tx_id on remote returns TX_NOT_FOUND
+    conf_miss = _run_proto(
+        winner_repo,
+        "confirm-tx",
+        "--tx-id",
+        "tx-never-pushed",
+        "--remote",
+        "origin",
+        "--branch",
+        "dev/auto-dev",
+        "--json",
+    )
+    assert conf_miss.returncode == 1
+    assert json.loads(conf_miss.stdout)["error_code"] == "TX_NOT_FOUND"

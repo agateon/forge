@@ -189,6 +189,72 @@ def _detect_legacy_goal_id(cur_dir: Path) -> str:
     return ""
 
 
+_MD_LINK_RE = re.compile(r"(!?\[[^\]]*\]\()([^)]+)(\))")
+
+
+def _adjust_migrated_markdown_links(repo_root: Path, target_goal_dir: Path) -> list[str]:
+    """Adjust repo-root-relative Markdown links when moving .agents/current/*.md to .agents/goals/<id>/*.md."""
+    resolved_root = repo_root.resolve()
+    adjusted: list[str] = []
+    for fname in ("GOAL.md", "DECISIONS.md", "HANDOFF.md"):
+        md_path = target_goal_dir / fname
+        if not md_path.is_file():
+            continue
+        original = md_path.read_text(encoding="utf-8")
+        lines = original.splitlines(keepends=True)
+        in_fence = False
+        out_lines: list[str] = []
+        changed = False
+        for line in lines:
+            stripped = line.lstrip()
+            if stripped.startswith(("```", "~~~")):
+                in_fence = not in_fence
+                out_lines.append(line)
+                continue
+            if in_fence:
+                out_lines.append(line)
+                continue
+
+            def _repl(match: re.Match[str]) -> str:
+                nonlocal changed
+                prefix, raw_inside, suffix = match.group(1), match.group(2), match.group(3)
+                s = raw_inside.strip()
+                if not s or s.startswith(("#", "http://", "https://", "mailto:")):
+                    return match.group(0)
+                wrapped = s.startswith("<") and ">" in s
+                if wrapped:
+                    target = s[1 : s.index(">")].strip()
+                    rest = s[s.index(">") + 1 :]
+                else:
+                    parts = s.split(None, 1)
+                    target = parts[0]
+                    rest = (" " + parts[1]) if len(parts) > 1 else ""
+                if not target.startswith("../"):
+                    return match.group(0)
+                target_no_anchor, *anchor_parts = target.split("#", 1)
+                if not target_no_anchor:
+                    return match.group(0)
+                try:
+                    cur_resolved = (md_path.parent / target_no_anchor).resolve()
+                    adj_target_no_anchor = "../" + target_no_anchor
+                    adj_resolved = (md_path.parent / adj_target_no_anchor).resolve()
+                except OSError:
+                    return match.group(0)
+                if not cur_resolved.exists() and adj_resolved.exists() and adj_resolved.is_relative_to(resolved_root):
+                    new_target = adj_target_no_anchor + (f"#{anchor_parts[0]}" if anchor_parts else "")
+                    changed = True
+                    if wrapped:
+                        return f"{prefix}<{new_target}>{rest}{suffix}"
+                    return f"{prefix}{new_target}{rest}{suffix}"
+                return match.group(0)
+
+            out_lines.append(_MD_LINK_RE.sub(_repl, line))
+        if changed:
+            md_path.write_text("".join(out_lines), encoding="utf-8")
+            adjusted.append(md_path.relative_to(repo_root).as_posix())
+    return adjusted
+
+
 def migrate_v048_to_v05(
     repo_root: Path,
     *,
@@ -288,6 +354,7 @@ def migrate_v048_to_v05(
         }
 
     (root / ".agents").mkdir(parents=True, exist_ok=True)
+    adjusted_link_files: list[str] = []
 
     if resolved_gid and cur_dir.is_dir():
         target_goal_dir = root / GOALS_DIR_REL / resolved_gid
@@ -297,6 +364,7 @@ def migrate_v048_to_v05(
             )
         target_goal_dir.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(cur_dir), str(target_goal_dir))
+        adjusted_link_files = _adjust_migrated_markdown_links(root, target_goal_dir)
     elif cur_dir.exists():
         # Dormant repo with no active goal: remove empty/dormant .agents/current
         if cur_dir.is_dir():
@@ -319,6 +387,7 @@ def migrate_v048_to_v05(
         "goal_id": resolved_gid,
         "goal_dir": f"{GOALS_DIR_REL}/{resolved_gid}" if resolved_gid else "",
         "fencing_token": fencing_token,
+        "adjusted_link_files": adjusted_link_files,
         "coordination_path": COORDINATION_REL,
         "coordination": coord,
     }
@@ -546,12 +615,21 @@ def compute_repo_verification_input_digest(
     build_test_config_digest = _sha256_json(config_entries)
 
     goal_dir = resolve_active_goal_dir(root, goal_id=goal_id)
-    goal_md_text = (goal_dir / "GOAL.md").read_text(encoding="utf-8") if (goal_dir / "GOAL.md").is_file() else ""
-    acceptance_text = (
-        (goal_dir / "ACCEPTANCE.json").read_text(encoding="utf-8")
-        if (goal_dir / "ACCEPTANCE.json").is_file()
-        else ""
-    )
+    goal_rel = resolve_active_goal_rel(root, goal_id=goal_id)
+    if ref:
+        goal_md_text = _git_output(root, "show", f"{ref}:{goal_rel}/GOAL.md")
+        if not goal_md_text and (goal_dir / "GOAL.md").is_file():
+            goal_md_text = (goal_dir / "GOAL.md").read_text(encoding="utf-8")
+        acceptance_text = _git_output(root, "show", f"{ref}:{goal_rel}/ACCEPTANCE.json")
+        if not acceptance_text and (goal_dir / "ACCEPTANCE.json").is_file():
+            acceptance_text = (goal_dir / "ACCEPTANCE.json").read_text(encoding="utf-8")
+    else:
+        goal_md_text = (goal_dir / "GOAL.md").read_text(encoding="utf-8") if (goal_dir / "GOAL.md").is_file() else ""
+        acceptance_text = (
+            (goal_dir / "ACCEPTANCE.json").read_text(encoding="utf-8")
+            if (goal_dir / "ACCEPTANCE.json").is_file()
+            else ""
+        )
     obligation_and_contract_digest = _sha256_json({
         "goal_id": goal_id or goal_dir.name,
         "task_id": str(task_id or "").strip(),
@@ -559,7 +637,23 @@ def compute_repo_verification_input_digest(
         "acceptance_sha256": hashlib.sha256(acceptance_text.encode("utf-8")).hexdigest(),
     })
 
-    ctrl_sha = str(trusted_controller_sha or "").strip() or _git_output(root, "rev-parse", "HEAD").strip()
+    ctrl_sha = str(trusted_controller_sha or "").strip()
+    if not ctrl_sha:
+        if ref:
+            ctrl_tree = _git_output(
+                root,
+                "ls-tree",
+                "-r",
+                ref,
+                "--",
+                ".agents/scripts",
+                ".agents/PROTOCOL.md",
+                ".agents/RELEASE-ACCEPTANCE.md",
+                ".agents/controller-version.json",
+            )
+            ctrl_sha = _sha256_json(sorted(ln for ln in ctrl_tree.splitlines() if ln.strip())) if ctrl_tree.strip() else "controller-none"
+        else:
+            ctrl_sha = _git_output(root, "rev-parse", "HEAD").strip()
     env_fp = str(env_fingerprint or "").strip()
     norm_deps = _normalize_dep_digests(dep_digests)
     digest = compute_verification_input_digest(
@@ -1220,6 +1314,47 @@ def verify_evidence_artifact(
                 "actual_sha256": actual_digest,
                 "detail": f"Local artifact {relpath!r} digest mismatch.",
             }
+        if norm_phase == "acceptance":
+            local_cand = str(evidence.get("candidate_sha") or "").strip()
+            exp_cand = str(expected_candidate_sha or "").strip()
+            if not exp_cand and local_cand:
+                exp_cand = _git_output(root, "rev-parse", "HEAD").strip()
+            if local_cand and exp_cand and local_cand != exp_cand:
+                return {
+                    "schema_version": 1,
+                    "ok": False,
+                    "verdict": "FAIL",
+                    "phase": norm_phase,
+                    "artifact_kind": "local",
+                    "reason": "CANDIDATE_SHA_MISMATCH",
+                    "candidate_sha": local_cand,
+                    "expected_candidate_sha": exp_cand,
+                    "detail": f"Local artifact candidate_sha {local_cand!r} != expected {exp_cand!r}.",
+                }
+            local_vid = str(evidence.get("verification_input_digest") or "").strip()
+            if local_vid:
+                ref_for_vid = exp_cand or _git_output(root, "rev-parse", "HEAD").strip()
+                actual_vid = str(
+                    compute_repo_verification_input_digest(
+                        root,
+                        goal_id=str(evidence.get("goal_id") or "").strip() or None,
+                        task_id=str(evidence.get("producer_task") or evidence.get("task_id") or "").strip(),
+                        ref=ref_for_vid if ref_for_vid else "",
+                    ).get("verification_input_digest")
+                    or ""
+                )
+                if actual_vid and local_vid != actual_vid:
+                    return {
+                        "schema_version": 1,
+                        "ok": False,
+                        "verdict": "FAIL",
+                        "phase": norm_phase,
+                        "artifact_kind": "local",
+                        "reason": "VERIFICATION_INPUT_DIGEST_MISMATCH",
+                        "verification_input_digest": local_vid,
+                        "actual_verification_input_digest": actual_vid,
+                        "detail": "Local artifact verification_input_digest does not match current Git repository state.",
+                    }
         return {
             "schema_version": 1,
             "ok": True,
@@ -1274,6 +1409,10 @@ def verify_evidence_artifact(
         }
 
     exp_cand = str(expected_candidate_sha or "").strip()
+    if not exp_cand and norm_phase == "acceptance" and cand_sha:
+        head_sha = _git_output(root, "rev-parse", "HEAD").strip()
+        if head_sha:
+            exp_cand = head_sha
     if exp_cand and cand_sha != exp_cand:
         reason = "EXPIRED_ARTIFACT_REUSE_FORBIDDEN" if expired else "CANDIDATE_SHA_MISMATCH"
         return {
@@ -1407,6 +1546,31 @@ def verify_evidence_artifact(
             "actual_sha256": actual_sha,
             "detail": "External artifact bytes do not match declared sha256 (tampered or corrupted).",
         }
+
+    declared_vid = str(ext.get("verification_input_digest") or evidence.get("verification_input_digest") or "").strip()
+    if declared_vid:
+        ref_for_vid = exp_cand or _git_output(root, "rev-parse", "HEAD").strip()
+        actual_vid = str(
+            compute_repo_verification_input_digest(
+                root,
+                goal_id=str(ext.get("goal_id") or evidence.get("goal_id") or "").strip() or None,
+                task_id=str(ext.get("producer_task") or ext.get("task_id") or evidence.get("producer_task") or evidence.get("task_id") or "").strip(),
+                ref=ref_for_vid if ref_for_vid else "",
+            ).get("verification_input_digest")
+            or ""
+        )
+        if actual_vid and declared_vid != actual_vid:
+            return {
+                "schema_version": 1,
+                "ok": False,
+                "verdict": "FAIL",
+                "phase": norm_phase,
+                "artifact_kind": "external",
+                "reason": "VERIFICATION_INPUT_DIGEST_MISMATCH",
+                "verification_input_digest": declared_vid,
+                "actual_verification_input_digest": actual_vid,
+                "detail": "External artifact verification_input_digest does not match current Git repository state.",
+            }
 
     return {
         "schema_version": 1,
@@ -2316,12 +2480,19 @@ def publish_artifact(
     goal_id: str,
     producer_task: str,
     artifact_id: str,
-    artifact_digest: str,
+    artifact_digest: str = "",
+    artifact_path: str | Path | None = None,
     verified_by: str = "",
     metadata: dict[str, Any] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Record an authoritatively VERIFIED producer artifact in `.agents/coordination.json`."""
+    """Record an authoritatively VERIFIED producer artifact in `.agents/coordination.json`.
+
+    When `artifact_path` is provided, Forge itself reads the real file bytes, computes
+    its SHA-256 (rejecting missing/empty/symlink files or explicit digest mismatch),
+    binds `candidate_sha = git rev-parse HEAD`, and computes `verification_input_digest`
+    directly from the real Git tree.
+    """
     root = Path(repo_root)
     if not is_unified_state(root):
         return {
@@ -2333,12 +2504,105 @@ def publish_artifact(
     ptask = str(producer_task or "").strip()
     aid = str(artifact_id or "").strip()
     digest = str(artifact_digest or "").strip()
-    if not gid or not ptask or not aid or not digest:
+    raw_path = str(artifact_path or "").strip() if artifact_path is not None else ""
+
+    if not gid or not ptask or not aid or (not digest and not raw_path):
         return {
             "ok": False,
             "code": "INVALID_ARTIFACT_PARAMS",
-            "error": "goal_id, producer_task, artifact_id, and artifact_digest must be non-empty.",
+            "error": "goal_id, producer_task, artifact_id, and either artifact_digest or artifact_path must be non-empty.",
         }
+
+    bound_candidate_sha = ""
+    bound_verification_digest = ""
+    stored_artifact_path = ""
+    size_bytes: int | None = None
+
+    if raw_path:
+        resolved_root = root.resolve()
+        raw_p = Path(raw_path)
+        if ".." in raw_p.parts:
+            return {
+                "ok": False,
+                "code": "INVALID_ARTIFACT_FILE",
+                "error": f"Artifact path must not contain parent traversal ('..'): {raw_path}",
+            }
+        if raw_p.is_absolute():
+            try:
+                rel_p = raw_p.relative_to(root)
+                walk_base = root
+            except ValueError:
+                try:
+                    rel_p = raw_p.relative_to(resolved_root)
+                    walk_base = resolved_root
+                except ValueError:
+                    return {
+                        "ok": False,
+                        "code": "INVALID_ARTIFACT_FILE",
+                        "error": f"Artifact path is outside repository root: {raw_path}",
+                    }
+        else:
+            rel_p = raw_p
+            walk_base = root
+
+        cur = walk_base
+        for part in rel_p.parts:
+            cur = cur / part
+            if cur.is_symlink():
+                return {
+                    "ok": False,
+                    "code": "INVALID_ARTIFACT_FILE",
+                    "error": f"Artifact path traverses a symlink ({cur}): {raw_path}",
+                }
+        ap = cur
+        if not ap.is_file():
+            return {
+                "ok": False,
+                "code": "INVALID_ARTIFACT_FILE",
+                "error": f"Artifact file is missing or not a regular file: {raw_path}",
+            }
+        try:
+            stored_artifact_path = ap.resolve().relative_to(resolved_root).as_posix()
+        except ValueError:
+            return {
+                "ok": False,
+                "code": "INVALID_ARTIFACT_FILE",
+                "error": f"Artifact path resolves outside repository root: {raw_path}",
+            }
+        try:
+            st = ap.stat()
+            if st.st_size <= 0:
+                return {
+                    "ok": False,
+                    "code": "EMPTY_ARTIFACT_FILE",
+                    "error": f"Artifact file is empty (0 bytes): {raw_path}",
+                }
+            size_bytes = int(st.st_size)
+            with ap.open("rb") as stream:
+                computed_sha = hashlib.file_digest(stream, "sha256").hexdigest()
+        except OSError as exc:
+            return {
+                "ok": False,
+                "code": "UNREADABLE_ARTIFACT_FILE",
+                "error": f"Failed to read artifact file {raw_path}: {exc}",
+            }
+        if digest and digest.lower() != computed_sha:
+            return {
+                "ok": False,
+                "code": "ARTIFACT_DIGEST_MISMATCH",
+                "expected_digest": digest.lower(),
+                "actual_digest": computed_sha,
+                "error": f"Provided artifact_digest ({digest}) does not match real file SHA-256 ({computed_sha}).",
+            }
+        digest = computed_sha
+        bound_candidate_sha = _git_output(root, "rev-parse", "HEAD").strip()
+        vid_info = compute_repo_verification_input_digest(
+            root,
+            goal_id=gid,
+            task_id=ptask,
+            ref="HEAD" if bound_candidate_sha else "",
+        )
+        bound_verification_digest = str(vid_info.get("verification_input_digest") or "")
 
     now_iso = _format_iso_utc(now or datetime.now(UTC))
     coord = _ensure_coord_defaults(load_coordination(root))
@@ -2354,6 +2618,14 @@ def publish_artifact(
         "published_at": now_iso,
         "metadata": dict(metadata) if isinstance(metadata, dict) else {},
     }
+    if stored_artifact_path:
+        entry["artifact_path"] = stored_artifact_path
+    if size_bytes is not None:
+        entry["size_bytes"] = size_bytes
+    if bound_candidate_sha:
+        entry["candidate_sha"] = bound_candidate_sha
+    if bound_verification_digest:
+        entry["verification_input_digest"] = bound_verification_digest
     coord["artifacts"][key] = entry
 
     # Unfreeze downstream units whose invalidated_artifacts list is cleared by re-verification.
@@ -2498,6 +2770,35 @@ def invalidate_artifact(
     }
 
 
+def _git_run(repo_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(repo_root), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _git_ensure_identity(wt_dir: Path, owner: str = "forge") -> None:
+    if not _git_output(wt_dir, "config", "--get", "user.name").strip():
+        _git_run(wt_dir, "config", "user.name", owner or "forge")
+    if not _git_output(wt_dir, "config", "--get", "user.email").strip():
+        _git_run(wt_dir, "config", "user.email", f"{owner or 'forge'}@forge.local")
+
+
+def _sync_local_after_remote_cas(repo_root: Path, remote: str, branch: str) -> bool:
+    """Fast-forward local repo_root to <remote>/<branch> if clean and checked out on <branch>."""
+    cur_branch = _git_output(repo_root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    if cur_branch != branch:
+        return False
+    status = _git_output(repo_root, "status", "--porcelain").strip()
+    if status:
+        return False
+    if _git_run(repo_root, "fetch", "--no-tags", remote, f"refs/heads/{branch}").returncode != 0:
+        return False
+    return _git_run(repo_root, "merge", "--ff-only", "FETCH_HEAD").returncode == 0
+
+
 def claim_work_unit(
     repo_root: Path,
     *,
@@ -2509,11 +2810,105 @@ def claim_work_unit(
     expected_fencing_token: int | None = None,
     tasks: list[dict[str, Any]] | None = None,
     base_sha: str = "",
+    remote: str = "",
+    branch: str = "",
+    max_cas_retries: int = 5,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Claim a per-work-unit lease in `.agents/coordination.json` enforcing bounded concurrency,
-    single-winner isolation, mutex resources, DAG acyclicity, and `artifact_deps` verification."""
+    single-winner isolation, mutex resources, DAG acyclicity, and `artifact_deps` verification.
+
+    When `remote` and `branch` are provided, Forge itself fetches `<remote>/<branch>`,
+    updates `.agents/coordination.json` on the fetched tip in an isolated worktree,
+    commits, and performs atomic non-force CAS `git push <remote> HEAD:refs/heads/<branch>`
+    (retrying cleanly on benign sibling contention and hard-rejecting same-unit races
+    with `UNIT_ALREADY_LEASED`).
+    """
     root = Path(repo_root)
+    norm_remote = str(remote or "").strip()
+    norm_branch = str(branch or "").strip()
+    if norm_remote and norm_branch:
+        attempts = max(1, int(max_cas_retries or 1))
+        last_push_err = ""
+        for attempt in range(1, attempts + 1):
+            fetch_proc = _git_run(root, "fetch", "--no-tags", norm_remote, f"refs/heads/{norm_branch}")
+            if fetch_proc.returncode != 0:
+                return {
+                    "ok": False,
+                    "code": "REMOTE_FETCH_FAILED",
+                    "remote": norm_remote,
+                    "branch": norm_branch,
+                    "error": (fetch_proc.stderr or fetch_proc.stdout).strip() or f"git fetch {norm_remote} {norm_branch} failed",
+                }
+            remote_tip = _git_output(root, "rev-parse", "FETCH_HEAD").strip()
+            if not remote_tip:
+                return {
+                    "ok": False,
+                    "code": "REMOTE_FETCH_FAILED",
+                    "remote": norm_remote,
+                    "branch": norm_branch,
+                    "error": f"Could not resolve FETCH_HEAD for {norm_remote}/{norm_branch}.",
+                }
+            tmp_dir = Path(tempfile.mkdtemp(prefix="forge-claim-cas-"))
+            wt_dir = tmp_dir / "wt"
+            try:
+                wt_add = _git_run(root, "worktree", "add", "--detach", str(wt_dir), remote_tip)
+                if wt_add.returncode != 0:
+                    return {
+                        "ok": False,
+                        "code": "WORKTREE_CREATE_FAILED",
+                        "error": (wt_add.stderr or wt_add.stdout).strip(),
+                    }
+                res = claim_work_unit(
+                    wt_dir,
+                    goal_id=goal_id,
+                    task_id=task_id,
+                    owner=owner,
+                    ttl_minutes=ttl_minutes,
+                    resources=resources,
+                    expected_fencing_token=expected_fencing_token,
+                    tasks=tasks,
+                    base_sha=base_sha or remote_tip,
+                    now=now,
+                )
+                if not res.get("ok"):
+                    res["remote"] = norm_remote
+                    res["branch"] = norm_branch
+                    res["cas_attempts"] = attempt
+                    return res
+
+                _git_ensure_identity(wt_dir, owner=str(owner or "forge"))
+                _git_run(wt_dir, "add", COORDINATION_REL)
+                commit_msg = f"forge(claim): {res['unit_key']} by {res['owner']} [epoch={res['lease_epoch']}]"
+                c_proc = _git_run(wt_dir, "commit", "-m", commit_msg)
+                if c_proc.returncode != 0:
+                    return {
+                        "ok": False,
+                        "code": "CLAIM_COMMIT_FAILED",
+                        "error": (c_proc.stderr or c_proc.stdout).strip(),
+                    }
+                claim_sha = _git_output(wt_dir, "rev-parse", "HEAD").strip()
+                push_proc = _git_run(wt_dir, "push", norm_remote, f"HEAD:refs/heads/{norm_branch}")
+                if push_proc.returncode == 0:
+                    _sync_local_after_remote_cas(root, norm_remote, norm_branch)
+                    res["remote"] = norm_remote
+                    res["branch"] = norm_branch
+                    res["commit_sha"] = claim_sha
+                    res["base_sha"] = remote_tip
+                    res["cas_attempts"] = attempt
+                    return res
+                last_push_err = (push_proc.stderr or push_proc.stdout).strip()
+            finally:
+                _git_run(root, "worktree", "remove", "--force", str(wt_dir))
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+        return {
+            "ok": False,
+            "code": "CAS_PUSH_FAILED",
+            "remote": norm_remote,
+            "branch": norm_branch,
+            "cas_attempts": attempts,
+            "error": f"Non-force CAS push failed after {attempts} attempts: {last_push_err}",
+        }
     if not is_unified_state(root):
         return {
             "ok": False,
@@ -3438,10 +3833,16 @@ def confirm_committed_tx(
     tx_id: str,
     goal_id: str = "",
     task_id: str = "",
+    remote: str = "",
+    branch: str = "",
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Idempotent crash recovery via `committed_tx_ids` (§5.3, U5-C4).
 
+    - When `remote` and `branch` are provided, Forge itself fetches `<remote>/<branch>`,
+      reads `.agents/coordination.json` directly from `<remote>/<branch>` via `git show`,
+      verifies `tx_id in committed_tx_ids`, and idempotently reconciles local state after
+      a lost-confirmation crash with zero duplicate merges.
     - If `tx_id` is in `committed_tx_ids`: returns `ok: True, status: "ALREADY_COMMITTED",
       idempotent_replay: True, duplicate_merge_prevented: True` and reconciles any lingering
       in-flight lease cleanly to `INTEGRATED` with zero duplicate merges.
@@ -3449,14 +3850,6 @@ def confirm_committed_tx(
       error_code: "TX_NOT_FOUND"` so the caller knows it is safe to retry.
     """
     root = Path(repo_root)
-    if not is_unified_state(root):
-        return {
-            "ok": False,
-            "code": "UNIFIED_STATE_REQUIRED",
-            "error_code": "UNIFIED_STATE_REQUIRED",
-            "status": "ERROR",
-            "error": "Unified state (.agents/coordination.json) is required for confirm-tx.",
-        }
     tx = str(tx_id or "").strip()
     if not tx:
         return {
@@ -3471,6 +3864,93 @@ def confirm_committed_tx(
     tid = str(task_id or "").strip()
     unit_key = f"{gid}/{tid}" if gid and tid else ""
     now_iso = _format_iso_utc(now or datetime.now(UTC))
+
+    norm_remote = str(remote or "").strip()
+    norm_branch = str(branch or "").strip()
+    if norm_remote and norm_branch:
+        fetch_proc = _git_run(root, "fetch", "--no-tags", norm_remote, f"refs/heads/{norm_branch}")
+        if fetch_proc.returncode != 0:
+            return {
+                "ok": False,
+                "code": "REMOTE_FETCH_FAILED",
+                "error_code": "REMOTE_FETCH_FAILED",
+                "status": "ERROR",
+                "remote": norm_remote,
+                "branch": norm_branch,
+                "error": (fetch_proc.stderr or fetch_proc.stdout).strip() or f"git fetch {norm_remote} {norm_branch} failed",
+            }
+        remote_tip = _git_output(root, "rev-parse", "FETCH_HEAD").strip()
+        raw_remote_coord = _git_output(root, "show", f"{remote_tip}:{COORDINATION_REL}")
+        if not raw_remote_coord.strip():
+            return {
+                "ok": False,
+                "code": "UNIFIED_STATE_REQUIRED",
+                "error_code": "UNIFIED_STATE_REQUIRED",
+                "status": "ERROR",
+                "remote": norm_remote,
+                "branch": norm_branch,
+                "remote_head": remote_tip,
+                "error": f"Remote {norm_remote}/{norm_branch} does not contain {COORDINATION_REL}.",
+            }
+        remote_coord = _ensure_coord_defaults(json.loads(raw_remote_coord))
+        if tx in remote_coord["committed_tx_ids"]:
+            synced = _sync_local_after_remote_cas(root, norm_remote, norm_branch)
+            reconciled_uk = unit_key
+            changed = synced
+            if is_unified_state(root):
+                local_coord = _ensure_coord_defaults(load_coordination(root))
+                if tx not in local_coord["committed_tx_ids"]:
+                    local_coord["committed_tx_ids"].append(tx)
+                    changed = True
+                if tx in remote_coord.get("committed_tx_meta", {}):
+                    local_coord["committed_tx_meta"][tx] = dict(remote_coord["committed_tx_meta"][tx])
+                reconciled_uk, lease_changed = _reconcile_committed_tx_lease(
+                    local_coord, tx_id=tx, unit_key=unit_key, now_iso=now_iso
+                )
+                if lease_changed or changed:
+                    save_coordination(root, local_coord)
+                    changed = True
+            else:
+                meta = remote_coord.get("committed_tx_meta", {}).get(tx)
+                if isinstance(meta, dict) and not reconciled_uk:
+                    reconciled_uk = str(meta.get("unit_key") or "")
+            return {
+                "ok": True,
+                "code": "ALREADY_COMMITTED",
+                "status": "ALREADY_COMMITTED",
+                "tx_id": tx,
+                "unit_key": reconciled_uk,
+                "remote": norm_remote,
+                "branch": norm_branch,
+                "remote_head": remote_tip,
+                "local_synced": synced,
+                "idempotent_replay": True,
+                "duplicate_merge_prevented": True,
+                "lease_reconciled": changed,
+            }
+        return {
+            "ok": False,
+            "code": "TX_NOT_FOUND",
+            "error_code": "TX_NOT_FOUND",
+            "status": "NOT_COMMITTED",
+            "tx_id": tx,
+            "unit_key": unit_key,
+            "remote": norm_remote,
+            "branch": norm_branch,
+            "remote_head": remote_tip,
+            "idempotent_replay": False,
+            "duplicate_merge_prevented": False,
+            "error": f"Transaction {tx!r} not found in {norm_remote}/{norm_branch} committed_tx_ids; safe to retry.",
+        }
+
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error_code": "UNIFIED_STATE_REQUIRED",
+            "status": "ERROR",
+            "error": "Unified state (.agents/coordination.json) is required for confirm-tx.",
+        }
     coord = _ensure_coord_defaults(load_coordination(root))
 
     if tx in coord["committed_tx_ids"]:
@@ -3511,8 +3991,12 @@ def integrate_work_unit(
     owner: str,
     lease_epoch: int,
     tx_id: str,
-    base_digest: str,
-    current_digest: str,
+    base_digest: str = "",
+    current_digest: str = "",
+    worktree: str | Path | None = None,
+    remote: str = "",
+    branch: str = "",
+    worker_commit: str = "",
     product_changed_files: list[str] | tuple[str, ...] | None = None,
     contract_changed_files: list[str] | tuple[str, ...] | None = None,
     shared_contracts: list[str] | tuple[str, ...] | None = None,
@@ -3568,6 +4052,248 @@ def integrate_work_unit(
     unit_key = f"{gid}/{tid}"
     now_utc = (now or datetime.now(UTC)).astimezone(UTC)
     now_iso = _format_iso_utc(now_utc)
+
+    norm_remote = str(remote or "").strip()
+    norm_branch = str(branch or "").strip()
+    if norm_remote and norm_branch:
+        wt_src = Path(worktree).resolve() if worktree is not None and str(worktree).strip() else root
+        target_worker_sha = str(worker_commit or "").strip() or _git_output(wt_src, "rev-parse", "HEAD").strip()
+        if not target_worker_sha:
+            return {
+                "ok": False,
+                "code": "INVALID_WORKER_COMMIT",
+                "unit_key": unit_key,
+                "verification_reused": False,
+                "error": f"Could not resolve worker commit from worktree {wt_src}.",
+            }
+        # Ensure worker_sha object is reachable in root's object database (if wt_src is a separate clone)
+        if _git_run(root, "cat-file", "-e", f"{target_worker_sha}^{{commit}}").returncode != 0:
+            _git_run(root, "fetch", "--no-tags", str(wt_src), target_worker_sha)
+        if _git_run(root, "cat-file", "-e", f"{target_worker_sha}^{{commit}}").returncode != 0:
+            return {
+                "ok": False,
+                "code": "WORKER_COMMIT_NOT_FOUND",
+                "unit_key": unit_key,
+                "worker_commit": target_worker_sha,
+                "verification_reused": False,
+                "error": f"Worker commit {target_worker_sha} is not reachable in repository.",
+            }
+
+        attempts = max(1, int(max_cas_retries or 3))
+        last_push_err = ""
+        for attempt in range(1, attempts + 1):
+            fetch_proc = _git_run(root, "fetch", "--no-tags", norm_remote, f"refs/heads/{norm_branch}")
+            if fetch_proc.returncode != 0:
+                return {
+                    "ok": False,
+                    "code": "REMOTE_FETCH_FAILED",
+                    "unit_key": unit_key,
+                    "remote": norm_remote,
+                    "branch": norm_branch,
+                    "verification_reused": False,
+                    "error": (fetch_proc.stderr or fetch_proc.stdout).strip(),
+                }
+            remote_tip = _git_output(root, "rev-parse", "FETCH_HEAD").strip()
+            raw_remote_coord = _git_output(root, "show", f"{remote_tip}:{COORDINATION_REL}")
+            if not raw_remote_coord.strip():
+                return {
+                    "ok": False,
+                    "code": "UNIFIED_STATE_REQUIRED",
+                    "unit_key": unit_key,
+                    "verification_reused": False,
+                    "error": f"Remote {norm_remote}/{norm_branch} does not contain {COORDINATION_REL}.",
+                }
+            remote_coord = _ensure_coord_defaults(json.loads(raw_remote_coord))
+            if tx in remote_coord["committed_tx_ids"]:
+                _sync_local_after_remote_cas(root, norm_remote, norm_branch)
+                return {
+                    "ok": True,
+                    "code": "ALREADY_COMMITTED",
+                    "status": "ALREADY_COMMITTED",
+                    "tx_id": tx,
+                    "unit_key": unit_key,
+                    "goal_id": gid,
+                    "task_id": tid,
+                    "owner": own,
+                    "remote": norm_remote,
+                    "branch": norm_branch,
+                    "remote_head": remote_tip,
+                    "idempotent_replay": True,
+                    "duplicate_merge_prevented": True,
+                    "verification_reused": False,
+                }
+
+            lease = remote_coord["leases"].get(unit_key)
+            if not isinstance(lease, dict):
+                return {
+                    "ok": False,
+                    "code": "LEASE_NOT_FOUND",
+                    "unit_key": unit_key,
+                    "verification_reused": False,
+                    "error": f"No lease found for {unit_key} on {norm_remote}/{norm_branch}.",
+                }
+
+            lease_base = str(lease.get("base_sha") or "").strip()
+            if lease_base and _git_run(root, "cat-file", "-e", f"{lease_base}^{{commit}}").returncode == 0:
+                worker_base_sha = lease_base
+            else:
+                worker_base_sha = _git_output(root, "merge-base", target_worker_sha, remote_tip).strip()
+            if not worker_base_sha:
+                worker_base_sha = _git_output(root, "rev-parse", f"{target_worker_sha}~1").strip()
+
+            computed_base_digest = str(
+                compute_repo_verification_input_digest(
+                    root,
+                    goal_id=gid,
+                    task_id=tid,
+                    ref=worker_base_sha,
+                ).get("verification_input_digest")
+                or ""
+            )
+            computed_current_digest = str(
+                compute_repo_verification_input_digest(
+                    root,
+                    goal_id=gid,
+                    task_id=tid,
+                    ref=remote_tip,
+                ).get("verification_input_digest")
+                or ""
+            )
+
+            remote_changed = [
+                p.strip()
+                for p in _git_output(root, "diff", "--name-only", f"{worker_base_sha}..{remote_tip}").splitlines()
+                if p.strip()
+            ]
+            remote_non_coord = [p for p in remote_changed if not _is_coordination_churn_path(p)]
+
+            worker_changed = [
+                p.strip()
+                for p in _git_output(root, "diff", "--name-only", f"{worker_base_sha}..{target_worker_sha}").splitlines()
+                if p.strip()
+            ]
+            worker_product = [p for p in worker_changed if not _is_coordination_churn_path(p)]
+
+            tmp_dir = Path(tempfile.mkdtemp(prefix="forge-integrate-cas-"))
+            wt_dir = tmp_dir / "wt"
+            try:
+                wt_add = _git_run(root, "worktree", "add", "--detach", str(wt_dir), remote_tip)
+                if wt_add.returncode != 0:
+                    return {
+                        "ok": False,
+                        "code": "WORKTREE_CREATE_FAILED",
+                        "unit_key": unit_key,
+                        "verification_reused": False,
+                        "error": (wt_add.stderr or wt_add.stdout).strip(),
+                    }
+
+                # Run Forge's authoritative state-machine checks on the fetched remote tip
+                eval_res = integrate_work_unit(
+                    wt_dir,
+                    goal_id=gid,
+                    task_id=tid,
+                    owner=own,
+                    lease_epoch=lease_epoch,
+                    tx_id=tx,
+                    base_digest=base_digest or computed_base_digest,
+                    current_digest=current_digest or computed_current_digest,
+                    product_changed_files=product_changed_files if product_changed_files is not None else [],
+                    contract_changed_files=contract_changed_files if contract_changed_files is not None else [],
+                    shared_contracts=shared_contracts,
+                    sibling_changed_files=sibling_changed_files if sibling_changed_files is not None else remote_non_coord,
+                    sibling_shared_contracts=sibling_shared_contracts,
+                    max_cas_retries=max_cas_retries,
+                    priority_after_retries=priority_after_retries,
+                    expected_fencing_token=expected_fencing_token,
+                    cas_contention=cas_contention,
+                    plan_revision=plan_revision,
+                    degradation_threshold=degradation_threshold,
+                    now=now_utc,
+                )
+                if not eval_res.get("ok"):
+                    eval_res["remote"] = norm_remote
+                    eval_res["branch"] = norm_branch
+                    eval_res["remote_head"] = remote_tip
+                    eval_res["worker_base_sha"] = worker_base_sha
+                    eval_res["worker_commit"] = target_worker_sha
+                    eval_res["computed_base_digest"] = computed_base_digest
+                    eval_res["computed_current_digest"] = computed_current_digest
+                    return eval_res
+
+                # Save updated coordination.json produced by integrate_work_unit before cherry-picking
+                updated_coord_bytes = (wt_dir / COORDINATION_REL).read_bytes()
+                _git_run(wt_dir, "checkout", "--", COORDINATION_REL)
+
+                # Cherry-pick worker product commit(s) onto remote_tip without committing yet
+                rev_list_out = _git_output(
+                    root, "rev-list", "--reverse", "--first-parent", f"{worker_base_sha}..{target_worker_sha}"
+                ).splitlines()
+                commits_to_pick = [c.strip() for c in rev_list_out if c.strip()]
+                picked_any = False
+                for csha in commits_to_pick:
+                    c_files = [
+                        f.strip()
+                        for f in _git_output(root, "diff-tree", "--no-commit-id", "--name-only", "-r", csha).splitlines()
+                        if f.strip()
+                    ]
+                    if not c_files or all(_is_coordination_churn_path(f) for f in c_files):
+                        continue
+                    cp_proc = _git_run(wt_dir, "cherry-pick", "--no-commit", csha)
+                    if cp_proc.returncode != 0:
+                        _git_run(wt_dir, "cherry-pick", "--abort")
+                        return {
+                            "ok": False,
+                            "code": "GIT_CHERRY_PICK_CONFLICT",
+                            "unit_key": unit_key,
+                            "failed_commit": csha,
+                            "verification_reused": False,
+                            "requires_reverify": True,
+                            "error": f"Cherry-pick conflict for {csha}: {(cp_proc.stderr or cp_proc.stdout).strip()}",
+                        }
+                    picked_any = True
+
+                # Restore our authoritative merged coordination.json (preserving sibling leases + committed_tx_ids)
+                (wt_dir / COORDINATION_REL).write_bytes(updated_coord_bytes)
+                _git_ensure_identity(wt_dir, owner=own)
+                _git_run(wt_dir, "add", "-A")
+                c_msg = f"forge(integrate): {unit_key} tx={tx} [reused={eval_res.get('verification_reused')}]"
+                commit_proc = _git_run(wt_dir, "commit", "-m", c_msg)
+                if commit_proc.returncode != 0:
+                    return {
+                        "ok": False,
+                        "code": "INTEGRATE_COMMIT_FAILED",
+                        "unit_key": unit_key,
+                        "verification_reused": False,
+                        "error": (commit_proc.stderr or commit_proc.stdout).strip(),
+                    }
+                integrated_sha = _git_output(wt_dir, "rev-parse", "HEAD").strip()
+                push_proc = _git_run(wt_dir, "push", norm_remote, f"HEAD:refs/heads/{norm_branch}")
+                if push_proc.returncode == 0:
+                    _sync_local_after_remote_cas(root, norm_remote, norm_branch)
+                    eval_res["remote"] = norm_remote
+                    eval_res["branch"] = norm_branch
+                    eval_res["commit_sha"] = integrated_sha
+                    eval_res["worker_base_sha"] = worker_base_sha
+                    eval_res["worker_commit"] = target_worker_sha
+                    eval_res["worker_product_files"] = worker_product
+                    eval_res["picked_worker_commits"] = picked_any
+                    eval_res["cas_attempts"] = attempt
+                    return eval_res
+                last_push_err = (push_proc.stderr or push_proc.stdout).strip()
+            finally:
+                _git_run(root, "worktree", "remove", "--force", str(wt_dir))
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+        return {
+            "ok": False,
+            "code": "CAS_PUSH_FAILED",
+            "unit_key": unit_key,
+            "remote": norm_remote,
+            "branch": norm_branch,
+            "cas_attempts": attempts,
+            "verification_reused": False,
+            "error": f"Non-force CAS push failed after {attempts} attempts: {last_push_err}",
+        }
+
     coord = _ensure_coord_defaults(load_coordination(root))
 
     # 1. Idempotent replay check against committed_tx_ids FIRST
@@ -4754,24 +5480,46 @@ def check_release_piggyback(
     else:
         inferred: list[str] = []
         goal_commits = coord.get("goal_commits") or {}
+        inspect_ref = norm_sha or _git_output(root, "rev-parse", "HEAD").strip()
+
+        # Discover goals from both coordination.json active_goals AND actual .agents/goals/*/ files
+        discovered_gids: list[str] = []
+        for gid in sorted(coord["active_goals"]):
+            entry = coord["active_goals"][gid]
+            if isinstance(entry, dict) and str(entry.get("status") or "").strip().upper() != "ARCHIVED":
+                discovered_gids.append(gid)
+
+        goals_root = root / GOALS_DIR_REL
+        if not norm_sha and goals_root.is_dir():
+            for gpath in sorted(goals_root.iterdir()):
+                if gpath.is_dir() and ((gpath / "TASKS.yaml").is_file() or (gpath / "RELEASE.json").is_file() or (gpath / "GOAL.md").is_file()):
+                    if gpath.name not in discovered_gids:
+                        entry = coord["active_goals"].get(gpath.name)
+                        if not (isinstance(entry, dict) and str(entry.get("status") or "").strip().upper() == "ARCHIVED"):
+                            discovered_gids.append(gpath.name)
+        elif inspect_ref:
+            tree_goals = _git_output(root, "ls-tree", "-r", "--name-only", inspect_ref, "--", GOALS_DIR_REL)
+            for rel_p in tree_goals.splitlines():
+                parts = rel_p.strip().split("/")
+                if len(parts) >= 4 and parts[0] == ".agents" and parts[1] == "goals":
+                    gid = parts[2]
+                    if gid and gid not in discovered_gids:
+                        entry = coord["active_goals"].get(gid)
+                        if not (isinstance(entry, dict) and str(entry.get("status") or "").strip().upper() == "ARCHIVED"):
+                            discovered_gids.append(gid)
+
         if norm_sha and isinstance(goal_commits, dict) and goal_commits:
-            for gid in sorted(coord["active_goals"]):
-                entry = coord["active_goals"][gid]
-                if not isinstance(entry, dict):
-                    continue
-                if str(entry.get("status") or "").strip().upper() == "ARCHIVED":
-                    continue
+            for gid in discovered_gids:
                 commits = _dedupe_str_list(goal_commits.get(gid))
                 if commits:
                     if any(_git_is_ancestor(root, c, norm_sha) for c in commits):
                         inferred.append(gid)
                 else:
-                    inferred.append(gid)
+                    # Check if goal directory exists in candidate_sha tree
+                    if _git_output(root, "ls-tree", "-r", "--name-only", norm_sha, "--", f"{GOALS_DIR_REL}/{gid}").strip():
+                        inferred.append(gid)
         else:
-            for gid in sorted(coord["active_goals"]):
-                entry = coord["active_goals"][gid]
-                if isinstance(entry, dict) and str(entry.get("status") or "").strip().upper() != "ARCHIVED":
-                    inferred.append(gid)
+            inferred.extend(discovered_gids)
         effective_branch_goals = _dedupe_str_list([*inferred, *norm_targets])
 
     target_set = set(norm_targets)
@@ -4933,6 +5681,34 @@ def prepare_clean_release_candidate(
                 picked_commits.append(sha)
 
     if not picked_commits:
+        # Auto-discover target goal commits from git log base_ref..HEAD
+        non_target_gids = {
+            g for g in coord["active_goals"] if g not in set(norm_targets)
+        }
+        revs = [
+            r.strip()
+            for r in _git_output(root, "rev-list", "--reverse", "--first-parent", f"{base_ref}..HEAD").splitlines()
+            if r.strip()
+        ]
+        for rev in revs:
+            c_files = [
+                f.strip()
+                for f in _git_output(root, "diff-tree", "--no-commit-id", "--name-only", "-r", rev).splitlines()
+                if f.strip()
+            ]
+            subj = _git_output(root, "show", "-s", "--format=%s", rev).strip()
+            touches_non_target = any(
+                any(f.startswith(f"{GOALS_DIR_REL}/{ng}/") for ng in non_target_gids)
+                for f in c_files
+            ) or any(re.search(rf"\b{re.escape(ng)}\b", subj) for ng in non_target_gids)
+            touches_target = any(
+                any(f.startswith(f"{GOALS_DIR_REL}/{tg}/") for tg in norm_targets)
+                for f in c_files
+            ) or any(re.search(rf"\b{re.escape(tg)}\b", subj) for tg in norm_targets)
+            if touches_target and not touches_non_target and rev not in picked_commits:
+                picked_commits.append(rev)
+
+    if not picked_commits:
         return {
             "ok": False,
             "code": "NO_GOAL_COMMITS",
@@ -4954,7 +5730,7 @@ def prepare_clean_release_candidate(
     wt_dir = tmp_dir / "wt"
     try:
         add_proc = subprocess.run(
-            ["git", "-C", str(root), "worktree", "add", "-B", branch_name, str(wt_dir), base_ref],
+            ["git", "-C", str(root), "worktree", "add", "--detach", str(wt_dir), base_ref],
             capture_output=True,
             text=True,
             check=False,
@@ -4996,6 +5772,19 @@ def prepare_clean_release_candidate(
             check=False,
         )
         new_sha = rev_proc.stdout.strip()
+        branch_proc = subprocess.run(
+            ["git", "-C", str(root), "branch", "-f", branch_name, new_sha],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if branch_proc.returncode != 0:
+            return {
+                "ok": False,
+                "code": "BRANCH_UPDATE_FAILED",
+                "error_code": "BRANCH_UPDATE_FAILED",
+                "error": (branch_proc.stderr or branch_proc.stdout).strip(),
+            }
         return {
             "ok": True,
             "code": "CLEAN_CANDIDATE_PREPARED",
