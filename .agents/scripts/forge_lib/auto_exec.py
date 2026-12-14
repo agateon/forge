@@ -2531,5 +2531,14 @@ def validate_worker_delivery(
         "block_kind": str(payload.get("block_kind") or "engineering").strip().lower(),
         "recovery_condition": str(payload.get("recovery_condition") or "").strip(),
         "release_obligations": payload.get("release_obligations") if isinstance(payload.get("release_obligations"), dict) else None,
+        "published_artifacts": [
+            {
+                "artifact_id": str(a.get("artifact_id") or "").strip(),
+                "artifact_path": str(a.get("artifact_path") or "").strip(),
+                "summary": str(a.get("summary") or "").strip(),
+            }
+            for a in (payload.get("published_artifacts") or [])
+            if isinstance(a, dict) and str(a.get("artifact_id") or "").strip() and str(a.get("artifact_path") or "").strip()
+        ] if isinstance(payload.get("published_artifacts"), list) else [],
     }
     return (len(errors) == 0), errors, normalized
