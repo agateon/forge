@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "goal_id": "U6M1",
+  "authority_refs": [
+    "docs/research/v0.5-unified-product-architecture.md"
+  ],
+  "obligations": {
+    "U6M1-C1": {
+      "criterion": "forge-loop.sh 与 proto.py 区分调度建议与真实执行，完成有界并发 worktree、DAG artifact_deps、多 Goal 真实驱动闭环与可靠串行降级",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "U6M1-C2": {
+      "criterion": "scoped verification_input_digest 检测跨模块静态导入与共享夹具语义依赖，写域不重叠但存在行为依赖时硬阻断 VERIFICATION_DIGEST_DRIFT",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "U6M1-C3": {
+      "criterion": "收敛 runtime/TEMPLATES.md 等旧状态路径并同步自托管控制器，按四层证据分类完成真实宿主实践与原生 Harness 诚实对照，通过独立复核与在线 CI",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    }
+  }
+}
