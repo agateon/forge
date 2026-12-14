@@ -3542,6 +3542,195 @@ def claim_work_unit(
     }
 
 
+def release_work_unit(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    lease_epoch: int | None = None,
+    reason: str = "",
+    remote: str = "",
+    branch: str = "",
+    max_cas_retries: int = 5,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Release a claimed per-work-unit lease in `.agents/coordination.json`.
+
+    Idempotent if the lease is already absent or released. When `remote` and `branch`
+    are provided, fetches `<remote>/<branch>`, releases the lease in an isolated
+    worktree, commits, and performs non-force CAS `git push` with bounded retries.
+    """
+    root = Path(repo_root)
+    norm_remote = str(remote or "").strip()
+    norm_branch = str(branch or "").strip()
+    if norm_remote and norm_branch:
+        attempts = max(1, int(max_cas_retries or 1))
+        last_push_err = ""
+        for attempt in range(1, attempts + 1):
+            fetch_proc = _git_run(root, "fetch", "--no-tags", norm_remote, f"refs/heads/{norm_branch}")
+            if fetch_proc.returncode != 0:
+                return {
+                    "ok": False,
+                    "code": "REMOTE_FETCH_FAILED",
+                    "remote": norm_remote,
+                    "branch": norm_branch,
+                    "error": (fetch_proc.stderr or fetch_proc.stdout).strip()
+                    or f"git fetch {norm_remote} {norm_branch} failed",
+                }
+            remote_tip = _git_output(root, "rev-parse", "FETCH_HEAD").strip()
+            if not remote_tip:
+                return {
+                    "ok": False,
+                    "code": "REMOTE_FETCH_FAILED",
+                    "remote": norm_remote,
+                    "branch": norm_branch,
+                    "error": f"Could not resolve FETCH_HEAD for {norm_remote}/{norm_branch}.",
+                }
+            tmp_dir = Path(tempfile.mkdtemp(prefix="forge-release-cas-"))
+            wt_dir = tmp_dir / "wt"
+            try:
+                wt_add = _git_run(root, "worktree", "add", "--detach", str(wt_dir), remote_tip)
+                if wt_add.returncode != 0:
+                    return {
+                        "ok": False,
+                        "code": "WORKTREE_CREATE_FAILED",
+                        "error": (wt_add.stderr or wt_add.stdout).strip(),
+                    }
+                res = release_work_unit(
+                    wt_dir,
+                    goal_id=goal_id,
+                    task_id=task_id,
+                    owner=owner,
+                    lease_epoch=lease_epoch,
+                    reason=reason,
+                    now=now,
+                )
+                if not res.get("ok"):
+                    res["remote"] = norm_remote
+                    res["branch"] = norm_branch
+                    res["cas_attempts"] = attempt
+                    return res
+                if res.get("code") == "ALREADY_RELEASED":
+                    _sync_local_after_remote_cas(root, norm_remote, norm_branch, target_sha=remote_tip)
+                    res["remote"] = norm_remote
+                    res["branch"] = norm_branch
+                    res["commit_sha"] = remote_tip
+                    res["cas_attempts"] = attempt
+                    return res
+
+                _git_ensure_identity(wt_dir, owner=str(owner or "forge"))
+                _git_run(wt_dir, "add", COORDINATION_REL)
+                rsn_suffix = f" ({res['reason']})" if res.get("reason") else ""
+                commit_msg = (
+                    f"forge(release): {res['unit_key']} by {res['owner']} "
+                    f"[epoch={res['lease_epoch']}]{rsn_suffix}"
+                )
+                c_proc = _git_run(wt_dir, "commit", "-m", commit_msg)
+                if c_proc.returncode != 0:
+                    return {
+                        "ok": False,
+                        "code": "RELEASE_COMMIT_FAILED",
+                        "error": (c_proc.stderr or c_proc.stdout).strip(),
+                    }
+                release_sha = _git_output(wt_dir, "rev-parse", "HEAD").strip()
+                push_proc = _git_run(wt_dir, "push", norm_remote, f"HEAD:refs/heads/{norm_branch}")
+                if push_proc.returncode == 0:
+                    _sync_local_after_remote_cas(root, norm_remote, norm_branch, target_sha=release_sha)
+                    res["remote"] = norm_remote
+                    res["branch"] = norm_branch
+                    res["commit_sha"] = release_sha
+                    res["base_sha"] = remote_tip
+                    res["cas_attempts"] = attempt
+                    return res
+                last_push_err = (push_proc.stderr or push_proc.stdout).strip()
+            finally:
+                _git_run(root, "worktree", "remove", "--force", str(wt_dir))
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+        return {
+            "ok": False,
+            "code": "CAS_PUSH_FAILED",
+            "remote": norm_remote,
+            "branch": norm_branch,
+            "cas_attempts": attempts,
+            "error": f"Non-force CAS push failed after {attempts} attempts: {last_push_err}",
+        }
+
+    if not is_unified_state(root):
+        return {
+            "ok": False,
+            "code": "UNIFIED_STATE_REQUIRED",
+            "error": "Unified state (.agents/coordination.json) is required for release-unit.",
+        }
+    gid = str(goal_id or "").strip()
+    tid = str(task_id or "").strip()
+    own = str(owner or "").strip()
+    rsn = str(reason or "").strip()
+    if not gid or not tid or not own:
+        return {
+            "ok": False,
+            "code": "INVALID_RELEASE_PARAMS",
+            "error": "goal_id, task_id, and owner must be non-empty.",
+        }
+
+    coord = _ensure_coord_defaults(load_coordination(root))
+    unit_key = f"{gid}/{tid}"
+    leases = coord["leases"]
+    existing = leases.get(unit_key)
+    if not isinstance(existing, dict) or _lease_state(existing) in {"RELEASED", "INTEGRATED"}:
+        return {
+            "ok": True,
+            "code": "ALREADY_RELEASED",
+            "unit_key": unit_key,
+            "goal_id": gid,
+            "task_id": tid,
+            "owner": own,
+            "lease_epoch": int(lease_epoch or 0),
+            "released": False,
+            "reason": rsn,
+        }
+
+    cur_owner = str(existing.get("owner") or "").strip()
+    cur_epoch = int(existing.get("lease_epoch", 0) or 0)
+    if cur_owner != own:
+        return {
+            "ok": False,
+            "code": "LEASE_OWNER_MISMATCH",
+            "unit_key": unit_key,
+            "current_owner": cur_owner,
+            "requested_owner": own,
+            "error": f"Work unit {unit_key} is leased by {cur_owner!r}, not {own!r}.",
+        }
+    if lease_epoch is not None and cur_epoch != int(lease_epoch):
+        return {
+            "ok": False,
+            "code": "LEASE_EPOCH_MISMATCH",
+            "unit_key": unit_key,
+            "current_epoch": cur_epoch,
+            "requested_epoch": int(lease_epoch),
+            "error": f"Work unit {unit_key} lease_epoch is {cur_epoch}, not {int(lease_epoch)}.",
+        }
+
+    for r in existing.get("resources") or []:
+        r_key = str(r).strip()
+        if r_key and coord["resources"].get(r_key) == cur_owner:
+            del coord["resources"][r_key]
+    del leases[unit_key]
+    _remove_queue_entry(coord["integration_queue"], unit_key)
+    save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "RELEASED",
+        "unit_key": unit_key,
+        "goal_id": gid,
+        "task_id": tid,
+        "owner": own,
+        "lease_epoch": cur_epoch,
+        "released": True,
+        "reason": rsn,
+    }
+
+
 def renew_work_unit_lease(
     repo_root: Path,
     *,

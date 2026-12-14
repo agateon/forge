@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "goal_id": "U6M2",
+  "release_version": "0.5.4",
+  "candidate": "b205a6896296ff027615ce4c96bba5de0ce40ae0",
+  "candidate_sha": "b205a6896296ff027615ce4c96bba5de0ce40ae0",
+  "product_tree_digest": "1f77548ade63228a5954d069392bedaa1b82f625fc06363b96c3b5586b2abda7",
+  "verdict": "PASS",
+  "accepted": true,
+  "accepted_obligations": [
+    "U6M2-C1",
+    "U6M2-C2",
+    "U6M2-C3"
+  ],
+  "unobserved_obligations": [],
+  "economics_and_evidence_boundaries": {
+    "api_token_and_billing_cost": "UNKNOWN (not exposed by sandbox harness; recorded honestly without fabrication)",
+    "verification_reuse_conservative_boundary": {
+      "function": "runtime/scripts/forge_lib/coordination.py:extract_static_import_dependencies",
+      "diff_lines_vs_origin_main": 0
+    },
+    "design_baseline_immutable": {
+      "path": "docs/research/v0.5-unified-product-architecture.md",
+      "baseline_commit": "354ec94",
+      "sha256": "890cf1e08aa40c055616066824250c8a4f9eb3e2f8d250017c588f5bc6464609"
+    },
+    "historical_v053_tag_immutable": {
+      "tag": "v0.5.3",
+      "commit": "fd150b67a8affe2473de02b3ad2bddeb56413dc0"
+    }
+  },
+  "results": {
+    "U6M2-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/proto.py + runtime/scripts/forge_lib/auto_exec.py + runtime/scripts/forge-loop.sh (cf2b557) + tests/unit/test_v054_parallel_driver_hardening.py",
+      "observation": "Extended deliver-result with --unit-mode/--goal-id/--task-id validating active unit leases in .agents/coordination.json, blocking WORKER_STATE_TAMPERED on uncommitted and committed diffs vs base_sha, running real cmd_run_verify, and enforcing IMPLEMENT -> IN_REVIEW and independent REVIEW -> DONE inside forge-loop.sh 3-phase race-free parallel batch.",
+      "producer": "u6m2-parallel-hardening-worker",
+      "verifier": "u6m2-independent-reviewer",
+      "artifact": ".agents/goals/U6M2/evidence/verify-T801.json",
+      "sha256": "01610f0ccea913683d4a25bbca0e5a5ae8d994fcdd14cb995ebcbf711f0716bf",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M2/evidence/T998-integration-audit.md",
+          "sha256": "704bf3afad79a1ec0e59392023ed54dcc69f9e2fcfb144e8e20d3895f7f3398e"
+        }
+      ]
+    },
+    "U6M2-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/forge_lib/coordination.py release_work_unit + runtime/scripts/proto.py release-unit + runtime/scripts/forge-loop.sh (cf2b557)",
+      "observation": "Added idempotent release-unit CAS lease recovery, uniform native Harness timeout enforcement (FORGE_HARNESS_CMD/codex/claude/opencode + --timeout alias), NO_PROGRESS_EXIT_ZERO (exit 4), INT/TERM child termination & worktree cleanup, and classified parallel batch failure diagnostics; 3/3 consecutive -n auto stress passes (0 flakes); extract_static_import_dependencies 0-line diff.",
+      "producer": "u6m2-parallel-hardening-worker",
+      "verifier": "u6m2-independent-reviewer",
+      "artifact": ".agents/goals/U6M2/evidence/verify-T802.json",
+      "sha256": "da8915a01e40e84c7bbeb9f6fb590ad2364c95f12235a03f3e274614726d539f",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M2/evidence/T998-integration-audit.md",
+          "sha256": "704bf3afad79a1ec0e59392023ed54dcc69f9e2fcfb144e8e20d3895f7f3398e"
+        }
+      ]
+    },
+    "U6M2-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "VERSION (0.5.4) + CHANGELOG.md + .agents/controller-version.json + .github/workflows/ci.yml (TRUSTED_CONTROLLER_SHA=cf2b557614192c9d8c0e596f22497979e6e08086)",
+      "observation": "Updated VERSION to 0.5.4, CHANGELOG.md, and active release doc references (validate_repo 0 errors), promoted self-hosted .agents/ controller and pinned TRUSTED_CONTROLLER_SHA=cf2b557614192c9d8c0e596f22497979e6e08086, verified live Gitea 1.23.7 full pytest (238 passed, 12 archived-goal skipped, 0 failed, 0 active skips) and hygiene_check --strict-contracts (3/3 clauses, 122 Markdown files, 0 broken links), while keeping v0.5.3 tag at fd150b67 and .agents/archive/ untouched.",
+      "producer": "u6m2-release-worker",
+      "verifier": "u6m2-independent-reviewer",
+      "artifact": ".agents/goals/U6M2/evidence/T998-integration-audit.md",
+      "sha256": "704bf3afad79a1ec0e59392023ed54dcc69f9e2fcfb144e8e20d3895f7f3398e",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M2/evidence/verify-T803.json",
+          "sha256": "40519c699fdd1ea46ae3e96cd40b72a054305353122a67d380e07c6459ffdfa3"
+        },
+        {
+          "path": ".agents/goals/U6M2/evidence/verify-T998.json",
+          "sha256": "4c5bad8b8186173f8b997ff537895593f70cc358acfc2731e9f5a4a108c7be21"
+        }
+      ]
+    }
+  }
+}

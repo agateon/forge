@@ -38,7 +38,7 @@ while [ $# -gt 0 ]; do
     --max-rounds|--max-iterations) MAX_ROUNDS="$2"; shift 2 ;;
     --once) MAX_ROUNDS=1; shift ;;
     --sleep) SLEEP_SECS="$2"; shift 2 ;;
-    --harness-timeout) HARNESS_TIMEOUT="$2"; shift 2 ;;
+    --timeout|--harness-timeout) HARNESS_TIMEOUT="$2"; shift 2 ;;
     --expected-epoch) EXPECTED_EPOCH="$2"; shift 2 ;;
     --expected-task-id) EXPECTED_TASK_ID="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
@@ -249,14 +249,31 @@ run_auto_exec() {
 PID_FILE="$REPO_ROOT/.tmp/forge-loop.pid"
 PARALLEL_WT_LIST="$REPO_ROOT/.tmp/forge-parallel-wt-$$.list"
 PARALLEL_CAND_FILE="$REPO_ROOT/.tmp/forge-parallel-cands-$$.tsv"
+PARALLEL_CLAIMS_FILE="$REPO_ROOT/.tmp/forge-parallel-claims-$$.tsv"
 PARALLEL_PIDS=""
 mkdir -p "$REPO_ROOT/.tmp"
 echo "$$" > "$PID_FILE"
 DRIVER_CLAIMED=0
+release_recorded_parallel_leases() {
+  _rel_rsn="${1:-interrupted}"
+  if [ -f "$PARALLEL_CLAIMS_FILE" ]; then
+    while IFS="$(printf '	')" read -r _cgid _ctid _cown _cepoch _cbranch || [ -n "$_cgid" ]; do
+      [ -n "$_cgid" ] || continue
+      "$PYTHON_BIN" "$REPO_ROOT/.agents/scripts/proto.py" release-unit         --goal-id "$_cgid" --task-id "$_ctid" --owner "$_cown"         --lease-epoch "$_cepoch" --remote origin --branch "$_cbranch"         --reason "$_rel_rsn" --json >/dev/null 2>&1 || true
+    done < "$PARALLEL_CLAIMS_FILE"
+    rm -f "$PARALLEL_CLAIMS_FILE"
+  fi
+}
 cleanup_parallel_worktrees() {
   if [ -n "${PARALLEL_PIDS:-}" ]; then
     for _wp in $PARALLEL_PIDS; do
-      kill "$_wp" >/dev/null 2>&1 || true
+      if command -v pkill >/dev/null 2>&1; then
+        pkill -TERM -P "$_wp" >/dev/null 2>&1 || true
+      fi
+      kill -TERM "$_wp" >/dev/null 2>&1 || true
+    done
+    for _wp in $PARALLEL_PIDS; do
+      wait "$_wp" >/dev/null 2>&1 || true
     done
     PARALLEL_PIDS=""
   fi
@@ -273,6 +290,7 @@ cleanup_parallel_worktrees() {
 }
 handle_interrupt() {
   cleanup_parallel_worktrees
+  release_recorded_parallel_leases "interrupted"
   if [ "${DRIVER_CLAIMED:-0}" = "1" ]; then
     driver_release_lock
     DRIVER_CLAIMED=0
@@ -280,7 +298,7 @@ handle_interrupt() {
   rm -f "$PID_FILE"
   exit 130
 }
-trap 'cleanup_parallel_worktrees; rm -f "$PID_FILE"' EXIT
+trap 'cleanup_parallel_worktrees; rm -f "$PARALLEL_CLAIMS_FILE" "$PID_FILE"' EXIT
 trap 'handle_interrupt' INT TERM
 
 ROUND=0
@@ -480,58 +498,150 @@ for c in (d.get("parallel_candidates") or [])[:limit]:
 ' "$PROJECT_JSON" "$EFFECTIVE_MAX_WORKERS" > "$PARALLEL_CAND_FILE"
 
     : > "$PARALLEL_WT_LIST"
+    : > "$PARALLEL_CLAIMS_FILE"
     PARALLEL_PIDS=""
     _W_IDX=0
-    printf '[forge:driver] PARALLEL_BATCH_START workers=%s
-' "$EFFECTIVE_MAX_WORKERS"
+    printf '[forge:driver] PARALLEL_BATCH_START workers=%s\n' "$EFFECTIVE_MAX_WORKERS"
+    PARALLEL_SPEC_FILE="$REPO_ROOT/.tmp/forge-parallel-specs-$$.tsv"
+    : > "$PARALLEL_SPEC_FILE"
+    BATCH_OK=0
+    BATCH_FAIL=0
+    BATCH_TIMEOUT_FAIL=0
+    BATCH_NO_PROGRESS_FAIL=0
+    BATCH_FIRST_FAIL_RC=0
+
+    # Phase 1 (Driver Pre-Claim): sequentially create isolated worktrees and claim per-unit leases
+    # to avoid concurrent .git/worktrees lock contention and ensure Driver owns the full lease table.
     while IFS="$(printf '\t')" read -r W_GID W_TID W_UK W_MODE W_SCOPE || [ -n "$W_GID" ]; do
       [ -n "$W_GID" ] || continue
       _W_IDX=$((_W_IDX + 1))
       W_OWNER="${OWNER}-w${_W_IDX}-e${DISPATCH_EPOCH}-${W_GID}-${W_TID}"
       W_WT="$REPO_ROOT/.tmp/wt-worker-${W_GID}-${W_TID}-$$"
       printf '%s\n' "$W_WT" >> "$PARALLEL_WT_LIST"
-      (
-        set -eu
-        cleanup_worker_wt() {
-          git -C "$REPO_ROOT" worktree remove --force "$W_WT" >/dev/null 2>&1 || true
-          rm -rf "$W_WT" >/dev/null 2>&1 || true
-        }
-        trap 'cleanup_worker_wt' EXIT INT TERM
-        rm -rf "$W_WT"
-        git -C "$REPO_ROOT" worktree add --detach "$W_WT" "$DISPATCH_BASE" >/dev/null 2>&1
-        CLAIM_JSON="$("$PYTHON_BIN" "$W_WT/.agents/scripts/proto.py" claim-unit --goal-id "$W_GID" --task-id "$W_TID" --owner "$W_OWNER" --remote origin --branch "$INTEGRATION_BRANCH" --json)"
-        CLAIM_PARSED="$("$PYTHON_BIN" -c 'import json,sys
+      rm -rf "$W_WT"
+      if ! git -C "$REPO_ROOT" worktree add --detach "$W_WT" "$DISPATCH_BASE" >/dev/null 2>&1; then
+        BATCH_FAIL=$((BATCH_FAIL + 1))
+        if [ "$BATCH_FIRST_FAIL_RC" -eq 0 ]; then BATCH_FIRST_FAIL_RC=1; fi
+        continue
+      fi
+      CLAIM_RC=0
+      CLAIM_JSON="$("$PYTHON_BIN" "$W_WT/.agents/scripts/proto.py" claim-unit --goal-id "$W_GID" --task-id "$W_TID" --owner "$W_OWNER" --remote origin --branch "$INTEGRATION_BRANCH" --json)" || CLAIM_RC=$?
+      if [ "$CLAIM_RC" -ne 0 ]; then
+        BATCH_FAIL=$((BATCH_FAIL + 1))
+        if [ "$BATCH_FIRST_FAIL_RC" -eq 0 ]; then BATCH_FIRST_FAIL_RC="$CLAIM_RC"; fi
+        continue
+      fi
+      CLAIM_PARSED="$("$PYTHON_BIN" -c 'import json,sys
 d = json.loads(sys.argv[1])
 if not d.get("ok"):
     sys.exit(1)
 print(int(d.get("lease_epoch", 0) or 0))
 print(str(d.get("commit_sha") or ""))
-' "$CLAIM_JSON")"
-        W_LEASE_EPOCH="$(printf '%s\n' "$CLAIM_PARSED" | sed -n '1p')"
-        W_CLAIM_SHA="$(printf '%s\n' "$CLAIM_PARSED" | sed -n '2p')"
-        if [ -n "$W_CLAIM_SHA" ]; then
-          git -C "$W_WT" checkout --detach "$W_CLAIM_SHA" >/dev/null 2>&1 || true
-        fi
-        W_BEFORE_SHA="$(git -C "$W_WT" rev-parse HEAD)"
-        W_PROMPT="Execute Forge parallel unit ${W_UK} (${W_MODE}) on ${INTEGRATION_BRANCH} as ${W_OWNER} inside worktree ${W_WT} (write_scope: ${W_SCOPE})."
+' "$CLAIM_JSON" 2>/dev/null || true)"
+      W_LEASE_EPOCH="$(printf '%s\n' "$CLAIM_PARSED" | sed -n '1p')"
+      W_CLAIM_SHA="$(printf '%s\n' "$CLAIM_PARSED" | sed -n '2p')"
+      if [ -z "$W_LEASE_EPOCH" ]; then
+        BATCH_FAIL=$((BATCH_FAIL + 1))
+        if [ "$BATCH_FIRST_FAIL_RC" -eq 0 ]; then BATCH_FIRST_FAIL_RC=1; fi
+        continue
+      fi
+      printf '%s\t%s\t%s\t%s\t%s\n' "$W_GID" "$W_TID" "$W_OWNER" "$W_LEASE_EPOCH" "$INTEGRATION_BRANCH" >> "$PARALLEL_CLAIMS_FILE"
+      if [ -n "$W_CLAIM_SHA" ]; then
+        git -C "$W_WT" checkout --detach "$W_CLAIM_SHA" >/dev/null 2>&1 || true
+      fi
+      W_BEFORE_SHA="$(git -C "$W_WT" rev-parse HEAD)"
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+        "$W_GID" "$W_TID" "$W_UK" "$W_MODE" "$W_SCOPE" "$W_OWNER" "$W_WT" "$W_LEASE_EPOCH" "$W_BEFORE_SHA" >> "$PARALLEL_SPEC_FILE"
+    done < "$PARALLEL_CAND_FILE"
+
+    # Phase 2 (Parallel Worker Execution & Verification): run all harnesses + deliver-result concurrently
+    # inside their isolated worktrees (no shared .git/worktrees mutations or remote pushes).
+    PARALLEL_PID_MAP="$REPO_ROOT/.tmp/forge-parallel-pidmap-$$.tsv"
+    : > "$PARALLEL_PID_MAP"
+    while IFS="$(printf '\t')" read -r W_GID W_TID W_UK W_MODE W_SCOPE W_OWNER W_WT W_LEASE_EPOCH W_BEFORE_SHA || [ -n "$W_GID" ]; do
+      [ -n "$W_GID" ] || continue
+      (
+        set -eu
+        W_CHILD_PID=""
+        cleanup_worker_child() {
+          if [ -n "${W_CHILD_PID:-}" ]; then
+            if command -v pkill >/dev/null 2>&1; then
+              pkill -TERM -P "$W_CHILD_PID" >/dev/null 2>&1 || true
+            fi
+            kill -TERM "$W_CHILD_PID" >/dev/null 2>&1 || true
+            wait "$W_CHILD_PID" >/dev/null 2>&1 || true
+            W_CHILD_PID=""
+          fi
+        }
+        trap 'cleanup_worker_child' EXIT
+        trap 'cleanup_worker_child; exit 130' INT TERM
+
+        mkdir -p "$W_WT/.tmp"
+        W_RESULT_FILE="$W_WT/.tmp/worker-result.json"
+        W_COMMIT_MSG_FILE="$W_WT/.tmp/driver-unit-commit-msg.txt"
+        rm -f "$W_RESULT_FILE" "$W_COMMIT_MSG_FILE"
+        W_PROMPT="Execute Forge parallel unit ${W_UK} (${W_MODE}) on ${INTEGRATION_BRANCH} as ${W_OWNER} inside worktree ${W_WT} (write_scope: ${W_SCOPE}). Driver-managed contract: do NOT modify authoritative protocol files (.agents/coordination.json, .agents/lock.json, TASKS.yaml, PROGRESS.jsonl, HANDOFF.md, RELEASE.json) or run git commit/push; edit only product/test files within write_scope and write your structured JSON delivery result to ${W_RESULT_FILE}."
+
+        run_parallel_harness_cmd() {
+          if [ "$HARNESS_TIMEOUT" -gt 0 ] 2>/dev/null && command -v timeout >/dev/null 2>&1; then
+            FORGE_DRIVER_MANAGED=1 \
+            FORGE_RESULT_FILE="$W_RESULT_FILE" \
+            FORGE_GOAL_ID="$W_GID" \
+            FORGE_TASK_ID="$W_TID" \
+            FORGE_WORKTREE_DIR="$W_WT" \
+            FORGE_PARALLEL_BATCH=1 \
+            FORGE_OWNER="$W_OWNER" \
+            FORGE_MODE="$W_MODE" \
+            FORGE_CLAIMED_EPOCH="$W_LEASE_EPOCH" \
+            FORGE_EXPECTED_EPOCH="$W_LEASE_EPOCH" \
+            FORGE_EXPECTED_BASE="$W_BEFORE_SHA" \
+            FORGE_WRITE_SCOPE="$W_SCOPE" \
+            FORGE_PROMPT="$W_PROMPT" \
+            timeout --signal=TERM --kill-after=5 "$HARNESS_TIMEOUT" "$@"
+          else
+            FORGE_DRIVER_MANAGED=1 \
+            FORGE_RESULT_FILE="$W_RESULT_FILE" \
+            FORGE_GOAL_ID="$W_GID" \
+            FORGE_TASK_ID="$W_TID" \
+            FORGE_WORKTREE_DIR="$W_WT" \
+            FORGE_PARALLEL_BATCH=1 \
+            FORGE_OWNER="$W_OWNER" \
+            FORGE_MODE="$W_MODE" \
+            FORGE_CLAIMED_EPOCH="$W_LEASE_EPOCH" \
+            FORGE_EXPECTED_EPOCH="$W_LEASE_EPOCH" \
+            FORGE_EXPECTED_BASE="$W_BEFORE_SHA" \
+            FORGE_WRITE_SCOPE="$W_SCOPE" \
+            FORGE_PROMPT="$W_PROMPT" \
+            "$@"
+          fi
+        }
+
         cd "$W_WT"
         W_RC=0
         if [ -n "${FORGE_HARNESS_CMD:-}" ]; then
-          if [ "$HARNESS_TIMEOUT" -gt 0 ] 2>/dev/null && command -v timeout >/dev/null 2>&1; then
-            FORGE_GOAL_ID="$W_GID" FORGE_TASK_ID="$W_TID" FORGE_WORKTREE_DIR="$W_WT" FORGE_PARALLEL_BATCH=1             FORGE_OWNER="$W_OWNER" FORGE_MODE="$W_MODE" FORGE_PROMPT="$W_PROMPT" FORGE_CLAIMED_EPOCH="$W_LEASE_EPOCH"             FORGE_EXPECTED_BASE="$W_BEFORE_SHA" FORGE_WRITE_SCOPE="$W_SCOPE"             timeout --signal=TERM --kill-after=5 "$HARNESS_TIMEOUT" sh -c "$FORGE_HARNESS_CMD" || W_RC=$?
-          else
-            FORGE_GOAL_ID="$W_GID" FORGE_TASK_ID="$W_TID" FORGE_WORKTREE_DIR="$W_WT" FORGE_PARALLEL_BATCH=1             FORGE_OWNER="$W_OWNER" FORGE_MODE="$W_MODE" FORGE_PROMPT="$W_PROMPT" FORGE_CLAIMED_EPOCH="$W_LEASE_EPOCH"             FORGE_EXPECTED_BASE="$W_BEFORE_SHA" FORGE_WRITE_SCOPE="$W_SCOPE"             sh -c "$FORGE_HARNESS_CMD" || W_RC=$?
-          fi
+          run_parallel_harness_cmd sh -c "$FORGE_HARNESS_CMD" &
+          W_CHILD_PID=$!
+          wait "$W_CHILD_PID" || W_RC=$?
+          W_CHILD_PID=""
         else
           case "$HARNESS" in
             codex)
-              FORGE_GOAL_ID="$W_GID" FORGE_TASK_ID="$W_TID" FORGE_WORKTREE_DIR="$W_WT" FORGE_PARALLEL_BATCH=1               FORGE_OWNER="$W_OWNER" FORGE_MODE="$W_MODE" FORGE_PROMPT="$W_PROMPT" FORGE_CLAIMED_EPOCH="$W_LEASE_EPOCH"               codex exec "$W_PROMPT" || W_RC=$?
+              run_parallel_harness_cmd codex exec "$W_PROMPT" &
+              W_CHILD_PID=$!
+              wait "$W_CHILD_PID" || W_RC=$?
+              W_CHILD_PID=""
               ;;
             claude)
-              FORGE_GOAL_ID="$W_GID" FORGE_TASK_ID="$W_TID" FORGE_WORKTREE_DIR="$W_WT" FORGE_PARALLEL_BATCH=1               FORGE_OWNER="$W_OWNER" FORGE_MODE="$W_MODE" FORGE_PROMPT="$W_PROMPT" FORGE_CLAIMED_EPOCH="$W_LEASE_EPOCH"               claude -p "$W_PROMPT" || W_RC=$?
+              run_parallel_harness_cmd claude -p "$W_PROMPT" &
+              W_CHILD_PID=$!
+              wait "$W_CHILD_PID" || W_RC=$?
+              W_CHILD_PID=""
               ;;
             opencode)
-              FORGE_GOAL_ID="$W_GID" FORGE_TASK_ID="$W_TID" FORGE_WORKTREE_DIR="$W_WT" FORGE_PARALLEL_BATCH=1               FORGE_OWNER="$W_OWNER" FORGE_MODE="$W_MODE" FORGE_PROMPT="$W_PROMPT" FORGE_CLAIMED_EPOCH="$W_LEASE_EPOCH"               opencode run "$W_PROMPT" || W_RC=$?
+              run_parallel_harness_cmd opencode run "$W_PROMPT" &
+              W_CHILD_PID=$!
+              wait "$W_CHILD_PID" || W_RC=$?
+              W_CHILD_PID=""
               ;;
             *)
               echo "[forge:loop] Unknown harness '$HARNESS' for parallel worker." >&2
@@ -539,46 +649,129 @@ print(str(d.get("commit_sha") or ""))
               ;;
           esac
         fi
+
         if [ "$W_RC" -ne 0 ]; then
           exit "$W_RC"
         fi
+
+        W_HAD_RESULT=0
+        if [ -f "$W_RESULT_FILE" ]; then
+          W_HAD_RESULT=1
+        fi
+        DELIV_RC=0
+        "$PYTHON_BIN" "$W_WT/.agents/scripts/proto.py" deliver-result \
+          --unit-mode --goal-id "$W_GID" --task-id "$W_TID" \
+          --result-file "$W_RESULT_FILE" --owner "$W_OWNER" \
+          --expected-epoch "$W_LEASE_EPOCH" --base-sha "$W_BEFORE_SHA" \
+          --no-unlock --write-commit-msg "$W_COMMIT_MSG_FILE" --json >/dev/null || DELIV_RC=$?
+        if [ "$DELIV_RC" -ne 0 ]; then
+          rm -f "$W_RESULT_FILE" "$W_COMMIT_MSG_FILE"
+          if [ "$W_HAD_RESULT" -eq 0 ]; then
+            W_DIRTY_CNT="$(git -C "$W_WT" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+            W_CUR_HEAD="$(git -C "$W_WT" rev-parse HEAD 2>/dev/null || echo "")"
+            if [ "$W_DIRTY_CNT" = "0" ] && [ "$W_CUR_HEAD" = "$W_BEFORE_SHA" ]; then
+              exit 4
+            fi
+            exit 1
+          fi
+          exit 1
+        fi
+
+        rm -f "$W_RESULT_FILE"
+        git -C "$W_WT" add -A
+        if [ -f "$W_COMMIT_MSG_FILE" ]; then
+          git -C "$W_WT" commit -F "$W_COMMIT_MSG_FILE" >/dev/null 2>&1 || true
+          rm -f "$W_COMMIT_MSG_FILE"
+        else
+          git -C "$W_WT" commit -m "forge(unit): ${W_UK} [epoch=${W_LEASE_EPOCH}]" >/dev/null 2>&1 || true
+        fi
         W_AFTER_SHA="$(git -C "$W_WT" rev-parse HEAD)"
-        if [ "$W_AFTER_SHA" != "$W_BEFORE_SHA" ]; then
-          W_TX_ID="tx-${W_GID}-${W_TID}-${W_LEASE_EPOCH}-$$"
-          "$PYTHON_BIN" "$W_WT/.agents/scripts/proto.py" integrate-unit             --goal-id "$W_GID" --task-id "$W_TID" --owner "$W_OWNER"             --lease-epoch "$W_LEASE_EPOCH" --tx-id "$W_TX_ID"             --worktree "$W_WT" --remote origin --branch "$INTEGRATION_BRANCH"             --scope-paths "$W_SCOPE" --json >/dev/null
+        if [ "$W_AFTER_SHA" = "$W_BEFORE_SHA" ]; then
+          exit 4
         fi
       ) &
-      PARALLEL_PIDS="$PARALLEL_PIDS $!"
-    done < "$PARALLEL_CAND_FILE"
+      _wpid=$!
+      PARALLEL_PIDS="$PARALLEL_PIDS $_wpid"
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+        "$_wpid" "$W_GID" "$W_TID" "$W_UK" "$W_SCOPE" "$W_OWNER" "$W_WT" "$W_LEASE_EPOCH" >> "$PARALLEL_PID_MAP"
+    done < "$PARALLEL_SPEC_FILE"
 
-    BATCH_OK=0
-    BATCH_FAIL=0
-    for _wp in $PARALLEL_PIDS; do
-      if wait "$_wp"; then
-        BATCH_OK=$((BATCH_OK + 1))
+    # Phase 3 (Driver Trusted Integration & Lease Recovery): wait for each worker, then sequentially
+    # integrate verified worktrees via integrate-unit (with full cross-module drift guard) or release
+    # failed/timed-out/no-progress leases cleanly via release-unit.
+    while IFS="$(printf '\t')" read -r _wp W_GID W_TID W_UK W_SCOPE W_OWNER W_WT W_LEASE_EPOCH || [ -n "$_wp" ]; do
+      [ -n "$_wp" ] || continue
+      _wrc=0
+      wait "$_wp" || _wrc=$?
+      if [ "$_wrc" -eq 0 ]; then
+        W_TX_ID="tx-${W_GID}-${W_TID}-${W_LEASE_EPOCH}-$$"
+        INT_RC=0
+        "$PYTHON_BIN" "$W_WT/.agents/scripts/proto.py" integrate-unit \
+          --goal-id "$W_GID" --task-id "$W_TID" --owner "$W_OWNER" \
+          --lease-epoch "$W_LEASE_EPOCH" --tx-id "$W_TX_ID" \
+          --worktree "$W_WT" --remote origin --branch "$INTEGRATION_BRANCH" \
+          --scope-paths "$W_SCOPE" --max-cas-retries 5 --json >/dev/null || INT_RC=$?
+        if [ "$INT_RC" -eq 0 ]; then
+          BATCH_OK=$((BATCH_OK + 1))
+        else
+          "$PYTHON_BIN" "$REPO_ROOT/.agents/scripts/proto.py" release-unit \
+            --goal-id "$W_GID" --task-id "$W_TID" --owner "$W_OWNER" \
+            --lease-epoch "$W_LEASE_EPOCH" --remote origin --branch "$INTEGRATION_BRANCH" \
+            --reason "integrate_unit_failed" --json >/dev/null 2>&1 || true
+          BATCH_FAIL=$((BATCH_FAIL + 1))
+          if [ "$BATCH_FIRST_FAIL_RC" -eq 0 ]; then
+            BATCH_FIRST_FAIL_RC="$INT_RC"
+          fi
+        fi
       else
+        _rel_reason="harness_failed"
+        if [ "$_wrc" -eq 124 ]; then
+          _rel_reason="timeout"
+          BATCH_TIMEOUT_FAIL=$((BATCH_TIMEOUT_FAIL + 1))
+        elif [ "$_wrc" -eq 4 ]; then
+          _rel_reason="no_progress_exit_zero"
+          BATCH_NO_PROGRESS_FAIL=$((BATCH_NO_PROGRESS_FAIL + 1))
+        fi
+        "$PYTHON_BIN" "$REPO_ROOT/.agents/scripts/proto.py" release-unit \
+          --goal-id "$W_GID" --task-id "$W_TID" --owner "$W_OWNER" \
+          --lease-epoch "$W_LEASE_EPOCH" --remote origin --branch "$INTEGRATION_BRANCH" \
+          --reason "$_rel_reason" --json >/dev/null 2>&1 || true
         BATCH_FAIL=$((BATCH_FAIL + 1))
+        if [ "$BATCH_FIRST_FAIL_RC" -eq 0 ]; then
+          BATCH_FIRST_FAIL_RC="$_wrc"
+        fi
       fi
-    done
+    done < "$PARALLEL_PID_MAP"
+    rm -f "$PARALLEL_SPEC_FILE" "$PARALLEL_PID_MAP"
     PARALLEL_PIDS=""
     cleanup_parallel_worktrees
+    rm -f "$PARALLEL_CLAIMS_FILE"
 
     if has_origin; then
       sync_integration >/dev/null 2>&1 || true
     fi
-    printf '[forge:driver] PARALLEL_BATCH_DONE ok=%s fail=%s
-' "$BATCH_OK" "$BATCH_FAIL"
+    printf '[forge:driver] PARALLEL_BATCH_DONE ok=%s fail=%s\n' "$BATCH_OK" "$BATCH_FAIL"
     echo "[forge:loop] Parallel worktree batch completed (ok=$BATCH_OK fail=$BATCH_FAIL spawned_workers=$SPAWNED_WORKERS)."
 
     if [ "$BATCH_OK" -eq 0 ]; then
-      LAST_HARNESS_RC=1
+      if [ "$BATCH_TIMEOUT_FAIL" -gt 0 ]; then
+        BATCH_CLASS_RC=124
+        printf '[forge:driver] UNKNOWN_TIMEOUT PARALLEL_BATCH\n'
+      elif [ "$BATCH_NO_PROGRESS_FAIL" -gt 0 ]; then
+        BATCH_CLASS_RC=4
+        printf '[forge:driver] NO_PROGRESS PARALLEL_BATCH\n'
+      else
+        BATCH_CLASS_RC="${BATCH_FIRST_FAIL_RC:-1}"
+        printf '[forge:driver] HARNESS_FAILED PARALLEL_BATCH\n'
+      fi
+      LAST_HARNESS_RC="$BATCH_CLASS_RC"
       CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
       if [ "$MAX_ROUNDS" -eq 1 ]; then
-        exit 1
+        exit "$BATCH_CLASS_RC"
       fi
       if [ "$CONSECUTIVE_FAILURES" -ge "$MAX_FAILURES" ]; then
         echo "[forge:loop] ERROR: Reached max consecutive parallel batch failures ($MAX_FAILURES). Stopping." >&2
-        exit 1
+        exit "$BATCH_CLASS_RC"
       fi
     else
       LAST_HARNESS_RC=0

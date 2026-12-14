@@ -1027,6 +1027,9 @@ def cmd_run_verify(
     repo_root: Path,
     *,
     task_id: str,
+    goal_id: str | None = None,
+    owner: str | None = None,
+    fencing_token: int | None = None,
     as_json: bool = False,
     now: datetime | None = None,
 ) -> int:
@@ -1035,8 +1038,8 @@ def cmd_run_verify(
     if not tid:
         print("[proto] FAIL: --task-id is required for run-verify.")
         return 1
-    goal_dir = _resolve_goal_dir(repo_root)
-    goal_rel = _resolve_goal_rel(repo_root)
+    goal_dir = _resolve_goal_dir(repo_root, goal_id=goal_id)
+    goal_rel = _resolve_goal_rel(repo_root, goal_id=goal_id)
     tasks_path = goal_dir / "TASKS.yaml"
     if not tasks_path.is_file():
         print(f"[proto] FAIL: Missing {goal_rel}/TASKS.yaml")
@@ -1053,8 +1056,8 @@ def cmd_run_verify(
         return 1
 
     lock_data, _ = _load_lock_state(repo_root)
-    lock_owner = str(lock_data.get("owner") or "") if isinstance(lock_data, dict) else ""
-    fencing_token = int(lock_data.get("fencing_token", 0) or 0) if isinstance(lock_data, dict) else 0
+    lock_owner = str(owner).strip() if owner is not None else (str(lock_data.get("owner") or "") if isinstance(lock_data, dict) else "")
+    eff_fencing_token = int(fencing_token) if fencing_token is not None else (int(lock_data.get("fencing_token", 0) or 0) if isinstance(lock_data, dict) else 0)
 
     ev_dir = goal_dir / "evidence"
     receipt_path = ev_dir / f"verify-{tid}.json"
@@ -1094,7 +1097,7 @@ def cmd_run_verify(
         "product_tree_digest": tree_digest,
         "executed_at": _format_iso_utc(now_utc),
         "owner": lock_owner,
-        "fencing_token": fencing_token,
+        "fencing_token": eff_fencing_token,
         "output_sha256": output_sha256,
         "output_truncated": (len(stdout_raw) > 2000 or len(stderr_raw) > 2000),
         "stdout_tail": stdout_raw[-2000:],
@@ -6468,6 +6471,7 @@ def cmd_record_review(
     required_obligations_passed: bool = True,
     raw_quality_dimensions: list[str] | None = None,
     quality_dimensions_json: str | None = None,
+    goal_id: str | None = None,
     epoch: int | None = None,
     as_json: bool = False,
 ) -> int:
@@ -6482,7 +6486,7 @@ def cmd_record_review(
             required_obligations_passed=required_obligations_passed,
             quality_dimensions=quality_dimensions,
         )
-        prog_p = _resolve_goal_dir(repo_root) / "PROGRESS.jsonl"
+        prog_p = _resolve_goal_dir(repo_root, goal_id=goal_id) / "PROGRESS.jsonl"
         if not preview_grading["blocking"]:
             if prog_p.is_file():
                 for ev in reversed(_progress_entries(prog_p.read_text(encoding="utf-8"))):
@@ -6790,8 +6794,8 @@ def _set_task_fields_in_yaml(
     return updated_info
 
 
-def _append_handoff_note(repo_root: Path, task_id: str, owner: str, epoch: int, delivery_type: str, summary: str, handoff_notes: str) -> None:
-    hp = _resolve_goal_dir(repo_root) / "HANDOFF.md"
+def _append_handoff_note(repo_root: Path, task_id: str, owner: str, epoch: int, delivery_type: str, summary: str, handoff_notes: str, *, goal_id: str | None = None) -> None:
+    hp = _resolve_goal_dir(repo_root, goal_id=goal_id) / "HANDOFF.md"
     hp.parent.mkdir(parents=True, exist_ok=True)
     header = hp.read_text(encoding="utf-8") if hp.is_file() else "# Handoff\n\n"
     note_line = f"- [{task_id} | epoch {epoch} | {delivery_type} | {owner}] {summary}"
@@ -6818,6 +6822,7 @@ def _git_committed_tampered_paths(
     active_owner: str,
     active_task_id: str,
     active_epoch: int,
+    goal_id: str | None = None,
 ) -> set[str]:
     """Detect authoritative protocol files modified in commits made after the Driver lock commit."""
     tampered: set[str] = set()
@@ -6855,13 +6860,22 @@ def _git_committed_tampered_paths(
                 cdata = json.loads(ps.stdout)
             except ValueError:
                 return False
-            if not isinstance(cdata, dict) or int(cdata.get("fencing_token", 0) or 0) != int(active_epoch):
+            if not isinstance(cdata, dict):
                 return False
+            coord_ft = int(cdata.get("fencing_token", 0) or 0)
             for uk, lobj in (cdata.get("leases") or {}).items():
                 if not isinstance(lobj, dict):
                     continue
+                lgid = str(lobj.get("goal_id") or (uk.split("/", 1)[0] if "/" in uk else "")).strip()
                 ltid = str(lobj.get("task_id") or (uk.split("/", 1)[1] if "/" in uk else uk)).strip()
-                if ltid == active_task_id and str(lobj.get("owner") or "").strip() == active_owner:
+                lepoch = int(lobj.get("lease_epoch", 0) or 0)
+                if goal_id and lgid and lgid != str(goal_id).strip():
+                    continue
+                if (
+                    ltid == active_task_id
+                    and str(lobj.get("owner") or "").strip() == active_owner
+                    and (lepoch == int(active_epoch) or coord_ft == int(active_epoch))
+                ):
                     return True
             return False
         ps = subprocess.run(
@@ -6905,7 +6919,7 @@ def _git_committed_tampered_paths(
                     text=True,
                 )
                 if p_first_files.returncode == 0:
-                    g_rel = _resolve_goal_rel(repo_root)
+                    g_rel = _resolve_goal_rel(repo_root, goal_id=goal_id)
                     forbidden_in_lock = {
                         ".agents/current/PROGRESS.jsonl",
                         ".agents/current/HANDOFF.md",
@@ -6942,16 +6956,15 @@ def cmd_deliver_result(
     owner: str,
     expected_epoch: int,
     base_sha: str = "",
+    unit_mode: bool = False,
+    goal_id: str | None = None,
+    task_id: str | None = None,
     run_verify: bool = True,
     unlock: bool = True,
     write_commit_msg: Path | None = None,
     as_json: bool = False,
 ) -> int:
-    """Driver-owned post-worker settlement (Forge v0.4.5 §4 / I-C4)."""
-    goal_dir = _resolve_goal_dir(repo_root)
-    tasks_path = goal_dir / "TASKS.yaml"
-    prog_path = goal_dir / "PROGRESS.jsonl"
-
+    """Driver-owned post-worker settlement (Forge v0.4.5 §4 / I-C4 & v0.5.4 U6M2-C1 unit mode)."""
     def _emit(ok: bool, data: dict[str, Any], code: int) -> int:
         data["ok"] = ok
         if as_json:
@@ -6962,17 +6975,52 @@ def cmd_deliver_result(
             print(f"[proto] deliver-result {status_word}: {msg}")
         return code
 
-    if not _has_lock_state(repo_root):
-        missing_lock = coordination.COORDINATION_REL if coordination.is_unified_state(repo_root) else ".agents/lock.json"
-        return _emit(False, {"errors": [f"Missing {missing_lock}"]}, 1)
-    lock, _ = _load_lock_state(repo_root)
-    if lock.get("status") != "locked":
-        return _emit(False, {"errors": [f"Active lock required for deliver-result (status={lock.get('status')!r})"]}, 1)
+    eff_goal_id = str(goal_id or "").strip() or None
+    if unit_mode:
+        req_gid = str(goal_id or "").strip()
+        req_tid = str(task_id or "").strip()
+        if not req_gid or not req_tid:
+            return _emit(
+                False,
+                {"errors": ["UNIT_MODE_PARAMS_REQUIRED: --unit-mode requires --goal-id and --task-id"]},
+                1,
+            )
+        if not coordination.is_unified_state(repo_root):
+            return _emit(
+                False,
+                {"errors": [f"UNIFIED_STATE_REQUIRED: Missing {coordination.COORDINATION_REL} for --unit-mode"]},
+                1,
+            )
+        coord_doc_u = coordination._ensure_coord_defaults(coordination.load_coordination(repo_root))
+        unit_key = f"{req_gid}/{req_tid}"
+        lease_obj = (coord_doc_u.get("leases") or {}).get(unit_key)
+        if not isinstance(lease_obj, dict) or coordination._lease_state(lease_obj) not in {"ACTIVE", "LOCKED", "RELEASING"}:
+            return _emit(
+                False,
+                {"errors": [f"UNIT_LEASE_NOT_ACTIVE: Active unit lease required for {unit_key}"]},
+                1,
+            )
+        active_task_id = req_tid
+        active_owner = str(lease_obj.get("owner") or "").strip()
+        active_epoch = int(lease_obj.get("lease_epoch", 0) or 0)
+        active_base = base_sha or str(lease_obj.get("base_sha") or "").strip()
+        eff_goal_id = req_gid
+    else:
+        if not _has_lock_state(repo_root):
+            missing_lock = coordination.COORDINATION_REL if coordination.is_unified_state(repo_root) else ".agents/lock.json"
+            return _emit(False, {"errors": [f"Missing {missing_lock}"]}, 1)
+        lock, _ = _load_lock_state(repo_root)
+        if lock.get("status") != "locked":
+            return _emit(False, {"errors": [f"Active lock required for deliver-result (status={lock.get('status')!r})"]}, 1)
 
-    active_task_id = str(lock.get("task_id") or "").strip()
-    active_owner = str(lock.get("owner") or "").strip()
-    active_epoch = int(lock.get("fencing_token", 0) or 0)
-    active_base = base_sha or str(lock.get("base_sha") or "").strip()
+        active_task_id = str(lock.get("task_id") or "").strip()
+        active_owner = str(lock.get("owner") or "").strip()
+        active_epoch = int(lock.get("fencing_token", 0) or 0)
+        active_base = base_sha or str(lock.get("base_sha") or "").strip()
+
+    goal_dir = _resolve_goal_dir(repo_root, goal_id=eff_goal_id)
+    tasks_path = goal_dir / "TASKS.yaml"
+    prog_path = goal_dir / "PROGRESS.jsonl"
 
     if active_owner != owner or active_epoch != int(expected_epoch):
         return _emit(
@@ -6987,6 +7035,7 @@ def cmd_deliver_result(
         active_owner=active_owner,
         active_task_id=active_task_id,
         active_epoch=active_epoch,
+        goal_id=eff_goal_id,
     )
     if not result_file.is_file():
         return _emit(False, {"errors": [f"MISSING_DELIVERY_RESULT: result file not found: {result_file}"]}, 1)
@@ -6997,7 +7046,7 @@ def cmd_deliver_result(
 
     allowed_auth_paths: set[str] = set()
     if active_task_id == "T999" and tasks_path.is_file():
-        goal_rel_deliv = _resolve_goal_rel(repo_root)
+        goal_rel_deliv = _resolve_goal_rel(repo_root, goal_id=eff_goal_id)
         release_candidates = {f"{goal_rel_deliv}/RELEASE.json", ".agents/current/RELEASE.json"}
         try:
             deliv_tasks = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")).get("tasks", [])
@@ -7066,7 +7115,7 @@ def cmd_deliver_result(
                         1,
                     )
             else:
-                vrc = cmd_run_verify(repo_root, task_id=active_task_id)
+                vrc = cmd_run_verify(repo_root, task_id=active_task_id, goal_id=eff_goal_id, owner=active_owner, fencing_token=active_epoch)
                 if vrc != 0:
                     _set_task_fields_in_yaml(tasks_path, active_task_id, fail_count_delta=1)
                     return _emit(
@@ -7093,7 +7142,24 @@ def cmd_deliver_result(
         }
         with open(prog_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(ev, ensure_ascii=False) + "\n")
-        _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["handoff_notes"])
+        _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["handoff_notes"], goal_id=eff_goal_id)
+        if norm.get("published_artifacts") and coordination.is_unified_state(repo_root) and (deliv_goal_id or eff_goal_id):
+            pub_gid = deliv_goal_id or str(eff_goal_id or "")
+            for art in norm["published_artifacts"]:
+                pub_res = coordination.publish_artifact(
+                    repo_root,
+                    goal_id=pub_gid,
+                    producer_task=active_task_id,
+                    artifact_id=art["artifact_id"],
+                    artifact_path=art["artifact_path"],
+                    verified_by=owner,
+                )
+                if not pub_res.get("ok"):
+                    return _emit(
+                        False,
+                        {"errors": [f"ARTIFACT_PUBLISH_FAILED: {pub_res.get('error') or pub_res.get('code')}"]},
+                        1,
+                    )
 
     elif dtype == "review":
         rc_rev = cmd_record_review(
@@ -7104,6 +7170,7 @@ def cmd_deliver_result(
             summary=norm["summary"],
             findings_json=json.dumps(norm["findings"], ensure_ascii=False),
             required_obligations_passed=norm["required_obligations_passed"] and (norm["verdict"] == "APPROVE"),
+            goal_id=eff_goal_id,
             epoch=active_epoch,
             as_json=False,
         )
@@ -7117,20 +7184,20 @@ def cmd_deliver_result(
                 )
                 _set_task_fields_in_yaml(tasks_path, active_task_id, status="DONE")
                 if run_verify:
-                    vrc = cmd_run_verify(repo_root, task_id="T999")
+                    vrc = cmd_run_verify(repo_root, task_id="T999", goal_id=eff_goal_id, owner=active_owner, fencing_token=active_epoch)
                     if vrc != 0:
                         _set_task_fields_in_yaml(tasks_path, active_task_id, status=prev_t999_status)
                         return _emit(False, {"errors": [f"REVIEW_VERIFY_FAILED: verify_cmd failed during review approval for {active_task_id} (exit={vrc})"]}, 1)
                 mark_goal_accepted = True
             else:
                 if run_verify:
-                    vrc = cmd_run_verify(repo_root, task_id=active_task_id)
+                    vrc = cmd_run_verify(repo_root, task_id=active_task_id, goal_id=eff_goal_id, owner=active_owner, fencing_token=active_epoch)
                     if vrc != 0:
                         return _emit(False, {"errors": [f"REVIEW_VERIFY_FAILED: verify_cmd failed during review approval for {active_task_id} (exit={vrc})"]}, 1)
                 _set_task_fields_in_yaml(tasks_path, active_task_id, status="DONE")
         else:
             _set_task_fields_in_yaml(tasks_path, active_task_id, status="TODO", review_rounds_delta=1)
-        _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["handoff_notes"])
+        _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["handoff_notes"], goal_id=eff_goal_id)
 
     elif dtype == "blocked":
         fc_delta = 0 if norm["block_kind"] == "environment" else 1
@@ -7149,7 +7216,7 @@ def cmd_deliver_result(
         }
         with open(prog_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(ev, ensure_ascii=False) + "\n")
-        _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["recovery_condition"])
+        _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["recovery_condition"], goal_id=eff_goal_id)
 
     elif dtype == "accept":
         if norm["release_obligations"] is not None:
@@ -7180,7 +7247,7 @@ def cmd_deliver_result(
         if provisional_done:
             _set_task_fields_in_yaml(tasks_path, active_task_id, status=next_status)
         if run_verify:
-            vrc = cmd_run_verify(repo_root, task_id=active_task_id)
+            vrc = cmd_run_verify(repo_root, task_id=active_task_id, goal_id=eff_goal_id, owner=active_owner, fencing_token=active_epoch)
             if vrc != 0:
                 if provisional_done:
                     tasks_path.write_text(old_tasks_raw, encoding="utf-8")
@@ -7208,12 +7275,20 @@ def cmd_deliver_result(
         }
         with open(prog_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(ev, ensure_ascii=False) + "\n")
-        _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["handoff_notes"])
+        _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["handoff_notes"], goal_id=eff_goal_id)
 
     if unlock:
         urc = cmd_unlock(repo_root, write_commit_msg=write_commit_msg)
         if urc != 0:
             return _emit(False, {"errors": [f"UNLOCK_FAILED: proto.py unlock failed (exit={urc})"]}, 1)
+    elif write_commit_msg is not None:
+        write_commit_msg.parent.mkdir(parents=True, exist_ok=True)
+        unit_lbl = f"{eff_goal_id}/{active_task_id}" if eff_goal_id else active_task_id
+        msg_summary = norm.get("summary") or f"deliver {dtype}"
+        write_commit_msg.write_text(
+            f"forge({dtype}): {unit_lbl} [epoch={active_epoch}]\n\n{msg_summary}\n",
+            encoding="utf-8",
+        )
 
     if mark_goal_accepted and coordination.is_unified_state(repo_root) and deliv_goal_id:
         coord_doc = coordination._ensure_coord_defaults(coordination.load_coordination(repo_root))
@@ -7896,6 +7971,46 @@ def cmd_claim_unit(
             )
         else:
             print(f"[proto] claim-unit FAIL ({res.get('code')}): {res.get('error')}")
+    return 0 if res["ok"] else 1
+
+
+def cmd_release_unit(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    owner: str,
+    lease_epoch: int | None = None,
+    reason: str = "",
+    remote: str = "",
+    branch: str = "",
+    max_cas_retries: int = 5,
+    as_json: bool = False,
+) -> int:
+    eff_branch = str(branch or "").strip()
+    if str(remote or "").strip() and not eff_branch:
+        eff_branch = str(load_config(repo_root).get("integration_branch") or "dev/auto-dev").strip()
+    res = coordination.release_work_unit(
+        repo_root,
+        goal_id=goal_id,
+        task_id=task_id,
+        owner=owner,
+        lease_epoch=lease_epoch,
+        reason=reason,
+        remote=remote,
+        branch=eff_branch,
+        max_cas_retries=max_cas_retries,
+    )
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        if res["ok"]:
+            print(
+                f"[proto] release-unit OK ({res.get('code')}): {res['unit_key']} "
+                f"owner={res['owner']} lease_epoch={res['lease_epoch']}"
+            )
+        else:
+            print(f"[proto] release-unit FAIL ({res.get('code')}): {res.get('error')}")
     return 0 if res["ok"] else 1
 
 
@@ -8686,6 +8801,9 @@ def main(argv: list[str] | None = None) -> int:
     p_deliv.add_argument("--owner", required=True, help="Expected active lock owner")
     p_deliv.add_argument("--expected-epoch", required=True, type=int, help="Expected active lock fencing_token")
     p_deliv.add_argument("--base-sha", default="", help="Optional expected base SHA")
+    p_deliv.add_argument("--unit-mode", action="store_true", help="Validate against per-work-unit lease in coordination.json")
+    p_deliv.add_argument("--goal-id", default=None, help="Target goal_id (required with --unit-mode)")
+    p_deliv.add_argument("--task-id", default=None, help="Target task_id (required with --unit-mode)")
     p_deliv.add_argument("--skip-verify", action="store_true", help="Skip running verify_cmd (only for non-verify paths)")
     p_deliv.add_argument("--no-unlock", action="store_true", help="Materialize state without calling unlock")
     p_deliv.add_argument("--write-commit-msg", default=None, help="Optional path to write unlock commit message")
@@ -8785,6 +8903,17 @@ def main(argv: list[str] | None = None) -> int:
     p_cu.add_argument("--branch", default="", help="Optional Git branch for authoritative non-force CAS push")
     p_cu.add_argument("--max-cas-retries", type=int, default=5, help="Max retries on benign sibling CAS contention")
     p_cu.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_ru = sub.add_parser("release-unit", help="Release a claimed per-work-unit lease in .agents/coordination.json")
+    p_ru.add_argument("--goal", "--goal-id", required=True, dest="goal_id", help="Goal ID")
+    p_ru.add_argument("--task-id", required=True, help="Task ID")
+    p_ru.add_argument("--owner", required=True, help="Lease owner")
+    p_ru.add_argument("--lease-epoch", type=int, default=None, help="Expected active lease_epoch")
+    p_ru.add_argument("--remote", default="", help="Optional Git remote for authoritative non-force CAS push")
+    p_ru.add_argument("--branch", default="", help="Optional Git branch for authoritative non-force CAS push")
+    p_ru.add_argument("--reason", default="", help="Optional release reason")
+    p_ru.add_argument("--max-cas-retries", type=int, default=5, help="Max retries on benign sibling CAS contention")
+    p_ru.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_rl = sub.add_parser("renew-lease", help="Renew an active per-work-unit lease")
     p_rl.add_argument("--goal", "--goal-id", required=True, dest="goal_id", help="Goal ID")
@@ -9293,6 +9422,9 @@ def main(argv: list[str] | None = None) -> int:
             owner=args.owner,
             expected_epoch=args.expected_epoch,
             base_sha=args.base_sha,
+            unit_mode=args.unit_mode,
+            goal_id=args.goal_id,
+            task_id=args.task_id,
             run_verify=not args.skip_verify,
             unlock=not args.no_unlock,
             write_commit_msg=wcm,
@@ -9396,6 +9528,20 @@ def main(argv: list[str] | None = None) -> int:
             ttl_minutes=args.ttl_minutes,
             resources_raw=args.resources,
             expected_fencing_token=args.expected_fencing_token,
+            remote=args.remote,
+            branch=args.branch,
+            max_cas_retries=args.max_cas_retries,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "release-unit":
+        return cmd_release_unit(
+            repo_root,
+            goal_id=args.goal_id,
+            task_id=args.task_id,
+            owner=args.owner,
+            lease_epoch=args.lease_epoch,
+            reason=args.reason,
             remote=args.remote,
             branch=args.branch,
             max_cas_retries=args.max_cas_retries,

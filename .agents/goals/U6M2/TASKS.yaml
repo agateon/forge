@@ -1,0 +1,96 @@
+goal_id: U6M2
+tasks:
+  - id: T000
+    milestone: U6M2
+    title: Verify baseline environment and test suite
+    status: DONE
+    context_files:
+      - .agents/PLAYBOOK.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: U6M2
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: DONE
+    context_files:
+      - .agents/goals/U6M2/GOAL.md
+      - .agents/goals/U6M2/TASKS.yaml
+    write_scope:
+      - .agents/goals/U6M2/GOAL.md
+      - .agents/goals/U6M2/TASKS.yaml
+      - .agents/goals/U6M2/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T801
+    milestone: M1
+    title: 并行 Driver–Worker 契约反绕过闭环（deliver-result --unit-mode 与 forge-loop.sh 受管结算）
+    status: DONE
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - tests/unit/test_v053_maintenance_closure.py
+      - tests/unit/test_v054_parallel_driver_hardening.py
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 2
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+  - id: T802
+    milestone: M1
+    title: 并行路径可靠性加固（release-unit 租约释放、原生 Harness 超时、无进展退出与中断清理）
+    status: DONE
+    write_scope:
+      - runtime/scripts/forge_lib/coordination.py
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - tests/unit/test_v054_parallel_driver_hardening.py
+    depends_on: [T801]
+    fail_count: 0
+    review_rounds: 2
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+  - id: T803
+    milestone: M1
+    title: v0.5.4 版本、CHANGELOG、发行引用收敛与控制器晋升同步
+    status: DONE
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+      - .agents/**
+      - .github/workflows/ci.yml
+      - tests/unit/test_v054_parallel_driver_hardening.py
+    depends_on: [T802]
+    fail_count: 0
+    review_rounds: 2
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
+  - id: T998
+    milestone: M2
+    title: U6M2 独立集成复核（含 live Gitea 零活跃跳过验证）
+    status: DONE
+    write_scope:
+      - .agents/goals/U6M2/evidence/**
+    depends_on: [T803]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
+  - id: T999
+    milestone: M2
+    title: U6M2 发布验收封版与 v0.5.4 正式交付
+    status: DONE
+    write_scope:
+      - .agents/goals/U6M2/RELEASE.json
+      - .agents/goals/U6M2/evidence/**
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
