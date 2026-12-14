@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-14
+### Added
+- **Parallel Driver–Worker Contract Parity & Anti-Bypass (`U6M2-C1`)**: Extended `proto.py deliver-result` with `--unit-mode`, `--goal-id`, and `--task-id` (validating per-work-unit leases in `.agents/coordination.json` with identical authoritative-state anti-tampering, `validate_worker_delivery`, real `verify_cmd` receipt generation, authoritative artifact publishing, and `IMPLEMENT -> IN_REVIEW` / independent `REVIEW -> DONE` state transitions) and enforced mandatory Driver-owned settlement across `runtime/scripts/forge-loop.sh`'s `parallel_worktree` path.
+- **Per-Work-Unit Lease Release & Parallel Reliability (`U6M2-C2`)**: Added `coordination.release_work_unit` and `proto.py release-unit` (idempotent, remote non-force CAS push with bounded retries), applied uniform `timeout --signal=TERM --kill-after=5` across all parallel native harnesses (`codex`, `claude`, `opencode`, `FORGE_HARNESS_CMD`), hardened `cleanup_parallel_worktrees` to terminate worker subshells and child processes before worktree removal, and added automatic unit lease release with classified parallel batch exit codes (`UNKNOWN_TIMEOUT` `124`, `NO_PROGRESS` `4`, `HARNESS_FAILED`).
+
+### Fixed
+- **U6M1 Maintenance Closure & Conservative Verification Reuse (`U6M1-C1`–`U6M1-C3`)**: Includes `U6M1` real bounded parallel worktree execution across multi-Goal / `artifact_deps` DAGs with clean serial degradation, conservative cross-module static import and shared fixture (`__init__.py`/`conftest.py`) safety in scoped `verification_input_digest` (preserving the conservative reuse boundary), and unified-state path convergence in `runtime/TEMPLATES.md` and `runtime/RELEASE-ACCEPTANCE.md`.
+
+### Changed
+- **`v0.5.4` Versioning, Controller Sync & Release Docs (`U6M2-C3`)**: Bumped `VERSION` to `0.5.4`, synced root `.agents/` controller with `runtime/`, updated active pinned release references (`README.md`, `README.zh-CN.md`, `docs/ADOPTION-GUIDE.md`, `docs/research/README.md`), and preserved historical `v0.5.3` records and immutable `docs/research/v0.5-unified-product-architecture.md`.
+
 ## [0.5.3] - 2026-12-13
 ### Added
 - **Scoped `verification_input_digest` & Smart Concurrency Admission (`U6-C4`)**: Added path-scoped `verification_input_digest` with disjoint sibling reuse (`scoped_disjoint`) while hard-blocking overlapping or shared-contract drift (`VERIFICATION_DIGEST_DRIFT`), plus `recommend_execution_mode` (`proto.py recommend-mode --json`) and reduced per-unit Git CAS overhead (verified at `1.30x` parallel speedup over serial on the zero-sleep 3-task benchmark, vs `0.85x` in `v0.5.2`).
@@ -219,7 +230,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.4...HEAD
+[0.5.4]: https://github.com/agateon/forge/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/agateon/forge/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/agateon/forge/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/agateon/forge/compare/v0.5.0...v0.5.1
