@@ -86,7 +86,7 @@ tasks:
   - id: T999
     milestone: M2
     title: U6M2 发布验收封版与 v0.5.4 正式交付
-    status: TODO
+    status: DONE
     write_scope:
       - .agents/goals/U6M2/RELEASE.json
       - .agents/goals/U6M2/evidence/**
