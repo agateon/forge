@@ -76,12 +76,12 @@ tasks:
   - id: T998
     milestone: M2
     title: U6M2 独立集成复核（含 live Gitea 零活跃跳过验证）
-    status: TODO
+    status: DONE
     write_scope:
       - .agents/goals/U6M2/evidence/**
     depends_on: [T803]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
   - id: T999
     milestone: M2
