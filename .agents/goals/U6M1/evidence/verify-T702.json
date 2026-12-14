@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "execution_source": "proto.run-verify",
+  "goal_id": "U6M1",
+  "task_id": "T702",
+  "verify_cmd": "pytest -q -n auto --dist worksteal tests/unit",
+  "exit_code": 0,
+  "head_sha": "83891e2358529e8bbbad529479c004a28c246e04",
+  "product_tree_digest": "157c4ab071d4682869af11ecfd5930901b5b3c7194e1d583a5a52e271bc56fd5",
+  "executed_at": "2026-12-14T01:46:41Z",
+  "owner": "",
+  "fencing_token": 168,
+  "output_sha256": "e299f9655d01aca696c665efaccba74e64280a34e54f13c0c979195cf71c442d",
+  "output_truncated": false,
+  "stdout_tail": "bringing up nodes...\nbringing up nodes...\n\n........................................................................ [ 29%]\n..............................ssssssssssss.s............................ [ 58%]\n........................................................................ [ 87%]\n..............................                                           [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
+  "stderr_tail": "",
+  "receipt_sha256": "c57b756d0ad4c9b2321b7a77522490527bf3176b98612d024bd4bf0c07877611"
+}

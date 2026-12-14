@@ -4157,11 +4157,16 @@ def build_dispatch_plan(
                     pre_claim_anomaly=anomaly,
                     driver_managed=driver_managed,
                 ),
-                "execution_recommendation": coordination.recommend_execution_mode(
-                    runnable_count=0,
-                    scopes_disjoint=True,
-                    max_parallel=1,
-                ),
+                "active_goal_id": "",
+                "parallel_candidates": [],
+                "execution_recommendation": {
+                    **coordination.recommend_execution_mode(
+                        runnable_count=0,
+                        scopes_disjoint=True,
+                        max_parallel=1,
+                    ),
+                    "advisory_only": True,
+                },
                 "reason": f"Unknown runtime adapter {resolved_adapter!r}; available: {avail}",
             }
         adapter_path = f".agents/adapters/{resolved_adapter}.md"
@@ -4572,15 +4577,46 @@ def build_dispatch_plan(
         if str(t.get("status") or "") in CLAIMABLE_TASK_STATUSES
         and all(str(d) in done_ids_rec for d in (t.get("depends_on") or []))
     ]
-    scopes_disjoint_rec = coordination.are_task_scopes_disjoint(runnable_task_objs)
-    avg_verify_s = _estimate_avg_verify_seconds(repo_root, goal_id=goal_id or None)
     max_par_rec = int(lock.get("max_concurrency", 1) or 1) if is_unified_disp else 1
+    parallel_candidates: list[dict[str, Any]] = []
+    if is_unified_disp and isinstance(multigoal_res, dict) and multigoal_res.get("ok"):
+        all_ready = list(multigoal_res.get("ready_candidates") or [])
+        avail_slots = int(multigoal_res.get("available_slots", max_par_rec) or 0)
+        cap_par = max(0, min(max_par_rec, avail_slots))
+        selected_scopes: list[list[str]] = []
+        for cand in all_ready:
+            if len(parallel_candidates) >= cap_par:
+                break
+            c_scope = [str(x).strip() for x in (cand.get("write_scope") or []) if str(x).strip()]
+            if not c_scope:
+                continue
+            if any(coordination._scopes_overlap(c_scope, prev) for prev in selected_scopes):
+                continue
+            selected_scopes.append(c_scope)
+            parallel_candidates.append({
+                "goal_id": str(cand.get("goal_id") or ""),
+                "task_id": str(cand.get("task_id") or ""),
+                "unit_key": str(cand.get("unit_key") or f"{cand.get('goal_id', '')}/{cand.get('task_id', '')}"),
+                "mode": str(cand.get("mode") or "IMPLEMENT"),
+                "write_scope": c_scope,
+                "artifact_deps": list(cand.get("artifact_deps") or []),
+                "verify_cmd": str(cand.get("verify_cmd") or ""),
+            })
+        scopes_disjoint_rec = (
+            coordination.are_task_scopes_disjoint(all_ready)
+            if len(all_ready) >= 2
+            else coordination.are_task_scopes_disjoint(runnable_task_objs)
+        )
+    else:
+        scopes_disjoint_rec = coordination.are_task_scopes_disjoint(runnable_task_objs)
+    avg_verify_s = _estimate_avg_verify_seconds(repo_root, goal_id=goal_id or None)
     execution_recommendation = coordination.recommend_execution_mode(
         runnable_count=runnable_units_count,
         scopes_disjoint=scopes_disjoint_rec,
         avg_verify_seconds=avg_verify_s,
         max_parallel=max_par_rec,
     )
+    execution_recommendation["advisory_only"] = True
     next_action = _build_next_action(
         repo_root,
         project_action=project_action,
@@ -4604,6 +4640,8 @@ def build_dispatch_plan(
     return {
         "action": action,
         "goal_id": goal_id,
+        "active_goal_id": goal_id,
+        "parallel_candidates": parallel_candidates,
         "orchestration_context": orchestration_context,
         "execution_recommendation": execution_recommendation,
         "next_action": next_action,
@@ -7832,6 +7870,9 @@ def cmd_claim_unit(
         if tasks_path.is_file()
         else None
     )
+    eff_branch = str(branch or "").strip()
+    if str(remote or "").strip() and not eff_branch:
+        eff_branch = str(load_config(repo_root).get("integration_branch") or "dev/auto-dev").strip()
     res = coordination.claim_work_unit(
         repo_root,
         goal_id=goal_id,
@@ -7842,7 +7883,7 @@ def cmd_claim_unit(
         expected_fencing_token=expected_fencing_token,
         tasks=tasks_list,
         remote=remote,
-        branch=branch,
+        branch=eff_branch,
         max_cas_retries=max_cas_retries,
     )
     if as_json:
@@ -8031,8 +8072,8 @@ def cmd_integrate_unit(
     goal_id: str,
     task_id: str,
     owner: str,
-    lease_epoch: int,
-    tx_id: str,
+    lease_epoch: int | None = None,
+    tx_id: str = "",
     base_digest: str = "",
     current_digest: str = "",
     worktree: str = "",
@@ -8056,19 +8097,52 @@ def cmd_integrate_unit(
     verified_base_sha: str = "",
     as_json: bool = False,
 ) -> int:
-    use_git_mode = bool(str(remote or "").strip() and str(branch or "").strip())
+    eff_branch = str(branch or "").strip()
+    if str(remote or "").strip() and not eff_branch:
+        eff_branch = str(load_config(repo_root).get("integration_branch") or "dev/auto-dev").strip()
+    use_git_mode = bool(str(remote or "").strip() and eff_branch)
+    eff_lease_epoch = lease_epoch
+    if eff_lease_epoch is None:
+        unit_key = f"{goal_id}/{task_id}"
+        coord_local = coordination.load_coordination(repo_root)
+        l_obj = (coord_local.get("leases") or {}).get(unit_key)
+        if isinstance(l_obj, dict) and l_obj.get("lease_epoch") is not None:
+            eff_lease_epoch = int(l_obj.get("lease_epoch") or 0)
+        elif use_git_mode:
+            coordination._git_run(repo_root, "fetch", "--no-tags", str(remote).strip(), f"refs/heads/{eff_branch}")
+            raw_rc = coordination._git_output(repo_root, "show", f"FETCH_HEAD:{coordination.COORDINATION_REL}")
+            if raw_rc.strip():
+                try:
+                    rc_obj = json.loads(raw_rc)
+                    rl = (rc_obj.get("leases") or {}).get(unit_key)
+                    if isinstance(rl, dict) and rl.get("lease_epoch") is not None:
+                        eff_lease_epoch = int(rl.get("lease_epoch") or 0)
+                except ValueError:
+                    pass
+        if eff_lease_epoch is None:
+            eff_lease_epoch = 0
+    eff_tx_id = str(tx_id or "").strip() or f"tx-{goal_id}-{task_id}-{eff_lease_epoch}"
+    eff_scope_paths = _parse_csv_items(scope_paths_raw) if scope_paths_raw.strip() else None
+    if eff_scope_paths is None and use_git_mode:
+        g_dir = _resolve_goal_dir(repo_root, goal_id=goal_id)
+        t_file = g_dir / "TASKS.yaml"
+        if t_file.is_file():
+            t_doc = parse_tasks_yaml(t_file.read_text(encoding="utf-8"))
+            t_item = next((t for t in t_doc.get("tasks", []) if str(t.get("id") or "") == task_id), None)
+            if isinstance(t_item, dict) and t_item.get("write_scope"):
+                eff_scope_paths = [str(x).strip() for x in (t_item.get("write_scope") or []) if str(x).strip()]
     res = coordination.integrate_work_unit(
         repo_root,
         goal_id=goal_id,
         task_id=task_id,
         owner=owner,
-        lease_epoch=lease_epoch,
-        tx_id=tx_id,
+        lease_epoch=eff_lease_epoch,
+        tx_id=eff_tx_id,
         base_digest=base_digest,
         current_digest=current_digest,
         worktree=worktree or None,
         remote=remote,
-        branch=branch,
+        branch=eff_branch,
         worker_commit=worker_commit,
         product_changed_files=_parse_csv_items(product_changed_files_raw) if product_changed_files_raw.strip() else (None if use_git_mode else []),
         contract_changed_files=_parse_csv_items(contract_changed_files_raw) if contract_changed_files_raw.strip() else (None if use_git_mode else []),
@@ -8080,7 +8154,7 @@ def cmd_integrate_unit(
         plan_revision=plan_revision,
         degradation_threshold=degradation_threshold,
         cas_contention=cas_contention,
-        scope_paths=_parse_csv_items(scope_paths_raw) if scope_paths_raw.strip() else None,
+        scope_paths=eff_scope_paths,
         shared_contract_paths=_parse_csv_items(shared_contract_paths_raw) if shared_contract_paths_raw.strip() else None,
         base_scoped_digest=base_scoped_digest,
         current_scoped_digest=current_scoped_digest,
@@ -8701,7 +8775,7 @@ def main(argv: list[str] | None = None) -> int:
     p_brk.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_cu = sub.add_parser("claim-unit", help="Claim a per-work-unit lease in .agents/coordination.json")
-    p_cu.add_argument("--goal", required=True, dest="goal_id", help="Goal ID")
+    p_cu.add_argument("--goal", "--goal-id", required=True, dest="goal_id", help="Goal ID")
     p_cu.add_argument("--task-id", required=True, help="Task ID")
     p_cu.add_argument("--owner", required=True, help="Worker/Driver owner identity")
     p_cu.add_argument("--ttl-minutes", type=int, default=30, help="Lease TTL in minutes")
@@ -8713,7 +8787,7 @@ def main(argv: list[str] | None = None) -> int:
     p_cu.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_rl = sub.add_parser("renew-lease", help="Renew an active per-work-unit lease")
-    p_rl.add_argument("--goal", required=True, dest="goal_id", help="Goal ID")
+    p_rl.add_argument("--goal", "--goal-id", required=True, dest="goal_id", help="Goal ID")
     p_rl.add_argument("--task-id", required=True, help="Task ID")
     p_rl.add_argument("--owner", required=True, help="Lease owner")
     p_rl.add_argument("--lease-epoch", type=int, required=True, help="Active lease_epoch")
@@ -8721,7 +8795,7 @@ def main(argv: list[str] | None = None) -> int:
     p_rl.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_su = sub.add_parser("seal-unit", help="Seal an active per-work-unit lease and release mutex resources")
-    p_su.add_argument("--goal", required=True, dest="goal_id", help="Goal ID")
+    p_su.add_argument("--goal", "--goal-id", required=True, dest="goal_id", help="Goal ID")
     p_su.add_argument("--task-id", required=True, help="Task ID")
     p_su.add_argument("--owner", required=True, help="Lease owner")
     p_su.add_argument("--lease-epoch", type=int, required=True, help="Active lease_epoch")
@@ -8732,7 +8806,7 @@ def main(argv: list[str] | None = None) -> int:
     p_su.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_pa = sub.add_parser("publish-artifact", help="Publish an authoritatively verified producer artifact")
-    p_pa.add_argument("--goal", required=True, dest="goal_id", help="Goal ID")
+    p_pa.add_argument("--goal", "--goal-id", required=True, dest="goal_id", help="Goal ID")
     p_pa.add_argument("--producer-task", "--task-id", required=True, dest="producer_task", help="Producer task ID")
     p_pa.add_argument("--artifact-id", required=True, help="Artifact ID")
     p_pa.add_argument("--artifact-digest", default="", help="Authoritative SHA-256 digest (optional if --artifact-path is given)")
@@ -8741,14 +8815,14 @@ def main(argv: list[str] | None = None) -> int:
     p_pa.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_ia = sub.add_parser("invalidate-artifact", help="Invalidate a producer artifact and atomically freeze downstream units")
-    p_ia.add_argument("--goal", required=True, dest="goal_id", help="Goal ID")
+    p_ia.add_argument("--goal", "--goal-id", required=True, dest="goal_id", help="Goal ID")
     p_ia.add_argument("--producer-task", "--task-id", required=True, dest="producer_task", help="Producer task ID")
     p_ia.add_argument("--artifact-id", required=True, help="Artifact ID")
     p_ia.add_argument("--reason", default="", help="Invalidation reason")
     p_ia.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_pr = sub.add_parser("plan-revision", help="Atomically increment plan_revision and flag older sealed leases for re-verification")
-    p_pr.add_argument("--goal", required=True, dest="goal_id", help="Goal ID")
+    p_pr.add_argument("--goal", "--goal-id", required=True, dest="goal_id", help="Goal ID")
     p_pr.add_argument("--reason", required=True, help="Reason for plan revision")
     p_pr.add_argument("--expected-revision", type=int, default=None, help="Expected current plan_revision")
     p_pr.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
@@ -8757,11 +8831,11 @@ def main(argv: list[str] | None = None) -> int:
         "integrate-unit",
         help="Optimistic prepare + verification_input_digest equivalence CAS integration",
     )
-    p_iu.add_argument("--goal", required=True, dest="goal_id", help="Goal ID")
+    p_iu.add_argument("--goal", "--goal-id", required=True, dest="goal_id", help="Goal ID")
     p_iu.add_argument("--task-id", required=True, help="Task ID")
     p_iu.add_argument("--owner", required=True, help="Lease owner")
-    p_iu.add_argument("--lease-epoch", type=int, required=True, help="Active lease_epoch")
-    p_iu.add_argument("--tx-id", required=True, help="Idempotent transaction ID")
+    p_iu.add_argument("--lease-epoch", type=int, default=None, help="Active lease_epoch (auto-resolved if omitted)")
+    p_iu.add_argument("--tx-id", default="", help="Idempotent transaction ID (auto-generated if omitted)")
     p_iu.add_argument("--base-digest", default="", help="Base verification_input_digest (computed from Git tree when --remote/--branch given)")
     p_iu.add_argument("--current-digest", default="", help="Current verification_input_digest (computed from Git tree when --remote/--branch given)")
     p_iu.add_argument("--worktree", default="", help="Worker worktree path for real Git-backed CAS integration")
@@ -8790,7 +8864,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Check committed_tx_ids for idempotent crash recovery and reconcile lingering leases",
     )
     p_ctx.add_argument("--tx-id", required=True, help="Transaction ID to confirm")
-    p_ctx.add_argument("--goal", default="", dest="goal_id", help="Optional Goal ID")
+    p_ctx.add_argument("--goal", "--goal-id", default="", dest="goal_id", help="Optional Goal ID")
     p_ctx.add_argument("--task-id", default="", help="Optional Task ID")
     p_ctx.add_argument("--remote", default="", help="Optional Git remote to fetch and inspect committed_tx_ids")
     p_ctx.add_argument("--branch", default="", help="Optional Git branch to fetch and inspect committed_tx_ids")
