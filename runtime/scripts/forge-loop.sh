@@ -691,7 +691,7 @@ print(str(d.get("commit_sha") or ""))
           --goal-id "$W_GID" --task-id "$W_TID" --owner "$W_OWNER" \
           --lease-epoch "$W_LEASE_EPOCH" --tx-id "$W_TX_ID" \
           --worktree "$W_WT" --remote origin --branch "$INTEGRATION_BRANCH" \
-          --scope-paths "$W_SCOPE" --json >/dev/null || INT_RC=$?
+          --scope-paths "$W_SCOPE" --max-cas-retries 5 --json >/dev/null || INT_RC=$?
         if [ "$INT_RC" -ne 0 ]; then
           release_worker_lease "integrate_unit_failed"
           exit "$INT_RC"
