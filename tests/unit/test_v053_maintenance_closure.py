@@ -201,23 +201,43 @@ def set_task_status(goal_id, task_id, new_status):
 
 
 if par_batch == "1":
-    if gid == "G1" and tid == "T1":
-        (wt_dir / "src/a.py").write_text("VAL_A = 101\n", encoding="utf-8")
-        set_task_status("G1", "T1", "DONE")
-        run_proto(
-            "publish-artifact",
-            "--goal-id", "G1",
-            "--producer-task", "T1",
-            "--artifact-id", "art-core",
-            "--artifact-path", "src/a.py",
-            "--verified-by", owner,
-            "--json",
-        )
-    elif gid == "G2" and tid == "T1":
-        (wt_dir / "src/b.py").write_text("VAL_B = 202\n", encoding="utf-8")
-        set_task_status("G2", "T1", "DONE")
-    git("add", "-A")
-    git("commit", "-m", f"worker({gid}/{tid}): complete parallel unit")
+    result_file = Path(os.environ["FORGE_RESULT_FILE"])
+    mode = os.environ.get("FORGE_MODE", "IMPLEMENT").upper()
+    epoch = int(os.environ["FORGE_CLAIMED_EPOCH"])
+    base_sha = os.environ.get("FORGE_EXPECTED_BASE", "")
+    if mode == "IMPLEMENT":
+        payload = {
+            "delivery_type": "implement",
+            "task_id": tid,
+            "owner": owner,
+            "epoch": epoch,
+            "base_sha": base_sha,
+            "verdict": "READY_FOR_REVIEW",
+            "summary": f"implemented {gid}/{tid} via Driver-Worker contract",
+        }
+        if gid == "G1" and tid == "T1":
+            (wt_dir / "src/a.py").write_text("VAL_A = 101\n", encoding="utf-8")
+            payload["published_artifacts"] = [
+                {"artifact_id": "art-core", "artifact_path": "src/a.py"}
+            ]
+        elif gid == "G2" and tid == "T1":
+            (wt_dir / "src/b.py").write_text("VAL_B = 202\n", encoding="utf-8")
+        result_file.parent.mkdir(parents=True, exist_ok=True)
+        result_file.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    elif mode == "REVIEW":
+        payload = {
+            "delivery_type": "review",
+            "task_id": tid,
+            "owner": owner,
+            "epoch": epoch,
+            "base_sha": base_sha,
+            "verdict": "APPROVE",
+            "findings": [],
+            "required_obligations_passed": True,
+            "summary": f"independent review approved {gid}/{tid}",
+        }
+        result_file.parent.mkdir(parents=True, exist_ok=True)
+        result_file.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 else:
     assert gid == "G1" and tid == "T2", f"Unexpected serial unit: {gid}/{tid}"
     run_proto("lock", "--owner", owner, "--task-id", tid)
@@ -229,22 +249,22 @@ else:
     run_proto("run-verify", "--task-id", tid)
     epoch = json.loads((wt_dir / ".agents/coordination.json").read_text(encoding="utf-8"))["fencing_token"]
     prog = wt_dir / ".agents/goals" / gid / "PROGRESS.jsonl"
-    prog.write_text(
-        json.dumps(
-            {
-                "ts": "2026-12-14T00:00:00Z",
-                "node": owner,
-                "epoch": epoch,
-                "task_id": tid,
-                "action": "implement",
-                "commit": "pending",
-                "verify_exit": 0,
-                "summary": "implemented unlocked T2",
-            }
+    with prog.open("a", encoding="utf-8") as fh:
+        fh.write(
+            json.dumps(
+                {
+                    "ts": "2026-12-14T00:00:00Z",
+                    "node": owner,
+                    "epoch": epoch,
+                    "task_id": tid,
+                    "action": "implement",
+                    "commit": "pending",
+                    "verify_exit": 0,
+                    "summary": "implemented unlocked T2",
+                }
+            )
+            + "\n"
         )
-        + "\n",
-        encoding="utf-8",
-    )
     run_proto("unlock")
     git("add", "-A")
     git("commit", "-m", f"worker({gid}/{tid}): complete unlocked downstream unit")
@@ -340,7 +360,7 @@ def test_u6m1_c1_parallel_worktree_multigoal_dag_and_serial_degradation(tmp_path
             "--max-workers",
             "2",
             "--max-rounds",
-            "2",
+            "3",
             "--sleep",
             "0",
             "--owner",
@@ -356,7 +376,7 @@ def test_u6m1_c1_parallel_worktree_multigoal_dag_and_serial_degradation(tmp_path
     assert "actual_execution_mode=parallel_worktree" in proc.stdout
     assert "spawned_workers=2" in proc.stdout
     assert "PARALLEL_BATCH_DONE ok=2 fail=0" in proc.stdout
-    assert "round=2" in proc.stdout
+    assert "round=3" in proc.stdout
     assert "task=T2" in proc.stdout
     assert "actual_execution_mode=serial" in proc.stdout
 

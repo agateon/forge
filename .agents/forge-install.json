@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "version": "0.5.3",
-  "commit_sha": "83891e2358529e8bbbad529479c004a28c246e04",
+  "version": "0.5.4",
+  "commit_sha": "cf2b557614192c9d8c0e596f22497979e6e08086",
   "source_ref": "dev/auto-dev",
   "source_origin": "local:/working_dir/c_1141b197ee610ff2/forge",
   "source_dirty": true,
   "offline": true,
-  "installed_at": "2026-12-14T01:41:34Z",
+  "installed_at": "2026-12-14T03:51:11Z",
   "manifest_sha256": "060e8d08522b01cbbcfcb9e9c6bca0b5e21305d42c4b9ddee543c5c8450086b2",
   "assets": {
     ".agents/PROTOCOL.md": "b5d5280fb72ba54e904f0e331e263b762f659f2b68ccceb54b32415bc4128ea7",
@@ -18,16 +18,16 @@
     ".agents/adapters/local-cli.md": "6c0dc0eb2b90a95098dd24e7bee3d1f7b417c8663c1922169aaaaea403121cd9",
     ".agents/adapters/connector-3d.md": "045673c2c7955d39b7776995a4c7b06ebcabdffd6f907c9e78a3641987cf24cf",
     ".agents/skills/autodev-protocol/SKILL.md": "bbc2f9ebf8321383607ebcdc23eb5f88f0503598bdb8fcec77eff436ca2f059a",
-    ".agents/scripts/proto.py": "aa1feee51f3f510699933b97522a0ed4ef57b96839f4a52d1412887b26110073",
+    ".agents/scripts/proto.py": "9ea38485fcea9435396b4439be82a68c454657f7ca297552817a23f88b1eb9d8",
     ".agents/scripts/connector_turn.py": "a6a56f692b6a2fb7dac5de77ad14051e96df2e1ed8b5ad59f5d6b2ca225dafa5",
     ".agents/scripts/hygiene_check.py": "cb67c7d7aefadb98057c20b44abbbad04c0900b6ceb587cc98ba6dc24bd3c4a3",
     ".agents/scripts/init.sh": "cfb1881490a6936de6a034ce2f0dc523900dcdb917a10359fa6667a92fefa6ba",
-    ".agents/scripts/forge-loop.sh": "43017ce25c2724f2cddd539ac044876f309b4fe6371b1b71db02cfb928060b37",
+    ".agents/scripts/forge-loop.sh": "3b124be38929740bf1fd55b6726a3ab01100b4f388233f0ab495f96bc9a4bd92",
     ".agents/scripts/forge_lib/__init__.py": "68137870b1fa1697e4d85e3a2fc56d571a9c47a47913cac7307452d3f9606108",
     ".agents/scripts/forge_lib/config_policy.py": "a9ed02b47bc9f061a8ea79a8c63a394795d2e8ad7daa79bcd04904d2cc1c7d4d",
-    ".agents/scripts/forge_lib/auto_exec.py": "f095a432b00a447eb62617d2da665e1d1c04e325bfaf885be41dae8b0de5dc4f",
+    ".agents/scripts/forge_lib/auto_exec.py": "c582b35b9f2dd425c2ea1fc44165e6b43dde914ae8a6e06f0f49f9757f2ef72c",
     ".agents/scripts/forge_lib/research_evidence.py": "cdd2f42e3acfe16c5f308a6ef4c267da7eaed227255d078ad0523b40051d2266",
     ".agents/scripts/forge_lib/hosting.py": "a202b9cdd5e190b2e65bdbd037c2bfc6280bdb56ec14e032492ecdbdd19377c0",
-    ".agents/scripts/forge_lib/coordination.py": "8623eab493d4b188bb92939d96e2e17ebf5cfa3d32031f37b29c164a70d48a7a"
+    ".agents/scripts/forge_lib/coordination.py": "00b98fa148e7f97a5d92747573a73c0d8f0a3f61940bda0712d4528b6ca33caf"
   }
 }

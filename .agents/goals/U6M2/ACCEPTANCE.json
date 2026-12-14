@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "goal_id": "U6M2",
+  "authority_refs": [
+    "docs/research/v0.5-unified-product-architecture.md"
+  ],
+  "obligations": {
+    "U6M2-C1": {
+      "criterion": "并行 Driver 路径与既有 Driver–Worker 执行契约、真实验证、独立评审及可信结算义务完全一致，禁止并行 Worker 通过直接修改 TASKS.yaml/PROGRESS.jsonl/状态文件、直接提交代码或空返退出码 0 绕过正式验收",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "U6M2-C2": {
+      "criterion": "并行路径补齐无进展退出（NO_PROGRESS_EXIT_ZERO）、原生 Harness 统一超时、中断子进程终止与 worktree 清理、失败/超时/中断后的单元租约释放恢复（release-unit）及失败分类处理，保持验证复用保守边界不扩张",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "U6M2-C3": {
+      "criterion": "完成 VERSION（0.5.4）、CHANGELOG.md、发行引用收敛、控制器晋升与 TRUSTED_CONTROLLER_SHA 固定、live Gitea 零活跃跳过全量回归与在线 CI 全绿，保持历史验收记录真实且不移动既有 v0.5.3 标签",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    }
+  }
+}
