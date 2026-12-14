@@ -1,6 +1,6 @@
 # Release acceptance records
 
-The release check derives readiness from the current Goal, its baseline, the candidate and the required observations. Keep the two JSON records under .agents/current. Archive them with the Goal.
+The release check derives readiness from the active Goal, its baseline, the candidate and the required observations. Keep the two JSON records under `.agents/goals/<goal_id>/` (legacy v0.4.8 layouts remain backward-compatible via `proto.py migrate-v05`). Archive them with the Goal.
 
 ## Establish the baseline
 
@@ -25,7 +25,7 @@ The release check derives readiness from the current Goal, its baseline, the can
 
 ## Verify a committed candidate
 
-Commit the candidate product and baseline before observing it. Record its full Git commit ID under candidate. Save the observed environment, entrypoint, identity of the verifier, product observation and artifact digest. When independence is required, identify the candidate producer as well. Store artifacts below .agents/current/evidence and commit the receipt and artifacts. The content digest is SHA-256, available from sha256sum or an equivalent tool.
+Commit the candidate product and baseline before observing it. Record its full Git commit ID under candidate. Save the observed environment, entrypoint, identity of the verifier, product observation and artifact digest. When independence is required, identify the candidate producer as well. Store artifacts below `.agents/goals/<goal_id>/evidence` and commit the receipt and artifacts. The content digest is SHA-256, available from sha256sum or an equivalent tool.
 
 ```json
 {
@@ -41,7 +41,7 @@ Commit the candidate product and baseline before observing it. Record its full G
       "observation": "Authenticated operation completed and its result was persisted",
       "producer": "implementation-session",
       "verifier": "verification-session",
-      "artifact": ".agents/current/evidence/first-operation.txt",
+      "artifact": ".agents/goals/G1/evidence/first-operation.txt",
       "sha256": "<SHA-256 of the observed artifact>"
     }
   }
@@ -54,10 +54,10 @@ Run `python3 .agents/scripts/proto.py check --require-release` before moving to 
 
 ### Candidate-bound `verify_cmd` execution receipts
 
-Tasks declaring a `verify_cmd` in `.agents/current/TASKS.yaml` may record candidate-bound execution proof via `python3 .agents/scripts/proto.py run-verify --task-id <ID>`, writing `.agents/current/evidence/verify-<ID>.json` bound to the exact `verify_cmd`, exit code, and current product tree digest:
+Tasks declaring a `verify_cmd` in `.agents/goals/<goal_id>/TASKS.yaml` may record candidate-bound execution proof via `python3 .agents/scripts/proto.py run-verify --task-id <ID>`, writing `.agents/goals/<goal_id>/evidence/verify-<ID>.json` bound to the exact `verify_cmd`, exit code, and current product tree digest:
 
 - **Default-on `unlock`, `verify-diff`/`verify-history`, and `check --require-release`**: All completion transitions (`IN_REVIEW`/`DONE`) and `check --require-release` require a valid, tamper-checked `verify-<ID>.json` receipt **by default** (`execution_source` in `proto.run-verify`|`ci.trusted`, non-empty `goal_id`, valid `receipt_sha256`, `output_sha256`/`output_truncated`, `head_sha` ancestry, lease `fencing_token`/`owner`, and Git-ref `product_tree_digest` bound to the exact `RELEASE.json` `candidate`). Missing, failed, forged/tampered, subset/command-mismatched, or stale receipts—and direct `git commit` unlock bypasses—are deterministically hard-rejected.
-- **Driver–Worker delivery settlement (`proto.py deliver-result` & `.agents/connector-result.json`) & `UNKNOWN_TIMEOUT`**: Under Driver-managed execution (`forge-loop.sh --driver-managed` + `proto.py dispatch --driver-managed`, unified across native `codex`/`claude`/`opencode` and custom harnesses), Workers edit only authorized product/test files and emit a structured delivery JSON (`FORGE_RESULT_FILE`; Connector workers emit `.agents/connector-result.json`). Authoritative state (`TASKS.yaml`, `PROGRESS.jsonl`, `HANDOFF.md`, `lock.json`, `RELEASE.json`) is settled exclusively through `proto.py deliver-result` (or `connector_turn.py` for Connector deliveries), which rejects committed-state tampering and stale fencing epochs, restores tampered authoritative files on release, and validates `accept` `PROGRESS.jsonl`/`RELEASE.json` schemas. Worker hangs exceeding `--harness-timeout` are classified as non-logic `UNKNOWN_TIMEOUT` (never incrementing logic `fail_count`) and safely unlocked for bounded recovery.
+- **Driver–Worker delivery settlement (`proto.py deliver-result` & `.agents/connector-result.json`) & `UNKNOWN_TIMEOUT`**: Under Driver-managed execution (`forge-loop.sh --driver-managed` + `proto.py dispatch --driver-managed`, unified across native `codex`/`claude`/`opencode` and custom harnesses), Workers edit only authorized product/test files and emit a structured delivery JSON (`FORGE_RESULT_FILE`; Connector workers emit `.agents/connector-result.json`). Authoritative state (`TASKS.yaml`, `PROGRESS.jsonl`, `HANDOFF.md`, `coordination.json`, `RELEASE.json`; plus legacy v0.4.8 compatibility) is settled exclusively through `proto.py deliver-result` (or `connector_turn.py` for Connector deliveries), which rejects committed-state tampering and stale fencing epochs, restores tampered authoritative files on release, and validates `accept` `PROGRESS.jsonl`/`RELEASE.json` schemas. Worker hangs exceeding `--harness-timeout` are classified as non-logic `UNKNOWN_TIMEOUT` (never incrementing logic `fail_count`) and safely unlocked for bounded recovery.
 - **Safe unlock preservation**: Unlocking a task transitioned to `BLOCKED`, `review_reject`, or `TODO` (or recovering from `UNKNOWN_TIMEOUT` / failed `deliver-result`) is never blocked by a missing or failing verification receipt so fault recovery and rework handoffs never deadlock.
 - **Local receipt trust boundary (integrity vs. execution trustworthiness)**: Local `verify-<ID>.json` receipts (`execution_source: "proto.run-verify"`) enforce **integrity and candidate binding** (blocking omitted flags, stale/subset runs, and accidental or self-reported bypasses), NOT cryptographic attestation of execution trustworthiness on an untrusted local host. True execution trustworthiness continues to rely on **trusted CI** (`ci.trusted` / pinned controller checks) and **independent verification**, without introducing a local signing system or extra security subsystem.
 - **No verbal exemption**: Failing tests or `verify_cmd` default to code regression or wiring defects; never claim `IN_REVIEW`/`DONE`/`PASS` via an unverified verbal "sandbox/environment limit" exemption.
