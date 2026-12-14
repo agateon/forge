@@ -80,7 +80,7 @@ tasks:
   - id: T999
     milestone: M2
     title: U6M1 发布验收封版与交付收敛
-    status: TODO
+    status: DONE
     write_scope:
       - .agents/goals/U6M1/RELEASE.json
       - .agents/goals/U6M1/evidence/**

@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "goal_id": "U6M1",
+  "release_version": "0.5.3",
+  "no_forced_version_bump": true,
+  "candidate": "ff9d8846e54ded0b763cdcc0d8d4c98a9ad5f9c3",
+  "candidate_sha": "ff9d8846e54ded0b763cdcc0d8d4c98a9ad5f9c3",
+  "product_tree_digest": "157c4ab071d4682869af11ecfd5930901b5b3c7194e1d583a5a52e271bc56fd5",
+  "verdict": "PASS",
+  "accepted": true,
+  "accepted_obligations": [
+    "U6M1-C1",
+    "U6M1-C2",
+    "U6M1-C3"
+  ],
+  "unobserved_obligations": [],
+  "economics_and_evidence_boundaries": {
+    "api_token_and_billing_cost": "UNKNOWN (not exposed by sandbox harness; recorded honestly without fabrication)",
+    "tier4_full_product_adoption": "NOT_CLAIMED_IN_SANDBOX (isolated real-host clones verified; live multi-cycle upstream adoption on Agateon/Recteon awaits ongoing real engineering usage)",
+    "design_baseline_immutable": {
+      "path": "docs/research/v0.5-unified-product-architecture.md",
+      "baseline_commit": "354ec94",
+      "sha256": "890cf1e08aa40c055616066824250c8a4f9eb3e2f8d250017c588f5bc6464609"
+    }
+  },
+  "results": {
+    "U6M1-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/forge-loop.sh + runtime/scripts/proto.py (83891e2) + tests/unit/test_v053_maintenance_closure.py",
+      "observation": "Separated advisory execution_recommendation (advisory_only=true) from actual execution telemetry (actual_execution_mode, spawned_workers, fallback_reason), implemented bounded concurrent isolated git worktree execution across multi-Goal & artifact_deps DAGs with EXIT/INT/TERM cleanup, and verified clean serial degradation under --serial or overlapping scopes.",
+      "producer": "u6m1-maintenance-worker",
+      "verifier": "u6m1-independent-reviewer",
+      "artifact": ".agents/goals/U6M1/evidence/verify-T701.json",
+      "sha256": "da055a24e63fdf521c0fbae7535b4082894fd18154d4510c6411430041ae7843",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M1/evidence/T998-integration-audit.md",
+          "sha256": "bbc3fc9b212893e1b3812b207da4c2da15501835b39b8f69c4a6601bed439f97"
+        }
+      ]
+    },
+    "U6M1-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/forge_lib/coordination.py extract_static_import_dependencies + integrate_work_unit (83891e2)",
+      "observation": "Added 100% stdlib transitive Python AST + conservative SyntaxError/ValueError regex fallback, JS/MJS/CJS/TS/TSX relative import/export/require resolution, non-UTF8 Git blob safety, and ancestor __init__.py/conftest.py/package.json guards; hard-blocks VERIFICATION_DIGEST_DRIFT (CROSS_MODULE_DEPENDENCY_DRIFT) when disjoint write_scopes have cross-module behavioral dependencies.",
+      "producer": "u6m1-maintenance-worker",
+      "verifier": "u6m1-independent-reviewer",
+      "artifact": ".agents/goals/U6M1/evidence/verify-T702.json",
+      "sha256": "6c9de9ab1159a8678f20bf2a12c08ffeb4bbdbb28521be3b7da09a39ff3951b1",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M1/evidence/T998-integration-audit.md",
+          "sha256": "bbc3fc9b212893e1b3812b207da4c2da15501835b39b8f69c4a6601bed439f97"
+        }
+      ]
+    },
+    "U6M1-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/TEMPLATES.md + runtime/RELEASE-ACCEPTANCE.md + .agents/ sync (83891e2) + .agents/goals/U6M1/evidence/u6m1-real-project-and-audit-report.md",
+      "observation": "Converged remaining legacy state paths in runtime/TEMPLATES.md and runtime/RELEASE-ACCEPTANCE.md, pinned TRUSTED_CONTROLLER_SHA=83891e2358529e8bbbad529479c004a28c246e04, verified live Gitea 1.23.7 full pytest suite (0 failed, 0 active skipped), and documented 4-tier evidence separation with isolated real-host practice on agateon/agateon (45/45 node --test) and randomgitsrc/recteon (0 upstream pushes).",
+      "producer": "u6m1-maintenance-worker",
+      "verifier": "u6m1-independent-reviewer",
+      "artifact": ".agents/goals/U6M1/evidence/u6m1-real-project-and-audit-report.md",
+      "sha256": "53dbb46d7970bf90748989cda20e1dee8499e0e57d6fad7f50c8104ca014b26a",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M1/evidence/verify-T703.json",
+          "sha256": "354178bb8292547d42d7dc363c90ebf37066681986e697e7f18411f851b042da"
+        },
+        {
+          "path": ".agents/goals/U6M1/evidence/verify-T998.json",
+          "sha256": "801c9c3df048df801fa055b8a4fb89a2757016e617f196bd59274ea6164a093e"
+        }
+      ]
+    }
+  }
+}
