@@ -1,0 +1,90 @@
+goal_id: U6M1
+tasks:
+  - id: T000
+    milestone: U6M1
+    title: Verify baseline environment and test suite
+    status: DONE
+    context_files:
+      - .agents/PLAYBOOK.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: U6M1
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: DONE
+    context_files:
+      - .agents/goals/U6M1/GOAL.md
+      - .agents/goals/U6M1/TASKS.yaml
+    write_scope:
+      - .agents/goals/U6M1/GOAL.md
+      - .agents/goals/U6M1/TASKS.yaml
+      - .agents/goals/U6M1/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T701
+    milestone: M1
+    title: forge-loop.sh 有界并发、DAG 与多 Goal 真实驱动闭环（区分调度建议与真实执行）
+    status: DONE
+    write_scope:
+      - runtime/scripts/forge-loop.sh
+      - runtime/scripts/proto.py
+      - tests/unit/test_v053_maintenance_closure.py
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 2
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+  - id: T702
+    milestone: M1
+    title: scoped verification_input_digest 跨模块语义依赖安全加固与对抗验证
+    status: DONE
+    write_scope:
+      - runtime/scripts/forge_lib/coordination.py
+      - tests/unit/test_v053_maintenance_closure.py
+    depends_on: [T701]
+    fail_count: 0
+    review_rounds: 2
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+  - id: T703
+    milestone: M1
+    title: 旧状态路径收敛、控制器同步与真实宿主非 smoke-test 实践（四层证据分层）
+    status: DONE
+    write_scope:
+      - runtime/TEMPLATES.md
+      - runtime/RELEASE-ACCEPTANCE.md
+      - .agents/**
+      - .github/workflows/ci.yml
+      - tests/unit/test_v053_maintenance_closure.py
+      - .agents/goals/U6M1/evidence/**
+    depends_on: [T702]
+    fail_count: 0
+    review_rounds: 2
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
+  - id: T998
+    milestone: M2
+    title: U6M1 独立集成复核（含 live Gitea 零跳过验证）
+    status: DONE
+    write_scope:
+      - .agents/goals/U6M1/evidence/**
+    depends_on: [T703]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
+  - id: T999
+    milestone: M2
+    title: U6M1 发布验收封版与交付收敛
+    status: TODO
+    write_scope:
+      - .agents/goals/U6M1/RELEASE.json
+      - .agents/goals/U6M1/evidence/**
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release

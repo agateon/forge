@@ -23,6 +23,9 @@ EXPECTED_EPOCH=""
 EXPECTED_TASK_ID=""
 DRY_RUN=0
 DRIVER_MANAGED="${FORGE_DRIVER_MANAGED:-0}"
+MAX_WORKERS="${FORGE_MAX_WORKERS:-auto}"
+FORCE_PARALLEL=0
+FORCE_SERIAL=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -40,8 +43,11 @@ while [ $# -gt 0 ]; do
     --expected-task-id) EXPECTED_TASK_ID="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     --driver-managed) DRIVER_MANAGED=1; shift ;;
+    --max-workers) MAX_WORKERS="$2"; shift 2 ;;
+    --parallel) FORCE_PARALLEL=1; FORCE_SERIAL=0; shift ;;
+    --serial) FORCE_SERIAL=1; FORCE_PARALLEL=0; MAX_WORKERS=1; shift ;;
     -h|--help)
-      echo "Usage: sh .agents/scripts/forge-loop.sh [--harness codex|claude|opencode|dsh|custom] [--adapter ID] [--owner ID] [--capabilities CAPS] [--inputs-file PATH] [--fetch-github] [--max-rounds N | --max-iterations N | --once] [--sleep SEC] [--harness-timeout SEC] [--driver-managed] [--expected-epoch N] [--expected-task-id ID] [--dry-run]"
+      echo "Usage: sh .agents/scripts/forge-loop.sh [--harness codex|claude|opencode|dsh|custom] [--adapter ID] [--owner ID] [--capabilities CAPS] [--inputs-file PATH] [--fetch-github] [--max-rounds N | --max-iterations N | --once] [--sleep SEC] [--harness-timeout SEC] [--driver-managed] [--max-workers N|auto] [--parallel] [--serial] [--expected-epoch N] [--expected-task-id ID] [--dry-run]"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -97,6 +103,7 @@ run_harness_cmd() {
     FORGE_PROMPT="$PROMPT" \
     FORGE_PROJECT_ACTION="$PROJECT_ACTION" \
     FORGE_DECISION="$DECISION" \
+    FORGE_GOAL_ID="${ACTIVE_GOAL_ID:-}" \
     FORGE_TASK_ID="$TASK_ID" \
     FORGE_MODE="$MODE" \
     FORGE_OWNER="$WORKER_OWNER" \
@@ -117,6 +124,7 @@ run_harness_cmd() {
     FORGE_PROMPT="$PROMPT" \
     FORGE_PROJECT_ACTION="$PROJECT_ACTION" \
     FORGE_DECISION="$DECISION" \
+    FORGE_GOAL_ID="${ACTIVE_GOAL_ID:-}" \
     FORGE_TASK_ID="$TASK_ID" \
     FORGE_MODE="$MODE" \
     FORGE_OWNER="$WORKER_OWNER" \
@@ -239,10 +247,32 @@ run_auto_exec() {
 }
 
 PID_FILE="$REPO_ROOT/.tmp/forge-loop.pid"
+PARALLEL_WT_LIST="$REPO_ROOT/.tmp/forge-parallel-wt-$$.list"
+PARALLEL_CAND_FILE="$REPO_ROOT/.tmp/forge-parallel-cands-$$.tsv"
+PARALLEL_PIDS=""
 mkdir -p "$REPO_ROOT/.tmp"
 echo "$$" > "$PID_FILE"
 DRIVER_CLAIMED=0
+cleanup_parallel_worktrees() {
+  if [ -n "${PARALLEL_PIDS:-}" ]; then
+    for _wp in $PARALLEL_PIDS; do
+      kill "$_wp" >/dev/null 2>&1 || true
+    done
+    PARALLEL_PIDS=""
+  fi
+  if [ -f "$PARALLEL_WT_LIST" ]; then
+    while IFS= read -r _wt_path || [ -n "$_wt_path" ]; do
+      if [ -n "$_wt_path" ]; then
+        git -C "$REPO_ROOT" worktree remove --force "$_wt_path" >/dev/null 2>&1 || true
+        rm -rf "$_wt_path" >/dev/null 2>&1 || true
+      fi
+    done < "$PARALLEL_WT_LIST"
+    rm -f "$PARALLEL_WT_LIST"
+  fi
+  rm -f "$PARALLEL_CAND_FILE"
+}
 handle_interrupt() {
+  cleanup_parallel_worktrees
   if [ "${DRIVER_CLAIMED:-0}" = "1" ]; then
     driver_release_lock
     DRIVER_CLAIMED=0
@@ -250,7 +280,7 @@ handle_interrupt() {
   rm -f "$PID_FILE"
   exit 130
 }
-trap 'rm -f "$PID_FILE"' EXIT
+trap 'cleanup_parallel_worktrees; rm -f "$PID_FILE"' EXIT
 trap 'handle_interrupt' INT TERM
 
 ROUND=0
@@ -311,6 +341,12 @@ print(gh_eff)
 print(d.get("base_sha", ""))
 print(d.get("expected_epoch", ""))
 print(d.get("worker_owner", ""))
+print(str(d.get("active_goal_id") or d.get("goal_id") or ""))
+rec = d.get("execution_recommendation") if isinstance(d.get("execution_recommendation"), dict) else {}
+print(str(rec.get("mode") or "serial"))
+print(int(rec.get("max_workers", 1) or 1))
+pc = d.get("parallel_candidates") if isinstance(d.get("parallel_candidates"), list) else []
+print(len(pc))
 ' "$PROJECT_JSON" 2>/dev/null)"; then
     echo "[forge:loop] ERROR: proto.py dispatch returned invalid JSON." >&2
     exit 1
@@ -326,6 +362,13 @@ print(d.get("worker_owner", ""))
   DISPATCH_BASE="$(printf '%s\n' "$PARSED_LINES" | sed -n '7p')"
   DISPATCH_EPOCH="$(printf '%s\n' "$PARSED_LINES" | sed -n '8p')"
   WORKER_OWNER="$(printf '%s\n' "$PARSED_LINES" | sed -n '9p')"
+  ACTIVE_GOAL_ID="$(printf '%s\n' "$PARSED_LINES" | sed -n '10p')"
+  REC_MODE="$(printf '%s\n' "$PARSED_LINES" | sed -n '11p')"
+  REC_WORKERS="$(printf '%s\n' "$PARSED_LINES" | sed -n '12p')"
+  PAR_COUNT="$(printf '%s\n' "$PARSED_LINES" | sed -n '13p')"
+  REC_MODE="${REC_MODE:-serial}"
+  REC_WORKERS="${REC_WORKERS:-1}"
+  PAR_COUNT="${PAR_COUNT:-0}"
 
   EFFECTIVE_FETCH_GITHUB="$FETCH_GITHUB"
   if [ "$GH_DISCOVERY_EFF" = "1" ]; then
@@ -344,7 +387,208 @@ print(d.get("worker_owner", ""))
     exit 3
   fi
 
-  echo "[forge:loop] round=$ROUND decision=$DECISION mode=$MODE task=$TASK_ID project_action=$PROJECT_ACTION execution_mode=${EXECUTION_MODE:-AGENT}"
+  ACTUAL_EXECUTION_MODE="serial"
+  EFFECTIVE_MAX_WORKERS=1
+  SPAWNED_WORKERS=0
+  FALLBACK_REASON="none"
+  IS_UNIFIED=0
+  if [ -f ".agents/coordination.json" ]; then
+    IS_UNIFIED=1
+  fi
+  HAS_ORIGIN_FLAG=0
+  if has_origin; then
+    HAS_ORIGIN_FLAG=1
+  fi
+
+  if [ "$EXECUTION_MODE" = "AUTO" ]; then
+    ACTUAL_EXECUTION_MODE="serial"
+    SPAWNED_WORKERS=0
+    FALLBACK_REASON="auto_action"
+  elif [ "$PROJECT_ACTION" != "EXECUTE_SLICE" ]; then
+    ACTUAL_EXECUTION_MODE="serial"
+    case "$PROJECT_ACTION" in
+      ROLLOVER_ARCHIVE_AND_TRIAGE|TRIAGE_AND_INIT_GOAL|RETRY_WRITEBACK|RELEASE_OR_RECOVER) SPAWNED_WORKERS=1 ;;
+      *) SPAWNED_WORKERS=0 ;;
+    esac
+    FALLBACK_REASON="non_slice_action"
+  elif [ "$DRY_RUN" -eq 1 ]; then
+    ACTUAL_EXECUTION_MODE="serial"
+    SPAWNED_WORKERS=0
+    FALLBACK_REASON="dry_run"
+  elif [ "$FORCE_SERIAL" -eq 1 ] || [ "$MAX_WORKERS" = "1" ]; then
+    ACTUAL_EXECUTION_MODE="serial"
+    SPAWNED_WORKERS=1
+    FALLBACK_REASON="forced_serial"
+  elif [ "$IS_UNIFIED" -ne 1 ]; then
+    ACTUAL_EXECUTION_MODE="serial"
+    SPAWNED_WORKERS=1
+    FALLBACK_REASON="legacy_state"
+  elif [ "$HAS_ORIGIN_FLAG" -ne 1 ]; then
+    ACTUAL_EXECUTION_MODE="serial"
+    SPAWNED_WORKERS=1
+    FALLBACK_REASON="no_origin_remote"
+  elif [ "$PAR_COUNT" -lt 2 ]; then
+    ACTUAL_EXECUTION_MODE="serial"
+    SPAWNED_WORKERS=1
+    FALLBACK_REASON="insufficient_disjoint_candidates"
+  elif [ "$FORCE_PARALLEL" -ne 1 ] && [ "$REC_MODE" != "parallel" ]; then
+    ACTUAL_EXECUTION_MODE="serial"
+    SPAWNED_WORKERS=1
+    FALLBACK_REASON="recommended_serial"
+  else
+    if [ -z "$MAX_WORKERS" ] || [ "$MAX_WORKERS" = "auto" ]; then
+      if [ "$REC_WORKERS" -ge 2 ] 2>/dev/null; then
+        EFFECTIVE_MAX_WORKERS="$REC_WORKERS"
+      else
+        EFFECTIVE_MAX_WORKERS="$PAR_COUNT"
+      fi
+    else
+      EFFECTIVE_MAX_WORKERS="$MAX_WORKERS"
+    fi
+    if [ "$EFFECTIVE_MAX_WORKERS" -gt "$PAR_COUNT" ] 2>/dev/null; then
+      EFFECTIVE_MAX_WORKERS="$PAR_COUNT"
+    fi
+    if [ "$EFFECTIVE_MAX_WORKERS" -ge 2 ] 2>/dev/null; then
+      ACTUAL_EXECUTION_MODE="parallel_worktree"
+      SPAWNED_WORKERS="$EFFECTIVE_MAX_WORKERS"
+      FALLBACK_REASON="none"
+    else
+      ACTUAL_EXECUTION_MODE="serial"
+      SPAWNED_WORKERS=1
+      FALLBACK_REASON="max_workers_le_1"
+    fi
+  fi
+
+  echo "[forge:loop] round=$ROUND decision=$DECISION mode=$MODE task=$TASK_ID goal=$ACTIVE_GOAL_ID project_action=$PROJECT_ACTION execution_mode=${EXECUTION_MODE:-AGENT} recommended_mode=$REC_MODE recommended_workers=$REC_WORKERS actual_execution_mode=$ACTUAL_EXECUTION_MODE spawned_workers=$SPAWNED_WORKERS fallback_reason=$FALLBACK_REASON"
+
+  if [ "$ACTUAL_EXECUTION_MODE" = "parallel_worktree" ]; then
+    if ! "$PYTHON_BIN" .agents/scripts/proto.py check-harness-context; then
+      echo "[forge:loop] ERROR: AGENT dispatch blocked in this GitHub credential context." >&2
+      exit 1
+    fi
+    INTEGRATION_BRANCH="$("$PYTHON_BIN" -c 'import json; from pathlib import Path; p=Path(".agents/config.json"); print((json.loads(p.read_text()) if p.is_file() else {}).get("integration_branch", "dev/auto-dev"))')"
+    "$PYTHON_BIN" -c 'import json, sys
+d = json.loads(sys.argv[1])
+limit = int(sys.argv[2])
+for c in (d.get("parallel_candidates") or [])[:limit]:
+    gid = str(c.get("goal_id") or "")
+    tid = str(c.get("task_id") or "")
+    uk = str(c.get("unit_key") or f"{gid}/{tid}")
+    mode = str(c.get("mode") or "IMPLEMENT")
+    scope = ",".join(str(x).strip() for x in (c.get("write_scope") or []) if str(x).strip())
+    print(f"{gid}\t{tid}\t{uk}\t{mode}\t{scope}")
+' "$PROJECT_JSON" "$EFFECTIVE_MAX_WORKERS" > "$PARALLEL_CAND_FILE"
+
+    : > "$PARALLEL_WT_LIST"
+    PARALLEL_PIDS=""
+    _W_IDX=0
+    printf '[forge:driver] PARALLEL_BATCH_START workers=%s
+' "$EFFECTIVE_MAX_WORKERS"
+    while IFS="$(printf '\t')" read -r W_GID W_TID W_UK W_MODE W_SCOPE || [ -n "$W_GID" ]; do
+      [ -n "$W_GID" ] || continue
+      _W_IDX=$((_W_IDX + 1))
+      W_OWNER="${OWNER}-w${_W_IDX}-e${DISPATCH_EPOCH}-${W_GID}-${W_TID}"
+      W_WT="$REPO_ROOT/.tmp/wt-worker-${W_GID}-${W_TID}-$$"
+      printf '%s\n' "$W_WT" >> "$PARALLEL_WT_LIST"
+      (
+        set -eu
+        cleanup_worker_wt() {
+          git -C "$REPO_ROOT" worktree remove --force "$W_WT" >/dev/null 2>&1 || true
+          rm -rf "$W_WT" >/dev/null 2>&1 || true
+        }
+        trap 'cleanup_worker_wt' EXIT INT TERM
+        rm -rf "$W_WT"
+        git -C "$REPO_ROOT" worktree add --detach "$W_WT" "$DISPATCH_BASE" >/dev/null 2>&1
+        CLAIM_JSON="$("$PYTHON_BIN" "$W_WT/.agents/scripts/proto.py" claim-unit --goal-id "$W_GID" --task-id "$W_TID" --owner "$W_OWNER" --remote origin --branch "$INTEGRATION_BRANCH" --json)"
+        CLAIM_PARSED="$("$PYTHON_BIN" -c 'import json,sys
+d = json.loads(sys.argv[1])
+if not d.get("ok"):
+    sys.exit(1)
+print(int(d.get("lease_epoch", 0) or 0))
+print(str(d.get("commit_sha") or ""))
+' "$CLAIM_JSON")"
+        W_LEASE_EPOCH="$(printf '%s\n' "$CLAIM_PARSED" | sed -n '1p')"
+        W_CLAIM_SHA="$(printf '%s\n' "$CLAIM_PARSED" | sed -n '2p')"
+        if [ -n "$W_CLAIM_SHA" ]; then
+          git -C "$W_WT" checkout --detach "$W_CLAIM_SHA" >/dev/null 2>&1 || true
+        fi
+        W_BEFORE_SHA="$(git -C "$W_WT" rev-parse HEAD)"
+        W_PROMPT="Execute Forge parallel unit ${W_UK} (${W_MODE}) on ${INTEGRATION_BRANCH} as ${W_OWNER} inside worktree ${W_WT} (write_scope: ${W_SCOPE})."
+        cd "$W_WT"
+        W_RC=0
+        if [ -n "${FORGE_HARNESS_CMD:-}" ]; then
+          if [ "$HARNESS_TIMEOUT" -gt 0 ] 2>/dev/null && command -v timeout >/dev/null 2>&1; then
+            FORGE_GOAL_ID="$W_GID" FORGE_TASK_ID="$W_TID" FORGE_WORKTREE_DIR="$W_WT" FORGE_PARALLEL_BATCH=1             FORGE_OWNER="$W_OWNER" FORGE_MODE="$W_MODE" FORGE_PROMPT="$W_PROMPT" FORGE_CLAIMED_EPOCH="$W_LEASE_EPOCH"             FORGE_EXPECTED_BASE="$W_BEFORE_SHA" FORGE_WRITE_SCOPE="$W_SCOPE"             timeout --signal=TERM --kill-after=5 "$HARNESS_TIMEOUT" sh -c "$FORGE_HARNESS_CMD" || W_RC=$?
+          else
+            FORGE_GOAL_ID="$W_GID" FORGE_TASK_ID="$W_TID" FORGE_WORKTREE_DIR="$W_WT" FORGE_PARALLEL_BATCH=1             FORGE_OWNER="$W_OWNER" FORGE_MODE="$W_MODE" FORGE_PROMPT="$W_PROMPT" FORGE_CLAIMED_EPOCH="$W_LEASE_EPOCH"             FORGE_EXPECTED_BASE="$W_BEFORE_SHA" FORGE_WRITE_SCOPE="$W_SCOPE"             sh -c "$FORGE_HARNESS_CMD" || W_RC=$?
+          fi
+        else
+          case "$HARNESS" in
+            codex)
+              FORGE_GOAL_ID="$W_GID" FORGE_TASK_ID="$W_TID" FORGE_WORKTREE_DIR="$W_WT" FORGE_PARALLEL_BATCH=1               FORGE_OWNER="$W_OWNER" FORGE_MODE="$W_MODE" FORGE_PROMPT="$W_PROMPT" FORGE_CLAIMED_EPOCH="$W_LEASE_EPOCH"               codex exec "$W_PROMPT" || W_RC=$?
+              ;;
+            claude)
+              FORGE_GOAL_ID="$W_GID" FORGE_TASK_ID="$W_TID" FORGE_WORKTREE_DIR="$W_WT" FORGE_PARALLEL_BATCH=1               FORGE_OWNER="$W_OWNER" FORGE_MODE="$W_MODE" FORGE_PROMPT="$W_PROMPT" FORGE_CLAIMED_EPOCH="$W_LEASE_EPOCH"               claude -p "$W_PROMPT" || W_RC=$?
+              ;;
+            opencode)
+              FORGE_GOAL_ID="$W_GID" FORGE_TASK_ID="$W_TID" FORGE_WORKTREE_DIR="$W_WT" FORGE_PARALLEL_BATCH=1               FORGE_OWNER="$W_OWNER" FORGE_MODE="$W_MODE" FORGE_PROMPT="$W_PROMPT" FORGE_CLAIMED_EPOCH="$W_LEASE_EPOCH"               opencode run "$W_PROMPT" || W_RC=$?
+              ;;
+            *)
+              echo "[forge:loop] Unknown harness '$HARNESS' for parallel worker." >&2
+              W_RC=2
+              ;;
+          esac
+        fi
+        if [ "$W_RC" -ne 0 ]; then
+          exit "$W_RC"
+        fi
+        W_AFTER_SHA="$(git -C "$W_WT" rev-parse HEAD)"
+        if [ "$W_AFTER_SHA" != "$W_BEFORE_SHA" ]; then
+          W_TX_ID="tx-${W_GID}-${W_TID}-${W_LEASE_EPOCH}-$$"
+          "$PYTHON_BIN" "$W_WT/.agents/scripts/proto.py" integrate-unit             --goal-id "$W_GID" --task-id "$W_TID" --owner "$W_OWNER"             --lease-epoch "$W_LEASE_EPOCH" --tx-id "$W_TX_ID"             --worktree "$W_WT" --remote origin --branch "$INTEGRATION_BRANCH"             --scope-paths "$W_SCOPE" --json >/dev/null
+        fi
+      ) &
+      PARALLEL_PIDS="$PARALLEL_PIDS $!"
+    done < "$PARALLEL_CAND_FILE"
+
+    BATCH_OK=0
+    BATCH_FAIL=0
+    for _wp in $PARALLEL_PIDS; do
+      if wait "$_wp"; then
+        BATCH_OK=$((BATCH_OK + 1))
+      else
+        BATCH_FAIL=$((BATCH_FAIL + 1))
+      fi
+    done
+    PARALLEL_PIDS=""
+    cleanup_parallel_worktrees
+
+    if has_origin; then
+      sync_integration >/dev/null 2>&1 || true
+    fi
+    printf '[forge:driver] PARALLEL_BATCH_DONE ok=%s fail=%s
+' "$BATCH_OK" "$BATCH_FAIL"
+    echo "[forge:loop] Parallel worktree batch completed (ok=$BATCH_OK fail=$BATCH_FAIL spawned_workers=$SPAWNED_WORKERS)."
+
+    if [ "$BATCH_OK" -eq 0 ]; then
+      LAST_HARNESS_RC=1
+      CONSECUTIVE_FAILURES=$((CONSECUTIVE_FAILURES + 1))
+      if [ "$MAX_ROUNDS" -eq 1 ]; then
+        exit 1
+      fi
+      if [ "$CONSECUTIVE_FAILURES" -ge "$MAX_FAILURES" ]; then
+        echo "[forge:loop] ERROR: Reached max consecutive parallel batch failures ($MAX_FAILURES). Stopping." >&2
+        exit 1
+      fi
+    else
+      LAST_HARNESS_RC=0
+      CONSECUTIVE_FAILURES=0
+    fi
+    if [ "$SLEEP_SECS" -gt 0 ] && [ "$ROUND" -lt "$MAX_ROUNDS" ]; then
+      sleep "$SLEEP_SECS"
+    fi
+    continue
+  fi
 
   if [ "$EXECUTION_MODE" = "AUTO" ]; then
     if [ "$DRY_RUN" -eq 1 ]; then

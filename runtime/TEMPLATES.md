@@ -5,7 +5,7 @@ These templates are thin cold-start entry pointers only. Do **not** duplicate lo
 ## Template A: Initial Setup & Goal Kickoff
 
 ```text
-Install or verify Forge in `<REPO_URL>` (fresh `templates/install.sh` leaves `.agents/lock.json` in `halted` ready state with no placeholder Goal; use `--offline --source-dir <bundle> --require-sha` in air-gapped environments).
+Install or verify Forge in `<REPO_URL>` (fresh `templates/install.sh` leaves unified `.agents/coordination.json` halted with no placeholder Goal — legacy v0.4.8 layouts remain backward-compatible via `proto.py migrate-v05`; use `--offline --source-dir <bundle> --require-sha` in air-gapped environments).
 Read `.agents/skills/autodev-protocol/SKILL.md` and `.agents/PLAYBOOK.md`, inspect Git authority via `proto.py inspect-authority --json`, then initialize a real Goal via `python3 .agents/scripts/proto.py init-goal` (binding Authority Refs, Acceptance Clauses, `ACCEPTANCE.json`, and `T998` -> `T999` ordering when release-gated) and push to `<INTEGRATION_BRANCH>`.
 ```
 
@@ -16,7 +16,7 @@ Read `.agents/skills/autodev-protocol/SKILL.md` and `.agents/PLAYBOOK.md`, inspe
   <repo>git_url=<REPO_URL> | branch=<INTEGRATION_BRANCH> | owner=<NODE_NAME></repo>
   <cold_start>
     Clone or fast-forward `<INTEGRATION_BRANCH>`. Read `.agents/skills/autodev-protocol/SKILL.md`, the active `.agents/adapters/<runtime>.md`, and `.agents/PLAYBOOK.md` (load `.agents/PROTOCOL.md` only when `context_expansion_triggers` fires).
-    Treat `.agents/current/HANDOFF.md` as non-authoritative navigation; verify against `GOAL.md` (Authority Refs), `TASKS.yaml`, `lock.json`, and `config.json`.
+    Treat `.agents/goals/<goal_id>/HANDOFF.md` as non-authoritative navigation; verify against `GOAL.md` (Authority Refs), `TASKS.yaml`, `.agents/coordination.json`, and `config.json` (legacy v0.4.8 layouts remain backward-compatible until migrated).
   </cold_start>
   <entry>
     1. Run `python3 .agents/scripts/proto.py project-decide --json` (honoring `project_policy`, `bounded_continuous`, `explicit_stop`, `authorization_revoked`, and `pre_claim_anomaly` via `recover-preclaim`, `discover-inputs`, and `execute-writeback`).
