@@ -7,9 +7,11 @@ Implements docs/research/v0.5-unified-product-architecture.md (§3, §5.1, §5.2
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -647,6 +649,291 @@ def check_evidence_reuse_eligibility(
         "reason": "DETERMINISTIC_DIGEST_MATCH",
         "digest": c_dig,
     }
+
+
+
+_JS_TS_EXTS = (".js", ".mjs", ".cjs", ".ts", ".tsx")
+_JS_RESOLVE_EXTS = (".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".json")
+_SHARED_HARNESS_FILENAMES = ("__init__.py", "conftest.py", "package.json")
+_JS_IMPORT_RE = re.compile(
+    r"""(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]((?:\.\.?)/[^'"]+)['"]"""
+    r"""|require\(\s*['"]((?:\.\.?)/[^'"]+)['"]\s*\)""",
+    re.MULTILINE,
+)
+
+
+def _list_repo_files_at_ref(repo_root: Path, ref: str) -> set[str]:
+    root = Path(repo_root)
+    norm_ref = str(ref or "").strip()
+    if norm_ref:
+        raw = _git_output(root, "ls-tree", "-r", "--name-only", norm_ref)
+        files = {_normalize_rel_path(line) for line in raw.splitlines() if _normalize_rel_path(line)}
+        if files:
+            return files
+    head_raw = _git_output(root, "ls-tree", "-r", "--name-only", "HEAD")
+    files = {_normalize_rel_path(line) for line in head_raw.splitlines() if _normalize_rel_path(line)}
+    if files:
+        return files
+    # Fallback to working tree for non-git or uncommitted test fixtures
+    found: set[str] = set()
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in {".git", ".tmp", "__pycache__", "node_modules", ".venv"}]
+        for fn in filenames:
+            rel = Path(dirpath, fn).relative_to(root).as_posix()
+            norm = _normalize_rel_path(rel)
+            if norm:
+                found.add(norm)
+    return found
+
+
+def _read_repo_file_at_ref(repo_root: Path, ref: str, rel_path: str) -> str:
+    root = Path(repo_root)
+    norm_ref = str(ref or "").strip()
+    norm_path = _normalize_rel_path(rel_path)
+    if norm_ref:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "show", f"{norm_ref}:{norm_path}"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if proc.returncode == 0:
+            return proc.stdout
+    local_fp = root / norm_path
+    if local_fp.is_file():
+        try:
+            return local_fp.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+    if not norm_ref:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "show", f"HEAD:{norm_path}"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if proc.returncode == 0:
+            return proc.stdout
+    return ""
+
+
+def _build_python_module_index(all_files: set[str]) -> dict[str, set[str]]:
+    index: dict[str, set[str]] = {}
+    for p in all_files:
+        if not p.endswith(".py"):
+            continue
+        parts = p[:-3].split("/")
+        if not parts:
+            continue
+        if parts[-1] == "__init__":
+            mod_parts = parts[:-1]
+        else:
+            mod_parts = parts
+        if not mod_parts:
+            continue
+        dotted = ".".join(mod_parts)
+        index.setdefault(dotted, set()).add(p)
+        if len(mod_parts) >= 2 and mod_parts[0] in {"src", "lib"}:
+            index.setdefault(".".join(mod_parts[1:]), set()).add(p)
+    return index
+
+
+_PY_FALLBACK_IMPORT_RE = re.compile(r"(?m)^\s*import\s+([A-Za-z0-9_.,\s]+)")
+_PY_FALLBACK_FROM_RE = re.compile(r"(?m)^\s*from\s+(\.*[A-Za-z0-9_.]*)\s+import\s+([A-Za-z0-9_.*,\s()]+)")
+
+
+def _resolve_python_imports(
+    source_text: str,
+    cur_path: str,
+    all_files: set[str],
+    py_index: dict[str, set[str]],
+) -> set[str]:
+    resolved: set[str] = set()
+    cur_dir_parts = cur_path.split("/")[:-1]
+
+    def _add_dotted(mod_name: str) -> None:
+        if not mod_name:
+            return
+        if mod_name in py_index:
+            resolved.update(py_index[mod_name])
+        parts = mod_name.split(".")
+        for i in range(len(parts) - 1, 0, -1):
+            prefix = ".".join(parts[:i])
+            if prefix in py_index:
+                resolved.update(py_index[prefix])
+
+    def _add_rel_parts(parts: list[str]) -> None:
+        if not parts:
+            return
+        joined = "/".join(parts)
+        for cand in (f"{joined}.py", f"{joined}/__init__.py"):
+            if cand in all_files:
+                resolved.add(cand)
+
+    try:
+        tree = ast.parse(source_text, filename=cur_path)
+    except (SyntaxError, ValueError):
+        # Conservative regex fallback so unparseable/syntax-error/null-byte Python files
+        # never silently bypass cross-module dependency checks.
+        cleaned = source_text.replace("\x00", "")
+        for m in _PY_FALLBACK_IMPORT_RE.finditer(cleaned):
+            for chunk in m.group(1).split(","):
+                name = chunk.strip().split()[0] if chunk.strip() else ""
+                _add_dotted(name)
+        for m in _PY_FALLBACK_FROM_RE.finditer(cleaned):
+            raw_mod = m.group(1).strip()
+            names_raw = m.group(2).replace("(", " ").replace(")", " ")
+            aliases = [c.strip().split()[0] for c in names_raw.split(",") if c.strip()]
+            level = len(raw_mod) - len(raw_mod.lstrip("."))
+            mod = raw_mod.lstrip(".")
+            if level > 0:
+                up = level - 1
+                if up <= len(cur_dir_parts):
+                    base_parts = cur_dir_parts[: len(cur_dir_parts) - up] if up > 0 else list(cur_dir_parts)
+                    target_parts = base_parts + ([p for p in mod.split(".") if p] if mod else [])
+                    _add_rel_parts(target_parts)
+                    for aname in aliases:
+                        if aname and aname != "*":
+                            _add_rel_parts(target_parts + [aname])
+            elif mod:
+                _add_dotted(mod)
+                for aname in aliases:
+                    if aname and aname != "*":
+                        _add_dotted(f"{mod}.{aname}")
+        return resolved
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                _add_dotted(str(alias.name or "").strip())
+        elif isinstance(node, ast.ImportFrom):
+            level = int(getattr(node, "level", 0) or 0)
+            mod = str(node.module or "").strip()
+            if level > 0:
+                up = level - 1
+                if up > len(cur_dir_parts):
+                    continue
+                base_parts = cur_dir_parts[: len(cur_dir_parts) - up] if up > 0 else list(cur_dir_parts)
+                target_parts = base_parts + ([p for p in mod.split(".") if p] if mod else [])
+                _add_rel_parts(target_parts)
+                for alias in node.names:
+                    aname = str(alias.name or "").strip()
+                    if aname and aname != "*":
+                        _add_rel_parts(target_parts + [aname])
+            else:
+                if mod:
+                    _add_dotted(mod)
+                    for alias in node.names:
+                        aname = str(alias.name or "").strip()
+                        if aname and aname != "*":
+                            _add_dotted(f"{mod}.{aname}")
+    return resolved
+
+
+def _resolve_js_ts_imports(
+    source_text: str,
+    cur_path: str,
+    all_files: set[str],
+) -> set[str]:
+    resolved: set[str] = set()
+    cur_dir = posixpath.dirname(cur_path)
+    for m in _JS_IMPORT_RE.finditer(source_text):
+        spec = (m.group(1) or m.group(2) or "").strip()
+        if not spec:
+            continue
+        joined = posixpath.normpath(posixpath.join(cur_dir, spec)) if cur_dir else posixpath.normpath(spec)
+        if joined.startswith("../") or joined == "..":
+            continue
+        cand_list = [joined]
+        for ext in _JS_RESOLVE_EXTS:
+            cand_list.append(joined + ext)
+            cand_list.append(posixpath.join(joined, "index" + ext))
+        if joined.endswith(".js"):
+            stem = joined[:-3]
+            for ts_ext in (".ts", ".tsx", ".mjs", ".cjs"):
+                cand_list.append(stem + ts_ext)
+        for cand in cand_list:
+            norm_c = _normalize_rel_path(cand)
+            if norm_c in all_files:
+                resolved.add(norm_c)
+    return resolved
+
+
+def _collect_ancestor_shared_files(paths: set[str], all_files: set[str]) -> set[str]:
+    shared: set[str] = set()
+    dirs_to_check: set[str] = set()
+    for p in paths:
+        d = posixpath.dirname(p)
+        while True:
+            dirs_to_check.add(d)
+            if not d:
+                break
+            parent = posixpath.dirname(d)
+            if parent == d:
+                break
+            d = parent
+    for d in dirs_to_check:
+        for fname in _SHARED_HARNESS_FILENAMES:
+            cand = f"{d}/{fname}" if d else fname
+            if cand in all_files:
+                shared.add(cand)
+    return shared
+
+
+def extract_static_import_dependencies(
+    repo_root: Path,
+    ref: str,
+    scope_paths: list[str] | tuple[str, ...],
+) -> set[str]:
+    """100% stdlib static cross-module dependency analyzer (U6M1-C2).
+
+    Expands `scope_paths` against repo files at `ref`, transitively resolves static
+    Python (`ast.parse`) and JS/TS (`import`/`require` relative paths) imports, and
+    includes shared package/test-harness files (`__init__.py`, `conftest.py`,
+    `package.json`) in the same or ancestor directories.
+    """
+    norm_scope = [_normalize_rel_path(str(p)) for p in (scope_paths or []) if _normalize_rel_path(str(p))]
+    if not norm_scope:
+        return set()
+    all_files = _list_repo_files_at_ref(repo_root, ref)
+    if not all_files:
+        return set()
+
+    seed_files = {p for p in all_files if _path_matches_any_scope(p, norm_scope)}
+    if not seed_files:
+        return set()
+
+    py_index = _build_python_module_index(all_files)
+    visited: set[str] = set()
+    deps: set[str] = set(seed_files)
+    queue: deque[str] = deque(sorted(seed_files))
+
+    while queue:
+        cur = queue.popleft()
+        if cur in visited:
+            continue
+        visited.add(cur)
+        if cur.endswith(".py"):
+            src = _read_repo_file_at_ref(repo_root, ref, cur)
+            if src:
+                for nxt in _resolve_python_imports(src, cur, all_files, py_index):
+                    if nxt not in deps:
+                        deps.add(nxt)
+                        queue.append(nxt)
+        elif cur.endswith(_JS_TS_EXTS):
+            src = _read_repo_file_at_ref(repo_root, ref, cur)
+            if src:
+                for nxt in _resolve_js_ts_imports(src, cur, all_files):
+                    if nxt not in deps:
+                        deps.add(nxt)
+                        queue.append(nxt)
+
+    deps.update(_collect_ancestor_shared_files(deps, all_files))
+    return deps
 
 
 def _git_output(repo_root: Path, *args: str) -> str:
@@ -4394,8 +4681,29 @@ def integrate_work_unit(
                     eval_res["computed_current_digest"] = computed_current_digest
                     return eval_res
 
-                # Save updated coordination.json produced by integrate_work_unit before cherry-picking
-                updated_coord_bytes = (wt_dir / COORDINATION_REL).read_bytes()
+                # Save updated coordination.json produced by integrate_work_unit before cherry-picking,
+                # merging any newly published artifacts produced by this unit in target_worker_sha.
+                updated_coord_obj = _ensure_coord_defaults(
+                    json.loads((wt_dir / COORDINATION_REL).read_text(encoding="utf-8"))
+                )
+                raw_worker_coord = _git_output(root, "show", f"{target_worker_sha}:{COORDINATION_REL}")
+                if raw_worker_coord.strip():
+                    try:
+                        worker_coord_obj = _ensure_coord_defaults(json.loads(raw_worker_coord))
+                        for a_key, a_val in (worker_coord_obj.get("artifacts") or {}).items():
+                            if not isinstance(a_val, dict):
+                                continue
+                            if (
+                                str(a_val.get("goal_id") or a_val.get("producer_goal") or "").strip() == gid
+                                and str(a_val.get("producer_task") or "").strip() == tid
+                                and a_key not in updated_coord_obj["artifacts"]
+                            ):
+                                updated_coord_obj["artifacts"][a_key] = a_val
+                    except ValueError:
+                        pass
+                updated_coord_bytes = (
+                    json.dumps(updated_coord_obj, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+                ).encode("utf-8")
                 _git_run(wt_dir, "checkout", "--", COORDINATION_REL)
 
                 # Cherry-pick worker product commit(s) onto remote_tip without committing yet
@@ -4417,19 +4725,28 @@ def integrate_work_unit(
                         continue
                     cp_proc = _git_run(wt_dir, "cherry-pick", "--no-commit", csha)
                     if cp_proc.returncode != 0:
-                        _git_run(wt_dir, "cherry-pick", "--abort")
-                        return {
-                            "ok": False,
-                            "code": "GIT_CHERRY_PICK_CONFLICT",
-                            "unit_key": unit_key,
-                            "failed_commit": csha,
-                            "verification_reused": False,
-                            "requires_reverify": True,
-                            "error": f"Cherry-pick conflict for {csha}: {(cp_proc.stderr or cp_proc.stdout).strip()}",
-                        }
+                        unmerged = [
+                            u.strip()
+                            for u in _git_output(wt_dir, "diff", "--name-only", "--diff-filter=U").splitlines()
+                            if u.strip()
+                        ]
+                        if unmerged and all(u == COORDINATION_REL for u in unmerged):
+                            (wt_dir / COORDINATION_REL).write_bytes(updated_coord_bytes)
+                            _git_run(wt_dir, "add", COORDINATION_REL)
+                        else:
+                            _git_run(wt_dir, "cherry-pick", "--abort")
+                            return {
+                                "ok": False,
+                                "code": "GIT_CHERRY_PICK_CONFLICT",
+                                "unit_key": unit_key,
+                                "failed_commit": csha,
+                                "verification_reused": False,
+                                "requires_reverify": True,
+                                "error": f"Cherry-pick conflict for {csha}: {(cp_proc.stderr or cp_proc.stdout).strip()}",
+                            }
                     picked_any = True
 
-                # Restore our authoritative merged coordination.json (preserving sibling leases + committed_tx_ids)
+                # Restore our authoritative merged coordination.json (preserving sibling leases + committed_tx_ids + unit artifacts)
                 (wt_dir / COORDINATION_REL).write_bytes(updated_coord_bytes)
                 _git_ensure_identity(wt_dir, owner=own)
                 _git_run(wt_dir, "add", "-A")
@@ -4699,6 +5016,37 @@ def integrate_work_unit(
         drift_files = sorted(set(sib_prod_drift) | set(prod_drift))
         overlapping_scope = [p for p in drift_files if _path_matches_any_scope(p, norm_scope)]
         overlapping_shared = [p for p in drift_files if _path_matches_any_scope(p, eff_shared)]
+        cross_module_overlap: list[str] = []
+        if norm_scope and drift_files:
+            current_base_sha = _git_output(root, "rev-parse", "HEAD").strip()
+            semantic_deps = extract_static_import_dependencies(root, current_base_sha, norm_scope)
+            if verified_base_sha and verified_base_sha != current_base_sha:
+                semantic_deps |= extract_static_import_dependencies(root, verified_base_sha, norm_scope)
+            cross_module_overlap = sorted(set(drift_files) & semantic_deps)
+            if cross_module_overlap:
+                return {
+                    "ok": False,
+                    "code": "VERIFICATION_DIGEST_DRIFT",
+                    "reason": "CROSS_MODULE_DEPENDENCY_DRIFT",
+                    "unit_key": unit_key,
+                    "base_digest": b_dig,
+                    "current_digest": c_dig,
+                    "base_scoped_digest": b_scoped,
+                    "current_scoped_digest": c_scoped,
+                    "product_changed_files": prod_drift,
+                    "contract_changed_files": contract_drift,
+                    "sibling_changed_files": sib_prod_drift,
+                    "overlapping_scope_files": overlapping_scope,
+                    "overlapping_shared_contract_files": overlapping_shared,
+                    "cross_module_dependency_drift": cross_module_overlap,
+                    "verification_reused": False,
+                    "verification_reuse": "rejected",
+                    "requires_reverify": True,
+                    "error": (
+                        f"Verification reuse rejected due to cross-module static dependency drift "
+                        f"({', '.join(cross_module_overlap)}); fresh re-verification required."
+                    ),
+                }
         scoped_disjoint_ok = bool(
             norm_scope
             and not contract_drift
@@ -4707,6 +5055,7 @@ def integrate_work_unit(
             and b_scoped == c_scoped
             and not overlapping_scope
             and not overlapping_shared
+            and not cross_module_overlap
         )
         if scoped_disjoint_ok:
             verification_reuse_mode = "scoped_disjoint"
@@ -4724,6 +5073,7 @@ def integrate_work_unit(
                 "sibling_changed_files": sib_prod_drift,
                 "overlapping_scope_files": overlapping_scope,
                 "overlapping_shared_contract_files": overlapping_shared,
+                "cross_module_dependency_drift": cross_module_overlap,
                 "verification_reused": False,
                 "verification_reuse": "rejected",
                 "requires_reverify": True,
@@ -5321,6 +5671,9 @@ def decide_next_multigoal(
                 "mode": mode,
                 "status": t_status,
                 "title": str(t.get("title") or ""),
+                "write_scope": [str(x).strip() for x in (t.get("write_scope") or []) if str(x).strip()],
+                "artifact_deps": list(t.get("artifact_deps") or []),
+                "verify_cmd": str(t.get("verify_cmd") or ""),
             })
 
         if goal_ready > 0:
