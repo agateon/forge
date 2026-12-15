@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "goal_id": "U6M4",
-  "candidate": "917290628b0639c02f61e03eae046aa3d369b83b",
+  "candidate": "57bf6336e7e97e3cedc5a43b4571c45b24d0dbec",
   "verifier_node": "u6m4-release-reviewer",
   "verified_at": "2026-12-15T05:24:33Z",
   "results": {
@@ -101,5 +101,5 @@
       "v0.5.5": "ba3d1d6a22d391a704c989e3bde12f78b5b1ed4c"
     }
   },
-  "candidate_sha": "917290628b0639c02f61e03eae046aa3d369b83b"
+  "candidate_sha": "57bf6336e7e97e3cedc5a43b4571c45b24d0dbec"
 }
