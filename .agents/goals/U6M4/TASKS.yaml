@@ -1,0 +1,137 @@
+goal_id: U6M4
+tasks:
+  - id: T000
+    milestone: U6M4
+    title: Verify baseline environment and test suite
+    status: DONE
+    context_files:
+      - .agents/PLAYBOOK.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: U6M4
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: DONE
+    context_files:
+      - .agents/goals/U6M4/GOAL.md
+      - .agents/goals/U6M4/TASKS.yaml
+    write_scope:
+      - .agents/goals/U6M4/GOAL.md
+      - .agents/goals/U6M4/TASKS.yaml
+      - .agents/goals/U6M4/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T911
+    milestone: M1
+    title: 收口 proto.py 证据与义务真实关联并移除自然语言关键词判断（U6M4-C1）
+    status: DONE
+    clauses:
+      - U6M4-C1
+    context_files:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - tests/unit/test_v055_engineering_fulfillment.py
+    write_scope:
+      - runtime/scripts/proto.py
+      - tests/unit/test_v055_engineering_fulfillment.py
+      - tests/unit/test_v056_maintenance_closure.py
+    bdd_criteria:
+      - _has_non_hygiene_supporting_verify_receipt rejects unrelated task verify receipts whose TASKS.yaml clauses do not cover the current obligation_id or its refines target
+      - Natural-language keyword heuristic _HYGIENE_EXEMPT_PRODUCT_KEYWORDS is removed in favor of structured task-clause / explicit verification_scope association
+      - All unit tests including test_v055_engineering_fulfillment.py and test_v056_maintenance_closure.py pass
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+  - id: T912
+    milestone: M1
+    title: "收口 SKILL.md/适配器会话复用矛盾、证据等级分类与多切片续跑验证（U6M4-C2, U6M4-C3）"
+    status: DONE
+    clauses:
+      - U6M4-C2
+      - U6M4-C3
+    context_files:
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/adapters/gemini-task-sandbox.md
+      - runtime/PROTOCOL.md
+      - runtime/RELEASE-ACCEPTANCE.md
+      - docs/research/README.md
+    write_scope:
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/adapters/gemini-task-sandbox.md
+      - runtime/PROTOCOL.md
+      - runtime/RELEASE-ACCEPTANCE.md
+      - docs/research/README.md
+      - tests/unit/test_v056_maintenance_closure.py
+    bdd_criteria:
+      - "SKILL.md Priority 2 aligns with session_policy: reuses active same-role IMPLEMENT/REWORK SubAgent session via native Harness continuation while mandating fresh independent sessions for T001/REVIEW/T998/T999"
+      - "RELEASE-ACCEPTANCE.md and docs/research/README.md distinguish Directed Review Replay, Unprompted Autonomous Discovery, End-to-End Engineering Loop, and Controlled Comparative Experiment and accurately calibrate U6M3 replay without modifying .agents/archive/**"
+      - Deterministic tests verify session policy alignment and bounded multi-slice forge-loop.sh continuation
+    depends_on: [T911]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+  - id: T913
+    milestone: M2
+    title: "v0.5.6 版本收敛、控制器晋升与真实会话复用实证记录（U6M4-C2, U6M4-C3）"
+    status: DONE
+    clauses:
+      - U6M4-C2
+      - U6M4-C3
+    context_files:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+      - .agents/**
+      - .github/workflows/ci.yml
+    bdd_criteria:
+      - "VERSION=0.5.6, CHANGELOG.md, active release docs, 20 synced .agents/ controller assets, and TRUSTED_CONTROLLER_SHA are aligned with 0 validation errors"
+      - Real Harness same-role session reuse (T911 -> T912 via send_message) and fresh independent evaluation boundaries (T001/REVIEW/T999) are recorded in .agents/goals/U6M4/evidence/
+    depends_on: [T912]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
+  - id: T998
+    milestone: U6M4
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: DONE
+    context_files:
+      - .agents/goals/U6M4/GOAL.md
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T913]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit && python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
+  - id: T999
+    milestone: U6M4
+    title: Validate the release candidate in the target environment
+    status: TODO
+    context_files:
+      - .agents/goals/U6M4/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
