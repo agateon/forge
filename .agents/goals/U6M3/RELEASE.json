@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "goal_id": "U6M3",
-  "candidate": "8e37f2174dcf44f9f900f537d6cf8f5d17a41a4c",
+  "candidate": "1f47f693db8b92b91f9061c4f4f42a3b9a2a896c",
   "verifier_node": "u6m3-release-reviewer",
   "verified_at": "2026-12-15T04:36:37Z",
   "results": {
@@ -91,7 +91,7 @@
     }
   },
   "release_version": "0.5.5",
-  "candidate_sha": "8e37f2174dcf44f9f900f537d6cf8f5d17a41a4c",
+  "candidate_sha": "1f47f693db8b92b91f9061c4f4f42a3b9a2a896c",
   "product_tree_digest": "64740e38ff34016cb1718b6b17055f44a412a68e955883ae9a2f79643a7d58f0",
   "verdict": "PASS",
   "accepted": true,
