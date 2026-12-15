@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-14
+### Added
+- **Full Professional Contract Delivery & Stage-Specific Engineering Duties (`U6M3-C2`)**: Extended `runtime/scripts/forge_lib/auto_exec.py` and `runtime/scripts/proto.py` to deliver full `ROLE_QUALITY_OBLIGATIONS` body text (fixing title-only truncation in `worker_prompt`), stage-specific duties (`stage_obligations` for `T001`, `IMPLEMENT`, `REVIEW`, `T998`, `T999`), parsed Goal title/anti-goals context (`_extract_goal_context`), and explicit `verify_cmd` across all serial, parallel, and native CLI Harness paths (`runtime/scripts/forge-loop.sh` via `FORGE_EXECUTION_CONTRACT_FILE` with guaranteed cleanup).
+- **Decoupled Session Lifecycle Policy (`U6M3-C3`)**: Added `build_session_policy` and `execution_contract.session_policy` in `auto_exec.py`, decoupling bounded same-role `IMPLEMENT`/`REWORK` session continuity and graceful platform turn/quota handoff from strict fresh-session, distinct-`worker_owner` evaluation boundaries (`T001`/`REVIEW`/`T998`/`T999`), and aligned `runtime/skills/autodev-protocol/SKILL.md`, `runtime/PROTOCOL.md`, `runtime/RELEASE-ACCEPTANCE.md`, and `runtime/TEMPLATES.md`.
+- **Forensic Attribution & Hint-Free Blind Defect Replay (`U6M3-C4`)**: Grounded `v0.5.5` in real Agateon G11 commits (`a8617a6`, `2069275`, `e6ccb9a`) in `.agents/goals/U6M3/evidence/agateon-g11-forensic-attribution.md`, added deterministic regression suite `tests/unit/test_v055_engineering_fulfillment.py`, and validated hint-free blind defect replay against `a8617a6` in `.agents/goals/U6M3/evidence/blind-defect-replay-report.md`.
+
+### Fixed
+- **Verification Scope & Hygiene-Receipt Anti-Substitution (`U6M3-C1`)**: Removed blind `has_t998_receipt` digest relaxation in `proto.py check_release`, classified hygiene/meta verification commands (`is_hygiene_or_meta_verify_cmd`, `verify_cmd_subsumes`) with shell-wrapper hardening, blocked hygiene-only `verify-*.json` receipts from substituting for `REQUIRED TARGET` product obligations in `RELEASE.json` while preserving conservative scoped incremental reuse, and updated `init-goal` `T998` default verification guidance.
+
+### Changed
+- **`v0.5.5` Versioning, Controller Promotion & Release Docs (`U6M3-C4`)**: Bumped `VERSION` to `0.5.5`, synced root `.agents/` controller with `runtime/` (`835e6e5e6f139cbbcb9370fa59e06b036376bea1`), pinned `TRUSTED_CONTROLLER_SHA`, updated active pinned release references (`README.md`, `README.zh-CN.md`, `docs/ADOPTION-GUIDE.md`, `docs/research/README.md`), and kept `coordination.py` and `docs/research/v0.5-unified-product-architecture.md` at `0`-line diff.
+
 ## [0.5.4] - 2026-12-14
 ### Added
 - **Parallel Driver–Worker Contract Parity & Anti-Bypass (`U6M2-C1`)**: Extended `proto.py deliver-result` with `--unit-mode`, `--goal-id`, and `--task-id` (validating per-work-unit leases in `.agents/coordination.json` with identical authoritative-state anti-tampering, `validate_worker_delivery`, real `verify_cmd` receipt generation, authoritative artifact publishing, and `IMPLEMENT -> IN_REVIEW` / independent `REVIEW -> DONE` state transitions) and enforced mandatory Driver-owned settlement across `runtime/scripts/forge-loop.sh`'s `parallel_worktree` path.
@@ -230,7 +242,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.4...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.5...HEAD
+[0.5.5]: https://github.com/agateon/forge/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/agateon/forge/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/agateon/forge/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/agateon/forge/compare/v0.5.1...v0.5.2
