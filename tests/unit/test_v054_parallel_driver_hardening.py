@@ -459,13 +459,14 @@ def test_u6m2_c2_parallel_timeout_and_release_unit_idempotency(tmp_path: Path) -
 # contract: U6M2-C3
 def test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync() -> None:
     """v0.5.4 VERSION/CHANGELOG.md validate cleanly, v0.5 baseline is immutable, and .agents/ matches runtime/."""
-    assert (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip() == "0.5.4"
-    errs = bump_version.validate_repo(REPO_ROOT, expected_tag="v0.5.4")
+    current_ver = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    assert tuple(int(p) for p in current_ver.split(".")) >= (0, 5, 4), f"Unexpected VERSION: {current_ver}"
+    errs = bump_version.validate_repo(REPO_ROOT, expected_tag=f"v{current_ver}")
     assert errs == [], f"bump_version.validate_repo errors: {errs}"
 
     for doc_rel in ("README.md", "README.zh-CN.md", "docs/ADOPTION-GUIDE.md"):
         txt = (REPO_ROOT / doc_rel).read_text(encoding="utf-8")
-        assert "v0.5.4" in txt, f"Expected active v0.5.4 reference in {doc_rel}"
+        assert f"v{current_ver}" in txt, f"Expected active v{current_ver} reference in {doc_rel}"
 
     # Immutable v0.5 architecture baseline: 0-line diff from 354ec94
     diff_proc = subprocess.run(

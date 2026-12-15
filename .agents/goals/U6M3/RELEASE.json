@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "goal_id": "U6M3",
+  "candidate": "1f47f693db8b92b91f9061c4f4f42a3b9a2a896c",
+  "verifier_node": "u6m3-release-reviewer",
+  "verified_at": "2026-12-15T04:36:37Z",
+  "results": {
+    "U6M3-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/proto.py + runtime/scripts/forge_lib/auto_exec.py (835e6e5) + tests/unit/test_v055_engineering_fulfillment.py",
+      "observation": "Removed blind has_t998_receipt digest relaxation in proto.py check_release, hardened shell-wrapper classification and subsumption (is_hygiene_or_meta_verify_cmd / verify_cmd_subsumes), blocked hygiene-only verify receipts from substituting for REQUIRED TARGET obligations in RELEASE.json while preserving conservative scoped reuse, and updated init-goal T998 default verification guidance.",
+      "producer": "u6m3-core-implementer",
+      "verifier": "u6m3-adversarial-reviewer",
+      "artifact": ".agents/goals/U6M3/evidence/verify-T901.json",
+      "sha256": "6a8351648f02b70f9a662a531276689795da8f29035ba48b45438beef5ec9601",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M3/evidence/agateon-g11-forensic-attribution.md",
+          "sha256": "cb2fd93550894763f9caf635e3158cde8d24c398b9dc4a6cd0ecf037e6430308"
+        },
+        {
+          "path": ".agents/goals/U6M3/evidence/T998-integration-audit.md",
+          "sha256": "d830f0d68bc14bc83a174dd9003022d5762b504e27b92ae765fc908ff2cae017"
+        }
+      ]
+    },
+    "U6M3-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/proto.py + runtime/scripts/forge_lib/auto_exec.py + runtime/scripts/forge-loop.sh (835e6e5)",
+      "observation": "Fixed worker_prompt truncation of ROLE_QUALITY_OBLIGATIONS to titles; delivered full quality_obligations, stage_obligations (T001/IMPLEMENT/REVIEW/T998/T999), Goal title/anti-goals context, and verify_cmd across serial, parallel, and native CLI Harness paths via FORGE_EXECUTION_CONTRACT_FILE with guaranteed cleanup.",
+      "producer": "u6m3-core-implementer",
+      "verifier": "u6m3-adversarial-reviewer",
+      "artifact": ".agents/goals/U6M3/evidence/verify-T902.json",
+      "sha256": "a00f73bdae7da350f8758711f190b85b8e7bca132dfa1a65fe92358196e7ee8f",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M3/evidence/T998-integration-audit.md",
+          "sha256": "d830f0d68bc14bc83a174dd9003022d5762b504e27b92ae765fc908ff2cae017"
+        }
+      ]
+    },
+    "U6M3-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/forge_lib/auto_exec.py (build_session_policy) + runtime/scripts/proto.py + runtime/skills/autodev-protocol/SKILL.md + runtime/PROTOCOL.md + runtime/RELEASE-ACCEPTANCE.md + runtime/TEMPLATES.md (835e6e5)",
+      "observation": "Added execution_contract.session_policy decoupling bounded same-role IMPLEMENT/REWORK session continuity and graceful platform turn/quota handoff from fresh-session, distinct-worker_owner evaluation boundaries (T001/REVIEW/T998/T999), and aligned runtime protocol documentation.",
+      "producer": "u6m3-core-implementer",
+      "verifier": "u6m3-adversarial-reviewer",
+      "artifact": ".agents/goals/U6M3/evidence/verify-T903.json",
+      "sha256": "435db673fb201f46d70ad6125f864682515af04c06ec958925eb448a6fcccff8",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M3/evidence/T998-integration-audit.md",
+          "sha256": "d830f0d68bc14bc83a174dd9003022d5762b504e27b92ae765fc908ff2cae017"
+        }
+      ]
+    },
+    "U6M3-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "VERSION (0.5.5) + CHANGELOG.md + .agents/controller-version.json + .github/workflows/ci.yml (TRUSTED_CONTROLLER_SHA=835e6e5e6f139cbbcb9370fa59e06b036376bea1) + blind-defect-replay-report.md",
+      "observation": "Completed factual Agateon G11 forensic attribution (a8617a6/2069275/e6ccb9a), hint-free blind defect replay against a8617a6 (independently returned REJECT uncovering all 5 defect classes), VERSION=0.5.5 + CHANGELOG + active docs (validate_repo=[]), 20 synced .agents/ controller assets, live Gitea 1.23.7 full pytest (249 passed, 12 archived-goal skipped, 0 failed, 0 active skips), and hygiene_check --strict-contracts (4/4 clauses, 128 Markdown files, 0 broken links) with coordination.py, v0.5 spec, v0.5.3/v0.5.4 tags, and .agents/archive/** untouched.",
+      "producer": "u6m3-release-orchestrator",
+      "verifier": "u6m3-blind-replay-and-release-reviewer",
+      "artifact": ".agents/goals/U6M3/evidence/T998-integration-audit.md",
+      "sha256": "d830f0d68bc14bc83a174dd9003022d5762b504e27b92ae765fc908ff2cae017",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M3/evidence/verify-T901.json",
+          "sha256": "6a8351648f02b70f9a662a531276689795da8f29035ba48b45438beef5ec9601"
+        },
+        {
+          "path": ".agents/goals/U6M3/evidence/agateon-g11-forensic-attribution.md",
+          "sha256": "cb2fd93550894763f9caf635e3158cde8d24c398b9dc4a6cd0ecf037e6430308"
+        },
+        {
+          "path": ".agents/goals/U6M3/evidence/blind-defect-replay-report.md",
+          "sha256": "0951b4997ee15ced67c877fb27831cf8e48187d7f340a690abda3e11543823ed"
+        },
+        {
+          "path": ".agents/goals/U6M3/evidence/verify-T904.json",
+          "sha256": "034d9bd06b800e97292259107053204219fff3f493cf6420d0e72528e8952338"
+        }
+      ]
+    }
+  },
+  "release_version": "0.5.5",
+  "candidate_sha": "1f47f693db8b92b91f9061c4f4f42a3b9a2a896c",
+  "product_tree_digest": "64740e38ff34016cb1718b6b17055f44a412a68e955883ae9a2f79643a7d58f0",
+  "verdict": "PASS",
+  "accepted": true,
+  "accepted_obligations": [
+    "U6M3-C1",
+    "U6M3-C2",
+    "U6M3-C3",
+    "U6M3-C4"
+  ],
+  "unobserved_obligations": [],
+  "economics_and_evidence_boundaries": {
+    "api_token_and_billing_cost": "UNKNOWN (not exposed by sandbox harness; recorded honestly without fabrication)",
+    "coordination_py_immutable": {
+      "path": "runtime/scripts/forge_lib/coordination.py",
+      "baseline_commit": "f15a70b6a8ff406b0360c2b3dfccff993e751f6d",
+      "diff_lines_vs_v054": 0
+    },
+    "design_baseline_immutable": {
+      "path": "docs/research/v0.5-unified-product-architecture.md",
+      "baseline_commit": "354ec94",
+      "sha256": "890cf1e08aa40c055616066824250c8a4f9eb3e2f8d250017c588f5bc6464609"
+    },
+    "historical_tags_immutable": {
+      "v0.5.3": "fd150b67a8affe2473de02b3ad2bddeb56413dc0",
+      "v0.5.4": "f15a70b6a8ff406b0360c2b3dfccff993e751f6d"
+    }
+  }
+}

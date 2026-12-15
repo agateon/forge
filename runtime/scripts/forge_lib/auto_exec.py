@@ -19,6 +19,7 @@ import io
 import json
 import os
 import re
+import shlex
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -975,24 +976,122 @@ ANTI_EXEMPTION_RULE = (
 
 ROLE_QUALITY_OBLIGATIONS: dict[str, tuple[str, ...]] = {
     "implementer": (
-        "Design boundaries: keep single authority, clear module boundaries, and minimal necessary complexity without premature generalization.",
+        "Design boundaries: keep single authority, clear module boundaries, and minimal necessary complexity with real production behavior (no simulated or hardcoded shortcuts).",
         "Engineering tradeoffs: compare practical alternatives (reuse, localized fix, necessary refactor) and keep code, contracts, tests, and docs aligned.",
         "4-axis impact check: verify local, vertical (upstream/downstream), horizontal (sibling consumers), and global Goal impact.",
-        "Real candidate observation: run full verify_cmd and inspect actual candidate behavior before sealing.",
+        "Real candidate observation: run full verify_cmd, inspect actual candidate behavior, and distinguish real execution from obligation proof before sealing.",
     ),
     "reviewer": (
-        "Design & complexity review: verify clear module boundaries, single authority, minimal necessary complexity, and justified tradeoffs on the actual diff.",
-        "4-axis impact & regressions: verify local, vertical, horizontal, and Goal-level impact against required obligations.",
-        "Real candidate evidence: independently observe verification outputs on the candidate SHA rather than relying on self-reports.",
+        "Design & complexity review: verify clear module boundaries, single authority, minimal necessary complexity, and real production behavior (reject simulated/hardcoded shortcuts) on the actual diff.",
+        "4-axis impact & counterexamples: apply independent risk-based methodology (counterexamples and exploratory checks) across local, vertical, horizontal, and Goal-level impact.",
+        "Real candidate evidence: independently observe verification outputs on the candidate SHA and distinguish real execution from obligation proof rather than relying on self-reports.",
         "Calibrated blocking: block strictly on P0/P1 defects or failed REQUIRED obligations; keep P2/P3 and style preferences non-blocking.",
     ),
     "coordinator": (
         "Authority & scope hygiene: keep Goal clauses, authority_refs, and task scopes cohesive with single authority and minimal necessary complexity.",
         "4-axis impact check: verify cross-Goal dependencies, pending writebacks, and clean archive/rollover state before dispatching.",
-        "Real state observation: ground every triage, archive, or writeback decision in live repository and remote state.",
+        "Real state observation: ground every triage, archive, or writeback decision in live repository and remote state, distinguishing execution from obligation proof.",
     ),
     "none": (),
 }
+
+STAGE_OBLIGATIONS: dict[str, tuple[str, ...]] = {
+    "kickoff_review": (
+        "Semantic completeness: audit user intent, specs, design, TASKS.yaml, and ACCEPTANCE.json for uncovered Goal clauses or hidden scope drift.",
+        "Falsifiability check: ensure every acceptance criterion and task verify_cmd is concrete, falsifiable, and bound to real product behavior rather than hygiene-only proxies.",
+    ),
+    "implement": (
+        "Real production implementation: deliver genuine behavior within write_scope without simulated/hardcoded shortcuts, skipped assertions, or silent scope expansion.",
+        "4-axis & contract verification: run full verify_cmd via proto.py run-verify and verify local, vertical, horizontal, and Goal-level impact before submitting IN_REVIEW.",
+    ),
+    "rework": (
+        "Root-cause remediation: address every blocking review finding and counterexample at its root cause rather than patching symptoms or weakening assertions.",
+        "Regression & 4-axis re-verification: add deterministic regression tests for fixed defects and re-run full verify_cmd on the updated candidate.",
+    ),
+    "review": (
+        "Independent risk-adapted evaluation: inspect actual candidate diffs and probe edge cases, failure modes, and counterexamples beyond author-provided happy paths.",
+        "Crystallize valid findings: turn confirmed defects or subtle regressions into host-native deterministic tests and record calibrated P0-P3 review grading.",
+    ),
+    "convergence_audit": (
+        "Cross-slice holistic integration: audit the integrated candidate across all Goal clauses, Authority Refs, and 4 axes; append remediation tasks if any gap remains.",
+        "Real product verification coverage: execute real product verification alongside hygiene_check.py --strict-contracts; hygiene-only checks never suffice for product convergence.",
+    ),
+    "release_acceptance": (
+        "Target-environment acceptance: verify every applicable ACCEPTANCE.json obligation on the exact candidate SHA, distinguishing real execution, evidence completeness, candidate consistency, verification validity, and conclusion sufficiency.",
+        "No proxy substitution: never substitute hygiene/meta-only verify receipts for REQUIRED TARGET product obligations; treat solvable OBSERVED/FAIL defects as autonomous fix tasks.",
+    ),
+    "project_coordinator": (
+        "Authoritative project coordination: base archive, triage, rollover, and writeback actions strictly on live repository/remote state and authorized policy.",
+    ),
+    "none": (),
+}
+
+
+def resolve_stage_role(action: str, project_action: str, mode: str, task_id: str) -> str:
+    """Resolve the fine-grained engineering stage role for contract delivery and session policy."""
+    act = str(action or "").strip().upper()
+    if act != "DISPATCH":
+        return "none"
+    tid = str(task_id or "").strip()
+    pact = str(project_action or "").strip().upper()
+    mode_up = str(mode or "").strip().upper()
+    if tid == "T001":
+        return "kickoff_review"
+    if tid == "T998":
+        return "convergence_audit"
+    if tid == "T999" or pact == "RELEASE_OR_RECOVER":
+        return "release_acceptance"
+    if pact in {"ROLLOVER_ARCHIVE_AND_TRIAGE", "TRIAGE_AND_INIT_GOAL", "RETRY_WRITEBACK"}:
+        return "project_coordinator"
+    if mode_up == "REVIEW":
+        return "review"
+    if mode_up == "REWORK":
+        return "rework"
+    if mode_up == "IMPLEMENT":
+        return "implement"
+    return "project_coordinator"
+
+
+def build_session_policy(action: str, project_action: str, mode: str, task_id: str) -> dict[str, Any]:
+    """Build session lifecycle policy decoupling slice/lease granularity from session reuse and evaluation independence."""
+    act = str(action or "").strip().upper()
+    pact = str(project_action or "").strip().upper()
+    mode_up = str(mode or "").strip().upper()
+    tid = str(task_id or "").strip()
+
+    is_eval_boundary = (tid in {"T001", "T998", "T999"}) or (mode_up == "REVIEW")
+    is_routine_impl = (
+        act == "DISPATCH"
+        and pact == "EXECUTE_SLICE"
+        and mode_up in {"IMPLEMENT", "REWORK"}
+        and tid not in {"T001", "T998", "T999"}
+    )
+    session_reuse_allowed = bool(is_routine_impl)
+    requires_fresh_independent_session = bool(act == "DISPATCH" and is_eval_boundary)
+
+    if session_reuse_allowed:
+        continuation_rule = (
+            "Bounded same-role continuation allowed: after clean per-slice lease/verify/settlement, "
+            "this session may continue to the next eligible IMPLEMENT/REWORK slice when budget permits; "
+            "hand off gracefully before platform turn/quota limits and stop before any REVIEW/T001/T998/T999 evaluation boundary."
+        )
+    elif requires_fresh_independent_session:
+        continuation_rule = (
+            "Strict evaluation independence: execute this evaluation boundary in a fresh independent session "
+            "with a distinct worker_owner and exit cleanly after per-slice settlement."
+        )
+    else:
+        continuation_rule = (
+            "Single-turn boundary: complete this project/release or stop action cleanly without claiming "
+            "additional implementation slices in the same session."
+        )
+
+    return {
+        "session_reuse_allowed": session_reuse_allowed,
+        "requires_fresh_independent_session": requires_fresh_independent_session,
+        "lease_granularity": "per_slice",
+        "continuation_rule": continuation_rule,
+    }
 
 
 def compute_context_expansion_triggers(
@@ -1049,6 +1148,8 @@ def build_execution_contract(
     bdd_criteria: list[str] | None = None,
     fail_count: int = 0,
     review_rounds: int = 0,
+    goal_title: str = "",
+    anti_goals: list[str] | None = None,
 ) -> dict[str, Any]:
     """Build the single canonical structured execution_contract shared across dispatch, forge-loop, SKILL, TEMPLATES, and Adapters."""
     mode_up = str(mode or "").strip().upper()
@@ -1089,14 +1190,24 @@ def build_execution_contract(
             f"python3 .agents/scripts/proto.py verify-diff --base-ref auto --task-id {task_id} --strict-scope"
         )
 
+    stage_role = resolve_stage_role(action, project_action, mode, task_id)
+    stage_obligations = list(STAGE_OBLIGATIONS.get(stage_role, ()))
+    session_policy = build_session_policy(action, project_action, mode, task_id)
+    goal_context = {
+        "title": str(goal_title or "").strip(),
+        "anti_goals": [str(x).strip() for x in (anti_goals or []) if str(x).strip()],
+    }
+
     return {
         "contract_version": EXECUTION_CONTRACT_VERSION,
         "action": action,
         "project_action": project_action,
         "execution_mode": execution_mode,
         "role": role,
+        "stage_role": stage_role,
         "task_id": str(task_id or ""),
         "goal_id": str(goal_id or ""),
+        "goal_context": goal_context,
         "fencing_token": int(fencing_token or 0),
         "next_epoch": int(next_epoch or 0),
         "branch": str(branch or ""),
@@ -1109,7 +1220,9 @@ def build_execution_contract(
         "authority_refs": [str(x) for x in (authority_refs or []) if str(x).strip()],
         "bdd_criteria": [str(x) for x in (bdd_criteria or []) if str(x).strip()],
         "quality_obligations": list(ROLE_QUALITY_OBLIGATIONS.get(role, ())),
+        "stage_obligations": stage_obligations,
         "anti_exemption_rule": ANTI_EXEMPTION_RULE,
+        "session_policy": session_policy,
         "write_scope": [str(x) for x in (write_scope or [])],
         "verify_cmd": str(verify_cmd or ""),
         "git_protocol": {
@@ -1263,6 +1376,308 @@ def is_meta_release_verify_cmd(task_id: str, verify_cmd: str) -> bool:
     """Return True for T999's self-referential `proto.py check --require-release` verify_cmd."""
     cmd = str(verify_cmd or "")
     return str(task_id or "").strip() == "T999" and "proto.py" in cmd and "--require-release" in cmd
+
+
+_SHELL_NOOP_COMMANDS = frozenset({"true", ":", "cd", "echo", "cat"})
+_SHELL_WRAPPER_BINS = frozenset({"sh", "bash", "dash", "zsh"})
+_PYTHON_VALUE_FLAGS = frozenset({"-W", "-X", "-Q"})
+_PROTO_VALUE_FLAGS = frozenset({"--repo-root", "--goal-id"})
+
+
+def _split_and_only_segments(cmd: str) -> list[str] | None:
+    """Split on unquoted `&&` ONLY; return None if unquoted `;`, `||`, `|`, `&`, or newline appears."""
+    raw = str(cmd or "")
+    segments: list[str] = []
+    buf: list[str] = []
+    in_single = False
+    in_double = False
+    escape = False
+    i = 0
+    n = len(raw)
+    while i < n:
+        ch = raw[i]
+        if escape:
+            buf.append(ch)
+            escape = False
+            i += 1
+            continue
+        if ch == "\\" and not in_single:
+            buf.append(ch)
+            escape = True
+            i += 1
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == '"' and not in_single:
+            in_double = not in_double
+            buf.append(ch)
+            i += 1
+            continue
+        if not in_single and not in_double:
+            if ch == "&" and i + 1 < n and raw[i + 1] == "&":
+                seg = "".join(buf).strip()
+                if seg:
+                    segments.append(seg)
+                buf = []
+                i += 2
+                continue
+            if ch in {";", "|", "&", "\n", "\r"}:
+                return None
+        buf.append(ch)
+        i += 1
+    if in_single or in_double:
+        return None
+    tail = "".join(buf).strip()
+    if tail:
+        segments.append(tail)
+    return segments
+
+
+def _split_all_shell_segments(cmd: str) -> list[str]:
+    """Split a shell command at top-level (outside quotes and subshell parens) on `&&`, `||`, `;`, `|`, `&`, `\n`."""
+    raw = str(cmd or "")
+    segments: list[str] = []
+    buf: list[str] = []
+    in_single = False
+    in_double = False
+    escape = False
+    paren_depth = 0
+    i = 0
+    n = len(raw)
+    while i < n:
+        ch = raw[i]
+        if escape:
+            buf.append(ch)
+            escape = False
+            i += 1
+            continue
+        if ch == "\\" and not in_single:
+            buf.append(ch)
+            escape = True
+            i += 1
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == '"' and not in_single:
+            in_double = not in_double
+            buf.append(ch)
+            i += 1
+            continue
+        if not in_single and not in_double:
+            if ch == "(":
+                paren_depth += 1
+                buf.append(ch)
+                i += 1
+                continue
+            if ch == ")" and paren_depth > 0:
+                paren_depth -= 1
+                buf.append(ch)
+                i += 1
+                continue
+            if paren_depth == 0:
+                if (ch == "&" and i + 1 < n and raw[i + 1] == "&") or (
+                    ch == "|" and i + 1 < n and raw[i + 1] == "|"
+                ):
+                    seg = "".join(buf).strip()
+                    if seg:
+                        segments.append(seg)
+                    buf = []
+                    i += 2
+                    continue
+                if ch in {";", "|", "&", "\n", "\r"}:
+                    seg = "".join(buf).strip()
+                    if seg:
+                        segments.append(seg)
+                    buf = []
+                    i += 1
+                    continue
+        buf.append(ch)
+        i += 1
+    tail = "".join(buf).strip()
+    if tail:
+        segments.append(tail)
+    return segments
+
+
+def _strip_outer_subshell(seg: str) -> str | None:
+    """If `seg` is a single matching `(...)` subshell, return its inner command string."""
+    s = seg.strip()
+    if len(s) < 2 or not (s.startswith("(") and s.endswith(")")):
+        return None
+    in_single = False
+    in_double = False
+    escape = False
+    depth = 0
+    for i, ch in enumerate(s):
+        if escape:
+            escape = False
+            continue
+        if ch == "\\" and not in_single:
+            escape = True
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+            continue
+        if ch == '"' and not in_single:
+            in_double = not in_double
+            continue
+        if not in_single and not in_double:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0 and i < len(s) - 1:
+                    return None
+    return s[1:-1].strip() if depth == 0 else None
+
+
+def _classify_single_segment(segment: str, *, _depth: int = 0) -> str:
+    """Classify one shell segment as `'hygiene'`, `'noop'`, or `'product'`."""
+    if _depth > 8:
+        return "product"
+    seg = str(segment or "").strip()
+    if not seg:
+        return "noop"
+    inner_subshell = _strip_outer_subshell(seg)
+    if inner_subshell is not None:
+        return _classify_verify_cmd(inner_subshell, _depth=_depth + 1)
+
+    try:
+        tokens = shlex.split(seg)
+    except ValueError:
+        tokens = seg.split()
+    if not tokens:
+        return "noop"
+
+    idx = 0
+    # Skip leading env assignments (KEY=VAL), `env` wrapper, and `!` negation
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if tok in {"env", "!"}:
+            idx += 1
+            continue
+        if "=" in tok and not tok.startswith("-") and tok.split("=", 1)[0].isidentifier():
+            idx += 1
+            continue
+        break
+    if idx >= len(tokens):
+        return "noop"
+
+    exe_base = Path(tokens[idx]).name.lower()
+
+    # Pure shell no-op / plumbing commands
+    if exe_base in _SHELL_NOOP_COMMANDS:
+        return "noop"
+
+    # Unwrap `sh`/`bash`/`dash`/`zsh` `-c '...'` wrappers recursively
+    if exe_base in _SHELL_WRAPPER_BINS:
+        j = idx + 1
+        while j < len(tokens):
+            t = tokens[j]
+            if t == "--":
+                break
+            if t == "-c" or (t.startswith("-") and not t.startswith("--") and "c" in t[1:]):
+                if j + 1 < len(tokens):
+                    return _classify_verify_cmd(tokens[j + 1], _depth=_depth + 1)
+                return "product"
+            if t.startswith("-"):
+                j += 1
+                continue
+            break
+        return "product"
+
+    # Skip optional python interpreter prefix and option-value pairs (-W <arg>, -X <arg>, -Q <arg>)
+    if exe_base in {"python", "python3"} or exe_base.startswith("python3."):
+        idx += 1
+        while idx < len(tokens) and tokens[idx].startswith("-"):
+            flag = tokens[idx]
+            if flag == "--":
+                idx += 1
+                break
+            # `python3 -c ...` or `python3 -m ...` is NOT a hygiene script invocation
+            if flag in {"-c", "-m"} or flag.startswith("-c") or flag.startswith("-m"):
+                return "product"
+            if flag in _PYTHON_VALUE_FLAGS:
+                idx += 2
+                continue
+            idx += 1
+    if idx >= len(tokens):
+        return "product"
+
+    script_base = Path(tokens[idx]).name
+    if script_base == "hygiene_check.py":
+        return "hygiene"
+    if script_base == "proto.py":
+        j = idx + 1
+        while j < len(tokens):
+            sub = tokens[j]
+            if sub in _PROTO_VALUE_FLAGS:
+                j += 2
+                continue
+            if any(sub.startswith(f"{pf}=") for pf in _PROTO_VALUE_FLAGS):
+                j += 1
+                continue
+            if sub.startswith("-"):
+                j += 1
+                continue
+            return "hygiene" if sub == "check" else "product"
+        return "product"
+    return "product"
+
+
+def _classify_verify_cmd(cmd: str, *, _depth: int = 0) -> str:
+    """Classify a full shell command as `'hygiene'`, `'noop'`, or `'product'`."""
+    segments = _split_all_shell_segments(cmd)
+    if not segments:
+        return "noop"
+    seen_hygiene = False
+    for seg in segments:
+        kind = _classify_single_segment(seg, _depth=_depth)
+        if kind == "product":
+            return "product"
+        if kind == "hygiene":
+            seen_hygiene = True
+    return "hygiene" if seen_hygiene else "noop"
+
+
+def is_hygiene_or_meta_verify_cmd(cmd: str) -> bool:
+    """Return True ONLY when every non-empty segment is protocol/hygiene meta-check or shell no-op (with >=1 hygiene/meta check)."""
+    if not str(cmd or "").strip():
+        return False
+    return _classify_verify_cmd(cmd) == "hygiene"
+
+
+def verify_cmd_subsumes(covering_cmd: str, target_cmd: str) -> bool:
+    """Return True when non-hygiene `covering_cmd` has no unsafe operators (`;`, `||`, `|`, `&`, newline) and equals or contains `target_cmd` as an exact `&&`-delimited segment."""
+    cov = str(covering_cmd or "").strip()
+    tgt = str(target_cmd or "").strip()
+    if not cov or not tgt:
+        return False
+    if is_hygiene_or_meta_verify_cmd(cov):
+        return False
+    cov_segs_raw = _split_and_only_segments(cov)
+    if cov_segs_raw is None:
+        return False
+    cov_norm = " ".join(cov.split())
+    tgt_norm = " ".join(tgt.split())
+    if cov_norm == tgt_norm:
+        return True
+    cov_segs = [" ".join(s.split()) for s in cov_segs_raw]
+    if tgt_norm in cov_segs:
+        return True
+    tgt_segs_raw = _split_and_only_segments(tgt)
+    if tgt_segs_raw and len(tgt_segs_raw) > 1 and len(tgt_segs_raw) <= len(cov_segs):
+        tgt_segs = [" ".join(s.split()) for s in tgt_segs_raw]
+        for i in range(len(cov_segs) - len(tgt_segs) + 1):
+            if cov_segs[i : i + len(tgt_segs)] == tgt_segs:
+                return True
+    return False
 
 
 def validate_verify_receipt(

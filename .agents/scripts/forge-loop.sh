@@ -115,6 +115,7 @@ run_harness_cmd() {
     FORGE_EXPECTED_BASE="$DISPATCH_BASE" \
     FORGE_EXPECTED_TASK_ID="$TASK_ID" \
     FORGE_EXECUTION_CONTRACT="$EXECUTION_CONTRACT_JSON" \
+    FORGE_EXECUTION_CONTRACT_FILE="${EXECUTION_CONTRACT_FILE:-}" \
     FORGE_LOCK_MODE="$LOCK_MODE" \
     FORGE_DRIVER_MANAGED="$DRIVER_MANAGED" \
     FORGE_RESULT_FILE="$RESULT_FILE" \
@@ -136,6 +137,7 @@ run_harness_cmd() {
     FORGE_EXPECTED_BASE="$DISPATCH_BASE" \
     FORGE_EXPECTED_TASK_ID="$TASK_ID" \
     FORGE_EXECUTION_CONTRACT="$EXECUTION_CONTRACT_JSON" \
+    FORGE_EXECUTION_CONTRACT_FILE="${EXECUTION_CONTRACT_FILE:-}" \
     FORGE_LOCK_MODE="$LOCK_MODE" \
     FORGE_DRIVER_MANAGED="$DRIVER_MANAGED" \
     FORGE_RESULT_FILE="$RESULT_FILE" \
@@ -254,6 +256,7 @@ PARALLEL_PIDS=""
 mkdir -p "$REPO_ROOT/.tmp"
 echo "$$" > "$PID_FILE"
 DRIVER_CLAIMED=0
+EXECUTION_CONTRACT_FILE=""
 release_recorded_parallel_leases() {
   _rel_rsn="${1:-interrupted}"
   if [ -f "$PARALLEL_CLAIMS_FILE" ]; then
@@ -295,10 +298,10 @@ handle_interrupt() {
     driver_release_lock
     DRIVER_CLAIMED=0
   fi
-  rm -f "$PID_FILE"
+  rm -f "$PID_FILE" "${EXECUTION_CONTRACT_FILE:-}"
   exit 130
 }
-trap 'cleanup_parallel_worktrees; rm -f "$PARALLEL_CLAIMS_FILE" "$PID_FILE"' EXIT
+trap 'cleanup_parallel_worktrees; rm -f "$PARALLEL_CLAIMS_FILE" "$PID_FILE" "${EXECUTION_CONTRACT_FILE:-}"' EXIT
 trap 'handle_interrupt' INT TERM
 
 ROUND=0
@@ -563,7 +566,9 @@ print(str(d.get("commit_sha") or ""))
       (
         set -eu
         W_CHILD_PID=""
+        W_CONTRACT_FILE=""
         cleanup_worker_child() {
+          rm -f "${W_CONTRACT_FILE:-}"
           if [ -n "${W_CHILD_PID:-}" ]; then
             if command -v pkill >/dev/null 2>&1; then
               pkill -TERM -P "$W_CHILD_PID" >/dev/null 2>&1 || true
@@ -579,8 +584,87 @@ print(str(d.get("commit_sha") or ""))
         mkdir -p "$W_WT/.tmp"
         W_RESULT_FILE="$W_WT/.tmp/worker-result.json"
         W_COMMIT_MSG_FILE="$W_WT/.tmp/driver-unit-commit-msg.txt"
-        rm -f "$W_RESULT_FILE" "$W_COMMIT_MSG_FILE"
-        W_PROMPT="Execute Forge parallel unit ${W_UK} (${W_MODE}) on ${INTEGRATION_BRANCH} as ${W_OWNER} inside worktree ${W_WT} (write_scope: ${W_SCOPE}). Driver-managed contract: do NOT modify authoritative protocol files (.agents/coordination.json, .agents/lock.json, TASKS.yaml, PROGRESS.jsonl, HANDOFF.md, RELEASE.json) or run git commit/push; edit only product/test files within write_scope and write your structured JSON delivery result to ${W_RESULT_FILE}."
+        W_CONTRACT_FILE="$W_WT/.tmp/execution-contract-${W_GID}-${W_TID}.json"
+        rm -f "$W_RESULT_FILE" "$W_COMMIT_MSG_FILE" "$W_CONTRACT_FILE"
+        W_PROMPT="$("$PYTHON_BIN" - "$W_WT" "$W_GID" "$W_TID" "$W_UK" "$W_MODE" "$W_SCOPE" "$W_OWNER" "$W_LEASE_EPOCH" "$INTEGRATION_BRANCH" "$W_RESULT_FILE" "$W_CONTRACT_FILE" << 'PY_PAR_CONTRACT'
+import json
+import sys
+from pathlib import Path
+
+wt = Path(sys.argv[1])
+gid, tid, uk, mode, scope_csv, owner, epoch_s, branch, result_file, contract_file = sys.argv[2:12]
+epoch = int(epoch_s or 0)
+sys.path.insert(0, str(wt / ".agents/scripts"))
+import proto
+from forge_lib import auto_exec
+
+gdir = proto._resolve_goal_dir(wt, goal_id=gid or None)
+tpath = gdir / "TASKS.yaml"
+tdoc = proto.parse_tasks_yaml(tpath.read_text(encoding="utf-8")) if tpath.is_file() else {"tasks": []}
+tobj = next((t for t in tdoc.get("tasks", []) if str(t.get("id", "")) == tid), {}) or {}
+write_scope = [str(x).strip() for x in (tobj.get("write_scope") or []) if str(x).strip()]
+if not write_scope and scope_csv:
+    write_scope = [x.strip() for x in scope_csv.split(",") if x.strip()]
+verify_cmd = str(tobj.get("verify_cmd") or "").strip()
+bdd = [str(x).strip() for x in (tobj.get("bdd_criteria") or []) if str(x).strip()]
+task_title = str(tobj.get("title") or "").strip()
+fail_count = int(tobj.get("fail_count", 0) or 0)
+review_rounds = int(tobj.get("review_rounds", 0) or 0)
+auth_refs = proto._extract_goal_authority_refs(wt)
+goal_title, anti_goals = proto._extract_goal_context(wt, goal_id=gid or None)
+
+ec = auto_exec.build_execution_contract(
+    action="DISPATCH",
+    project_action="EXECUTE_SLICE",
+    execution_mode="AGENT",
+    mode=mode,
+    task_id=tid,
+    goal_id=gid,
+    fencing_token=epoch,
+    next_epoch=epoch,
+    branch=branch,
+    worker_owner=owner,
+    write_scope=write_scope,
+    verify_cmd=verify_cmd,
+    authority_refs=auth_refs,
+    bdd_criteria=bdd,
+    fail_count=fail_count,
+    review_rounds=review_rounds,
+    goal_title=goal_title,
+    anti_goals=anti_goals,
+)
+Path(contract_file).write_text(json.dumps(ec, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+
+lines = [
+    f"Execute Forge parallel unit {uk} ({mode}) on {branch} as {owner} inside worktree {wt} (write_scope: {scope_csv}).",
+]
+if goal_title:
+    lines.append(f"- Goal: {goal_title}")
+if anti_goals:
+    lines.append(f"- Anti-goals: {'; '.join(anti_goals)}")
+if task_title:
+    lines.append(f"- Task: {tid} — {task_title}")
+if bdd:
+    lines.append(f"- BDD: {'; '.join(bdd)}")
+if verify_cmd:
+    lines.append(f"- Verify cmd: {verify_cmd}")
+if ec["quality_obligations"]:
+    lines.append(f"- Quality ({ec['role']}): " + " | ".join(ec["quality_obligations"]))
+if ec["stage_obligations"]:
+    lines.append(f"- Stage ({ec['stage_role']}): " + " | ".join(ec["stage_obligations"]))
+lines.append(f"- Anti-exemption: {ec['anti_exemption_rule']}")
+sp = ec.get("session_policy") or {}
+if sp.get("continuation_rule"):
+    lines.append(f"- Session policy: {sp['continuation_rule']}")
+lines.append(
+    f"Driver-managed contract: do NOT modify authoritative protocol files "
+    f"(.agents/coordination.json, .agents/lock.json, TASKS.yaml, PROGRESS.jsonl, HANDOFF.md, RELEASE.json) "
+    f"or run git commit/push; edit only product/test files within write_scope and write your structured JSON delivery result to {result_file}."
+)
+print("\n".join(lines))
+PY_PAR_CONTRACT
+)"
+        W_CONTRACT_JSON="$(cat "$W_CONTRACT_FILE" 2>/dev/null || echo '{}')"
 
         run_parallel_harness_cmd() {
           if [ "$HARNESS_TIMEOUT" -gt 0 ] 2>/dev/null && command -v timeout >/dev/null 2>&1; then
@@ -596,6 +680,8 @@ print(str(d.get("commit_sha") or ""))
             FORGE_EXPECTED_EPOCH="$W_LEASE_EPOCH" \
             FORGE_EXPECTED_BASE="$W_BEFORE_SHA" \
             FORGE_WRITE_SCOPE="$W_SCOPE" \
+            FORGE_EXECUTION_CONTRACT="$W_CONTRACT_JSON" \
+            FORGE_EXECUTION_CONTRACT_FILE="$W_CONTRACT_FILE" \
             FORGE_PROMPT="$W_PROMPT" \
             timeout --signal=TERM --kill-after=5 "$HARNESS_TIMEOUT" "$@"
           else
@@ -611,6 +697,8 @@ print(str(d.get("commit_sha") or ""))
             FORGE_EXPECTED_EPOCH="$W_LEASE_EPOCH" \
             FORGE_EXPECTED_BASE="$W_BEFORE_SHA" \
             FORGE_WRITE_SCOPE="$W_SCOPE" \
+            FORGE_EXECUTION_CONTRACT="$W_CONTRACT_JSON" \
+            FORGE_EXECUTION_CONTRACT_FILE="$W_CONTRACT_FILE" \
             FORGE_PROMPT="$W_PROMPT" \
             "$@"
           fi
@@ -665,7 +753,7 @@ print(str(d.get("commit_sha") or ""))
           --expected-epoch "$W_LEASE_EPOCH" --base-sha "$W_BEFORE_SHA" \
           --no-unlock --write-commit-msg "$W_COMMIT_MSG_FILE" --json >/dev/null || DELIV_RC=$?
         if [ "$DELIV_RC" -ne 0 ]; then
-          rm -f "$W_RESULT_FILE" "$W_COMMIT_MSG_FILE"
+          rm -f "$W_RESULT_FILE" "$W_COMMIT_MSG_FILE" "${W_CONTRACT_FILE:-}"
           if [ "$W_HAD_RESULT" -eq 0 ]; then
             W_DIRTY_CNT="$(git -C "$W_WT" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
             W_CUR_HEAD="$(git -C "$W_WT" rev-parse HEAD 2>/dev/null || echo "")"
@@ -677,7 +765,7 @@ print(str(d.get("commit_sha") or ""))
           exit 1
         fi
 
-        rm -f "$W_RESULT_FILE"
+        rm -f "$W_RESULT_FILE" "$W_CONTRACT_FILE"
         git -C "$W_WT" add -A
         if [ -f "$W_COMMIT_MSG_FILE" ]; then
           git -C "$W_WT" commit -F "$W_COMMIT_MSG_FILE" >/dev/null 2>&1 || true
@@ -841,9 +929,12 @@ except Exception:
     ROLLOVER_ARCHIVE_AND_TRIAGE|TRIAGE_AND_INIT_GOAL|RETRY_WRITEBACK|RELEASE_OR_RECOVER|EXECUTE_SLICE)
       PROMPT="$(printf '%s\n' "$PROJECT_JSON" | "$PYTHON_BIN" -c 'import json,sys; print(json.load(sys.stdin)["worker_prompt"])')"
       EXECUTION_CONTRACT_JSON="$(printf '%s\n' "$PROJECT_JSON" | "$PYTHON_BIN" -c 'import json,sys; print(json.dumps(json.load(sys.stdin).get("execution_contract") or {}, separators=(",", ":")))')"
+      EXECUTION_CONTRACT_FILE="$REPO_ROOT/.tmp/execution-contract-${TASK_ID:-project}-$$.json"
+      printf '%s\n' "$EXECUTION_CONTRACT_JSON" > "$EXECUTION_CONTRACT_FILE"
       LOCK_MODE="$(printf '%s\n' "$PROJECT_JSON" | "$PYTHON_BIN" -c 'import json,sys; print(((json.load(sys.stdin).get("execution_contract") or {}).get("git_protocol") or {}).get("lock_mode", "per_slice_remote_cas"))')"
       if [ "$DRY_RUN" -eq 1 ]; then
         echo "[forge:loop] DRY_RUN prompt: $PROMPT"
+        rm -f "${EXECUTION_CONTRACT_FILE:-}"
         exit 0
       fi
       if [ -z "$PROMPT" ] || [ -z "$DISPATCH_BASE" ] || [ "$(git rev-parse --verify HEAD)" != "$DISPATCH_BASE" ]; then
@@ -911,6 +1002,7 @@ except Exception:
       fi
 
       if [ "$HARNESS_RC" -ne 0 ]; then
+        rm -f "${EXECUTION_CONTRACT_FILE:-}"
         FAIL_CLASS_JSON="$($PYTHON_BIN .agents/scripts/proto.py classify-failure --exit-code "$HARNESS_RC" --context "$PROJECT_ACTION" --json 2>/dev/null || echo '{"failure_class":"logic","execution_outcome":"FAIL","increment_logic_fail_count":true}')"
         FAIL_CLASS="$($PYTHON_BIN -c 'import json,sys; d=json.loads(sys.argv[1]); print(d.get("failure_class","logic"))' "$FAIL_CLASS_JSON" 2>/dev/null || echo "logic")"
         if [ "$FAIL_CLASS" = "unknown_timeout" ]; then
@@ -943,7 +1035,7 @@ except Exception:
           UNLOCK_MSG_FILE="$REPO_ROOT/.tmp/driver-unlock-msg.txt"
           if ! "$PYTHON_BIN" .agents/scripts/proto.py deliver-result --result-file "$RESULT_FILE" --owner "$WORKER_OWNER" --expected-epoch "$CLAIMED_EPOCH" --write-commit-msg "$UNLOCK_MSG_FILE" --json; then
             echo "[forge:loop] ERROR: Driver post-settlement deliver-result failed for $TASK_ID." >&2
-            rm -f "$RESULT_FILE"
+            rm -f "$RESULT_FILE" "${EXECUTION_CONTRACT_FILE:-}"
             if [ "$DRIVER_CLAIMED" = "1" ]; then
               driver_release_lock
               DRIVER_CLAIMED=0
@@ -955,7 +1047,7 @@ except Exception:
             fi
             continue
           fi
-          rm -f "$RESULT_FILE"
+          rm -f "$RESULT_FILE" "${EXECUTION_CONTRACT_FILE:-}"
           git add -A
           git commit -F "$UNLOCK_MSG_FILE"
           DRIVER_CLAIMED=0
@@ -967,6 +1059,7 @@ except Exception:
             fi
           fi
         fi
+        rm -f "${EXECUTION_CONTRACT_FILE:-}"
         PROG_RC=0
         if has_origin; then
           $PYTHON_BIN .agents/scripts/proto.py verify-progress --before-json "$BEFORE_SNAP" --task-id "$TASK_ID" --owner "$WORKER_OWNER" --require-remote --json >/dev/null 2>&1 || PROG_RC=$?

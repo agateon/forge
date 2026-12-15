@@ -1260,6 +1260,207 @@ def _candidate_changes(repo_root: Path, candidate: str, *, goal_id: str | None =
     )
 
 
+_HYGIENE_EXEMPT_PRODUCT_KEYWORDS = (
+    "runtime",
+    "product",
+    "test",
+    "e2e",
+    "end-to-end",
+    "api",
+    "cli",
+    "ui",
+    "build",
+    "service",
+    "server",
+    "feature",
+    "endpoint",
+    "install",
+    "deploy",
+    "workflow",
+    "smoke",
+    "execution",
+    "behavior",
+)
+
+
+def _read_verify_receipt_cmd(repo_root: Path, rel_path: str) -> str:
+    rel = str(rel_path or "").strip()
+    if not rel:
+        return ""
+    fp = repo_root / rel
+    if fp.is_symlink() or not fp.is_file():
+        return ""
+    try:
+        data = json.loads(fp.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    return str(data.get("verify_cmd") or "").strip()
+
+
+def _has_non_hygiene_supporting_verify_receipt(
+    repo_root: Path,
+    result: dict[str, Any],
+    *,
+    ev_dir: Path,
+    task_map: dict[str, dict[str, Any]],
+    goal_id: str,
+    candidate: str,
+) -> bool:
+    supporting = result.get("supporting_artifacts")
+    if not isinstance(supporting, list) or not ev_dir.is_dir():
+        return False
+    try:
+        ev_dir_resolved = ev_dir.resolve()
+    except OSError:
+        return False
+    for item in supporting:
+        rel = ""
+        if isinstance(item, str):
+            rel = item.strip()
+        elif isinstance(item, dict):
+            rel = str(item.get("artifact") or item.get("path") or "").strip()
+        if not rel:
+            continue
+        fp = repo_root / rel
+        if fp.is_symlink() or not fp.is_file():
+            continue
+        try:
+            fp_resolved = fp.resolve()
+            if not fp_resolved.is_relative_to(ev_dir_resolved):
+                continue
+        except (OSError, ValueError):
+            continue
+        name = fp.name
+        if not (name.startswith("verify-") and name.endswith(".json")):
+            continue
+        sup_tid = fp.stem[len("verify-"):]
+        if sup_tid not in task_map:
+            continue
+        try:
+            rdata = json.loads(fp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rdata, dict) or rdata.get("exit_code") != 0:
+            continue
+        cmd = str(rdata.get("verify_cmd") or "").strip()
+        if not cmd or auto_exec.is_hygiene_or_meta_verify_cmd(cmd):
+            continue
+        v_errs = validate_verify_receipt(
+            repo_root,
+            sup_tid,
+            task_map[sup_tid],
+            goal_id=goal_id,
+            check_digest=True,
+            ref=candidate,
+            receipt_ref="WORKTREE",
+            require_head_ancestor_of=candidate,
+        )
+        if not v_errs:
+            return True
+    return False
+
+
+def _obligation_only_requires_hygiene(obligation: dict[str, Any], result: dict[str, Any]) -> bool:
+    entrypoint = str(result.get("entrypoint") or "").strip()
+    if not entrypoint or not auto_exec.is_hygiene_or_meta_verify_cmd(entrypoint):
+        return False
+    criterion_lc = str(obligation.get("criterion") or "").strip().lower()
+    if not criterion_lc:
+        return False
+    return not any(re.search(rf"\b{re.escape(kw)}\b", criterion_lc) for kw in _HYGIENE_EXEMPT_PRODUCT_KEYWORDS)
+
+
+def _conservative_incremental_reuse_holds(
+    repo_root: Path,
+    task_obj: dict[str, Any],
+    rpath: Path,
+    candidate: str,
+) -> bool:
+    """Return True only when write_scope is non-empty and zero scoped/dependency product files changed since receipt."""
+    write_scope = [str(x).strip() for x in (task_obj.get("write_scope") or []) if str(x).strip()]
+    if not write_scope:
+        return False
+    try:
+        rdata = json.loads(rpath.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(rdata, dict):
+        return False
+    receipt_head_sha = str(rdata.get("head_sha") or "").strip()
+    receipt_digest = str(rdata.get("product_tree_digest") or "").strip()
+    if not receipt_head_sha or not receipt_digest or not re.fullmatch(r"[0-9a-f]{40}", receipt_head_sha):
+        return False
+    head_type = _release_git(repo_root, "cat-file", "-t", receipt_head_sha)
+    if head_type.returncode != 0 or head_type.stdout.strip() != b"commit":
+        return False
+
+    verified_ref = ""
+    try:
+        if auto_exec.compute_product_tree_digest(repo_root, ref=receipt_head_sha) == receipt_digest:
+            verified_ref = receipt_head_sha
+    except ValueError:
+        verified_ref = ""
+
+    if not verified_ref:
+        try:
+            rel_receipt = rpath.resolve().relative_to(repo_root.resolve()).as_posix()
+        except ValueError:
+            rel_receipt = ""
+        if rel_receipt:
+            log_proc = _release_git(repo_root, "log", "-n", "1", "--format=%H", candidate, "--", rel_receipt)
+            commit_sha = log_proc.stdout.decode("utf-8", errors="replace").strip() if log_proc.returncode == 0 else ""
+            if commit_sha and re.fullmatch(r"[0-9a-f]{40}", commit_sha):
+                try:
+                    if auto_exec.compute_product_tree_digest(repo_root, ref=commit_sha) == receipt_digest:
+                        verified_ref = commit_sha
+                except ValueError:
+                    verified_ref = ""
+
+    if not verified_ref:
+        return False
+    anc = _release_git(repo_root, "merge-base", "--is-ancestor", verified_ref, candidate)
+    if anc.returncode != 0:
+        return False
+
+    diff_proc = _release_git(
+        repo_root, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", verified_ref, candidate, "--"
+    )
+    if diff_proc.returncode != 0:
+        return False
+    changed_product = [
+        p
+        for p in (os.fsdecode(raw) for raw in diff_proc.stdout.split(b"\0") if raw)
+        if p != ".agents" and not p.startswith(".agents/")
+    ]
+    if not changed_product:
+        return True
+
+    norm_scope = [coordination._normalize_rel_path(x) for x in write_scope if coordination._normalize_rel_path(x)]
+    if not norm_scope:
+        return False
+    deps = (
+        coordination.extract_static_import_dependencies(repo_root, verified_ref, norm_scope)
+        | coordination.extract_static_import_dependencies(repo_root, candidate, norm_scope)
+    )
+    shared_norm = [
+        coordination._normalize_rel_path(x)
+        for x in coordination.DEFAULT_SHARED_CONTRACT_PATHS
+        if coordination._normalize_rel_path(x)
+    ]
+    for rel in changed_product:
+        norm_rel = coordination._normalize_rel_path(rel)
+        if (
+            norm_rel in deps
+            or coordination._path_matches_any_scope(norm_rel, norm_scope)
+            or coordination._path_matches_any_scope(norm_rel, shared_norm)
+            or Path(norm_rel).name in coordination.BUILD_TEST_CONFIG_FILENAMES
+        ):
+            return False
+    return True
+
+
 def check_release(
     repo_root: Path,
     goal_id: str,
@@ -1295,6 +1496,16 @@ def check_release(
         return ["release: the baseline must cover every numbered Goal clause"]
     if not isinstance(results, dict):
         return ["release: results must be an object keyed by obligation ID"]
+
+    task_map: dict[str, dict[str, Any]] = {}
+    if parsed_tasks is not None:
+        task_map = {str(t.get("id", "")).strip(): t for t in parsed_tasks.get("tasks", []) if isinstance(t, dict)}
+    else:
+        tp = _resolve_goal_dir(repo_root, goal_id=gid_opt) / "TASKS.yaml"
+        if tp.is_file():
+            doc = parse_tasks_yaml(tp.read_text(encoding="utf-8"))
+            task_map = {str(t.get("id", "")).strip(): t for t in doc.get("tasks", []) if isinstance(t, dict)}
+    ev_dir = _resolve_goal_dir(repo_root, goal_id=gid_opt) / "evidence"
 
     errors: list[str] = []
     applicable: set[str] = set()
@@ -1337,6 +1548,16 @@ def check_release(
                 continue
         if not _release_artifact(repo_root, result, phase="acceptance", expected_candidate_sha=candidate):
             errors.append(f"{prefix}: missing, out-of-scope or changed evidence artifact")
+        elif obligation["environment"] == "TARGET":
+            art_rel = str(result.get("artifact") or "").strip()
+            art_name = Path(art_rel).name
+            if art_name.startswith("verify-") and art_name.endswith(".json"):
+                art_cmd = _read_verify_receipt_cmd(repo_root, art_rel)
+                if art_cmd and auto_exec.is_hygiene_or_meta_verify_cmd(art_cmd):
+                    if not _has_non_hygiene_supporting_verify_receipt(repo_root, result, ev_dir=ev_dir, task_map=task_map, goal_id=goal_id, candidate=candidate) and not _obligation_only_requires_hygiene(obligation, result):
+                        errors.append(
+                            f"{prefix}: hygiene/meta-only verify receipt {art_rel} cannot substitute for REQUIRED TARGET product verification"
+                        )
     if not has_target:
         errors.append("release: the baseline requires at least one applicable TARGET obligation")
     unexpected = sorted(results.keys() - applicable)
@@ -1345,25 +1566,60 @@ def check_release(
 
     # Candidate-bound verify_cmd execution proof checks on existing verify-*.json receipts
     # and required T998 convergence proof when --require-verify-proof is enabled.
-    task_map: dict[str, dict[str, Any]] = {}
-    if parsed_tasks is not None:
-        task_map = {str(t.get("id", "")).strip(): t for t in parsed_tasks.get("tasks", []) if isinstance(t, dict)}
-    else:
-        tp = _resolve_goal_dir(repo_root, goal_id=gid_opt) / "TASKS.yaml"
-        if tp.is_file():
-            doc = parse_tasks_yaml(tp.read_text(encoding="utf-8"))
-            task_map = {str(t.get("id", "")).strip(): t for t in doc.get("tasks", []) if isinstance(t, dict)}
-
-    ev_dir = _resolve_goal_dir(repo_root, goal_id=gid_opt) / "evidence"
     verify_receipts = sorted(ev_dir.glob("verify-*.json")) if ev_dir.is_dir() else []
-    has_t998_receipt = (ev_dir / "verify-T998.json").is_file()
+    t998_receipt_path = ev_dir / "verify-T998.json"
+    has_t998_receipt = t998_receipt_path.is_file()
+    t998_receipt_cmd = ""
+    if has_t998_receipt:
+        try:
+            _t998_doc = json.loads(t998_receipt_path.read_text(encoding="utf-8"))
+            if isinstance(_t998_doc, dict):
+                t998_receipt_cmd = str(_t998_doc.get("verify_cmd") or "").strip()
+        except (OSError, ValueError):
+            t998_receipt_cmd = ""
+    try:
+        candidate_tree_digest = auto_exec.compute_product_tree_digest(repo_root, ref=candidate)
+    except ValueError:
+        candidate_tree_digest = ""
+    fresh_candidate_product_cmds: list[str] = []
+    if candidate_tree_digest:
+        for _rp in verify_receipts:
+            try:
+                _rdoc = json.loads(_rp.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(_rdoc, dict):
+                continue
+            _rcmd = str(_rdoc.get("verify_cmd") or "").strip()
+            if (
+                _rdoc.get("exit_code") == 0
+                and str(_rdoc.get("product_tree_digest") or "").strip() == candidate_tree_digest
+                and _rcmd
+                and not auto_exec.is_hygiene_or_meta_verify_cmd(_rcmd)
+            ):
+                fresh_candidate_product_cmds.append(_rcmd)
     checked_tids: set[str] = set()
     for rpath in verify_receipts:
         tid = rpath.stem[len("verify-"):]
         if tid not in task_map:
             errors.append(f"release: verify-proof: unknown task_id {tid!r} in {rpath.name}")
             continue
-        enforce_digest = (tid == "T998") or (not has_t998_receipt)
+        enforce_digest = True
+        if tid != "T998":
+            task_cmd = str(task_map[tid].get("verify_cmd") or "").strip()
+            if tid in {"T000", "T001"} and has_t998_receipt:
+                enforce_digest = False
+            elif (
+                has_t998_receipt
+                and t998_receipt_cmd
+                and not auto_exec.is_hygiene_or_meta_verify_cmd(t998_receipt_cmd)
+                and auto_exec.verify_cmd_subsumes(t998_receipt_cmd, task_cmd)
+            ):
+                enforce_digest = False
+            elif task_cmd and any(auto_exec.verify_cmd_subsumes(fc, task_cmd) for fc in fresh_candidate_product_cmds):
+                enforce_digest = False
+            elif _conservative_incremental_reuse_holds(repo_root, task_map[tid], rpath, candidate):
+                enforce_digest = False
         v_errs = validate_verify_receipt(
             repo_root,
             tid,
@@ -3378,6 +3634,26 @@ def cmd_init_goal(
     ] or [kickoff_gate_id]
 
     if "T998" not in provided_ids:
+        default_hygiene_cmd = "python3 .agents/scripts/hygiene_check.py --strict-contracts"
+        explicit_t998_cmd = str(spec.get("t998_verify_cmd") or "").strip()
+        if explicit_t998_cmd:
+            t998_verify_cmd = explicit_t998_cmd
+        else:
+            common_product_cmds = {
+                str(t.get("verify_cmd") or "").strip()
+                for t in built_tasks
+                if t["id"] not in {"T000", "T001", "T998", "T999"}
+                and str(t.get("verify_cmd") or "").strip()
+                and not auto_exec.is_hygiene_or_meta_verify_cmd(str(t.get("verify_cmd") or "").strip())
+            }
+            if len(common_product_cmds) == 1:
+                only_cmd = next(iter(common_product_cmds))
+                if auto_exec.verify_cmd_subsumes(only_cmd, default_hygiene_cmd):
+                    t998_verify_cmd = only_cmd
+                else:
+                    t998_verify_cmd = f"{only_cmd} && {default_hygiene_cmd}"
+            else:
+                t998_verify_cmd = default_hygiene_cmd
         all_tasks.append({
             "id": "T998",
             "milestone": goal_id,
@@ -3391,7 +3667,7 @@ def cmd_init_goal(
             "depends_on": functional_leaves,
             "fail_count": 0,
             "review_rounds": 0,
-            "verify_cmd": "python3 .agents/scripts/hygiene_check.py --strict-contracts",
+            "verify_cmd": t998_verify_cmd,
         })
         provided_ids.add("T998")
 
@@ -4081,6 +4357,33 @@ def _extract_goal_authority_refs(repo_root: Path) -> list[str]:
     return refs
 
 
+def _extract_goal_context(repo_root: Path, *, goal_id: str | None = None) -> tuple[str, list[str]]:
+    """Parse goal title (first `# ...` heading) and `## Anti-Goals` bullets from active `GOAL.md`."""
+    goal_path = _resolve_goal_dir(repo_root, goal_id=goal_id) / "GOAL.md"
+    if not goal_path.is_file():
+        return "", []
+    try:
+        lines = goal_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return "", []
+    title = ""
+    anti_goals: list[str] = []
+    in_anti = False
+    for raw in lines:
+        stripped = raw.strip()
+        if not title and re.match(r"^#\s+", stripped):
+            title = re.sub(r"^#\s+", "", stripped).strip()
+            continue
+        if re.match(r"^##\s+", stripped):
+            in_anti = bool(re.match(r"^##\s+anti[- ]goals\b", stripped, flags=re.IGNORECASE))
+            continue
+        if in_anti and (stripped.startswith("-") or stripped.startswith("*")):
+            item = stripped[1:].strip()
+            if item and item not in anti_goals:
+                anti_goals.append(item)
+    return title, anti_goals
+
+
 def build_dispatch_plan(
     repo_root: Path,
     *,
@@ -4320,6 +4623,7 @@ def build_dispatch_plan(
     review_rounds = int(task_obj.get("review_rounds", 0) or 0) if task_obj else 0
     verify_cmd = str(task_obj.get("verify_cmd", "") or "") if task_obj else ""
     authority_refs = _extract_goal_authority_refs(repo_root)
+    goal_title, anti_goals = _extract_goal_context(repo_root, goal_id=selected_goal_id or None)
 
     actionable_project_actions = {
         "EXECUTE_SLICE",
@@ -4366,6 +4670,8 @@ def build_dispatch_plan(
         bdd_criteria=bdd_criteria,
         fail_count=fail_count,
         review_rounds=review_rounds,
+        goal_title=goal_title,
+        anti_goals=anti_goals,
     )
     execution_contract["delivery_contract"] = {
         "driver_managed": bool(driver_managed),
@@ -4441,6 +4747,10 @@ def build_dispatch_plan(
             )
         else:
             scope_lines = []
+            if goal_title:
+                scope_lines.append(f"- Goal: {goal_title}")
+            if anti_goals:
+                scope_lines.append(f"- Anti-goals: {'; '.join(anti_goals)}")
             if task_title:
                 scope_lines.append(f"- Task: {task_id} — {task_title}")
             if sorted_caps:
@@ -4457,15 +4767,24 @@ def build_dispatch_plan(
                 scope_lines.append(f"- BDD: {'; '.join(bdd_criteria)}")
             if write_scope:
                 scope_lines.append(f"- Write scope: {', '.join(write_scope)}")
+            if verify_cmd:
+                scope_lines.append(f"- Verify cmd: {verify_cmd}")
             if adapter_path:
                 scope_lines.append(f"- Adapter: `{adapter_path}`")
             if execution_contract["quality_obligations"]:
                 scope_lines.append(
                     f"- Quality ({execution_contract['role']}): "
-                    + " | ".join(q.split(":", 1)[0] for q in execution_contract["quality_obligations"])
-                    + " (full terms in `execution_contract.quality_obligations`)"
+                    + " | ".join(execution_contract["quality_obligations"])
+                )
+            if execution_contract["stage_obligations"]:
+                scope_lines.append(
+                    f"- Stage ({execution_contract['stage_role']}): "
+                    + " | ".join(execution_contract["stage_obligations"])
                 )
             scope_lines.append(f"- Anti-exemption: {execution_contract['anti_exemption_rule']}")
+            session_pol = execution_contract.get("session_policy") or {}
+            if session_pol.get("continuation_rule"):
+                scope_lines.append(f"- Session policy: {session_pol['continuation_rule']}")
             extra_context = (nl + nl.join(scope_lines)) if scope_lines else ""
 
             task_flag = f" --task-id {task_id}" if task_id else ""
@@ -4483,7 +4802,12 @@ def build_dispatch_plan(
                     f"verify `{exp_branch}` HEAD `{head_sha}` & `fencing_token == {cur_epoch}` (mismatch => stop); "
                     f"stage `.agents/connector-request.json` on `forge/connector/claim/<id>` for `connector_turn.py prepare` CI + CAS onto `{exp_branch}`, "
                     f"then stage candidate on `forge/connector/work/<id>` for `verify`/`seal` CI + CAS unlock. "
-                    f"Do NOT claim a second task. Return <= 6 lines: worker_owner, task_id, mode, commit, verify_exit, next_handoff."
+                    + (
+                        "Do NOT claim a second task concurrently; after clean per-slice settlement, bounded same-role continuation to the next eligible IMPLEMENT/REWORK slice is allowed when budget permits (stop cleanly before any REVIEW/T001/T998/T999 evaluation boundary). "
+                        if (execution_contract.get("session_policy") or {}).get("session_reuse_allowed")
+                        else "Do NOT claim a second task; exit cleanly after settling this evaluation boundary. "
+                    )
+                    + f"Return <= 6 lines: worker_owner, task_id, mode, commit, verify_exit, next_handoff."
                 )
                 child_process_cmd = ""
             elif decision in {"READY_TO_RELEASE", "RECOVER_RELEASE"}:
@@ -4542,7 +4866,12 @@ def build_dispatch_plan(
                     f"Sync `{exp_branch}` (`git fetch` + `git pull --ff-only`, HEAD `{head_sha}`). "
                     f"`proto.py lock` only mutates local state: `{lock_cmd} --write-commit-msg <msg>` -> `git add {disp_lock_rel}` -> `git commit -F <msg>` -> non-force `git push` (exit 3/CAS fail => stop). "
                     f"Complete slice & pass `required_gates`, then `git fetch` -> `proto.py unlock --write-commit-msg <msg>` -> stage -> `git commit -F <msg>` -> non-force `git push`. "
-                    f"Do NOT claim a second task. Return <= 6 lines: worker_owner, task_id, mode, commit, verify_exit, next_handoff."
+                    + (
+                        "Do NOT claim a second task concurrently; after clean per-slice settlement, bounded same-role continuation to the next eligible IMPLEMENT/REWORK slice is allowed when budget permits (stop cleanly before any REVIEW/T001/T998/T999 evaluation boundary). "
+                        if (execution_contract.get("session_policy") or {}).get("session_reuse_allowed")
+                        else "Do NOT claim a second task; exit cleanly after settling this evaluation boundary. "
+                    )
+                    + f"Return <= 6 lines: worker_owner, task_id, mode, commit, verify_exit, next_handoff."
                 )
                 exp_task_flag = f" --expected-task-id {task_id}" if task_id else ""
                 child_process_cmd = (
