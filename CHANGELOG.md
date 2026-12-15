@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-15
+### Fixed
+- **Clause-Bound Evidence–Obligation Association & Zero NLP Keyword Guessing (`U6M4-C1`)**: Tightened `_has_non_hygiene_supporting_verify_receipt` in `runtime/scripts/proto.py` to enforce existing `TASKS.yaml` `clauses` / `ACCEPTANCE.json` `refines` associations (blocking unrelated product verify receipts from substituting for another obligation, while allowing subsuming non-hygiene `T998` receipts and preserving legacy backward compatibility). Removed the natural-language `_HYGIENE_EXEMPT_PRODUCT_KEYWORDS` heuristic from `_obligation_only_requires_hygiene` in favor of structured task-clause association or explicit `verification_scope: "hygiene"`.
+- **Session Lifecycle Alignment (`U6M4-C2`)**: Resolved the contradiction between `runtime/skills/autodev-protocol/SKILL.md` Priority 2 (previously mandating a fresh SubAgent per slice) and `execution_contract.session_policy`, aligning `SKILL.md`, `runtime/adapters/gemini-task-sandbox.md`, and `runtime/PROTOCOL.md` to reuse active same-role `IMPLEMENT`/`REWORK` sessions via native Harness continuation while strictly enforcing fresh independent sessions and distinct `worker_owner` at `T001`/`REVIEW`/`T998`/`T999` boundaries.
+
+### Changed
+- **Evidence Grade Calibration & `v0.5.6` Maintenance Closure (`U6M4-C2`, `U6M4-C3`)**: Added the 4-grade Evidence Grades & Observation Boundaries rubric in `runtime/RELEASE-ACCEPTANCE.md` (distinguishing Directed Review Replay, Unprompted Autonomous Discovery, End-to-End Engineering Loop, and Controlled Comparative Experiment, and explicitly noting that stronger prompt wording alone does not equal proven intelligence gain), calibrated `U6M3`'s Agateon G11 validation in `docs/research/README.md` as a hint-free directed review replay without modifying `.agents/archive/**`, added `tests/unit/test_v056_maintenance_closure.py`, bumped `VERSION` to `0.5.6`, synced all 20 `.agents/` controller assets (`25735533a597be63cf638795079826477f85df56`), and pinned `TRUSTED_CONTROLLER_SHA`.
+
 ## [0.5.5] - 2026-12-14
 ### Added
 - **Full Professional Contract Delivery & Stage-Specific Engineering Duties (`U6M3-C2`)**: Extended `runtime/scripts/forge_lib/auto_exec.py` and `runtime/scripts/proto.py` to deliver full `ROLE_QUALITY_OBLIGATIONS` body text (fixing title-only truncation in `worker_prompt`), stage-specific duties (`stage_obligations` for `T001`, `IMPLEMENT`, `REVIEW`, `T998`, `T999`), parsed Goal title/anti-goals context (`_extract_goal_context`), and explicit `verify_cmd` across all serial, parallel, and native CLI Harness paths (`runtime/scripts/forge-loop.sh` via `FORGE_EXECUTION_CONTRACT_FILE` with guaranteed cleanup).
@@ -242,7 +250,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.5...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.6...HEAD
+[0.5.6]: https://github.com/agateon/forge/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/agateon/forge/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/agateon/forge/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/agateon/forge/compare/v0.5.2...v0.5.3
