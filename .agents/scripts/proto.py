@@ -1260,27 +1260,34 @@ def _candidate_changes(repo_root: Path, candidate: str, *, goal_id: str | None =
     )
 
 
-_HYGIENE_EXEMPT_PRODUCT_KEYWORDS = (
-    "runtime",
-    "product",
-    "test",
-    "e2e",
-    "end-to-end",
-    "api",
-    "cli",
-    "ui",
-    "build",
-    "service",
-    "server",
-    "feature",
-    "endpoint",
-    "install",
-    "deploy",
-    "workflow",
-    "smoke",
-    "execution",
-    "behavior",
-)
+_META_TASK_IDS = frozenset({"T000", "T001", "T998", "T999"})
+
+
+def _obligation_target_ids(obligation_id: str, obligation: dict[str, Any]) -> set[str]:
+    ids: set[str] = set()
+    oid = str(obligation_id or "").strip()
+    if oid:
+        ids.add(oid)
+    refines = str(obligation.get("refines") or "").strip()
+    if refines:
+        ids.add(refines)
+    return ids
+
+
+def _clause_mapped_tasks(
+    task_map: dict[str, dict[str, Any]],
+    target_ids: set[str],
+) -> list[dict[str, Any]]:
+    if not target_ids:
+        return []
+    mapped: list[dict[str, Any]] = []
+    for tid, task in task_map.items():
+        if tid in _META_TASK_IDS or not isinstance(task, dict):
+            continue
+        clauses = {str(c).strip() for c in (task.get("clauses") or []) if str(c).strip()}
+        if clauses & target_ids:
+            mapped.append(task)
+    return mapped
 
 
 def _read_verify_receipt_cmd(repo_root: Path, rel_path: str) -> str:
@@ -1301,6 +1308,8 @@ def _read_verify_receipt_cmd(repo_root: Path, rel_path: str) -> str:
 
 def _has_non_hygiene_supporting_verify_receipt(
     repo_root: Path,
+    obligation_id: str,
+    obligation: dict[str, Any],
     result: dict[str, Any],
     *,
     ev_dir: Path,
@@ -1315,6 +1324,14 @@ def _has_non_hygiene_supporting_verify_receipt(
         ev_dir_resolved = ev_dir.resolve()
     except OSError:
         return False
+    target_ids = _obligation_target_ids(obligation_id, obligation)
+    mapped_tasks = _clause_mapped_tasks(task_map, target_ids)
+    mapped_non_hygiene_cmds = [
+        tcmd
+        for t in mapped_tasks
+        for tcmd in (str(t.get("verify_cmd") or "").strip(),)
+        if tcmd and not auto_exec.is_hygiene_or_meta_verify_cmd(tcmd)
+    ]
     for item in supporting:
         rel = ""
         if isinstance(item, str):
@@ -1347,6 +1364,19 @@ def _has_non_hygiene_supporting_verify_receipt(
         cmd = str(rdata.get("verify_cmd") or "").strip()
         if not cmd or auto_exec.is_hygiene_or_meta_verify_cmd(cmd):
             continue
+        sup_clauses = {
+            str(c).strip()
+            for c in (task_map[sup_tid].get("clauses") or [])
+            if str(c).strip()
+        }
+        if sup_clauses:
+            if not (sup_clauses & target_ids):
+                continue
+        elif mapped_tasks:
+            if sup_tid != "T998":
+                continue
+            if not all(auto_exec.verify_cmd_subsumes(cmd, tcmd) for tcmd in mapped_non_hygiene_cmds):
+                continue
         v_errs = validate_verify_receipt(
             repo_root,
             sup_tid,
@@ -1362,14 +1392,26 @@ def _has_non_hygiene_supporting_verify_receipt(
     return False
 
 
-def _obligation_only_requires_hygiene(obligation: dict[str, Any], result: dict[str, Any]) -> bool:
+def _obligation_only_requires_hygiene(
+    obligation_id: str,
+    obligation: dict[str, Any],
+    result: dict[str, Any],
+    task_map: dict[str, dict[str, Any]],
+) -> bool:
     entrypoint = str(result.get("entrypoint") or "").strip()
     if not entrypoint or not auto_exec.is_hygiene_or_meta_verify_cmd(entrypoint):
         return False
-    criterion_lc = str(obligation.get("criterion") or "").strip().lower()
-    if not criterion_lc:
+    if str(obligation.get("verification_scope") or "").strip().lower() == "hygiene":
+        return True
+    target_ids = _obligation_target_ids(obligation_id, obligation)
+    mapped_tasks = _clause_mapped_tasks(task_map, target_ids)
+    if not mapped_tasks:
         return False
-    return not any(re.search(rf"\b{re.escape(kw)}\b", criterion_lc) for kw in _HYGIENE_EXEMPT_PRODUCT_KEYWORDS)
+    for task in mapped_tasks:
+        tcmd = str(task.get("verify_cmd") or "").strip()
+        if not tcmd or not auto_exec.is_hygiene_or_meta_verify_cmd(tcmd):
+            return False
+    return True
 
 
 def _conservative_incremental_reuse_holds(
@@ -1554,7 +1596,16 @@ def check_release(
             if art_name.startswith("verify-") and art_name.endswith(".json"):
                 art_cmd = _read_verify_receipt_cmd(repo_root, art_rel)
                 if art_cmd and auto_exec.is_hygiene_or_meta_verify_cmd(art_cmd):
-                    if not _has_non_hygiene_supporting_verify_receipt(repo_root, result, ev_dir=ev_dir, task_map=task_map, goal_id=goal_id, candidate=candidate) and not _obligation_only_requires_hygiene(obligation, result):
+                    if not _has_non_hygiene_supporting_verify_receipt(
+                        repo_root,
+                        obligation_id,
+                        obligation,
+                        result,
+                        ev_dir=ev_dir,
+                        task_map=task_map,
+                        goal_id=goal_id,
+                        candidate=candidate,
+                    ) and not _obligation_only_requires_hygiene(obligation_id, obligation, result, task_map):
                         errors.append(
                             f"{prefix}: hygiene/meta-only verify receipt {art_rel} cannot substitute for REQUIRED TARGET product verification"
                         )

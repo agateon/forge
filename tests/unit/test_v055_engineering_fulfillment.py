@@ -405,10 +405,11 @@ def test_release_json_blocks_hygiene_only_receipt_substitution(tmp_path: Path) -
     chk_supp = _proto(host, "check", "--require-release")
     assert chk_supp.returncode == 0, chk_supp.stdout + chk_supp.stderr
 
-    # 3. Obligation whose criterion explicitly only requires hygiene/protocol checks -> ALLOWED
+    # 3. Obligation with structured verification_scope="hygiene" -> ALLOWED (no keyword heuristics)
     acc_p = host / ".agents/current/ACCEPTANCE.json"
     acc = json.loads(acc_p.read_text(encoding="utf-8"))
     acc["obligations"]["G55-C1"]["criterion"] = "Repository hygiene and protocol contract markers remain clean"
+    acc["obligations"]["G55-C1"]["verification_scope"] = "hygiene"
     acc_p.write_text(json.dumps(acc, indent=2) + "\n", encoding="utf-8")
     _git(host, "add", ".agents/current/ACCEPTANCE.json")
     _git(host, "commit", "-m", "chore: hygiene-only criterion")
