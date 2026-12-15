@@ -2,7 +2,7 @@
   "active_goals": {
     "U6M3": {
       "goal_dir": ".agents/goals/U6M3",
-      "status": "ACTIVE",
+      "status": "ACCEPTED",
       "umbrella_ref": null
     }
   },
@@ -14,21 +14,7 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "U6M3/T999": {
-      "acquired_at": "2026-12-15T04:35:40Z",
-      "base_sha": "803add7c48face2dd61a6c8451c7f3749867a0df",
-      "expires_at": "2026-12-15T05:20:40Z",
-      "goal_id": "U6M3",
-      "heartbeat_at": "2026-12-15T04:35:40Z",
-      "lease_epoch": 171,
-      "owner": "u6m3-release-reviewer",
-      "plan_revision": 1,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T999"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
   "plan_revision": 1,
   "plan_revisions": [],
