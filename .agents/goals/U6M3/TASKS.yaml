@@ -3,19 +3,19 @@ tasks:
   - id: T000
     milestone: U6M3
     title: Verify baseline environment and test suite
-    status: TODO
+    status: DONE
     context_files:
       - .agents/PLAYBOOK.md
     bdd_criteria:
       - Baseline protocol and project checks pass
     depends_on: []
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 .agents/scripts/proto.py check
   - id: T001
     milestone: U6M3
     title: Holistic Goal kickoff quality review and acceptance baseline
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/U6M3/GOAL.md
       - .agents/goals/U6M3/TASKS.yaml
@@ -27,7 +27,7 @@ tasks:
       - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
     depends_on: [T000]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 .agents/scripts/proto.py check
   - id: T901
     milestone: M1
