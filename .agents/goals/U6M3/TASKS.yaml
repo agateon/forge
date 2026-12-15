@@ -1,0 +1,166 @@
+goal_id: U6M3
+tasks:
+  - id: T000
+    milestone: U6M3
+    title: Verify baseline environment and test suite
+    status: TODO
+    context_files:
+      - .agents/PLAYBOOK.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: U6M3
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: TODO
+    context_files:
+      - .agents/goals/U6M3/GOAL.md
+      - .agents/goals/U6M3/TASKS.yaml
+    write_scope:
+      - .agents/goals/U6M3/GOAL.md
+      - .agents/goals/U6M3/TASKS.yaml
+      - .agents/goals/U6M3/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T901
+    milestone: M1
+    title: Agateon G11 真实失败机制归因报告与发布验证/证据复用契约修复（U6M3-C1）
+    status: TODO
+    clauses:
+      - U6M3-C1
+      - U6M3-C4
+    context_files:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/coordination.py
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - tests/unit/test_v055_engineering_fulfillment.py
+      - .agents/goals/U6M3/evidence/**
+    bdd_criteria:
+      - Hygiene-only T998 receipt never relaxes product_tree_digest enforcement on other tasks
+      - RELEASE.json rejects hygiene-only verify receipts cited as sole artifact for REQUIRED TARGET product obligations
+      - Conservative incremental scoped reuse remains intact when scoped inputs are unchanged
+      - Forensic root-cause attribution report grounded in real Agateon G11 commits and receipts is recorded
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+  - id: T902
+    milestone: M1
+    title: 完整专业契约传递链路、阶段专属工程职责与原生 Harness 上下文保障（U6M3-C2）
+    status: TODO
+    clauses:
+      - U6M3-C2
+    context_files:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge-loop.sh
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge-loop.sh
+      - tests/unit/test_v055_engineering_fulfillment.py
+    bdd_criteria:
+      - "worker_prompt delivers full quality_obligations text (not title-only truncation), Goal intent/anti-goals context, verify_cmd, and stage-specific duties for T001/IMPLEMENT/REVIEW/T998/T999"
+      - forge-loop.sh serial and parallel paths deliver full execution_contract context to native CLI Harnesses and custom harnesses
+      - Existing v0.4.2 execution_contract backward-compatibility tests remain 100% green
+    depends_on: [T901]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+  - id: T903
+    milestone: M2
+    title: 切片/租约/角色与原生会话生命周期解耦及运行时协议文档收敛（U6M3-C3）
+    status: TODO
+    clauses:
+      - U6M3-C2
+      - U6M3-C3
+    context_files:
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/PROTOCOL.md
+      - runtime/RELEASE-ACCEPTANCE.md
+      - runtime/TEMPLATES.md
+    write_scope:
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.sh
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/PROTOCOL.md
+      - runtime/RELEASE-ACCEPTANCE.md
+      - runtime/TEMPLATES.md
+      - tests/unit/test_v055_engineering_fulfillment.py
+    bdd_criteria:
+      - execution_contract emits structured session_policy decoupling same-role implementation continuity from strict evaluation independence (T001/REVIEW/T998/T999)
+      - "Runtime docs (SKILL.md, PROTOCOL.md, RELEASE-ACCEPTANCE.md, TEMPLATES.md) align on stage duties, execution-vs-proof separation, and bounded session continuation"
+    depends_on: [T902]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit
+  - id: T904
+    milestone: M2
+    title: Agateon G11 真实缺陷盲测回放验证、v0.5.5 版本收敛与控制器晋升（U6M3-C4）
+    status: TODO
+    clauses:
+      - U6M3-C4
+    context_files:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+      - .agents/**
+      - .github/workflows/ci.yml
+      - tests/unit/test_v055_engineering_fulfillment.py
+    bdd_criteria:
+      - Blind independent replay of real Agateon G11 pre-rejection defect sample using v0.5.5 worker_prompt autonomously identifies substantive defects without defect hints
+      - "VERSION=0.5.5, CHANGELOG.md, active release docs, .agents/ controller sync, and TRUSTED_CONTROLLER_SHA are aligned with 0 validation errors"
+    depends_on: [T903]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
+  - id: T998
+    milestone: U6M3
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: TODO
+    context_files:
+      - .agents/goals/U6M3/GOAL.md
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T904]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
+  - id: T999
+    milestone: U6M3
+    title: Validate the release candidate in the target environment
+    status: TODO
+    context_files:
+      - .agents/goals/U6M3/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
