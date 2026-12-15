@@ -32,7 +32,7 @@ tasks:
   - id: T901
     milestone: M1
     title: Agateon G11 真实失败机制归因报告与发布验证/证据复用契约修复（U6M3-C1）
-    status: TODO
+    status: DONE
     clauses:
       - U6M3-C1
       - U6M3-C4
@@ -52,12 +52,12 @@ tasks:
       - Forensic root-cause attribution report grounded in real Agateon G11 commits and receipts is recorded
     depends_on: [T001]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 2
     verify_cmd: pytest -q -n auto --dist worksteal tests/unit
   - id: T902
     milestone: M1
     title: 完整专业契约传递链路、阶段专属工程职责与原生 Harness 上下文保障（U6M3-C2）
-    status: TODO
+    status: DONE
     clauses:
       - U6M3-C2
     context_files:
@@ -75,12 +75,12 @@ tasks:
       - Existing v0.4.2 execution_contract backward-compatibility tests remain 100% green
     depends_on: [T901]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 2
     verify_cmd: pytest -q -n auto --dist worksteal tests/unit
   - id: T903
     milestone: M2
     title: 切片/租约/角色与原生会话生命周期解耦及运行时协议文档收敛（U6M3-C3）
-    status: TODO
+    status: DONE
     clauses:
       - U6M3-C2
       - U6M3-C3
@@ -106,12 +106,12 @@ tasks:
       - "Runtime docs (SKILL.md, PROTOCOL.md, RELEASE-ACCEPTANCE.md, TEMPLATES.md) align on stage duties, execution-vs-proof separation, and bounded session continuation"
     depends_on: [T902]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 2
     verify_cmd: pytest -q -n auto --dist worksteal tests/unit
   - id: T904
     milestone: M2
     title: Agateon G11 真实缺陷盲测回放验证、v0.5.5 版本收敛与控制器晋升（U6M3-C4）
-    status: TODO
+    status: DONE
     clauses:
       - U6M3-C4
     context_files:
@@ -136,7 +136,7 @@ tasks:
       - "VERSION=0.5.5, CHANGELOG.md, active release docs, .agents/ controller sync, and TRUSTED_CONTROLLER_SHA are aligned with 0 validation errors"
     depends_on: [T903]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
   - id: T998
     milestone: U6M3
