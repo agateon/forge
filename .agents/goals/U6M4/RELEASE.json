@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "goal_id": "U6M4",
+  "candidate": "917290628b0639c02f61e03eae046aa3d369b83b",
+  "verifier_node": "u6m4-release-reviewer",
+  "verified_at": "2026-12-15T05:24:33Z",
+  "results": {
+    "U6M4-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/proto.py (2573553) + tests/unit/test_v056_maintenance_closure.py",
+      "observation": "Enforced TASKS.yaml clauses / ACCEPTANCE.json refines association in _has_non_hygiene_supporting_verify_receipt (blocking cross-clause supporting receipts while allowing subsuming non-hygiene T998 and preserving legacy compatibility) and removed _HYGIENE_EXEMPT_PRODUCT_KEYWORDS natural-language guessing in favor of structured task-clause or explicit verification_scope association.",
+      "producer": "u6m4-implementer",
+      "verifier": "u6m4-adversarial-reviewer",
+      "artifact": ".agents/goals/U6M4/evidence/verify-T911.json",
+      "sha256": "1315a21f7eab27694db97eaf56661650a62a7ddf4149b2319045afa2cb237fc5",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M4/evidence/T998-integration-audit.md",
+          "sha256": "768634e8ea41246fb357615714babb305e20222a442d17ff4950b6d685401041"
+        }
+      ]
+    },
+    "U6M4-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/skills/autodev-protocol/SKILL.md + runtime/adapters/gemini-task-sandbox.md + runtime/PROTOCOL.md (2573553) + tests/unit/test_v056_maintenance_closure.py",
+      "observation": "Resolved SKILL.md Priority 2 vs session_policy contradiction across SKILL.md, gemini-task-sandbox.md, and PROTOCOL.md; verified real Harness same-role session reuse (T911 -> T912 via send_message in one implementer conversation) with fresh independent evaluation boundaries (T001, REVIEW, T999) and deterministic forge-loop.sh --max-iterations 2 continuation.",
+      "producer": "u6m4-implementer",
+      "verifier": "u6m4-adversarial-reviewer",
+      "artifact": ".agents/goals/U6M4/evidence/verify-T912.json",
+      "sha256": "803cde0e363e0d39fbf66cd8df4aed247cf193b5fb437b8feb5b52b0b19e1123",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M4/evidence/session-reuse-verification.md",
+          "sha256": "4633bf75bca1e59069bac278f4a20ab4d7b953922870677974ceaa4735791130"
+        },
+        {
+          "path": ".agents/goals/U6M4/evidence/T998-integration-audit.md",
+          "sha256": "768634e8ea41246fb357615714babb305e20222a442d17ff4950b6d685401041"
+        }
+      ]
+    },
+    "U6M4-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/RELEASE-ACCEPTANCE.md + docs/research/README.md + VERSION (0.5.6) + CHANGELOG.md + .agents/controller-version.json + .github/workflows/ci.yml (TRUSTED_CONTROLLER_SHA=25735533a597be63cf638795079826477f85df56)",
+      "observation": "Added 4-grade Evidence Grades & Observation Boundaries rubric in RELEASE-ACCEPTANCE.md, calibrated U6M3 Agateon G11 validation in docs/research/README.md as a hint-free directed review replay without mutating .agents/archive/**, promoted VERSION=0.5.6 + 20 synced .agents/ assets + TRUSTED_CONTROLLER_SHA, and passed live Gitea 1.23.7 full pytest (254 passed, 12 archived-goal skipped, 0 failed, 0 active skips) with coordination.py, v0.5 spec, and v0.5.3/v0.5.4/v0.5.5 tags untouched.",
+      "producer": "u6m4-release-orchestrator",
+      "verifier": "u6m4-release-reviewer",
+      "artifact": ".agents/goals/U6M4/evidence/T998-integration-audit.md",
+      "sha256": "768634e8ea41246fb357615714babb305e20222a442d17ff4950b6d685401041",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M4/evidence/verify-T998.json",
+          "sha256": "054d2a00946ebd1812aa2ed4362ccbb1af2e03bca4ff4983d2e216b995c6f701"
+        },
+        {
+          "path": ".agents/goals/U6M4/evidence/verify-T912.json",
+          "sha256": "803cde0e363e0d39fbf66cd8df4aed247cf193b5fb437b8feb5b52b0b19e1123"
+        },
+        {
+          "path": ".agents/goals/U6M4/evidence/verify-T913.json",
+          "sha256": "8fa6bcdb47a60eae478f9e336e23da09b618e41a352fedda1306876d2f7fc69b"
+        },
+        {
+          "path": ".agents/goals/U6M4/evidence/session-reuse-verification.md",
+          "sha256": "4633bf75bca1e59069bac278f4a20ab4d7b953922870677974ceaa4735791130"
+        }
+      ]
+    }
+  },
+  "release_version": "0.5.6",
+  "product_tree_digest": "a131641831008c733d91eba5437bfa6f15db7ac1c72a754c8a1ec73f0e11e883",
+  "verdict": "PASS",
+  "accepted": true,
+  "accepted_obligations": [
+    "U6M4-C1",
+    "U6M4-C2",
+    "U6M4-C3"
+  ],
+  "unobserved_obligations": [],
+  "economics_and_evidence_boundaries": {
+    "api_token_and_billing_cost": "UNKNOWN (not exposed by sandbox harness; recorded honestly without fabrication)",
+    "coordination_py_immutable": {
+      "path": "runtime/scripts/forge_lib/coordination.py",
+      "baseline_commit": "ba3d1d6a22d391a704c989e3bde12f78b5b1ed4c",
+      "diff_lines_vs_v055": 0
+    },
+    "design_baseline_immutable": {
+      "path": "docs/research/v0.5-unified-product-architecture.md",
+      "baseline_commit": "354ec94",
+      "sha256": "890cf1e08aa40c055616066824250c8a4f9eb3e2f8d250017c588f5bc6464609"
+    },
+    "historical_tags_immutable": {
+      "v0.5.3": "fd150b67a8affe2473de02b3ad2bddeb56413dc0",
+      "v0.5.4": "f15a70b6a8ff406b0360c2b3dfccff993e751f6d",
+      "v0.5.5": "ba3d1d6a22d391a704c989e3bde12f78b5b1ed4c"
+    }
+  },
+  "candidate_sha": "917290628b0639c02f61e03eae046aa3d369b83b"
+}
