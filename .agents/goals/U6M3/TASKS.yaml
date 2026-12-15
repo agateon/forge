@@ -141,7 +141,7 @@ tasks:
   - id: T998
     milestone: U6M3
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/U6M3/GOAL.md
     bdd_criteria:
@@ -149,7 +149,7 @@ tasks:
       - hygiene_check.py --strict-contracts passes
     depends_on: [T904]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
   - id: T999
     milestone: U6M3
