@@ -32,7 +32,7 @@ tasks:
   - id: T911
     milestone: M1
     title: 收口 proto.py 证据与义务真实关联并移除自然语言关键词判断（U6M4-C1）
-    status: TODO
+    status: DONE
     clauses:
       - U6M4-C1
     context_files:
@@ -49,12 +49,12 @@ tasks:
       - All unit tests including test_v055_engineering_fulfillment.py and test_v056_maintenance_closure.py pass
     depends_on: [T001]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: pytest -q -n auto --dist worksteal tests/unit
   - id: T912
     milestone: M1
     title: "收口 SKILL.md/适配器会话复用矛盾、证据等级分类与多切片续跑验证（U6M4-C2, U6M4-C3）"
-    status: TODO
+    status: DONE
     clauses:
       - U6M4-C2
       - U6M4-C3
@@ -77,12 +77,12 @@ tasks:
       - Deterministic tests verify session policy alignment and bounded multi-slice forge-loop.sh continuation
     depends_on: [T911]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: pytest -q -n auto --dist worksteal tests/unit
   - id: T913
     milestone: M2
     title: "v0.5.6 版本收敛、控制器晋升与真实会话复用实证记录（U6M4-C2, U6M4-C3）"
-    status: TODO
+    status: DONE
     clauses:
       - U6M4-C2
       - U6M4-C3
@@ -107,7 +107,7 @@ tasks:
       - Real Harness same-role session reuse (T911 -> T912 via send_message) and fresh independent evaluation boundaries (T001/REVIEW/T999) are recorded in .agents/goals/U6M4/evidence/
     depends_on: [T912]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
   - id: T998
     milestone: U6M4
