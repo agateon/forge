@@ -41,7 +41,7 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
 ## 2. Configure Your Repository
 
 1. **Customize `.agents/PLAYBOOK.md`**: Document your stack's test/lint/build commands, coding conventions, and domain constraints.
-2. **Customize `.agents/config.json`** (only where needed): Adjust `project_name`, `default_branch`, `integration_branch` (default `dev/auto-dev`), and optional `project_policy` settings via `python3 .agents/scripts/proto.py configure`, then inspect your Git authority via `python3 .agents/scripts/proto.py inspect-authority --json`.
+2. **Customize `.agents/config.json`** (only where needed): Adjust `project_name`, `default_branch`, `integration_branch` (default `dev/auto-dev`), optional multi-line `integration_branches` (e.g. `["dev/auto-dev", "design/auto-dev"]`; individual clones may bind a local non-tracked workline via `FORGE_INTEGRATION_BRANCH` or `git config --local forge.integrationBranch <branch>`), and optional `project_policy` settings via `python3 .agents/scripts/proto.py configure`. Inspect your Git authority via `python3 .agents/scripts/proto.py inspect-authority --json`. Existing legacy `.agents/lock.json` repos can migrate idempotently to unified `.agents/coordination.json` state via `python3 .agents/scripts/proto.py migrate-v05`.
 3. **Create the integration branch**:
    ```bash
    git add .agents AGENTS.md CLAUDE.md .gitignore .github
@@ -89,10 +89,14 @@ Forge does not require GitHub. Run `python3 .agents/scripts/proto.py inspect-aut
 
 ## 5. Autonomous Execution
 
-- **Local / Offline Driver with Control Inversion (Preferred)**: Run `sh .agents/scripts/forge-loop.sh --driver-managed --harness-timeout 600 --once --owner <node-name>` (unified across native `codex`, `claude`, `opencode`, `dsh`, or custom `FORGE_HARNESS_CMD` including local offline LLMs). In `--driver-managed` mode, the Driver owns `proto.py lock`, dispatches via `proto.py dispatch --driver-managed` with unified `FORGE_*` delivery env vars, and settles authoritative state exclusively via `proto.py deliver-result` (Connector workers use `.agents/connector-result.json` with tamper rejection), while `--harness-timeout` classifies hung workers as non-logic `UNKNOWN_TIMEOUT` with safe lock release and authoritative-state restoration.
+- **Capability-Based Driver Selection (Platform-Neutral Core)**:
+  - *Shell can spawn Worker subprocesses*: Run `sh .agents/scripts/forge-loop.sh --driver-managed --harness-timeout 600 --once --owner <node-name>` (unified across native `codex`, `claude`, `opencode`, `dsh`, or custom `FORGE_HARNESS_CMD` including local offline LLMs). The Driver owns `proto.py lock`, injects unified `FORGE_*` delivery env vars, and settles exclusively via `proto.py deliver-result`, while `--harness-timeout` classifies hung workers as non-logic `UNKNOWN_TIMEOUT`.
+  - *Main session orchestrates SubAgents directly (shell cannot spawn SubAgents / no nested SubAgents)*: Use the 2-call compound commands `python3 .agents/scripts/proto.py driver-begin --owner <node-name> --json` (sync -> dispatch -> lock -> commit -> push, returning compact `worker_prompt`, `result_template`, and `session_policy`) -> run/reuse SubAgent -> `python3 .agents/scripts/proto.py driver-settle --json` (deliver-result -> verify-diff -> commit -> push).
+  - *No local shell*: Use Connector Adapter 3D (`connector_turn.py` + `.agents/connector-result.json`).
 - **Scheduled Agent Platforms**: Use the thin wake pointer in `.agents/TEMPLATES.md` and the platform adapter in `.agents/adapters/`.
-- **Verification, Status, Authority & Metrics**:
-  - `python3 .agents/scripts/proto.py run-verify --task-id <ID>` (records candidate-bound `verify_cmd` proof under `.agents/current/evidence/verify-<ID>.json`)
+- **Verification, Release Closure, Status, Authority & Metrics**:
+  - `python3 .agents/scripts/proto.py run-verify --task-id <ID> [--no-reuse]` (records candidate-bound `verify_cmd` proof under `.agents/goals/<gid>/evidence/verify-<ID>.json`; safely reuses byte-identical same-candidate non-hygiene receipts unless `--no-reuse` is passed)
+  - `python3 .agents/scripts/proto.py complete-release [--goal-id <GID>] [--merge-sha <SHA>]` (protected transition to `completed`/`COMPLETED` after `check --require-release` passes, prior to `proto.py archive`)
   - `python3 .agents/scripts/proto.py inspect-authority --json`
   - `python3 .agents/scripts/proto.py status`
   - `python3 .agents/scripts/proto.py check`
