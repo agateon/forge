@@ -34,7 +34,7 @@ tasks:
   - id: T921
     milestone: U6M5
     title: "Implement driver-begin/driver-settle, relative-path & delivery envelope fixes, T999 bootstrap closure, complete-release, and multi-line integration_branches"
-    status: TODO
+    status: DONE
     clauses:
       - U6M5-C1
       - U6M5-C2
@@ -58,12 +58,12 @@ tasks:
       - `check_integration_branch` honors `integration_branches` and local override (`FORGE_INTEGRATION_BRANCH` / git config `forge.integrationBranch`).
     depends_on: [T001]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 2
     verify_cmd: pytest -q tests/unit/test_v057_low_friction_and_tx.py tests/unit/test_v056_maintenance_closure.py tests/unit/test_v055_engineering_fulfillment.py
   - id: T922
     milestone: U6M5
     title: "Implement controlled doc-only & same-candidate verify reuse, capability-based adapter/skill docs, and layered reference CI template"
-    status: TODO
+    status: DONE
     clauses:
       - U6M5-C1
       - U6M5-C3
@@ -89,12 +89,12 @@ tasks:
       - "SKILL.md, gemini-task-sandbox.md, PROTOCOL.md, and ADOPTION-GUIDE.md document capability-based low-friction driver usage and platform-neutral CI integration."
     depends_on: [T921]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 2
     verify_cmd: pytest -q tests/unit/test_v057_low_friction_and_tx.py tests/unit/test_v056_maintenance_closure.py tests/unit/test_v055_engineering_fulfillment.py
   - id: T923
     milestone: U6M5
     title: "Record Recteon G3 attribution & real verification evidence, promote .agents/ controller assets, and prepare Forge v0.5.7 release metadata"
-    status: TODO
+    status: DONE
     clauses:
       - U6M5-C3
     context_files:
