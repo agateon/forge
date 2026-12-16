@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "goal_id": "U6M5",
+  "obligations": {
+    "U6M5-C1": {
+      "criterion": "Deterministic compound Driver commands (`driver-begin` / `driver-settle`) reduce per-slice mechanical round-trips and context bloat without restricting forge-loop.sh or other modes; `coordination.verify_evidence_artifact` handles relative `repo_root` (`Path('.')`) while preserving symlink escape protection; `dispatch`/`driver-begin` inline concrete `result_template` and `validate_worker_delivery` gives actionable diagnostics; SKILL.md and adapter docs are aligned by capability characteristics.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "U6M5-C2": {
+      "criterion": "Both T999 bootstrap conflicts are closed (default `write_scope` includes `{goal_rel}/RELEASE.json` with legacy compatibility; `check_release` validates `verify-T999.json` via `candidate` ancestor-of `receipt.head_sha` + matching `product_tree_digest`); `proto.py complete-release` cleanly bridges post-T999 release completion to archival for both legacy and unified layouts without manual edits; `check_integration_branch` supports `integration_branches` and local override without adding a multi-branch scheduler.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "U6M5-C3": {
+      "criterion": "Full `compute_product_tree_digest` integrity is preserved while `_conservative_incremental_reuse_holds` safely reuses non-hygiene product receipts across unreferenced `doc_only_globs` changes and `cmd_run_verify` supports controlled same-candidate identical-`verify_cmd` receipt reuse (`--no-reuse` opt-out); `templates/.github/workflows/ci.yml` layers lightweight `protocol-gate` vs on-demand `project-tests` while preserving platform neutrality; Recteon G3 7-item attribution & real verification evidence recorded, `.agents/` synced, VERSION=0.5.7, full pytest on live Gitea 1.23.7 & CI green, historical tags & `.agents/archive/**` untouched.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    }
+  }
+}
