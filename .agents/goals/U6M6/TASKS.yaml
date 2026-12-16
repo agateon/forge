@@ -34,7 +34,7 @@ tasks:
   - id: T931
     milestone: U6M6
     title: "Implement delivery-fact complete-release verification, strict deterministic run-verify reuse with provenance, narrow CI template scope + doc alignment, and negative regression tests"
-    status: TODO
+    status: DONE
     clauses:
       - U6M6-C1
       - U6M6-C2
@@ -59,12 +59,12 @@ tasks:
       - `templates/.github/workflows/ci.yml` only skips `project-tests` for explicit coordination/administrative state paths and matches `runtime/PROTOCOL.md` and `docs/ADOPTION-GUIDE.md`.
     depends_on: [T001]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 2
     verify_cmd: pytest -q tests/unit/test_v058_closure_hardening.py tests/unit/test_v057_low_friction_and_tx.py tests/unit/test_v056_maintenance_closure.py
   - id: T932
     milestone: U6M6
     title: "Bump VERSION=0.5.8, update CHANGELOG/active docs, sync .agents/ controller assets, and pin TRUSTED_CONTROLLER_SHA"
-    status: TODO
+    status: DONE
     clauses:
       - U6M6-C3
     context_files:
@@ -94,7 +94,7 @@ tasks:
   - id: T998
     milestone: U6M6
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/U6M6/GOAL.md
       - runtime/PROTOCOL.md
