@@ -640,8 +640,23 @@ def test_check_release_verify_t999_causal_ancestor_direction_and_complete_releas
     assert cr_blocked.returncode != 0
     assert any("ACTIVE_LEASE_BLOCKS_COMPLETION" in e for e in json.loads(cr_blocked.stdout)["errors"])
 
-    # Restore unlocked lock, run complete-release -> archive succeeds
+    # Restore unlocked lock; before landing on main, complete-release MUST reject undelivered release & unmerged/bogus --merge-sha
     lock_path.write_text(json.dumps(orig_lock, indent=2) + "\n", encoding="utf-8")
+    cr_undelivered = _proto(host, "complete-release", "--json")
+    assert cr_undelivered.returncode != 0
+    assert any("DELIVERY_NOT_CONFIRMED" in e for e in json.loads(cr_undelivered.stdout)["errors"])
+
+    cr_unmerged_sha = _proto(host, "complete-release", "--merge-sha", candidate_sha, "--json")
+    assert cr_unmerged_sha.returncode != 0
+    assert any("MERGE_SHA_NOT_ON_DEFAULT_BRANCH" in e for e in json.loads(cr_unmerged_sha.stdout)["errors"])
+
+    cr_bogus_sha = _proto(host, "complete-release", "--merge-sha", "deadbeef" * 5, "--json")
+    assert cr_bogus_sha.returncode != 0
+    assert any("MERGE_SHA_NOT_ON_DEFAULT_BRANCH" in e for e in json.loads(cr_bogus_sha.stdout)["errors"])
+
+    # Land dev/auto-dev onto local default branch (main) so candidate_sha is delivered
+    _git(host, "branch", "-f", "main", "HEAD")
+
     msg_file = host / ".tmp/complete-msg.txt"
     cr_ok = _proto(
         host,
@@ -657,6 +672,9 @@ def test_check_release_verify_t999_causal_ancestor_direction_and_complete_releas
     assert cr_data["ok"] is True
     assert cr_data["layout"] == "legacy"
     assert cr_data["status"] == "completed"
+    assert cr_data["delivery_ref"] == "refs/heads/main"
+    assert cr_data["delivery_sha"] == candidate_sha
+    assert cr_data["delivery_verification"] == "ancestry"
     assert msg_file.is_file()
 
     new_lock = json.loads(lock_path.read_text(encoding="utf-8"))
@@ -664,6 +682,9 @@ def test_check_release_verify_t999_causal_ancestor_direction_and_complete_releas
     assert new_lock["fencing_token"] == orig_lock["fencing_token"]
     assert new_lock["owner"] == ""
     assert new_lock["task_id"] == ""
+    assert new_lock["delivery_ref"] == "refs/heads/main"
+    assert new_lock["delivery_sha"] == candidate_sha
+    assert new_lock["delivery_verification"] == "ancestry"
 
     arch_after = _proto(host, "archive")
     assert arch_after.returncode == 0, arch_after.stdout + arch_after.stderr
@@ -720,6 +741,25 @@ def test_complete_release_and_archive_unified_layout_and_rejects_invalid_release
     _git(host, "add", "-A")
     _git(host, "commit", "-m", "unified accepted state")
 
+    # Set up bare origin remote with main still at initial commit (undelivered)
+    bare = tmp_path / "u6m5-c2-complete-unified-origin.git"
+    subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True)
+    _git(host, "remote", "add", "origin", str(bare))
+    _git(host, "push", "origin", "main")
+    _git(host, "push", "origin", "dev/auto-dev")
+
+    # Before landing on origin/main, complete-release MUST reject
+    cr_undelivered = _proto(host, "complete-release", "--goal-id", "G57", "--json")
+    assert cr_undelivered.returncode != 0
+    assert any("DELIVERY_NOT_CONFIRMED" in e for e in json.loads(cr_undelivered.stdout)["errors"])
+
+    cr_unmerged = _proto(host, "complete-release", "--goal-id", "G57", "--merge-sha", candidate_sha, "--json")
+    assert cr_unmerged.returncode != 0
+    assert any("MERGE_SHA_NOT_ON_DEFAULT_BRANCH" in e for e in json.loads(cr_unmerged.stdout)["errors"])
+
+    # Land dev/auto-dev onto origin/main
+    _git(host, "push", "origin", "HEAD:refs/heads/main")
+
     # complete-release transitions active_goals["G57"]["status"] -> COMPLETED
     cr_ok = _proto(host, "complete-release", "--goal-id", "G57", "--merge-sha", candidate_sha, "--json")
     assert cr_ok.returncode == 0, cr_ok.stdout + cr_ok.stderr
@@ -728,10 +768,18 @@ def test_complete_release_and_archive_unified_layout_and_rejects_invalid_release
     assert cr_data["layout"] == "unified"
     assert cr_data["status"] == "COMPLETED"
     assert cr_data["merge_sha"] == candidate_sha
+    assert cr_data["delivery_ref"] == "refs/remotes/origin/main"
+    assert cr_data["delivery_sha"] == candidate_sha
+    assert cr_data["delivery_provider"] == "bare_local"
+    assert cr_data["delivery_verification"] == "ancestry"
 
     updated_coord = json.loads(coord_path.read_text(encoding="utf-8"))
     assert updated_coord["active_goals"]["G57"]["status"] == "COMPLETED"
     assert updated_coord["active_goals"]["G57"]["merge_sha"] == candidate_sha
+    assert updated_coord["active_goals"]["G57"]["delivery_ref"] == "refs/remotes/origin/main"
+    assert updated_coord["active_goals"]["G57"]["delivery_sha"] == candidate_sha
+    assert updated_coord["active_goals"]["G57"]["delivery_provider"] == "bare_local"
+    assert updated_coord["active_goals"]["G57"]["delivery_verification"] == "ancestry"
     assert updated_coord["active_goals"]["G57"]["completed_at"]
 
     # archive succeeds cleanly
@@ -890,8 +938,8 @@ def test_run_verify_same_candidate_identical_cmd_reuse_and_no_reuse_and_1byte_in
         "anti_goals": ["No regressions"],
         "clauses": [{"id": "G571-C1", "text": "Shared verify command reuse"}],
         "tasks": [
-            {"id": "T101", "title": "Task 1", "write_scope": ["src/app.py"], "verify_cmd": shared_cmd},
-            {"id": "T102", "title": "Task 2", "write_scope": ["src/app.py"], "verify_cmd": shared_cmd},
+            {"id": "T101", "title": "Task 1", "write_scope": ["src/app.py"], "verify_cmd": shared_cmd, "verify_deterministic": True},
+            {"id": "T102", "title": "Task 2", "write_scope": ["src/app.py"], "verify_cmd": shared_cmd, "verify_deterministic": True},
         ],
     }
     spec_path = host / ".tmp/reuse-spec.json"
@@ -902,12 +950,22 @@ def test_run_verify_same_candidate_identical_cmd_reuse_and_no_reuse_and_1byte_in
     _git(host, "add", "-A")
     _git(host, "commit", "-m", "setup reuse test")
 
+    def _set_lock(owner: str, token: int) -> None:
+        lp = host / ".agents/lock.json"
+        ld = json.loads(lp.read_text(encoding="utf-8"))
+        ld["owner"] = owner
+        ld["fencing_token"] = token
+        lp.write_text(json.dumps(ld, indent=2) + "\n", encoding="utf-8")
+
     # 1. Fresh run for T101 executes command (count = 1)
+    _set_lock("orig-worker", 7)
     r1 = _proto(host, "run-verify", "--task-id", "T101")
     assert r1.returncode == 0, r1.stdout + r1.stderr
     assert len(counter_file.read_text(encoding="utf-8").splitlines()) == 1
+    rec_t101 = json.loads((host / ".agents/current/evidence/verify-T101.json").read_text(encoding="utf-8"))
 
-    # 2. T102 with byte-identical verify_cmd and identical product_tree_digest REUSES T101 (count stays 1)
+    # 2. T102 with verify_deterministic: true, byte-identical verify_cmd, and identical product_tree_digest REUSES T101 (count stays 1)
+    _set_lock("reuser-worker", 8)
     r2 = _proto(host, "run-verify", "--task-id", "T102")
     assert r2.returncode == 0, r2.stdout + r2.stderr
     assert "reused from T101" in r2.stdout
@@ -915,6 +973,16 @@ def test_run_verify_same_candidate_identical_cmd_reuse_and_no_reuse_and_1byte_in
 
     rec_t102 = json.loads((host / ".agents/current/evidence/verify-T102.json").read_text(encoding="utf-8"))
     assert rec_t102["reused_from_task"] == "T101"
+    assert rec_t102["owner"] == "orig-worker"
+    assert rec_t102["executed_at"] == rec_t101["executed_at"]
+    assert rec_t102["fencing_token"] == 7
+    assert rec_t102["reused_by"] == "reuser-worker"
+    assert rec_t102["reused_fencing_token"] == 8
+    assert rec_t102["reused_from_receipt"] == ".agents/current/evidence/verify-T101.json"
+    assert rec_t102["reused_from_receipt_sha256"] == rec_t101["receipt_sha256"]
+    assert rec_t102["original_head_sha"] == rec_t101["head_sha"]
+    assert rec_t102["original_execution_source"] == rec_t101["execution_source"]
+    assert rec_t102["reuse_basis"] == "explicit_deterministic_same_candidate"
     parsed = proto.parse_tasks_yaml((host / ".agents/current/TASKS.yaml").read_text(encoding="utf-8"))
     t102_obj = next(t for t in parsed["tasks"] if t["id"] == "T102")
     assert proto.validate_verify_receipt(host, "T102", t102_obj, goal_id="G571", check_digest=True) == []
