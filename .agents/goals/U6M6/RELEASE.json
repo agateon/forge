@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "goal_id": "U6M6",
+  "candidate": "5bb13ea9272caec222edac7346e0cd50f2893b43",
+  "candidate_sha": "5bb13ea9272caec222edac7346e0cd50f2893b43",
+  "verifier_node": "u6m6-release-reviewer",
+  "verified_at": "2026-12-16T16:42:05Z",
+  "release_version": "0.5.8",
+  "product_tree_digest": "8b5699a1a815102cfed6ce836ef268fef570420ab027dafe76b4713a0637ea35",
+  "verdict": "PASS",
+  "accepted": true,
+  "accepted_obligations": [
+    "U6M6-C1",
+    "U6M6-C2",
+    "U6M6-C3"
+  ],
+  "unobserved_obligations": [],
+  "results": {
+    "U6M6-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/proto.py + runtime/scripts/forge_lib/hosting.py + tests/unit/test_v058_closure_hardening.py",
+      "observation": "complete-release verifies actual delivery facts on hosting.detect_git_authority default_branch with fail-closed DELIVERY_FETCH_FAILED, strict --merge-sha ancestry MERGE_SHA_NOT_ON_DEFAULT_BRANCH, candidate ancestry or product_tree_digest + goal_id-matched accepted RELEASE.json on default_branch, and acceptance_mode=='none' .agents/-only bypass protection.",
+      "producer": "u6m6-implementer",
+      "verifier": "u6m6-adversarial-re-reviewer",
+      "artifact": ".agents/goals/U6M6/evidence/verify-T931.json",
+      "sha256": "0652f8c111a49e34db8a34143456ad47b8186b00d51f335bdcdab90c8910240d"
+    },
+    "U6M6-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/proto.py + runtime/scripts/forge_lib/auto_exec.py + tests/unit/test_v058_closure_hardening.py",
+      "observation": "run-verify fails closed on default reuse unless task explicitly sets verify_deterministic/deterministic=true and has no disqualifiers (T001/T998/T999, independent, node_requirement, real/target/live env, EXPERIENTIAL_OBLIGATION_KINDS in task or mapped ACCEPTANCE.json obligations, chained reuse); preserves original owner, executed_at, fencing_token, and full provenance across unified and legacy validate_verify_receipt.",
+      "producer": "u6m6-implementer",
+      "verifier": "u6m6-adversarial-re-reviewer",
+      "artifact": ".agents/goals/U6M6/evidence/verify-T931.json",
+      "sha256": "0652f8c111a49e34db8a34143456ad47b8186b00d51f335bdcdab90c8910240d"
+    },
+    "U6M6-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "templates/.github/workflows/ci.yml + runtime/PROTOCOL.md + docs/ADOPTION-GUIDE.md + VERSION (0.5.8) + .github/workflows/ci.yml (TRUSTED_CONTROLLER_SHA=034deb1ac3e943e5fa02bb718d5de968a9873a7)",
+      "observation": "Restricted templates/.github/workflows/ci.yml project-tests skip strictly to explicit coordination/administrative state paths (COORD_ONLY_RE) and removed stale .agents/lock.json; aligned paths-ignore, PROTOCOL.md, and ADOPTION-GUIDE.md; bumped VERSION=0.5.8, synced 20 .agents/ assets, and passed full pytest on live Gitea 1.23.7 + hygiene_check.py --strict-contracts.",
+      "producer": "u6m6-driver",
+      "verifier": "u6m6-release-reviewer",
+      "artifact": ".agents/goals/U6M6/evidence/verify-T998.json",
+      "sha256": "98e9717eca1a95a6cd5c8ce07ed27b0bf3dccc5ae4bdba1e3e79a7653ed12af7",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M6/evidence/verify-T932.json",
+          "sha256": "6c1c73b5e7724a08f6790777ac1812ee8e34ad60fdcdb9b740aff033e5b2a474"
+        }
+      ]
+    }
+  },
+  "economics_and_evidence_boundaries": {
+    "api_token_and_billing_cost": "UNKNOWN (not exposed by sandbox harness; recorded honestly without fabrication)",
+    "unobserved_external_environments": [
+      "non-GitHub CI runners",
+      "external host repositories post-v0.5.8 adoption"
+    ],
+    "historical_tags_immutable": {
+      "v0.5.3": "fd150b67a8affe2473de02b3ad2bddeb56413dc0",
+      "v0.5.4": "f15a70b6a8ff406b0360c2b3dfccff993e751f6d",
+      "v0.5.5": "ba3d1d6a22d391a704c989e3bde12f78b5b1ed4c",
+      "v0.5.6": "10b79a580094f96c54d4ed77885ead79fe3f840c",
+      "v0.5.7": "5832e8a5726bea498670d3e37d8cdc426aabc76b"
+    }
+  }
+}
