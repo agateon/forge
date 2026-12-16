@@ -416,7 +416,9 @@ def _branch_exists(repo_root: Path, branch: str) -> bool:
 
 def check_integration_branch(repo_root: Path) -> tuple[bool, str | None, str]:
     current = _current_branch(repo_root)
-    local_override, _local_src = config_policy.get_local_integration_branch_override(repo_root)
+    local_override, _local_src = config_policy.get_local_integration_branch_override(
+        repo_root, env_branch=str(os.environ.get("FORGE_INTEGRATION_BRANCH") or "")
+    )
     if local_override:
         if current is None or current == local_override:
             return True, current, local_override

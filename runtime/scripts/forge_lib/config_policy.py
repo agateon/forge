@@ -112,15 +112,15 @@ def get_allowed_integration_branches(cfg: dict[str, Any]) -> list[str]:
     return allowed
 
 
-def get_local_integration_branch_override(repo_root: Path) -> tuple[str, str]:
+def get_local_integration_branch_override(repo_root: Path, *, env_branch: str = "") -> tuple[str, str]:
     """Return (branch, source) for non-tracked local workline binding.
 
     Priority order:
-      1. Environment variable FORGE_INTEGRATION_BRANCH
+      1. Caller-supplied env_branch (FORGE_INTEGRATION_BRANCH)
       2. Repo-local git config `forge.integrationBranch`
       3. Empty string (fall back to shared config)
     """
-    env_val = str(os.environ.get("FORGE_INTEGRATION_BRANCH") or "").strip()
+    env_val = str(env_branch or "").strip()
     if env_val:
         return env_val, "env:FORGE_INTEGRATION_BRANCH"
     try:
