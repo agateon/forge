@@ -641,9 +641,8 @@ def test_ci_paths_ignore_matches_protocol_and_adoption_guide() -> None:
     # No broad `grep -v '^\.agents/'` left in ci.yml
     assert "grep -v '^\\.agents/'" not in ci_text
 
-    # All three workflow-level paths-ignore entries exist in ci.yml (both push and pull_request)
+    # Workflow-level paths-ignore entries exist in ci.yml (both push and pull_request)
     expected_ignores = [
-        ".agents/lock.json",
         ".agents/coordination.json",
         ".agents/archive/**",
     ]

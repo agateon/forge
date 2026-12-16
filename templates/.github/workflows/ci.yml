@@ -20,13 +20,12 @@ on:
       - "forge/connector/work/**"
     # Two-layer CI skip policy:
     # 1) Workflow-level paths-ignore skips pure lease/archive churn only
-    #    (.agents/lock.json, .agents/coordination.json, .agents/archive/**).
+    #    (.agents/coordination.json, .agents/archive/**).
     # 2) Job-level project-tests skip (classify-changes below) applies ONLY to
     #    explicit coordination/administrative state paths; product code, tests,
     #    scripts, config, PROTOCOL/PLAYBOOK, skills, adapters, GOAL.md,
     #    ACCEPTANCE.json, and RELEASE.json ALWAYS set product_changed=true.
     paths-ignore:
-      - ".agents/lock.json"
       - ".agents/coordination.json"
       - ".agents/archive/**"
   pull_request:
@@ -34,7 +33,6 @@ on:
       - main
       - "dev/**"
     paths-ignore:
-      - ".agents/lock.json"
       - ".agents/coordination.json"
       - ".agents/archive/**"
   workflow_dispatch:
