@@ -921,6 +921,10 @@ compute_product_tree_digest = auto_exec.compute_product_tree_digest
 compute_verify_receipt_digest = auto_exec.compute_verify_receipt_digest
 
 
+def _product_tree_digest_at_ref(repo_root: Path, ref: str) -> str:
+    return compute_product_tree_digest(repo_root, ref=ref)
+
+
 def validate_verify_receipt(
     repo_root: Path,
     task_id: str,
@@ -1014,16 +1018,23 @@ def validate_verify_receipt(
     expected_sha = compute_verify_receipt_digest(receipt)
     if str(receipt.get("receipt_sha256") or "").strip() != expected_sha:
         errors.append(f"verify-proof: receipt_sha256 integrity mismatch in verify-{tid}.json")
+    is_reused_receipt = bool(str(receipt.get("reused_from_task") or "").strip())
     if expected_fencing_token is not None:
-        rec_tok = receipt.get("fencing_token")
+        if is_reused_receipt and "reused_fencing_token" in receipt:
+            rec_tok = receipt.get("reused_fencing_token")
+        else:
+            rec_tok = receipt.get("fencing_token")
         if type(rec_tok) is not int or rec_tok != expected_fencing_token:
             errors.append(
                 f"verify-proof: fencing_token mismatch in verify-{tid}.json "
                 f"(got {rec_tok!r}, expected {expected_fencing_token})"
             )
     if expected_owner is not None:
-        rec_owner = str(receipt.get("owner") or "").strip()
-        if rec_owner != expected_owner:
+        if is_reused_receipt and "reused_by" in receipt:
+            rec_owner = str(receipt.get("reused_by") or "").strip()
+        else:
+            rec_owner = str(receipt.get("owner") or "").strip()
+        if rec_owner != str(expected_owner).strip():
             errors.append(
                 f"verify-proof: owner mismatch in verify-{tid}.json "
                 f"(got {rec_owner!r}, expected {expected_owner!r})"
@@ -1112,10 +1123,95 @@ def cmd_run_verify(
         except (OSError, ValueError):
             pass
 
+    non_reusable_kinds = coordination.EXPERIENTIAL_OBLIGATION_KINDS | frozenset(
+        {"real_environment", "live", "independent_observation", "model_behavior"}
+    )
+    non_reusable_envs = frozenset({"TARGET", "LIVE", "REAL", "EXTERNAL", "STAGING", "PRODUCTION"})
+
+    def _collect_kind_tokens(obj: dict[str, Any], keys: tuple[str, ...]) -> set[str]:
+        tokens: set[str] = set()
+        for k in keys:
+            val = obj.get(k)
+            if isinstance(val, str):
+                s = val.strip().lower()
+                if s:
+                    tokens.add(s)
+            elif isinstance(val, (list, tuple, set)):
+                for item in val:
+                    s = str(item or "").strip().lower()
+                    if s:
+                        tokens.add(s)
+        return tokens
+
+    acceptance_doc: dict[str, Any] = {}
+    acc_path = goal_dir / "ACCEPTANCE.json"
+    if acc_path.is_file() and not acc_path.is_symlink():
+        try:
+            loaded_acc = json.loads(acc_path.read_text(encoding="utf-8"))
+            if isinstance(loaded_acc, dict):
+                acceptance_doc = loaded_acc
+        except (OSError, ValueError):
+            acceptance_doc = {}
+    acc_obligations = acceptance_doc.get("obligations") if isinstance(acceptance_doc.get("obligations"), dict) else {}
+
+    def _is_reuse_disqualified(check_tid: str, check_task: dict[str, Any] | None, check_cmd: str) -> bool:
+        if check_task is None:
+            return True
+        if check_tid in {"T001", "T998", "T999"}:
+            return True
+        if auto_exec.is_meta_release_verify_cmd(check_tid, check_cmd) or auto_exec.is_hygiene_or_meta_verify_cmd(check_cmd):
+            return True
+        if (
+            check_task.get("deterministic") is False
+            or check_task.get("verify_deterministic") is False
+            or check_task.get("reusable") is False
+        ):
+            return True
+        if check_task.get("independent") is True:
+            return True
+        if str(check_task.get("node_requirement") or "").strip():
+            return True
+        if str(check_task.get("environment") or "").strip().upper() in non_reusable_envs:
+            return True
+        if _collect_kind_tokens(check_task, ("obligation_kind", "obligation_kinds", "verification_kind")) & non_reusable_kinds:
+            return True
+        task_clauses = {str(c).strip() for c in (check_task.get("clauses") or []) if str(c).strip()}
+        if task_clauses and acc_obligations:
+            for oid, ob in acc_obligations.items():
+                if not isinstance(ob, dict):
+                    continue
+                oid_s = str(oid).strip()
+                refines_s = str(ob.get("refines") or "").strip()
+                if oid_s in task_clauses or (refines_s and refines_s in task_clauses):
+                    if (
+                        ob.get("deterministic") is False
+                        or ob.get("verify_deterministic") is False
+                        or ob.get("reusable") is False
+                    ):
+                        return True
+                    if ob.get("independent") is True:
+                        return True
+                    if str(ob.get("node_requirement") or "").strip():
+                        return True
+                    if str(ob.get("environment") or "").strip().upper() in non_reusable_envs:
+                        return True
+                    if _collect_kind_tokens(ob, ("obligation_kind", "obligation_kinds", "kind", "verification_kind")) & non_reusable_kinds:
+                        return True
+        return False
+
+    explicit_deterministic = (
+        task_obj.get("verify_deterministic") is True or task_obj.get("deterministic") is True
+    )
+    task_map = {
+        str(t.get("id", "")).strip(): t
+        for t in parsed.get("tasks", [])
+        if isinstance(t, dict)
+    }
+
     if (
         allow_reuse
-        and not auto_exec.is_meta_release_verify_cmd(tid, verify_cmd)
-        and not auto_exec.is_hygiene_or_meta_verify_cmd(verify_cmd)
+        and explicit_deterministic
+        and not _is_reuse_disqualified(tid, task_obj, verify_cmd)
         and ev_dir.is_dir()
     ):
         try:
@@ -1133,6 +1229,8 @@ def cmd_run_verify(
                     continue
                 if not isinstance(other_rec, dict):
                     continue
+                if other_rec.get("reused_from_task"):
+                    continue
                 if type(other_rec.get("schema_version")) is not int or other_rec.get("schema_version") != 1:
                     continue
                 if str(other_rec.get("goal_id") or "").strip() != goal_id:
@@ -1147,6 +1245,8 @@ def cmd_run_verify(
                     continue
                 if str(other_rec.get("receipt_sha256") or "").strip() != compute_verify_receipt_digest(other_rec):
                     continue
+                if _is_reuse_disqualified(other_tid, task_map.get(other_tid), verify_cmd):
+                    continue
                 now_utc = (now or datetime.now(UTC)).astimezone(UTC)
                 head_sha = _current_head_sha(repo_root)
                 receipt = {
@@ -1158,14 +1258,22 @@ def cmd_run_verify(
                     "exit_code": 0,
                     "head_sha": head_sha,
                     "product_tree_digest": current_digest,
-                    "executed_at": _format_iso_utc(now_utc),
-                    "owner": lock_owner,
-                    "fencing_token": eff_fencing_token,
+                    "executed_at": str(other_rec.get("executed_at") or ""),
+                    "owner": str(other_rec.get("owner") or ""),
+                    "fencing_token": int(other_rec.get("fencing_token", 0) or 0),
                     "output_sha256": str(other_rec.get("output_sha256") or ""),
                     "output_truncated": bool(other_rec.get("output_truncated", False)),
                     "stdout_tail": str(other_rec.get("stdout_tail") or ""),
                     "stderr_tail": str(other_rec.get("stderr_tail") or ""),
+                    "reused_at": _format_iso_utc(now_utc),
+                    "reused_by": lock_owner,
+                    "reused_fencing_token": eff_fencing_token,
                     "reused_from_task": other_tid,
+                    "reused_from_receipt": f"{goal_rel}/evidence/verify-{other_tid}.json",
+                    "reused_from_receipt_sha256": str(other_rec.get("receipt_sha256") or ""),
+                    "original_head_sha": str(other_rec.get("head_sha") or ""),
+                    "original_execution_source": str(other_rec.get("execution_source") or ""),
+                    "reuse_basis": "explicit_deterministic_same_candidate",
                 }
                 receipt["receipt_sha256"] = compute_verify_receipt_digest(receipt)
                 ev_dir.mkdir(parents=True, exist_ok=True)
@@ -3149,6 +3257,14 @@ def _render_tasks_yaml(goal_id: str, tasks: list[dict[str, Any]]) -> str:
         lines.append(f"    review_rounds: {int(t.get('review_rounds', 0))}")
         if t.get("node_requirement"):
             lines.append(f"    node_requirement: {_yaml_scalar(t['node_requirement'])}")
+        for bool_key in ("verify_deterministic", "deterministic", "reusable", "independent"):
+            if isinstance(t.get(bool_key), bool):
+                lines.append(f"    {bool_key}: {'true' if t[bool_key] else 'false'}")
+        for str_key in ("environment", "obligation_kind", "verification_kind"):
+            if t.get(str_key):
+                lines.append(f"    {str_key}: {_yaml_scalar(t[str_key])}")
+        if t.get("obligation_kinds"):
+            lines.append("    obligation_kinds: [" + ", ".join(_yaml_scalar(x) for x in t["obligation_kinds"]) + "]")
         if t.get("verify_cmd"):
             lines.append(f"    verify_cmd: {_yaml_scalar(t['verify_cmd'])}")
     return "\n".join(lines) + "\n"
@@ -3759,7 +3875,7 @@ def cmd_init_goal(
         if not verify_cmd:
             print(f"[proto] FAIL: Task {tid} missing non-empty verify_cmd.")
             return 1
-        built_tasks.append({
+        t_entry: dict[str, Any] = {
             "id": tid,
             "milestone": str(item.get("milestone") or goal_id),
             "title": ttitle,
@@ -3773,7 +3889,16 @@ def cmd_init_goal(
             "review_rounds": 0,
             "node_requirement": str(item.get("node_requirement") or "").strip(),
             "verify_cmd": verify_cmd,
-        })
+        }
+        for bool_key in ("verify_deterministic", "deterministic", "reusable", "independent"):
+            if isinstance(item.get(bool_key), bool):
+                t_entry[bool_key] = item[bool_key]
+        for str_key in ("environment", "obligation_kind", "verification_kind"):
+            if str(item.get(str_key) or "").strip():
+                t_entry[str_key] = str(item.get(str_key)).strip()
+        if item.get("obligation_kinds"):
+            t_entry["obligation_kinds"] = [str(x).strip() for x in item["obligation_kinds"] if str(x).strip()]
+        built_tasks.append(t_entry)
 
     # Auto-complete T000, optional T001 (holistic kickoff review), T998 (convergence), T999 (L3 acceptance)
     prefix_tasks: list[dict[str, Any]] = []
@@ -7860,11 +7985,208 @@ def cmd_deliver_result(
 
 
 
+def _verify_delivery_fact(
+    repo_root: Path,
+    *,
+    resolved_gid: str,
+    goal_rel: str,
+    clean_merge_sha: str,
+    fetch: bool = True,
+    is_unified: bool = False,
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """Verify actual delivery of candidate/HEAD on authoritative default_branch (U6M6-C1)."""
+    authority = hosting.detect_git_authority(repo_root, config=load_config(repo_root))
+    remote = str(authority.get("remote") or "origin").strip() or "origin"
+    default_branch = str(authority.get("default_branch") or "main").strip() or "main"
+    has_remote = bool(authority.get("has_remote"))
+    delivery_provider = str(authority.get("provider") or "none").strip() or "none"
+
+    if has_remote:
+        delivery_ref = f"refs/remotes/{remote}/{default_branch}"
+        if fetch:
+            refspec = f"+refs/heads/{default_branch}:{delivery_ref}"
+            fetch_proc = subprocess.run(
+                ["git", "fetch", "--no-tags", remote, refspec],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if fetch_proc.returncode != 0:
+                err_detail = (fetch_proc.stderr or fetch_proc.stdout or "").strip()
+                return None, [
+                    f"DELIVERY_FETCH_FAILED: Failed to fetch {default_branch!r} from remote {remote!r}: {err_detail}"
+                ]
+    else:
+        delivery_ref = f"refs/heads/{default_branch}"
+
+    ref_proc = subprocess.run(
+        ["git", "rev-parse", "--verify", f"{delivery_ref}^{{commit}}"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if ref_proc.returncode != 0 or not ref_proc.stdout.strip():
+        return None, [
+            f"DELIVERY_REF_UNAVAILABLE: Authoritative delivery ref {delivery_ref!r} does not resolve to a commit."
+        ]
+    default_head_sha = ref_proc.stdout.strip()
+
+    resolved_merge_sha = ""
+    if clean_merge_sha:
+        m_proc = subprocess.run(
+            ["git", "rev-parse", "--verify", f"{clean_merge_sha}^{{commit}}"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if m_proc.returncode != 0 or not m_proc.stdout.strip():
+            return None, [
+                f"MERGE_SHA_NOT_ON_DEFAULT_BRANCH: --merge-sha {clean_merge_sha!r} is not a valid commit."
+            ]
+        resolved_merge_sha = m_proc.stdout.strip()
+        anc_proc = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", resolved_merge_sha, default_head_sha],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if anc_proc.returncode != 0:
+            return None, [
+                f"MERGE_SHA_NOT_ON_DEFAULT_BRANCH: --merge-sha {resolved_merge_sha[:12]} is not an ancestor of "
+                f"{delivery_ref} ({default_head_sha[:12]})."
+            ]
+
+    target_sha = resolved_merge_sha or default_head_sha
+
+    def _is_ancestor(anc_sha: str, desc_sha: str) -> bool:
+        if not anc_sha or not desc_sha:
+            return False
+        p = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", anc_sha, desc_sha],
+            cwd=repo_root,
+            capture_output=True,
+            check=False,
+        )
+        return p.returncode == 0
+
+    def _release_record_at_ref(ref_sha: str, rel_paths: list[str], expected_gid: str) -> dict[str, Any] | None:
+        for rp in rel_paths:
+            sp = subprocess.run(
+                ["git", "show", f"{ref_sha}:{rp}"],
+                cwd=repo_root,
+                capture_output=True,
+                check=False,
+            )
+            if sp.returncode != 0:
+                continue
+            try:
+                doc = json.loads(sp.stdout.decode("utf-8", errors="replace"))
+            except ValueError:
+                continue
+            if isinstance(doc, dict) and str(doc.get("goal_id") or "").strip() == expected_gid:
+                return doc
+        return None
+
+    release_path = repo_root / goal_rel / "RELEASE.json"
+    if release_path.is_file() and not release_path.is_symlink():
+        try:
+            release_rec = _release_record(repo_root, "RELEASE.json", goal_id=resolved_gid if is_unified else None)
+        except (OSError, ValueError) as exc:
+            return None, [f"DELIVERY_NOT_CONFIRMED: Unable to read RELEASE.json: {exc}"]
+        candidate_sha = str(release_rec.get("candidate") or "").strip()
+        cand_digest = ""
+        if candidate_sha:
+            try:
+                cand_digest = _product_tree_digest_at_ref(repo_root, candidate_sha)
+            except (ValueError, RuntimeError):
+                cand_digest = ""
+        if not cand_digest:
+            cand_digest = str(release_rec.get("product_tree_digest") or "").strip()
+
+        delivery_verification = ""
+        if candidate_sha and _is_ancestor(candidate_sha, target_sha):
+            delivery_verification = "ancestry"
+        elif cand_digest:
+            try:
+                target_digest = _product_tree_digest_at_ref(repo_root, target_sha)
+            except (ValueError, RuntimeError):
+                target_digest = ""
+            if target_digest and target_digest == cand_digest:
+                rel_candidates = [f"{goal_rel}/RELEASE.json"]
+                if resolved_gid:
+                    rel_candidates.append(f".agents/archive/{resolved_gid}/RELEASE.json")
+                target_rel = _release_record_at_ref(target_sha, rel_candidates, resolved_gid)
+                if (
+                    isinstance(target_rel, dict)
+                    and str(target_rel.get("goal_id") or "").strip() == resolved_gid
+                    and target_rel.get("verdict") == "PASS"
+                    and target_rel.get("accepted") is True
+                    and str(target_rel.get("product_tree_digest") or "").strip() == cand_digest
+                ):
+                    delivery_verification = "tree_digest_and_release_record"
+
+        if not delivery_verification:
+            return None, [
+                f"DELIVERY_NOT_CONFIRMED: Candidate {candidate_sha[:12] or '(missing)'} for goal {resolved_gid!r} "
+                f"is not confirmed landed on {delivery_ref} ({target_sha[:12]}) via ancestry or matching "
+                f"product_tree_digest + accepted RELEASE.json."
+            ]
+    else:
+        # acceptance_mode == "none" (no RELEASE.json): require HEAD ancestry on target_sha, or
+        # squash-merge proof where head_digest == target_digest AND head_digest != merge_base_digest
+        # (blocking false confirmation for undelivered .agents/-only or unchanged goals).
+        head_sha = _current_head_sha(repo_root)
+        delivery_verification = ""
+        if _is_ancestor(head_sha, target_sha):
+            delivery_verification = "ancestry"
+        else:
+            mb_proc = subprocess.run(
+                ["git", "merge-base", head_sha, target_sha],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            mb_sha = mb_proc.stdout.strip() if mb_proc.returncode == 0 else ""
+            if mb_sha:
+                try:
+                    head_digest = _product_tree_digest_at_ref(repo_root, head_sha)
+                    target_digest = _product_tree_digest_at_ref(repo_root, target_sha)
+                    mb_digest = _product_tree_digest_at_ref(repo_root, mb_sha)
+                except (ValueError, RuntimeError):
+                    head_digest, target_digest, mb_digest = "", "", ""
+                if (
+                    head_digest
+                    and target_digest
+                    and mb_digest
+                    and head_digest == target_digest
+                    and head_digest != mb_digest
+                ):
+                    delivery_verification = "tree_digest"
+        if not delivery_verification:
+            return None, [
+                f"DELIVERY_NOT_CONFIRMED: HEAD {head_sha[:12]} for goal {resolved_gid!r} "
+                f"is not confirmed landed on {delivery_ref} ({target_sha[:12]})."
+            ]
+
+    return {
+        "delivery_ref": delivery_ref,
+        "delivery_sha": target_sha,
+        "delivery_provider": delivery_provider,
+        "delivery_verification": delivery_verification,
+    }, []
+
+
 def cmd_complete_release(
     repo_root: Path,
     *,
     goal_id: str | None = None,
     merge_sha: str = "",
+    fetch: bool = True,
     write_commit_msg: Path | None = None,
     as_json: bool = False,
     now: datetime | None = None,
@@ -7938,16 +8260,43 @@ def cmd_complete_release(
             return _emit(False, {"errors": [f"Missing {goal_rel}/TASKS.yaml"], "goal_id": resolved_gid}, 1)
         parsed = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
 
-        inv_errs = check_invariants(repo_root, require_release=True)
-        rel_errs = _release_task_errors(repo_root, parsed, require=True)
+        goal_dir_path = repo_root / goal_rel
+        is_release_gated = (
+            (goal_dir_path / "ACCEPTANCE.json").exists()
+            or (goal_dir_path / "RELEASE.json").exists()
+            or any(str(t.get("id") or "").strip() == "T999" for t in parsed.get("tasks", []) if isinstance(t, dict))
+        )
+        inv_errs = check_invariants(repo_root, require_release=is_release_gated)
+        rel_errs = _release_task_errors(repo_root, parsed, require=is_release_gated)
+        if not is_release_gated and any(
+            str(t.get("status") or "").strip() not in {"DONE", "DEFERRED"}
+            for t in parsed.get("tasks", [])
+            if isinstance(t, dict)
+        ):
+            rel_errs.append("release: current Goal still has unfinished tasks")
         all_errs = list(dict.fromkeys([*inv_errs, *rel_errs]))
         if all_errs:
             return _emit(False, {"errors": all_errs, "goal_id": resolved_gid}, 1)
+
+        delivery_info, delivery_errs = _verify_delivery_fact(
+            repo_root,
+            resolved_gid=resolved_gid,
+            goal_rel=goal_rel,
+            clean_merge_sha=clean_merge_sha,
+            fetch=fetch,
+            is_unified=True,
+        )
+        if delivery_errs or delivery_info is None:
+            return _emit(False, {"errors": delivery_errs, "goal_id": resolved_gid}, 1)
 
         if not isinstance(coord["active_goals"].get(resolved_gid), dict):
             coord["active_goals"][resolved_gid] = {}
         coord["active_goals"][resolved_gid]["status"] = "COMPLETED"
         coord["active_goals"][resolved_gid]["completed_at"] = _format_iso_utc(now_utc)
+        coord["active_goals"][resolved_gid]["delivery_ref"] = delivery_info["delivery_ref"]
+        coord["active_goals"][resolved_gid]["delivery_sha"] = delivery_info["delivery_sha"]
+        coord["active_goals"][resolved_gid]["delivery_provider"] = delivery_info["delivery_provider"]
+        coord["active_goals"][resolved_gid]["delivery_verification"] = delivery_info["delivery_verification"]
         if clean_merge_sha:
             coord["active_goals"][resolved_gid]["merge_sha"] = clean_merge_sha
         coordination.save_coordination(repo_root, coord)
@@ -7966,6 +8315,7 @@ def cmd_complete_release(
                 "status": "COMPLETED",
                 "completed_at": _format_iso_utc(now_utc),
                 "merge_sha": clean_merge_sha,
+                **delivery_info,
             },
             0,
         )
@@ -8000,11 +8350,34 @@ def cmd_complete_release(
     parsed = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
     resolved_gid = str(parsed.get("goal_id") or goal_id or "").strip()
 
-    inv_errs = check_invariants(repo_root, require_release=True)
-    rel_errs = _release_task_errors(repo_root, parsed, require=True)
+    goal_dir_path = repo_root / ".agents/current"
+    is_release_gated = (
+        (goal_dir_path / "ACCEPTANCE.json").exists()
+        or (goal_dir_path / "RELEASE.json").exists()
+        or any(str(t.get("id") or "").strip() == "T999" for t in parsed.get("tasks", []) if isinstance(t, dict))
+    )
+    inv_errs = check_invariants(repo_root, require_release=is_release_gated)
+    rel_errs = _release_task_errors(repo_root, parsed, require=is_release_gated)
+    if not is_release_gated and any(
+        str(t.get("status") or "").strip() not in {"DONE", "DEFERRED"}
+        for t in parsed.get("tasks", [])
+        if isinstance(t, dict)
+    ):
+        rel_errs.append("release: current Goal still has unfinished tasks")
     all_errs = list(dict.fromkeys([*inv_errs, *rel_errs]))
     if all_errs:
         return _emit(False, {"errors": all_errs, "goal_id": resolved_gid}, 1)
+
+    delivery_info, delivery_errs = _verify_delivery_fact(
+        repo_root,
+        resolved_gid=resolved_gid,
+        goal_rel=".agents/current",
+        clean_merge_sha=clean_merge_sha,
+        fetch=fetch,
+        is_unified=False,
+    )
+    if delivery_errs or delivery_info is None:
+        return _emit(False, {"errors": delivery_errs, "goal_id": resolved_gid}, 1)
 
     token = int(lock.get("fencing_token", 0) or 0)
     completed_lock: dict[str, Any] = {
@@ -8017,6 +8390,10 @@ def cmd_complete_release(
         "heartbeat_at": "",
         "expire_at": "",
         "completed_at": _format_iso_utc(now_utc),
+        "delivery_ref": delivery_info["delivery_ref"],
+        "delivery_sha": delivery_info["delivery_sha"],
+        "delivery_provider": delivery_info["delivery_provider"],
+        "delivery_verification": delivery_info["delivery_verification"],
     }
     if clean_merge_sha:
         completed_lock["merge_sha"] = clean_merge_sha
@@ -8037,6 +8414,7 @@ def cmd_complete_release(
             "fencing_token": token,
             "completed_at": _format_iso_utc(now_utc),
             "merge_sha": clean_merge_sha,
+            **delivery_info,
         },
         0,
     )
@@ -10132,6 +10510,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_cr.add_argument("--goal-id", default=None, help="Goal ID (unified layout)")
     p_cr.add_argument("--merge-sha", default="", help="Optional merge commit SHA on default_branch")
+    p_cr.add_argument("--no-fetch", action="store_true", help="Skip git fetch of authoritative default_branch before verifying delivery")
     p_cr.add_argument("--write-commit-msg", default="", help="Write standard commit message to file")
     p_cr.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
@@ -10794,6 +11173,7 @@ def main(argv: list[str] | None = None) -> int:
             repo_root,
             goal_id=args.goal_id,
             merge_sha=args.merge_sha,
+            fetch=not args.no_fetch,
             write_commit_msg=wcm,
             as_json=args.as_json,
         )

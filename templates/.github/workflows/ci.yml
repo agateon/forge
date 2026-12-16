@@ -18,7 +18,15 @@ on:
       - "docs/**"
       - "forge/connector/claim/**"
       - "forge/connector/work/**"
+    # Two-layer CI skip policy:
+    # 1) Workflow-level paths-ignore skips pure lease/archive churn only
+    #    (.agents/lock.json, .agents/coordination.json, .agents/archive/**).
+    # 2) Job-level project-tests skip (classify-changes below) applies ONLY to
+    #    explicit coordination/administrative state paths; product code, tests,
+    #    scripts, config, PROTOCOL/PLAYBOOK, skills, adapters, GOAL.md,
+    #    ACCEPTANCE.json, and RELEASE.json ALWAYS set product_changed=true.
     paths-ignore:
+      - ".agents/lock.json"
       - ".agents/coordination.json"
       - ".agents/archive/**"
   pull_request:
@@ -26,6 +34,7 @@ on:
       - main
       - "dev/**"
     paths-ignore:
+      - ".agents/lock.json"
       - ".agents/coordination.json"
       - ".agents/archive/**"
   workflow_dispatch:
@@ -111,8 +120,14 @@ jobs:
             echo "product_changed=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          NON_AGENTS="$(git diff --name-only "$BASE_SHA" HEAD -- | grep -v '^\.agents/' || true)"
-          if [ -n "$NON_AGENTS" ]; then
+          # Skip project-tests ONLY when every changed file matches the narrow coordination/admin allowlist.
+          # Any other change (product/test files, .agents/scripts/**, .agents/config.json,
+          # .agents/controller-version.json, .agents/PROTOCOL.md, .agents/PLAYBOOK.md,
+          # .agents/skills/**, .agents/adapters/**, GOAL.md, ACCEPTANCE.json, RELEASE.json)
+          # sets product_changed=true so project-tests runs.
+          COORD_ONLY_RE='^\.agents/(coordination\.json$|lock\.json$|archive/|state/|research/run-handles/|(current|goals/[^/]+)/(TASKS\.yaml$|PROGRESS\.jsonl$|HANDOFF\.md$|DECISIONS\.md$|evidence/))'
+          NON_COORD="$(git diff --name-only "$BASE_SHA" HEAD -- | grep -Ev "$COORD_ONLY_RE" || true)"
+          if [ -n "$NON_COORD" ]; then
             echo "product_changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "product_changed=false" >> "$GITHUB_OUTPUT"

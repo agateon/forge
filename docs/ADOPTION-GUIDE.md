@@ -78,7 +78,9 @@ jobs:
       require_release: ${{ inputs.candidate_sha != '' || (github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch) }}
 ```
 
-Keep your project's own test job (`project-tests`) separate from `protocol-gate` so Auto-PR enforces both protocol integrity and project tests on the exact merged commit SHA.
+Keep your project's own test job (`project-tests`) separate from `protocol-gate` so Auto-PR enforces both protocol integrity and project tests on the exact merged commit SHA. `ci.yml` enforces a two-layer narrow skip policy:
+- **Workflow-level `paths-ignore`**: skips pure lease/archive churn only (`.agents/lock.json`, `.agents/coordination.json`, `.agents/archive/**`).
+- **Job-level `project-tests` skip (`classify-changes`)**: skips `project-tests` ONLY when every changed file in a push matches the explicit coordination/administrative state allowlist (`.agents/coordination.json`, `.agents/lock.json`, `.agents/archive/**`, `.agents/state/**`, `.agents/research/run-handles/**`, and `.agents/{current,goals/*}/{TASKS.yaml,PROGRESS.jsonl,HANDOFF.md,DECISIONS.md,evidence/**}`). Any change to product/test code or `.agents/scripts/**`, `.agents/config.json`, `.agents/controller-version.json`, `.agents/PROTOCOL.md`, `.agents/PLAYBOOK.md`, `.agents/skills/**`, `.agents/adapters/**`, `GOAL.md`, `ACCEPTANCE.json`, or `RELEASE.json` sets `product_changed=true` and runs `project-tests`.
 
 ### Non-GitHub Hosting (Self-Hosted Gitea & Shared Bare Git)
 
@@ -95,8 +97,8 @@ Forge does not require GitHub. Run `python3 .agents/scripts/proto.py inspect-aut
   - *No local shell*: Use Connector Adapter 3D (`connector_turn.py` + `.agents/connector-result.json`).
 - **Scheduled Agent Platforms**: Use the thin wake pointer in `.agents/TEMPLATES.md` and the platform adapter in `.agents/adapters/`.
 - **Verification, Release Closure, Status, Authority & Metrics**:
-  - `python3 .agents/scripts/proto.py run-verify --task-id <ID> [--no-reuse]` (records candidate-bound `verify_cmd` proof under `.agents/goals/<gid>/evidence/verify-<ID>.json`; safely reuses byte-identical same-candidate non-hygiene receipts unless `--no-reuse` is passed)
-  - `python3 .agents/scripts/proto.py complete-release [--goal-id <GID>] [--merge-sha <SHA>]` (protected transition to `completed`/`COMPLETED` after `check --require-release` passes, prior to `proto.py archive`)
+  - `python3 .agents/scripts/proto.py run-verify --task-id <ID> [--no-reuse]` (records candidate-bound `verify_cmd` proof under `.agents/goals/<gid>/evidence/verify-<ID>.json`; fails closed by default and only reuses same-candidate receipts when `verify_deterministic: true` is declared with no disqualifiers, preserving original provenance unless `--no-reuse` is passed)
+  - `python3 .agents/scripts/proto.py complete-release [--goal-id <GID>] [--merge-sha <SHA>] [--no-fetch]` (protected transition to `completed`/`COMPLETED` after `check --require-release` passes AND actual delivery onto the authoritative `default_branch` is verified, prior to `proto.py archive`)
   - `python3 .agents/scripts/proto.py inspect-authority --json`
   - `python3 .agents/scripts/proto.py status`
   - `python3 .agents/scripts/proto.py check`
