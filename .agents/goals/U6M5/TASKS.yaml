@@ -127,7 +127,7 @@ tasks:
   - id: T998
     milestone: U6M5
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/U6M5/GOAL.md
       - runtime/PROTOCOL.md
