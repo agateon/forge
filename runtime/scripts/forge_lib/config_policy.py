@@ -97,6 +97,49 @@ VALID_WRITEBACK_STATES = {"pending", "completed", "failed"}
 VALID_DELIVERY_STATES = {"merged", "released", "deployed"}
 
 
+def get_allowed_integration_branches(cfg: dict[str, Any]) -> list[str]:
+    """Return normalized ordered list of allowed integration branches from config."""
+    primary = str(cfg.get("integration_branch") or "dev/auto-dev").strip()
+    raw_list = cfg.get("integration_branches")
+    allowed: list[str] = []
+    if isinstance(raw_list, list):
+        for item in raw_list:
+            name = str(item or "").strip()
+            if name and name not in allowed:
+                allowed.append(name)
+    if primary and primary not in allowed:
+        allowed.insert(0, primary)
+    return allowed
+
+
+def get_local_integration_branch_override(repo_root: Path, *, env_branch: str = "") -> tuple[str, str]:
+    """Return (branch, source) for non-tracked local workline binding.
+
+    Priority order:
+      1. Caller-supplied env_branch (FORGE_INTEGRATION_BRANCH)
+      2. Repo-local git config `forge.integrationBranch`
+      3. Empty string (fall back to shared config)
+    """
+    env_val = str(env_branch or "").strip()
+    if env_val:
+        return env_val, "env:FORGE_INTEGRATION_BRANCH"
+    try:
+        proc = subprocess.run(
+            ["git", "config", "--local", "--get", "forge.integrationBranch"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0:
+            val = proc.stdout.strip()
+            if val:
+                return val, "git_config:forge.integrationBranch"
+    except OSError:
+        pass
+    return "", ""
+
+
 def load_config(repo_root: Path) -> dict[str, Any]:
     """Load `.agents/config.json` merged with safe `DEFAULT_CONFIG` defaults."""
     cfg_path = repo_root / ".agents/config.json"
@@ -108,6 +151,7 @@ def load_config(repo_root: Path) -> dict[str, Any]:
                 merged[k].update(v)
             else:
                 merged[k] = v
+    merged["integration_branches"] = get_allowed_integration_branches(merged)
     return merged
 
 

@@ -1,0 +1,153 @@
+goal_id: U6M5
+tasks:
+  - id: T000
+    milestone: U6M5
+    title: Verify baseline environment and test suite
+    status: DONE
+    context_files:
+      - .agents/PLAYBOOK.md
+      - runtime/PROTOCOL.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: U6M5
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: DONE
+    context_files:
+      - .agents/goals/U6M5/GOAL.md
+      - .agents/goals/U6M5/TASKS.yaml
+      - runtime/PROTOCOL.md
+    write_scope:
+      - .agents/goals/U6M5/GOAL.md
+      - .agents/goals/U6M5/TASKS.yaml
+      - .agents/goals/U6M5/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T921
+    milestone: U6M5
+    title: "Implement driver-begin/driver-settle, relative-path & delivery envelope fixes, T999 bootstrap closure, complete-release, and multi-line integration_branches"
+    status: DONE
+    clauses:
+      - U6M5-C1
+      - U6M5-C2
+    context_files:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/coordination.py
+      - runtime/scripts/forge_lib/config_policy.py
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/coordination.py
+      - runtime/scripts/forge_lib/config_policy.py
+      - tests/unit/test_v057_low_friction_and_tx.py
+    bdd_criteria:
+      - `proto.py driver-begin` and `proto.py driver-settle` execute deterministic begin/settle transactions with compact JSON output and `result_template`.
+      - "`coordination.verify_evidence_artifact(Path('.'), ...)` passes for valid in-scope artifacts while still rejecting symlink escapes."
+      - `validate_worker_delivery` provides actionable diagnostics when `role` is used instead of `delivery_type`.
+      - "Default T999 includes `{goal_rel}/RELEASE.json` in `write_scope`, legacy T999 without explicit `write_scope` can update `RELEASE.json`, and `check_release` validates `verify-T999.json` via `candidate` ancestor-of `receipt.head_sha` + digest match."
+      - `proto.py complete-release` transitions legacy `lock.json` to `completed` and unified goal status to `COMPLETED` after release gate verification.
+      - `check_integration_branch` honors `integration_branches` and local override (`FORGE_INTEGRATION_BRANCH` / git config `forge.integrationBranch`).
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 2
+    verify_cmd: pytest -q tests/unit/test_v057_low_friction_and_tx.py tests/unit/test_v056_maintenance_closure.py tests/unit/test_v055_engineering_fulfillment.py
+  - id: T922
+    milestone: U6M5
+    title: "Implement controlled doc-only & same-candidate verify reuse, capability-based adapter/skill docs, and layered reference CI template"
+    status: DONE
+    clauses:
+      - U6M5-C1
+      - U6M5-C3
+    context_files:
+      - runtime/scripts/proto.py
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/adapters/gemini-task-sandbox.md
+      - runtime/PROTOCOL.md
+      - templates/.github/workflows/ci.yml
+      - docs/ADOPTION-GUIDE.md
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/adapters/gemini-task-sandbox.md
+      - runtime/PROTOCOL.md
+      - templates/.github/workflows/ci.yml
+      - docs/ADOPTION-GUIDE.md
+      - tests/unit/test_v057_low_friction_and_tx.py
+    bdd_criteria:
+      - "`_conservative_incremental_reuse_holds` safely reuses non-hygiene product receipts when only unreferenced `doc_only_globs` changed, while still invalidating doc/hygiene tasks or protected/dependency/config changes."
+      - "`cmd_run_verify` reuses a verified exit_code==0 receipt with identical `product_tree_digest` and byte-identical `verify_cmd` within the same Goal (recording `reused_from_task`, bypassable via `--no-reuse`)."
+      - "`templates/.github/workflows/ci.yml` runs `protocol-gate` on all pushes/PRs and runs `project-tests` on product changes and formal candidates (PR to default branch, workflow_call, workflow_dispatch, Connector)."
+      - "SKILL.md, gemini-task-sandbox.md, PROTOCOL.md, and ADOPTION-GUIDE.md document capability-based low-friction driver usage and platform-neutral CI integration."
+    depends_on: [T921]
+    fail_count: 0
+    review_rounds: 2
+    verify_cmd: pytest -q tests/unit/test_v057_low_friction_and_tx.py tests/unit/test_v056_maintenance_closure.py tests/unit/test_v055_engineering_fulfillment.py
+  - id: T923
+    milestone: U6M5
+    title: "Record Recteon G3 attribution & real verification evidence, promote .agents/ controller assets, and prepare Forge v0.5.7 release metadata"
+    status: DONE
+    clauses:
+      - U6M5-C3
+    context_files:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - .github/workflows/ci.yml
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - .github/workflows/ci.yml
+      - .agents/controller-version.json
+      - .agents/PROTOCOL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+      - .agents/TEMPLATES.md
+      - .agents/adapters/**
+      - .agents/skills/**
+      - .agents/scripts/**
+      - .agents/goals/U6M5/evidence/**
+    bdd_criteria:
+      - Recteon G3 7-item root-cause attribution and real driver-begin/driver-settle verification evidence recorded under `.agents/goals/U6M5/evidence/`.
+      - "VERSION bumped to 0.5.7, CHANGELOG.md and active docs updated, all 20 `.agents/` controller assets synced, and `TRUSTED_CONTROLLER_SHA` pinned in `.github/workflows/ci.yml`."
+    depends_on: [T922]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v057_low_friction_and_tx.py tests/unit/test_v056_maintenance_closure.py
+  - id: T998
+    milestone: U6M5
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: DONE
+    context_files:
+      - .agents/goals/U6M5/GOAL.md
+      - runtime/PROTOCOL.md
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T923]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q && python3 .agents/scripts/hygiene_check.py --strict-contracts
+  - id: T999
+    milestone: U6M5
+    title: Validate the release candidate in the target environment
+    status: TODO
+    context_files:
+      - .agents/goals/U6M5/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release

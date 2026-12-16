@@ -1692,6 +1692,7 @@ def validate_verify_receipt(
     expected_fencing_token: int | None = None,
     expected_owner: str | None = None,
     require_head_ancestor_of: str | None = None,
+    require_head_descendant_of: str | None = None,
 ) -> list[str]:
     """Validate `.agents/current/evidence/verify-<task_id>.json` against TASKS.yaml and candidate/worktree."""
     tid = str(task_id or "").strip()
@@ -1837,6 +1838,18 @@ def validate_verify_receipt(
         if anc.returncode != 0:
             errors.append(
                 f"verify-proof: receipt head_sha {head_sha[:12]} is not an ancestor of {str(require_head_ancestor_of)[:12]}"
+            )
+
+    if require_head_descendant_of and head_sha_valid:
+        desc = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", str(require_head_descendant_of).strip(), head_sha],
+            cwd=repo_root,
+            capture_output=True,
+            check=False,
+        )
+        if desc.returncode != 0:
+            errors.append(
+                f"verify-proof: candidate {str(require_head_descendant_of)[:12]} is not an ancestor of receipt head_sha {head_sha[:12]}"
             )
 
     if check_digest:
@@ -2832,6 +2845,39 @@ AUTHORITATIVE_STATE_FILES = frozenset({
 VALID_DELIVERY_TYPES = frozenset({"implement", "review", "blocked", "accept"})
 
 
+def build_worker_result_template(
+    *,
+    mode: str = "",
+    decision: str = "",
+    task_id: str = "",
+    owner: str = "",
+    epoch: int = 0,
+    base_sha: str = "",
+) -> dict[str, Any]:
+    """Return a concrete pre-filled worker-result JSON template for the active slice."""
+    mode_u = str(mode or decision or "").strip().upper()
+    if mode_u == "REVIEW":
+        delivery_type = "review"
+        verdict = "APPROVE"
+    elif mode_u in {"ACCEPT", "RELEASE", "READY_TO_RELEASE"}:
+        delivery_type = "accept"
+        verdict = "PASS"
+    else:
+        delivery_type = "implement"
+        verdict = "DONE"
+    return {
+        "schema_version": 1,
+        "delivery_type": delivery_type,
+        "task_id": str(task_id or "").strip(),
+        "owner": str(owner or "").strip(),
+        "epoch": int(epoch or 0),
+        "base_sha": str(base_sha or "").strip(),
+        "verdict": verdict,
+        "summary": "",
+        "evidence_refs": [],
+    }
+
+
 def validate_worker_delivery(
     payload: Any,
     *,
@@ -2868,9 +2914,16 @@ def validate_worker_delivery(
 
     delivery_type = str(payload.get("delivery_type") or "").strip().lower()
     if delivery_type not in VALID_DELIVERY_TYPES:
-        errors.append(
-            f"INVALID_DELIVERY_TYPE: expected one of {sorted(VALID_DELIVERY_TYPES)}, got {delivery_type!r}"
-        )
+        if payload.get("role") is not None and str(payload.get("role") or "").strip():
+            errors.append(
+                f"INVALID_DELIVERY_TYPE: expected one of {sorted(VALID_DELIVERY_TYPES)}, got {delivery_type!r} "
+                f"(detected 'role' field — use 'delivery_type' instead of 'role')"
+            )
+        else:
+            errors.append(
+                f"INVALID_DELIVERY_TYPE: expected one of {sorted(VALID_DELIVERY_TYPES)}, got {delivery_type!r} "
+                f"(set 'delivery_type' to one of {sorted(VALID_DELIVERY_TYPES)})"
+            )
 
     task_id = str(payload.get("task_id") or "").strip()
     if task_id != str(expected_task_id).strip():
