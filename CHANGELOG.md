@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.8] - 2026-12-16
+### Fixed
+- **Delivery-Fact Verification in `complete-release` (`U6M6-C1`)**: Hardened `proto.py complete-release` to verify actual delivery on the hosting authority's `default_branch` (reusing `hosting.detect_git_authority`, explicit refspec fetch with fail-closed `DELIVERY_FETCH_FAILED`, strict `--merge-sha` ancestry check `MERGE_SHA_NOT_ON_DEFAULT_BRANCH`, `candidate` ancestry or `product_tree_digest` + `goal_id`-matched accepted `RELEASE.json` verification, and `acceptance_mode == "none"` `.agents/`-only bypass protection), rejecting undelivered releases with `DELIVERY_NOT_CONFIRMED`.
+- **Fail-Closed `run-verify` Reuse & Exact Provenance (`U6M6-C2`)**: Tightened `cmd_run_verify` default receipt reuse to fail closed unless the task explicitly declares `verify_deterministic: true` / `deterministic: true` and has no disqualifiers (blocking `T001`/`T998`/`T999`, `independent: true`, `node_requirement`, real/target/live environments, `EXPERIENTIAL_OBLIGATION_KINDS` in task or mapped `ACCEPTANCE.json` obligations, and chained reuse), while accurately preserving original `owner`, `executed_at`, `fencing_token`, and full provenance metadata (`reused_from_task`, `reused_from_receipt`, `reused_from_receipt_sha256`, `reused_at`, `reused_by`, `reused_fencing_token`, `original_head_sha`, `original_execution_source`, `reuse_basis`) across both unified and legacy `validate_verify_receipt`.
+- **Narrow CI Template Skip Scope & Doc Alignment (`U6M6-C3`)**: Restricted `project-tests` skipping in `templates/.github/workflows/ci.yml` strictly to explicit coordination/administrative state paths (never skipping on `.agents/scripts/**`, `.agents/config.json`, `.agents/controller-version.json`, `PROTOCOL.md`, `PLAYBOOK.md`, `GOAL.md`, `ACCEPTANCE.json`, or `RELEASE.json`), and aligned `paths-ignore`, `runtime/PROTOCOL.md`, and `docs/ADOPTION-GUIDE.md` with actual trigger behavior.
+
+### Changed
+- **`v0.5.8` Release Sync (`U6M6-C3`)**: Added `tests/unit/test_v058_closure_hardening.py`, bumped `VERSION` to `0.5.8`, synced all 20 `.agents/` controller assets (`034deb1ac3e943e5fa02bb0718d5de968a9873a7`), and pinned `TRUSTED_CONTROLLER_SHA`.
+
 ## [0.5.7] - 2026-12-16
 ### Added
 - **Low-Friction Compound Driver CLI & Delivery Envelope (`U6M5-C1`)**: Added deterministic `proto.py driver-begin` and `proto.py driver-settle` reusing existing dispatch/lock/deliver-result/verify-diff semantics (with CAS push rollback and atomic expired-lease `TASKS.yaml` staging) to cut per-slice round-trips without restricting `forge-loop.sh` or other modes; inlined concrete `result_template` in `dispatch`/`driver-begin` and improved `validate_worker_delivery` diagnostics (`role` vs `delivery_type`).
@@ -262,7 +271,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.7...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.8...HEAD
+[0.5.8]: https://github.com/agateon/forge/compare/v0.5.7...v0.5.8
 [0.5.7]: https://github.com/agateon/forge/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/agateon/forge/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/agateon/forge/compare/v0.5.4...v0.5.5
