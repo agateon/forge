@@ -1814,15 +1814,22 @@ def validate_verify_receipt(
                 f"(recorded {rec_sha[:12]} != computed {expected_rec_sha[:12]})"
             )
 
+    is_reused_receipt = bool(str(receipt.get("reused_from_task") or "").strip())
     if expected_fencing_token is not None and expected_fencing_token > 0:
-        rec_token = receipt.get("fencing_token")
+        if is_reused_receipt and "reused_fencing_token" in receipt:
+            rec_token = receipt.get("reused_fencing_token")
+        else:
+            rec_token = receipt.get("fencing_token")
         if type(rec_token) is not int or rec_token != expected_fencing_token:
             errors.append(
                 f"verify-proof: receipt fencing_token {rec_token!r} != expected {expected_fencing_token!r}"
             )
 
     if expected_owner:
-        rec_owner = str(receipt.get("owner") or "").strip()
+        if is_reused_receipt and "reused_by" in receipt:
+            rec_owner = str(receipt.get("reused_by") or "").strip()
+        else:
+            rec_owner = str(receipt.get("owner") or "").strip()
         if rec_owner != str(expected_owner).strip():
             errors.append(
                 f"verify-proof: receipt owner {rec_owner!r} != expected {expected_owner!r}"

@@ -1,0 +1,122 @@
+goal_id: U6M6
+tasks:
+  - id: T000
+    milestone: U6M6
+    title: Verify baseline environment and test suite
+    status: DONE
+    context_files:
+      - .agents/PLAYBOOK.md
+      - runtime/PROTOCOL.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: U6M6
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: DONE
+    context_files:
+      - .agents/goals/U6M6/GOAL.md
+      - .agents/goals/U6M6/TASKS.yaml
+      - runtime/PROTOCOL.md
+    write_scope:
+      - .agents/goals/U6M6/GOAL.md
+      - .agents/goals/U6M6/TASKS.yaml
+      - .agents/goals/U6M6/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T931
+    milestone: U6M6
+    title: "Implement delivery-fact complete-release verification, strict deterministic run-verify reuse with provenance, narrow CI template scope + doc alignment, and negative regression tests"
+    status: DONE
+    clauses:
+      - U6M6-C1
+      - U6M6-C2
+      - U6M6-C3
+    context_files:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/hosting.py
+      - runtime/scripts/forge_lib/coordination.py
+      - templates/.github/workflows/ci.yml
+      - runtime/PROTOCOL.md
+      - docs/ADOPTION-GUIDE.md
+    write_scope:
+      - runtime/scripts/proto.py
+      - templates/.github/workflows/ci.yml
+      - runtime/PROTOCOL.md
+      - docs/ADOPTION-GUIDE.md
+      - tests/unit/test_v057_low_friction_and_tx.py
+      - tests/unit/test_v058_closure_hardening.py
+    bdd_criteria:
+      - "`complete-release` verifies actual delivery on the hosting authority's `default_branch` and rejects undelivered releases or unverified `--merge-sha`."
+      - "`run-verify` refuses default reuse unless explicitly confirmed deterministic and preserves original `owner`, `executed_at`, and full provenance on allowed reuse."
+      - `templates/.github/workflows/ci.yml` only skips `project-tests` for explicit coordination/administrative state paths and matches `runtime/PROTOCOL.md` and `docs/ADOPTION-GUIDE.md`.
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 2
+    verify_cmd: pytest -q tests/unit/test_v058_closure_hardening.py tests/unit/test_v057_low_friction_and_tx.py tests/unit/test_v056_maintenance_closure.py
+  - id: T932
+    milestone: U6M6
+    title: "Bump VERSION=0.5.8, update CHANGELOG/active docs, sync .agents/ controller assets, and pin TRUSTED_CONTROLLER_SHA"
+    status: DONE
+    clauses:
+      - U6M6-C3
+    context_files:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/research/README.md
+      - .github/workflows/ci.yml
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+      - .github/workflows/ci.yml
+      - .agents/controller-version.json
+      - .agents/PROTOCOL.md
+      - .agents/scripts/**
+    bdd_criteria:
+      - "VERSION bumped to 0.5.8, CHANGELOG.md and active docs updated, all 20 `.agents/` assets synced, and `TRUSTED_CONTROLLER_SHA` pinned."
+    depends_on: [T931]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v058_closure_hardening.py tests/unit/test_v057_low_friction_and_tx.py
+  - id: T998
+    milestone: U6M6
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: DONE
+    context_files:
+      - .agents/goals/U6M6/GOAL.md
+      - runtime/PROTOCOL.md
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T932]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q && python3 .agents/scripts/hygiene_check.py --strict-contracts
+  - id: T999
+    milestone: U6M6
+    title: Validate the release candidate in the target environment
+    status: DONE
+    context_files:
+      - .agents/goals/U6M6/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    write_scope:
+      - .agents/goals/U6M6/RELEASE.json
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release

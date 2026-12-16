@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "goal_id": "U6M6",
+  "obligations": {
+    "U6M6-C1": {
+      "criterion": "`proto.py complete-release` verifies actual delivery facts on the hosting authority's `default_branch` (reusing `hosting.detect_git_authority`, delivery ref resolution, ancestry or exact `product_tree_digest` + accepted `RELEASE.json` verification, and strict `--merge-sha` validation) and rejects marking undelivered releases as `completed`/`COMPLETED`.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "U6M6-C2": {
+      "criterion": "`proto.py run-verify` fails closed on default receipt reuse unless the task explicitly declares deterministic reuse eligibility and has no disqualifying attributes (`T001`/`T998`/`T999`, `independent`, real/target/live environment, `node_requirement`, or `EXPERIENTIAL_OBLIGATION_KINDS` in task or mapped `ACCEPTANCE.json` clauses; no chained reuse), and accurately preserves original `owner`, `executed_at`, and full provenance metadata.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "U6M6-C3": {
+      "criterion": "`templates/.github/workflows/ci.yml` restricts `project-tests` skipping strictly to explicit coordination and administrative state paths (never treating all of `.agents/` as zero-business-impact), aligns `paths-ignore` and docs (`templates/.github/workflows/ci.yml`, `runtime/PROTOCOL.md`, `docs/ADOPTION-GUIDE.md`) with actual trigger behavior, passes full pytest on live Gitea 1.23.7 + hygiene + GitHub CI green for `v0.5.8`, and preserves historical tags and `.agents/archive/**`.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    }
+  }
+}
