@@ -1645,7 +1645,7 @@ def verify_evidence_artifact(
             "detail": "Evidence payload must be a JSON object.",
         }
 
-    root = Path(repo_root)
+    root = Path(repo_root).resolve()
     ext_obj = evidence.get("external_artifact")
     is_external = isinstance(ext_obj, dict) or (
         "artifact" not in evidence
@@ -1685,8 +1685,18 @@ def verify_evidence_artifact(
         in_scope = False
         try:
             resolved_target = path.resolve()
+            has_symlink_parent = any(
+                parent.is_symlink()
+                for parent in path.parents
+                if parent != root and parent.is_relative_to(root)
+            )
             for ev_root in allowed_roots:
-                if ev_root.exists() and ev_root.resolve() == ev_root and resolved_target.is_relative_to(ev_root):
+                if (
+                    ev_root.exists()
+                    and not has_symlink_parent
+                    and ev_root.resolve() == ev_root
+                    and resolved_target.is_relative_to(ev_root)
+                ):
                     in_scope = True
                     break
             if not in_scope:
