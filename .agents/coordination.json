@@ -1,8 +1,9 @@
 {
   "active_goals": {
-    "U6M4": {
-      "goal_dir": ".agents/goals/U6M4",
-      "status": "ACCEPTED",
+    "U6M5": {
+      "completed_at": "2026-12-16T15:05:17Z",
+      "goal_dir": ".agents/goals/U6M5",
+      "status": "COMPLETED",
       "umbrella_ref": null
     }
   },

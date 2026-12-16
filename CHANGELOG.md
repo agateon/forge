@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-16
+### Added
+- **Low-Friction Compound Driver CLI & Delivery Envelope (`U6M5-C1`)**: Added deterministic `proto.py driver-begin` and `proto.py driver-settle` reusing existing dispatch/lock/deliver-result/verify-diff semantics (with CAS push rollback and atomic expired-lease `TASKS.yaml` staging) to cut per-slice round-trips without restricting `forge-loop.sh` or other modes; inlined concrete `result_template` in `dispatch`/`driver-begin` and improved `validate_worker_delivery` diagnostics (`role` vs `delivery_type`).
+- **Protected Release Closure & Multi-Branch Integration (`U6M5-C2`)**: Added `proto.py complete-release` transitioning legacy `lock.json` to `completed` and unified goal status to `COMPLETED` after `check --require-release` passes, plus `integration_branches` list in `.agents/config.json` and local non-tracked override (`FORGE_INTEGRATION_BRANCH` / `git config forge.integrationBranch`).
+- **Controlled Verification Economy & Layered Reference CI (`U6M5-C3`)**: Added same-candidate identical-`verify_cmd` receipt reuse in `cmd_run_verify` (`reused_from_task`, opt-out via `--no-reuse`), extended `_conservative_incremental_reuse_holds` for unreferenced `doc_only_globs` on non-hygiene product tasks while keeping full `compute_product_tree_digest` integrity, and layered `templates/.github/workflows/ci.yml` (`protocol-gate` on all pushes/PRs, `project-tests` on product changes and formal candidates).
+
+### Fixed
+- **Relative `repo_root` Evidence Verification & `T999` Bootstrap Closure (`U6M5-C1`, `U6M5-C2`)**: Fixed relative `Path('.')` false-positive failure in `coordination.verify_evidence_artifact` while preserving symlink escape protection; included `{goal_rel}/RELEASE.json` in default `T999` `write_scope` (plus legacy empty-`write_scope` `RELEASE.json`-only allowance) and validated `verify-T999.json` via `candidate` ancestor-of `receipt.head_sha` + matching `product_tree_digest` (enforcing `head_sha_valid` in unified state).
+
+### Changed
+- **Capability-Based Adapter/Skill Guidance & `v0.5.7` Release Sync (`U6M5-C1`, `U6M5-C3`)**: Aligned `runtime/skills/autodev-protocol/SKILL.md`, `runtime/adapters/gemini-task-sandbox.md`, `runtime/PROTOCOL.md`, and `docs/ADOPTION-GUIDE.md` around capability characteristics rather than Harness brand lock-in, recorded Recteon G3 7-item attribution and real verification evidence, bumped `VERSION` to `0.5.7`, synced all 20 `.agents/` controller assets (`67c3cd87ab8f55adf7f6fee00ccc10e3d80546df`), and pinned `TRUSTED_CONTROLLER_SHA`.
+
 ## [0.5.6] - 2026-12-15
 ### Fixed
 - **Clause-Bound Evidence–Obligation Association & Zero NLP Keyword Guessing (`U6M4-C1`)**: Tightened `_has_non_hygiene_supporting_verify_receipt` in `runtime/scripts/proto.py` to enforce existing `TASKS.yaml` `clauses` / `ACCEPTANCE.json` `refines` associations (blocking unrelated product verify receipts from substituting for another obligation, while allowing subsuming non-hygiene `T998` receipts and preserving legacy backward compatibility). Removed the natural-language `_HYGIENE_EXEMPT_PRODUCT_KEYWORDS` heuristic from `_obligation_only_requires_hygiene` in favor of structured task-clause association or explicit `verification_scope: "hygiene"`.
@@ -250,7 +262,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.6...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.7...HEAD
+[0.5.7]: https://github.com/agateon/forge/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/agateon/forge/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/agateon/forge/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/agateon/forge/compare/v0.5.3...v0.5.4

@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "goal_id": "U6M5",
+  "candidate": "81005dc9a19c074d43fa965daea3b4429d857242",
+  "candidate_sha": "81005dc9a19c074d43fa965daea3b4429d857242",
+  "verifier_node": "u6m5-release-reviewer",
+  "verified_at": "2026-12-16T15:01:49Z",
+  "release_version": "0.5.7",
+  "product_tree_digest": "9bd2d5468a545db72e01bfafd211db00c6f572ad6d3e42293541335fd8d163e1",
+  "verdict": "PASS",
+  "accepted": true,
+  "accepted_obligations": [
+    "U6M5-C1",
+    "U6M5-C2",
+    "U6M5-C3"
+  ],
+  "unobserved_obligations": [],
+  "results": {
+    "U6M5-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/proto.py + runtime/scripts/forge_lib/coordination.py + runtime/scripts/forge_lib/auto_exec.py + runtime/skills/autodev-protocol/SKILL.md + runtime/adapters/gemini-task-sandbox.md",
+      "observation": "Added deterministic driver-begin/driver-settle compound CLI commands with CAS push rollback and atomic expired-lease TASKS.yaml staging, fixed relative Path('.') false-positive in coordination.verify_evidence_artifact while preserving symlink escape checks, inlined result_template + role-vs-delivery_type diagnostics, and aligned SKILL.md and adapter docs by capability characteristics.",
+      "producer": "u6m5-implementer",
+      "verifier": "u6m5-adversarial-re-reviewer",
+      "artifact": ".agents/goals/U6M5/evidence/verify-T921.json",
+      "sha256": "34178ced55e1da3f038d47b04e68527a96bc6a6c9a43112867ae4ee630f6676f",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M5/evidence/recteon-g3-attribution-and-verification.md",
+          "sha256": "d6b2f1367fb085064f1a3d622ec19c0cef1bf9015443d1e8ff4ba95851786835"
+        }
+      ]
+    },
+    "U6M5-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/proto.py + runtime/scripts/forge_lib/config_policy.py + tests/unit/test_v057_low_friction_and_tx.py",
+      "observation": "Closed both T999 bootstrap conflicts (RELEASE.json in default T999 write_scope + legacy empty-write_scope RELEASE.json-only allowance; verify-T999.json validated via candidate ancestor-of receipt.head_sha + matching product_tree_digest with head_sha_valid enforcement), added protected proto.py complete-release, and added integration_branches + local FORGE_INTEGRATION_BRANCH / git config forge.integrationBranch override without touching os.environ in config_policy.py.",
+      "producer": "u6m5-implementer",
+      "verifier": "u6m5-adversarial-re-reviewer",
+      "artifact": ".agents/goals/U6M5/evidence/verify-T921.json",
+      "sha256": "34178ced55e1da3f038d47b04e68527a96bc6a6c9a43112867ae4ee630f6676f",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M5/evidence/verify-T998.json",
+          "sha256": "8a241b881cd1c846765ef4376b9a3790971fbfa150f6e9b96196d505afca9841"
+        }
+      ]
+    },
+    "U6M5-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/proto.py + templates/.github/workflows/ci.yml + VERSION (0.5.7) + .agents/controller-version.json + .github/workflows/ci.yml (TRUSTED_CONTROLLER_SHA=e56c246d09142e94719cc272c7fafdcddf975055)",
+      "observation": "Preserved full compute_product_tree_digest integrity while extending _conservative_incremental_reuse_holds for unreferenced doc_only_globs and adding same-candidate identical-verify_cmd reuse (verified live: verify-T922 reused T921); layered templates/.github/workflows/ci.yml; recorded Recteon G3 7-item attribution & verification evidence; bumped VERSION=0.5.7, synced 20 .agents/ assets, and passed full pytest on live Gitea 1.23.7 + hygiene_check.py --strict-contracts.",
+      "producer": "u6m5-driver",
+      "verifier": "u6m5-release-reviewer",
+      "artifact": ".agents/goals/U6M5/evidence/verify-T998.json",
+      "sha256": "8a241b881cd1c846765ef4376b9a3790971fbfa150f6e9b96196d505afca9841",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M5/evidence/verify-T922.json",
+          "sha256": "b536ab6fa48f8431b58c18706ff20c6d53b7de245d52b989648712460146fb92"
+        },
+        {
+          "path": ".agents/goals/U6M5/evidence/verify-T923.json",
+          "sha256": "0b9572ca4bf144406ad5aa609793c008b214461e706102c415ca131f60628cd5"
+        },
+        {
+          "path": ".agents/goals/U6M5/evidence/recteon-g3-attribution-and-verification.md",
+          "sha256": "d6b2f1367fb085064f1a3d622ec19c0cef1bf9015443d1e8ff4ba95851786835"
+        }
+      ]
+    }
+  },
+  "economics_and_evidence_boundaries": {
+    "api_token_and_billing_cost": "UNKNOWN (not exposed by sandbox harness; recorded honestly without fabrication)",
+    "unobserved_external_environments": [
+      "live randomgitsrc/recteon repository",
+      "non-GitHub CI runners",
+      "cloud Gemini Task scheduling UI"
+    ],
+    "historical_tags_immutable": {
+      "v0.5.3": "fd150b67a8affe2473de02b3ad2bddeb56413dc0",
+      "v0.5.4": "f15a70b6a8ff406b0360c2b3dfccff993e751f6d",
+      "v0.5.5": "ba3d1d6a22d391a704c989e3bde12f78b5b1ed4c",
+      "v0.5.6": "10b79a580094f96c54d4ed77885ead79fe3f840c"
+    }
+  }
+}
