@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "goal_id": "U6M5",
-  "candidate": "5c5fac83916e8403a881a60c22d154f00ab342c5",
-  "candidate_sha": "5c5fac83916e8403a881a60c22d154f00ab342c5",
+  "candidate": "81005dc9a19c074d43fa965daea3b4429d857242",
+  "candidate_sha": "81005dc9a19c074d43fa965daea3b4429d857242",
   "verifier_node": "u6m5-release-reviewer",
   "verified_at": "2026-12-16T15:01:49Z",
   "release_version": "0.5.7",
@@ -25,7 +25,7 @@
       "producer": "u6m5-implementer",
       "verifier": "u6m5-adversarial-re-reviewer",
       "artifact": ".agents/goals/U6M5/evidence/verify-T921.json",
-      "sha256": "d3ab5d02773e4b10a36172352d7590c651a9d0c123e6c8b93ea12ec764ffd742",
+      "sha256": "34178ced55e1da3f038d47b04e68527a96bc6a6c9a43112867ae4ee630f6676f",
       "supporting_artifacts": [
         {
           "path": ".agents/goals/U6M5/evidence/recteon-g3-attribution-and-verification.md",
@@ -42,11 +42,11 @@
       "producer": "u6m5-implementer",
       "verifier": "u6m5-adversarial-re-reviewer",
       "artifact": ".agents/goals/U6M5/evidence/verify-T921.json",
-      "sha256": "d3ab5d02773e4b10a36172352d7590c651a9d0c123e6c8b93ea12ec764ffd742",
+      "sha256": "34178ced55e1da3f038d47b04e68527a96bc6a6c9a43112867ae4ee630f6676f",
       "supporting_artifacts": [
         {
           "path": ".agents/goals/U6M5/evidence/verify-T998.json",
-          "sha256": "e857b9d02f125511b15e558a7d0ec49a052141748b002689428fc25e309ec909"
+          "sha256": "8a241b881cd1c846765ef4376b9a3790971fbfa150f6e9b96196d505afca9841"
         }
       ]
     },
@@ -59,15 +59,15 @@
       "producer": "u6m5-driver",
       "verifier": "u6m5-release-reviewer",
       "artifact": ".agents/goals/U6M5/evidence/verify-T998.json",
-      "sha256": "e857b9d02f125511b15e558a7d0ec49a052141748b002689428fc25e309ec909",
+      "sha256": "8a241b881cd1c846765ef4376b9a3790971fbfa150f6e9b96196d505afca9841",
       "supporting_artifacts": [
         {
           "path": ".agents/goals/U6M5/evidence/verify-T922.json",
-          "sha256": "a3af2f717126be6cc0fdbafd82780ab42ea1dbeb630b0362d74e777e346b0098"
+          "sha256": "b536ab6fa48f8431b58c18706ff20c6d53b7de245d52b989648712460146fb92"
         },
         {
           "path": ".agents/goals/U6M5/evidence/verify-T923.json",
-          "sha256": "df45b598465f2bc5ecff8e545b40a695bd908809ef1d181eaacd526b7ed96f0e"
+          "sha256": "0b9572ca4bf144406ad5aa609793c008b214461e706102c415ca131f60628cd5"
         },
         {
           "path": ".agents/goals/U6M5/evidence/recteon-g3-attribution-and-verification.md",

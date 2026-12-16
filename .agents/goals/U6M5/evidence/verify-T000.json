@@ -5,14 +5,14 @@
   "task_id": "T000",
   "verify_cmd": "python3 .agents/scripts/proto.py check",
   "exit_code": 0,
-  "head_sha": "a66d4f4b533445f3481344572bfe14b7a0da51d6",
-  "product_tree_digest": "a131641831008c733d91eba5437bfa6f15db7ac1c72a754c8a1ec73f0e11e883",
-  "executed_at": "2026-12-16T14:08:30Z",
-  "owner": "u6m5-driver",
-  "fencing_token": 173,
+  "head_sha": "c8a66a1cf82bf292cf97656805a300d1db96d7d8",
+  "product_tree_digest": "9bd2d5468a545db72e01bfafd211db00c6f572ad6d3e42293541335fd8d163e1",
+  "executed_at": "2026-12-16T15:09:48Z",
+  "owner": "",
+  "fencing_token": 172,
   "output_sha256": "3977aab68063508f821eaedf34cf2420c8370cee3df55d82ec4f2f59df639374",
   "output_truncated": false,
   "stdout_tail": "[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.\n",
   "stderr_tail": "",
-  "receipt_sha256": "da924115e9d7d42ccc63310f95defca1fbc886c9671ae8f045770dafe6598bd7"
+  "receipt_sha256": "765c470c34e9e3134d8aff81279d91024812f0e1d1ffe85682843a7f56b13366"
 }
