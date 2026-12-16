@@ -5,14 +5,14 @@
   "task_id": "T000",
   "verify_cmd": "python3 .agents/scripts/proto.py check",
   "exit_code": 0,
-  "head_sha": "af77343faef4bed0ada7d8c119341d80368e272f",
-  "product_tree_digest": "9bd2d5468a545db72e01bfafd211db00c6f572ad6d3e42293541335fd8d163e1",
-  "executed_at": "2026-12-16T15:48:38Z",
+  "head_sha": "14fea8a6384d7f92827728f870485ea24376e53e",
+  "product_tree_digest": "8b5699a1a815102cfed6ce836ef268fef570420ab027dafe76b4713a0637ea35",
+  "executed_at": "2026-12-16T16:33:11Z",
   "owner": "",
   "fencing_token": 172,
   "output_sha256": "3977aab68063508f821eaedf34cf2420c8370cee3df55d82ec4f2f59df639374",
   "output_truncated": false,
   "stdout_tail": "[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.\n",
   "stderr_tail": "",
-  "receipt_sha256": "ae81ba470b11364d042218ff94875a8f6d435fa9f884ce1aa1395d9d4dd3a3a9"
+  "receipt_sha256": "1c21c91fc0fecef9510fb4dd2a518d3501c934a3ce1b5d892dae9237fb598628"
 }
