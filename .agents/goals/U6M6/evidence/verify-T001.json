@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "execution_source": "proto.run-verify",
+  "goal_id": "U6M6",
+  "task_id": "T001",
+  "verify_cmd": "python3 .agents/scripts/proto.py check",
+  "exit_code": 0,
+  "head_sha": "af77343faef4bed0ada7d8c119341d80368e272f",
+  "product_tree_digest": "9bd2d5468a545db72e01bfafd211db00c6f572ad6d3e42293541335fd8d163e1",
+  "executed_at": "2026-12-16T15:48:39Z",
+  "owner": "",
+  "fencing_token": 172,
+  "output_sha256": "3977aab68063508f821eaedf34cf2420c8370cee3df55d82ec4f2f59df639374",
+  "output_truncated": false,
+  "stdout_tail": "[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.\n",
+  "stderr_tail": "",
+  "receipt_sha256": "b326f090345a4c3726be094b0923abb515cf34716ed6a7d37d526f79dc181a0c"
+}
