@@ -1303,12 +1303,12 @@ def test_wave1_install_sh_zero_agents_duplication_and_controller_version_refresh
     assert after_agents == custom_agents
     assert "<!-- FORGE:BEGIN -->" not in after_agents
 
-    # 2. controller-version.json refreshed with exact version, 40-char sha, and all 20 runtime assets SHA-256s
+    # 2. controller-version.json refreshed with exact version, 40-char sha, and all 21 runtime assets SHA-256s
     ctrl = json.loads((host / ".agents/controller-version.json").read_text(encoding="utf-8"))
     expected_version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
     assert ctrl["controller_version"] == expected_version
     assert len(ctrl["controller_sha"]) == 40
-    assert len(ctrl["assets"]) == 20
+    assert len(ctrl["assets"]) == 21
     for rel, expected_digest in ctrl["assets"].items():
         fp = host / rel
         assert fp.is_file(), f"Missing installed controller asset: {rel}"

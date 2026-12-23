@@ -1,0 +1,10 @@
+# Goal U6M7: Forge v0.5.9: Professional Engineering Delivery & Autonomous Execution Quality Hardening
+
+- **Goal Obligation Digest**: `7dc071b2651015089cfa9e4171b17d1eec911f39742eb2bffba2ce13bf642f1c`
+
+## Acceptance Clauses
+
+- **U6M7-C1**: Single authoritative review verdict (strict bool/explicit verdict validation, blocking P0/P1 or required_obligations_passed=false never transitions to DONE, check/verify-diff detects contradictory records), unified v0.5 fresh install without halted deadlock (preserving legacy upgrade safety and T001 review), atomic settlement recovery without fail_count self-tampering, write_scope-bounded staging, unified post-lock Base SHA, and descriptive settlement commit messages.
+- **U6M7-C2**: Migrate forge-loop.sh core orchestration into runtime/scripts/forge-loop.py (reusing proto.py and forge_lib with thin POSIX forge-loop.sh wrapper and manifest registration), preflight harness launch capability before claiming any lease (eliminating DSH WAIT_ACTIVE_LEASE leak), reconcile timed-out/unknown executions, enforce bounded same-role session reuse with fresh independent evaluation boundaries, and report native CLI vs custom command vs external automation honestly.
+- **U6M7-C3**: Resolve T001/T998 plan-update authority conflict via Driver-validated plan_updates in settlement and proto.py plan-update CLI backed by coordination.bump_plan_revision, and reinforce continuous Goal-level cognition, 4D quality checks, and defect-vs-preference triage in prompts, SKILL.md, and PROTOCOL.md.
+- **U6M7-C4**: Eliminate meta-task double-review waste on fresh independent T001/T998/T999 sign-offs (preserving mandatory independent REVIEW on implementation/rework), add --allow-pending-release-task and T998 stale-receipt surfacing, distinguish forge_protocol_ready vs project_ci_configured, verify all fixes via 2-clone bare-Git positive/negative regressions and real-scenario autonomous discovery-to-rework validation, bump VERSION=0.5.9, sync .agents/ assets, pin TRUSTED_CONTROLLER_SHA, and pass full pytest + hygiene + GitHub CI while preserving v0.5.3-v0.5.8 tags.

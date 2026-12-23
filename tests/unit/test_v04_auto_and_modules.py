@@ -66,6 +66,7 @@ def _init_installed_host(tmp_path: Path, name: str = "host") -> Path:
     _git(host, "commit", "-m", "chore: init host")
     _git(host, "checkout", "-b", "dev/auto-dev")
 
+    (host / ".agents/current").mkdir(parents=True, exist_ok=True)
     res = subprocess.run(
         ["sh", str(INSTALL_SH), str(host), "--source-dir", str(REPO_ROOT)],
         capture_output=True,

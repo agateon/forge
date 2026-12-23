@@ -53,7 +53,7 @@ def _install(host: Path) -> subprocess.CompletedProcess[str]:
 
 # contract: F5-C3
 def test_fresh_install_starts_halted_empty_no_fake_g1_and_passes_check(tmp_path: Path) -> None:
-    """Fresh install.sh produces halted + empty ready state with no fake G1 Goal and passes proto.py check immediately."""
+    """Fresh install.sh produces clean unified v0.5 empty ready state (coordination.json + goals/) with no fake G1 Goal and passes proto.py check immediately."""
     syn = subprocess.run(["sh", "-n", str(INSTALL_SH)], capture_output=True, text=True)
     assert syn.returncode == 0, syn.stderr
 
@@ -61,22 +61,13 @@ def test_fresh_install_starts_halted_empty_no_fake_g1_and_passes_check(tmp_path:
     res = _install(host)
     assert res.returncode == 0, res.stderr + res.stdout
 
-    lock = json.loads((host / ".agents/lock.json").read_text(encoding="utf-8"))
-    assert lock["schema_version"] == 2
-    assert lock["status"] == "halted"
-    assert lock["fencing_token"] == 0
-    assert lock["task_id"] == ""
-
-    tasks_text = (host / ".agents/current/TASKS.yaml").read_text(encoding="utf-8")
-    assert 'goal_id: ""' in tasks_text
-    assert "tasks: []" in tasks_text
-    assert "T000" not in tasks_text
-    assert "T001" not in tasks_text
-
-    goal_text = (host / ".agents/current/GOAL.md").read_text(encoding="utf-8")
-    assert "G1-C1" not in goal_text
-    assert "# Goal G1" not in goal_text
-    assert not (host / ".agents/current/ACCEPTANCE.json").exists()
+    coord = json.loads((host / ".agents/coordination.json").read_text(encoding="utf-8"))
+    assert coord["schema_version"] == 1
+    assert coord["active_goals"] == {}
+    assert coord["leases"] == {}
+    assert (host / ".agents/goals").is_dir()
+    assert not (host / ".agents/lock.json").exists()
+    assert not (host / ".agents/current/TASKS.yaml").exists()
 
     _git(host, "add", ".")
     _git(host, "commit", "-m", "chore: install Forge")
@@ -181,6 +172,7 @@ def test_converged_agents_claude_templates_and_adoption_guide_no_v022_drift() ->
 def test_defect1_init_goal_acceptance_mode_none_omits_t999_and_passes_check(tmp_path: Path) -> None:
     """v0.4.0 Defect 1 fix: init-goal --acceptance-mode none omits T999 so proto.py check passes from init through completion."""
     host = _init_host(tmp_path, "defect1-host")
+    (host / ".agents/current").mkdir(parents=True, exist_ok=True)
     assert _install(host).returncode == 0
 
     spec_path = tmp_path / "g50_spec.json"
@@ -261,6 +253,7 @@ def test_defect1_init_goal_acceptance_mode_none_omits_t999_and_passes_check(tmp_
 
     # Regression guard: --acceptance-mode task still inserts T001 and T999
     host_task = _init_host(tmp_path, "defect1-task-mode")
+    (host_task / ".agents/current").mkdir(parents=True, exist_ok=True)
     assert _install(host_task).returncode == 0
     init_task = subprocess.run(
         [
@@ -287,6 +280,7 @@ def test_defect1_init_goal_acceptance_mode_none_omits_t999_and_passes_check(tmp_
 def test_defect2_metrics_progress_file_resolves_archived_sibling_tasks_and_explicit_tasks_file(tmp_path: Path) -> None:
     """v0.4.0 Defect 2 fix: metrics --progress-file resolves sibling archived TASKS.yaml by default and honors --tasks-file."""
     host = _init_host(tmp_path, "defect2-host")
+    (host / ".agents/current").mkdir(parents=True, exist_ok=True)
     assert _install(host).returncode == 0
 
     # Current TASKS.yaml is empty (post-archive halted state)

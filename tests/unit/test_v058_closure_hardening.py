@@ -90,6 +90,8 @@ def _init_host_with_origin(tmp_path: Path, name: str) -> tuple[Path, Path]:
     _git(host, "push", "-u", "origin", "main")
 
     _git(host, "checkout", "-b", "dev/auto-dev")
+    # Seed legacy v0.4 marker so install.sh uses legacy layout (fresh installs now default to unified v0.5).
+    (host / ".agents/current").mkdir(parents=True, exist_ok=True)
     res = subprocess.run(
         ["sh", str(INSTALL_SH), str(host), "--source-dir", str(REPO_ROOT)],
         env=_clean_env(),

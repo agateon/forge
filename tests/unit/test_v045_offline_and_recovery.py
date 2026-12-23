@@ -155,6 +155,17 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: {task_verify_cmd}
+  - id: T999
+    milestone: M9
+    title: Release validation
+    status: TODO
+    write_scope:
+      - {write_file}
+    depends_on:
+      - T101
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: {task_verify_cmd}
 """,
         encoding="utf-8",
     )
@@ -454,6 +465,7 @@ else:
         "owner": owner,
         "epoch": epoch,
         "verdict": verdict,
+        "required_obligations_passed": verdict == "APPROVE",
         "summary": f"Independent offline Qwen2.5-Coder-1.5B review: {{verdict}} ({{verdict_raw[:40]}}).",
     }}
 

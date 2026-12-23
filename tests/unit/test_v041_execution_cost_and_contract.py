@@ -59,6 +59,7 @@ def _init_host_with_goal(tmp_path: Path, name: str, *, with_bare_remote: bool = 
     _git(host, "commit", "-m", "init host")
     _git(host, "checkout", "-b", "dev/auto-dev")
 
+    (host / ".agents/current").mkdir(parents=True, exist_ok=True)
     res = subprocess.run(
         ["sh", str(INSTALL_SH), str(host), "--source-dir", str(REPO_ROOT)],
         env=_clean_env(),
@@ -170,7 +171,7 @@ def test_execution_contract_aligned_across_loop_skill_templates_and_adapters() -
     syn = subprocess.run(["sh", "-n", str(FORGE_LOOP_SH)], capture_output=True, text=True)
     assert syn.returncode == 0, syn.stderr
 
-    loop_text = FORGE_LOOP_SH.read_text(encoding="utf-8")
+    loop_text = (REPO_ROOT / "runtime/scripts/forge-loop.py").read_text(encoding="utf-8")
     assert "execution_contract" in loop_text
     assert "FORGE_EXECUTION_CONTRACT" in loop_text
     assert "FORGE_LOCK_MODE" in loop_text
@@ -428,7 +429,7 @@ def test_runtime_manifest_18_assets_4_templates_integrity() -> None:
 
     runtime_assets = manifest.get("runtime_assets") or []
     init_templates = manifest.get("init_templates") or []
-    assert len(runtime_assets) == 20, f"expected 20 runtime_assets, got {len(runtime_assets)}"
+    assert len(runtime_assets) == 21, f"expected 21 runtime_assets, got {len(runtime_assets)}"
     assert len(init_templates) == 4, f"expected 4 init_templates, got {len(init_templates)}"
 
     seen_src: set[str] = set()
@@ -461,6 +462,7 @@ def test_v040_to_v041_upgrade_and_rollback_compatibility(tmp_path: Path) -> None
     _git(host, "checkout", "-b", "dev/auto-dev")
 
     # Install baseline, initialize an active Goal G7, and simulate v0.4.0 host state + archive
+    (host / ".agents/current").mkdir(parents=True, exist_ok=True)
     res0 = subprocess.run(
         ["sh", str(INSTALL_SH), str(host), "--source-dir", str(REPO_ROOT)],
         env=_clean_env(),

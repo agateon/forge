@@ -56,7 +56,9 @@ def _init_git_repo_with_origin(tmp_path: Path, name: str = "work") -> tuple[Path
     scripts_dst.mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO_ROOT / "runtime/scripts/proto.py", scripts_dst / "proto.py")
     shutil.copy2(REPO_ROOT / "runtime/scripts/forge-loop.sh", scripts_dst / "forge-loop.sh")
+    shutil.copy2(REPO_ROOT / "runtime/scripts/forge-loop.py", scripts_dst / "forge-loop.py")
     shutil.copytree(REPO_ROOT / "runtime/scripts/forge_lib", scripts_dst / "forge_lib")
+    (scripts_dst / "forge-loop.py").chmod(0o755)
     (scripts_dst / "forge-loop.sh").chmod(0o755)
     (repo / ".agents" / "config.json").write_text(
         json.dumps(

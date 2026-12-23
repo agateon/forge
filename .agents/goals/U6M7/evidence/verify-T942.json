@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "execution_source": "proto.run-verify",
+  "goal_id": "U6M7",
+  "task_id": "T942",
+  "verify_cmd": "pytest -q tests/unit/test_v059_reliability_and_loop.py tests/unit/test_v058_closure_hardening.py tests/unit/test_v057_low_friction_and_tx.py",
+  "exit_code": 0,
+  "head_sha": "89e065f9588f559aec91772b36a14c8f6bddde36",
+  "product_tree_digest": "9fec58e5ceacb342c6cf1a548d77f8ced8690b6d1ff7c150d9e98da15bfe71b8",
+  "executed_at": "2026-12-23T03:48:18Z",
+  "owner": "u6m7-release-builder",
+  "fencing_token": 172,
+  "output_sha256": "827c04a0a30590fc4d72463aaa005929383e15669d45dc9c2d113621b071d5a2",
+  "output_truncated": false,
+  "stdout_tail": "...............................................                          [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
+  "stderr_tail": "",
+  "receipt_sha256": "e5246d80f6d738d399111cc34d227d0433a72f2ba0f716f63b6bfe4aca632c43"
+}

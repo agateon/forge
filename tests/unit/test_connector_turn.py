@@ -46,6 +46,7 @@ def repo(tmp_path):
     git(tmp_path, "init", "-b", "dev/auto-dev")
     git(tmp_path, "config", "user.name", "test")
     git(tmp_path, "config", "user.email", "test@example.com")
+    (tmp_path / ".agents/current").mkdir(parents=True, exist_ok=True)
     subprocess.run(["sh", str(ROOT / "templates/install.sh"), str(tmp_path), "--with-ci"], check=True)
     put(tmp_path, "README.md", "# Test project\n")
     put(tmp_path, "app.txt", "before\n")

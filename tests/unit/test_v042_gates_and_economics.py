@@ -90,6 +90,7 @@ def _init_host_repo(
     _git(host, "commit", "-m", "init host")
     _git(host, "checkout", "-b", "dev/auto-dev")
 
+    (host / ".agents/current").mkdir(parents=True, exist_ok=True)
     inst = subprocess.run(
         ["sh", str(INSTALL_SH), str(host), "--source-dir", str(REPO_ROOT)],
         env=_clean_env(),

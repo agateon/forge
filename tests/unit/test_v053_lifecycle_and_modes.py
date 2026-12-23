@@ -70,6 +70,7 @@ def _init_git_repo(tmp_path: Path, *, unified: bool = True, branch: str = "dev/a
     scripts_dst.mkdir(parents=True, exist_ok=True)
     shutil.copy2(PROTO_PATH, scripts_dst / "proto.py")
     shutil.copy2(FORGE_LOOP_PATH, scripts_dst / "forge-loop.sh")
+    shutil.copy2(REPO_ROOT / "runtime/scripts/forge-loop.py", scripts_dst / "forge-loop.py")
     shutil.copytree(REPO_ROOT / "runtime/scripts/forge_lib", scripts_dst / "forge_lib")
     (repo / ".agents/PLAYBOOK.md").write_text("# Playbook\n", encoding="utf-8")
     (repo / ".agents/RELEASE-ACCEPTANCE.md").write_text("# Release Acceptance\n", encoding="utf-8")

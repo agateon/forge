@@ -651,6 +651,10 @@ def main() -> int:
         is_v05_unified_host = (target_dir / ".agents/coordination.json").exists() or (
             target_dir / ".agents/goals"
         ).is_dir()
+        is_legacy_v04_host = (target_dir / ".agents/lock.json").exists() or (
+            target_dir / ".agents/current"
+        ).is_dir()
+        init_unified_fresh = (not is_v05_unified_host) and (not is_legacy_v04_host)
 
         for item in manifest.get("init_templates", []):
             src = _safe_rel(item["src"], "init_templates.src")
@@ -672,7 +676,7 @@ def main() -> int:
                     staged_dst.write_text(_build_pointer_block(tpl_text), encoding="utf-8")
                     planned.append((dst, False, False, False))
                 continue
-            if is_v05_unified_host and dst.startswith(".agents/current/"):
+            if (is_v05_unified_host or init_unified_fresh) and dst.startswith(".agents/current/"):
                 continue
             if target_path.exists():
                 continue
@@ -693,56 +697,97 @@ def main() -> int:
             staged_cfg.write_text(default_cfg_json, encoding="utf-8")
             planned.append((".agents/config.json", False, False, False))
 
-        ready_state_files: list[tuple[str, str]] = [
-            (
-                ".agents/lock.json",
-                json.dumps(
-                    {
-                        "schema_version": 2,
-                        "status": "halted",
-                        "owner": "",
-                        "task_id": "",
-                        "fencing_token": 0,
-                        "heartbeat_at": "",
-                        "expire_at": "",
-                        "summary": "Forge installed (ready — no active Goal; run proto.py init-goal when ready)",
-                    },
-                    indent=2,
-                )
-                + "\n",
-            ),
-            (
-                ".agents/current/TASKS.yaml",
-                'goal_id: ""\ntasks: []\n',
-            ),
-            (
-                ".agents/current/GOAL.md",
+        if init_unified_fresh:
+            staged_coord_mod_path = stage_files_dir / ".agents/scripts/forge_lib/coordination.py"
+            if staged_coord_mod_path.is_file():
+                c_spec = importlib.util.spec_from_file_location("_forge_staged_coordination", staged_coord_mod_path)
+                if c_spec is None or c_spec.loader is None:
+                    raise RuntimeError(f"Failed to load staged coordination.py from {staged_coord_mod_path}")
+                c_mod = importlib.util.module_from_spec(c_spec)
+                c_spec.loader.exec_module(c_mod)
+                coord_payload = c_mod._ensure_coord_defaults({})
+            else:
+                coord_payload = {
+                    "schema_version": 1,
+                    "max_concurrency": 1,
+                    "fencing_token": 0,
+                    "plan_revision": 1,
+                    "plan_revisions": [],
+                    "active_goals": {},
+                    "leases": {},
+                    "resources": {},
+                    "artifacts": {},
+                    "frozen_units": {},
+                    "committed_tx_ids": [],
+                    "committed_tx_meta": {},
+                    "integration_queue": [],
+                    "conflict_history": [],
+                    "umbrellas": {},
+                    "goal_commits": {},
+                }
+            unified_state_files: list[tuple[str, str]] = [
+                (".agents/coordination.json", json.dumps(coord_payload, indent=2) + "\n"),
+                (".agents/goals/.gitkeep", ""),
+            ]
+            for rel_dst, content in unified_state_files:
+                if (target_dir / rel_dst).exists() or (stage_files_dir / rel_dst).exists():
+                    continue
+                staged_dst = stage_files_dir / rel_dst
+                staged_dst.parent.mkdir(parents=True, exist_ok=True)
+                staged_dst.write_text(content, encoding="utf-8")
+                planned.append((rel_dst, False, False, False))
+        elif is_legacy_v04_host:
+            # Preserve legacy v0.4 host state (.agents/lock.json, .agents/current/, leases, progress) untouched
+            ready_state_files: list[tuple[str, str]] = [
                 (
-                    "# No Active Goal\n\n"
-                    "Forge is installed and ready (`status: halted`).\n"
-                    "Initialize a real Goal via `python3 .agents/scripts/proto.py init-goal --from-json <spec.json>` "
-                    "or ask your agent to start a Goal from your request.\n"
+                    ".agents/lock.json",
+                    json.dumps(
+                        {
+                            "schema_version": 2,
+                            "status": "halted",
+                            "owner": "",
+                            "task_id": "",
+                            "fencing_token": 0,
+                            "heartbeat_at": "",
+                            "expire_at": "",
+                            "summary": "Forge installed (ready — no active Goal; run proto.py init-goal when ready)",
+                        },
+                        indent=2,
+                    )
+                    + "\n",
                 ),
-            ),
-            (
-                ".agents/current/HANDOFF.md",
                 (
-                    "# Handoff\n\n"
-                    "No active Goal. Run `python3 .agents/scripts/proto.py init-goal` when ready.\n"
+                    ".agents/current/TASKS.yaml",
+                    'goal_id: ""\ntasks: []\n',
                 ),
-            ),
-            (
-                ".agents/current/PROGRESS.jsonl",
-                "",
-            ),
-        ]
-        for rel_dst, content in ([] if is_v05_unified_host else ready_state_files):
-            if (target_dir / rel_dst).exists() or (stage_files_dir / rel_dst).exists():
-                continue
-            staged_dst = stage_files_dir / rel_dst
-            staged_dst.parent.mkdir(parents=True, exist_ok=True)
-            staged_dst.write_text(content, encoding="utf-8")
-            planned.append((rel_dst, False, False, False))
+                (
+                    ".agents/current/GOAL.md",
+                    (
+                        "# No Active Goal\n\n"
+                        "Forge is installed and ready (`status: halted`).\n"
+                        "Initialize a real Goal via `python3 .agents/scripts/proto.py init-goal --from-json <spec.json>` "
+                        "or ask your agent to start a Goal from your request.\n"
+                    ),
+                ),
+                (
+                    ".agents/current/HANDOFF.md",
+                    (
+                        "# Handoff\n\n"
+                        "No active Goal. Run `python3 .agents/scripts/proto.py init-goal` when ready.\n"
+                    ),
+                ),
+                (
+                    ".agents/current/PROGRESS.jsonl",
+                    "",
+                ),
+            ]
+            for rel_dst, content in ready_state_files:
+                if (target_dir / rel_dst).exists() or (stage_files_dir / rel_dst).exists():
+                    continue
+                staged_dst = stage_files_dir / rel_dst
+                staged_dst.parent.mkdir(parents=True, exist_ok=True)
+                staged_dst.write_text(content, encoding="utf-8")
+                planned.append((rel_dst, False, False, False))
 
         opt = manifest.get("optional_ci_templates", {})
         if with_ci:

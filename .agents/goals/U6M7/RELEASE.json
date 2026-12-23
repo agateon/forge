@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "goal_id": "U6M7",
+  "candidate": "92b9675c8477e3105345fa34544cef4a7bf6472f",
+  "candidate_sha": "92b9675c8477e3105345fa34544cef4a7bf6472f",
+  "verifier_node": "u6m7-release-reviewer",
+  "verified_at": "2026-12-23T03:49:20Z",
+  "release_version": "0.5.9",
+  "product_tree_digest": "9fec58e5ceacb342c6cf1a548d77f8ced8690b6d1ff7c150d9e98da15bfe71b8",
+  "verdict": "PASS",
+  "accepted": true,
+  "accepted_obligations": [
+    "U6M7-C1",
+    "U6M7-C2",
+    "U6M7-C3",
+    "U6M7-C4"
+  ],
+  "unobserved_obligations": [],
+  "results": {
+    "U6M7-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/proto.py + runtime/scripts/forge_lib/auto_exec.py + templates/install.sh + tests/unit/test_v059_reliability_and_loop.py",
+      "observation": "Verified single authoritative review verdict across PROGRESS.jsonl, TASKS.yaml, lease, commit, and downstream clone claims (strict bool/explicit verdict, CONTRADICTORY_REVIEW_VERDICT detection in check/verify-diff), unified v0.5 fresh install without halted deadlock while preserving legacy upgrades, atomic driver-settle rollback, zero VERIFY_CMD_FAILED self-tampering, write_scope-bounded staging, post-lock Base SHA parity, and cross-task author independence in both deliver-result and verify-diff.",
+      "producer": "u6m7-impl-subagent",
+      "verifier": "u6m7-adv-reviewer",
+      "artifact": ".agents/goals/U6M7/evidence/verify-T941.json",
+      "sha256": "84ef4e69c39959663f1243e0bc9f0eb0c7f07ab95bcf5d122436370a61d30634"
+    },
+    "U6M7-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/forge-loop.py + runtime/scripts/forge-loop.sh + runtime/manifest.json + runtime/scripts/forge_lib/config_policy.py + tests/unit/test_v059_reliability_and_loop.py",
+      "observation": "Migrated forge-loop.sh core orchestration into runtime/scripts/forge-loop.py with thin POSIX wrapper and 21-asset manifest registration; verified pre-claim preflight_harness() eliminating DSH WAIT_ACTIVE_LEASE leaks, lock-free signal handling and process-group unknown_timeout reconciliation, bounded same-role session reuse with fresh independent evaluation boundaries, and zero os.environ reads in config_policy.py.",
+      "producer": "u6m7-impl-subagent",
+      "verifier": "u6m7-adv-reviewer",
+      "artifact": ".agents/goals/U6M7/evidence/verify-T942.json",
+      "sha256": "6c433e6d99303e7d184d36a4cbe0b9f8e3241d8e09eeabc32ff032776de9185a"
+    },
+    "U6M7-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/proto.py + runtime/skills/autodev-protocol/SKILL.md + runtime/PROTOCOL.md + runtime/adapters/dsh.md + runtime/adapters/local-cli.md + tests/unit/test_v059_reliability_and_loop.py",
+      "observation": "Verified Driver-validated plan_updates in T001/T998 settlement and proto.py plan-update CLI backed by coordination.bump_plan_revision (cycle/duplicate rejection, T998/T999 auto-wiring), plus continuous Goal-level cognition, 4D engineering quality checks, and defect-vs-preference triage aligned across SKILL.md, PROTOCOL.md, and adapters.",
+      "producer": "u6m7-impl-subagent",
+      "verifier": "u6m7-adv-reviewer",
+      "artifact": ".agents/goals/U6M7/evidence/verify-T942.json",
+      "sha256": "6c433e6d99303e7d184d36a4cbe0b9f8e3241d8e09eeabc32ff032776de9185a"
+    },
+    "U6M7-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "VERSION (0.5.9) + CHANGELOG.md + .github/workflows/ci.yml (TRUSTED_CONTROLLER_SHA=262161d0804d9e1d891c2b2079f920b5c223268b) + .agents/controller-version.json + tests/unit/test_v059_reliability_and_loop.py",
+      "observation": "Verified single-pass independent meta-task sign-off with cross-task author guard, --allow-pending-release-task, T998 stale-receipt surfacing, forge_protocol_ready vs project_ci_configured separation, 2-clone bare-Git positive/negative regression matrix (21 tests), full pytest (300 passed, 13 skipped, 0 failed), bump_version check OK, hygiene_check --strict-contracts (4/4 clauses, 144 MD files), and 21 synced .agents/ assets.",
+      "producer": "u6m7-driver",
+      "verifier": "u6m7-release-reviewer",
+      "artifact": ".agents/goals/U6M7/evidence/verify-T943.json",
+      "sha256": "aa82da61a7551a9b5e4a4ebf78ad76ed09ca3f8090dcd701ed8b463fc79d048c",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M7/evidence/verify-T998.json",
+          "sha256": "38cab10b32fec249c4b6086241cadefaa6cef0b9f399689261185a9b68f75754"
+        }
+      ]
+    }
+  },
+  "economics_and_evidence_boundaries": {
+    "api_token_and_billing_cost": "UNKNOWN (not exposed by sandbox harness; recorded honestly without fabrication)",
+    "unobserved_external_environments": [
+      "live external Codex / Claude Code / OpenCode / DSH CLI binaries outside sandbox",
+      "live external host repositories post-v0.5.9 adoption"
+    ],
+    "historical_tags_immutable": {
+      "v0.5.3": "fd150b67a8affe2473de02b3ad2bddeb56413dc0",
+      "v0.5.4": "f15a70b6a8ff406b0360c2b3dfccff993e751f6d",
+      "v0.5.5": "ba3d1d6a22d391a704c989e3bde12f78b5b1ed4c",
+      "v0.5.6": "10b79a580094f96c54d4ed77885ead79fe3f840c",
+      "v0.5.7": "5832e8a5726bea498670d3e37d8cdc426aabc76b",
+      "v0.5.8": "9022d8af3d7a252a2821f14b3771119b74431a1c"
+    }
+  }
+}
