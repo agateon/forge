@@ -170,15 +170,104 @@ def preflight_harness(harness: str, harness_cmd: str, *, adapter: str = "") -> t
     return True, ""
 
 
-def _build_harness_argv(harness: str, harness_cmd: str, prompt: str) -> list[str]:
+def _extract_native_session_id(harness: str, stdout_text: str) -> str | None:
+    """Extract a native CLI session/thread ID from JSON or JSONL stdout (U6M8-C3)."""
+    text = (stdout_text or "").strip()
+    if not text:
+        return None
+    h = str(harness or "").strip().lower()
+
+    def _from_obj(obj: Any) -> str | None:
+        if not isinstance(obj, dict):
+            return None
+        if h == "codex":
+            for key in ("thread_id", "session_id"):
+                val = obj.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+            for nest in ("thread", "session"):
+                sub = obj.get(nest)
+                if isinstance(sub, dict):
+                    for key in ("id", "thread_id", "session_id"):
+                        val = sub.get(key)
+                        if isinstance(val, str) and val.strip():
+                            return val.strip()
+        elif h == "claude":
+            val = obj.get("session_id")
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+        elif h == "opencode":
+            for key in ("sessionID", "session_id"):
+                val = obj.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+            part = obj.get("part")
+            if isinstance(part, dict):
+                for key in ("sessionID", "session_id"):
+                    val = part.get(key)
+                    if isinstance(val, str) and val.strip():
+                        return val.strip()
+        else:
+            for key in ("session_id", "thread_id", "sessionID"):
+                val = obj.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+        return None
+
+    # Parse full JSON document first (e.g. claude --output-format json)
+    try:
+        full_obj = json.loads(text)
+        found = _from_obj(full_obj)
+        if found:
+            return found
+    except ValueError:
+        pass
+
+    # Fallback to JSONL event stream (e.g. codex --json, opencode --format json)
+    last_found: str | None = None
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        found = _from_obj(obj)
+        if found:
+            last_found = found
+    return last_found
+
+
+def _build_harness_argv(
+    harness: str,
+    harness_cmd: str,
+    prompt: str,
+    *,
+    session_reuse: bool = False,
+    native_session_id: str | None = None,
+) -> list[str]:
     if harness_cmd.strip():
         return ["sh", "-c", harness_cmd]
     h = harness.strip().lower()
+    sid = str(native_session_id or "").strip() or None
     if h == "codex":
+        if session_reuse and sid:
+            return ["codex", "exec", "resume", sid, "--json", prompt]
+        if session_reuse:
+            return ["codex", "exec", "--json", prompt]
         return ["codex", "exec", prompt]
     if h == "claude":
+        if session_reuse and sid:
+            return ["claude", "-p", "--resume", sid, "--output-format", "json", prompt]
+        if session_reuse:
+            return ["claude", "-p", "--output-format", "json", prompt]
         return ["claude", "-p", prompt]
     if h == "opencode":
+        if session_reuse and sid:
+            return ["opencode", "run", "--session", sid, "--format", "json", prompt]
+        if session_reuse:
+            return ["opencode", "run", "--format", "json", prompt]
         return ["opencode", "run", prompt]
     raise ValueError(f"Cannot build argv for harness '{harness}' without FORGE_HARNESS_CMD")
 
@@ -215,6 +304,9 @@ def _terminate_process_group(proc: subprocess.Popen[Any], grace_secs: float = 5.
         pass
 
 
+_MAX_CAPTURED_STDOUT_BYTES = 4 * 1024 * 1024
+
+
 def _run_harness_subprocess(
     argv: list[str],
     *,
@@ -224,14 +316,48 @@ def _run_harness_subprocess(
     active_procs: set[subprocess.Popen[Any]] | None = None,
     procs_lock: threading.Lock | None = None,
     stop_event: threading.Event | None = None,
-) -> tuple[int, bool]:
+    capture_stdout: bool = False,
+) -> tuple[int, bool, str]:
     """Run harness in its own process group with clean SIGTERM->SIGKILL timeout and stop_event handling."""
     proc = subprocess.Popen(
         argv,
         cwd=cwd,
         env=env,
+        stdout=subprocess.PIPE if capture_stdout else None,
+        text=True if capture_stdout else False,
         start_new_session=True,
     )
+    captured_chunks: list[str] = []
+    captured_bytes = 0
+    reader_thread: threading.Thread | None = None
+
+    def _drain_stdout() -> None:
+        nonlocal captured_bytes
+        if proc.stdout is None:
+            return
+        try:
+            for line in proc.stdout:
+                try:
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+                except Exception:
+                    pass
+                b_len = len(line.encode("utf-8", errors="ignore"))
+                if captured_bytes + b_len <= _MAX_CAPTURED_STDOUT_BYTES:
+                    captured_chunks.append(line)
+                    captured_bytes += b_len
+        except Exception:
+            pass
+        finally:
+            try:
+                proc.stdout.close()
+            except Exception:
+                pass
+
+    if capture_stdout:
+        reader_thread = threading.Thread(target=_drain_stdout, daemon=True)
+        reader_thread.start()
+
     if active_procs is not None and procs_lock is not None:
         with procs_lock:
             active_procs.add(proc)
@@ -258,10 +384,12 @@ def _run_harness_subprocess(
             except subprocess.TimeoutExpired:
                 continue
     finally:
+        if reader_thread is not None:
+            reader_thread.join(timeout=2.0)
         if active_procs is not None and procs_lock is not None:
             with procs_lock:
                 active_procs.discard(proc)
-    return int(rc), timed_out
+    return int(rc), timed_out, ("".join(captured_chunks) if capture_stdout else "")
 
 
 def _driver_release_lock(repo_root: Path, *, goal_id: str | None = None, push: bool = True) -> None:
@@ -566,7 +694,7 @@ def _run_parallel_batch(
                     }
                 )
                 argv = _build_harness_argv(harness, harness_cmd, w_prompt)
-                wrc, _ = _run_harness_subprocess(
+                wrc, _, _ = _run_harness_subprocess(
                     argv,
                     cwd=wt,
                     env=w_env,
@@ -1123,6 +1251,9 @@ def main(argv: list[str] | None = None) -> int:
             ec_json = json.dumps(exec_contract, ensure_ascii=False, separators=(",", ":"))
             contract_file.write_text(ec_json + "\n", encoding="utf-8")
 
+            is_session_reuse = session_env.get("FORGE_SESSION_REUSE") == "1" and active_session is not None
+            used_native_sid = (active_session.get("native_session_id") or None) if is_session_reuse else None
+
             env = dict(os.environ)
             env.update(
                 {
@@ -1146,13 +1277,20 @@ def main(argv: list[str] | None = None) -> int:
                     "FORGE_DRIVER_MANAGED": "1" if args.driver_managed else "0",
                     "FORGE_RESULT_FILE": str(result_file),
                     "FORGE_CLAIMED_EPOCH": str(claimed_epoch),
+                    "FORGE_NATIVE_SESSION_ID": used_native_sid or "",
                     **session_env,
                 }
             )
 
             print(f"[forge:driver] AGENT {project_action}")
-            argv_run = _build_harness_argv(harness, harness_cmd, prompt)
-            h_rc, timed_out = _run_harness_subprocess(
+            argv_run = _build_harness_argv(
+                harness,
+                harness_cmd,
+                prompt,
+                session_reuse=is_session_reuse,
+                native_session_id=used_native_sid,
+            )
+            h_rc, timed_out, captured_stdout = _run_harness_subprocess(
                 argv_run,
                 cwd=REPO_ROOT,
                 env=env,
@@ -1160,6 +1298,7 @@ def main(argv: list[str] | None = None) -> int:
                 active_procs=active_procs,
                 procs_lock=procs_lock,
                 stop_event=stop_event,
+                capture_stdout=is_session_reuse,
             )
             contract_file.unlink(missing_ok=True)
 
@@ -1167,6 +1306,12 @@ def main(argv: list[str] | None = None) -> int:
                 return 130
 
             if h_rc != 0:
+                if used_native_sid and active_session is not None:
+                    active_session.pop("native_session_id", None)
+                    print(
+                        f"[forge:loop] WARN: Native session resume failed (harness={harness}, session_id={used_native_sid}, exit={h_rc}); cleared native_session_id for fresh recovery on next round.",
+                        file=sys.stderr,
+                    )
                 _, cls_data, _ = _capture_json_call(
                     proto.cmd_classify_failure,
                     exit_code=h_rc,
@@ -1205,6 +1350,10 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"[forge:loop] ERROR: Reached max consecutive harness failures ({max_failures}). Stopping.", file=sys.stderr)
                     return 1
             else:
+                if is_session_reuse and active_session is not None and captured_stdout:
+                    extracted_sid = _extract_native_session_id("custom" if harness_cmd.strip() else harness, captured_stdout)
+                    if extracted_sid:
+                        active_session["native_session_id"] = extracted_sid
                 if args.driver_managed and project_action == "EXECUTE_SLICE" and task_id and driver_claimed:
                     s_rc, s_data, s_raw = _capture_json_call(
                         proto.cmd_driver_settle,

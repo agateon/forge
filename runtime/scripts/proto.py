@@ -2020,6 +2020,19 @@ def _task_ancestors(task_map: dict[str, dict[str, Any]], start_id: str) -> set[s
     return seen
 
 
+def _task_scopes_acceptance(task_obj: dict[str, Any], goal_rel: str) -> bool:
+    """Return True iff task_obj write_scope matches ACCEPTANCE.json for this Goal."""
+    g_prefix = goal_rel.rstrip("/")
+    targets = {".agents/current/ACCEPTANCE.json"}
+    if g_prefix:
+        targets.add(f"{g_prefix}/ACCEPTANCE.json")
+    return any(
+        _matches_glob(target, str(entry))
+        for entry in (task_obj.get("write_scope") or [])
+        for target in targets
+    )
+
+
 def check_invariants(
     repo_root: Path,
     *,
@@ -2218,11 +2231,12 @@ def check_invariants(
         # Kickoff review non-bypass: when T001 scopes ACCEPTANCE.json, every functional task
         # must transitively depend on T001 (rolling-wave tasks can depend on T001 or any downstream task).
         t001 = task_map.get("T001")
-        if t001 and any(
-            _matches_glob(".agents/current/ACCEPTANCE.json", str(entry))
-            or _matches_glob(f"{goal_rel}/ACCEPTANCE.json", str(entry))
-            for entry in (t001.get("write_scope") or [])
-        ):
+        if t001 and _task_scopes_acceptance(t001, goal_rel):
+            if str(t001.get("status") or "") == "DONE" and not (goal_dir / "ACCEPTANCE.json").is_file():
+                errors.append(
+                    "MISSING_ACCEPTANCE_BASELINE: T001 is DONE without ACCEPTANCE.json"
+                )
+
             def _depends_on_t001(start_id: str) -> bool:
                 seen: set[str] = set()
                 stack = list(task_map[start_id].get("depends_on") or [])
@@ -2242,6 +2256,18 @@ def check_invariants(
                     errors.append(
                         f"{goal_rel}/TASKS.yaml: functional task {tid} must transitively depend on T001 kickoff review"
                     )
+
+        # Hard invariant (U6M8-C2): no DONE task may have an unfinished dependency.
+        for tid, t in task_map.items():
+            if str(t.get("status") or "") != "DONE":
+                continue
+            for dep in t.get("depends_on") or []:
+                if dep in task_map:
+                    dep_status = str(task_map[dep].get("status") or "")
+                    if dep_status not in {"DONE", "DEFERRED"}:
+                        errors.append(
+                            f"PREMATURE_DONE_WITH_UNMET_DEPENDENCY: task {tid} is DONE while dependency {dep} is {dep_status}"
+                        )
 
         # T998 -> T999 convergence-before-release ordering invariant
         if "T998" in task_map and "T999" in task_map:
@@ -2809,11 +2835,22 @@ def verify_diff(
     if not is_cross_goal:
         old_baseline = read_file(old_current + "ACCEPTANCE.json", resolved_ref)
         new_baseline = read_file(new_current + "ACCEPTANCE.json", target_ref)
+        goal_rel_diff = (new_current or old_current).rstrip("/")
+        t001_obj_diff = new_tasks.get("T001") or old_tasks.get("T001")
+        if (
+            t001_obj_diff
+            and _task_scopes_acceptance(t001_obj_diff, goal_rel_diff)
+            and new_tasks.get("T001", {}).get("status") == "DONE"
+            and not new_baseline
+        ):
+            errors.append(
+                "MISSING_ACCEPTANCE_BASELINE: T001 cannot transition to DONE without ACCEPTANCE.json"
+            )
         baseline_errors, proposal = _baseline_transition(
             old_baseline, new_baseline,
             read_file(old_current + "GOAL.md", resolved_ref), read_file(new_current + "GOAL.md", target_ref),
             old_tasks, new_tasks,
-            goal_rel=(new_current or old_current).rstrip("/"),
+            goal_rel=goal_rel_diff,
         )
         errors.extend(baseline_errors)
         if target_ref and baseline_proposals is not None:
@@ -3004,6 +3041,18 @@ def verify_diff(
                     ref=target_ref,
                 )
                 errors.extend(f"Transition verify-proof violation on {tid}: {e}" for e in v_errs)
+
+        # Hard invariant (U6M8-C2): no DONE task may have an unfinished dependency.
+        for tid_dep, new_t_dep in new_tasks.items():
+            if str(new_t_dep.get("status") or "") != "DONE":
+                continue
+            for dep_id in new_t_dep.get("depends_on") or []:
+                if dep_id in new_tasks:
+                    dep_st = str(new_tasks[dep_id].get("status") or "")
+                    if dep_st not in {"DONE", "DEFERRED"}:
+                        errors.append(
+                            f"PREMATURE_DONE_WITH_UNMET_DEPENDENCY: task {tid_dep} is DONE while dependency {dep_id} is {dep_st}"
+                        )
 
         # Rule 2: Anti-evasion split check (unfinished tasks only; DONE/DEFERRED tasks are never evaded)
         evaded_parents: list[dict[str, Any]] = []
@@ -7799,15 +7848,22 @@ def _apply_plan_updates(
     if errors:
         return False, errors, {}
 
-    # Auto-wire T998 / T999 depends_on if remediation tasks were appended before release
+    # Auto-wire T998 / T999 depends_on if remediation tasks were appended before release (U6M8-C2)
     non_release_appended = [tid for tid in appended_ids if tid not in {"T998", "T999"}]
     if non_release_appended:
-        if "T998" in task_map and str(task_map["T998"].get("status") or "") == "TODO":
+        if "T998" in task_map:
             t998_deps = list(task_map["T998"].get("depends_on") or [])
             for tid in non_release_appended:
                 if tid not in t998_deps:
                     t998_deps.append(tid)
             task_map["T998"]["depends_on"] = t998_deps
+            if str(task_map["T998"].get("status") or "") in {"DONE", "IN_REVIEW"}:
+                task_map["T998"]["status"] = "TODO"
+            if "T999" in task_map:
+                t999_deps = list(task_map["T999"].get("depends_on") or [])
+                if "T998" not in t999_deps:
+                    t999_deps.append("T998")
+                task_map["T999"]["depends_on"] = t999_deps
         elif "T999" in task_map and str(task_map["T999"].get("status") or "") == "TODO":
             t999_deps = list(task_map["T999"].get("depends_on") or [])
             for tid in non_release_appended:
@@ -8147,7 +8203,72 @@ def cmd_deliver_result(
         entries = _progress_entries(prog_path.read_text(encoding="utf-8")) if prog_path.is_file() else []
         return _is_owner_independent_for_meta_task(active_task_id, owner, entries)
 
+    goal_rel_deliv = _resolve_goal_rel(repo_root, goal_id=eff_goal_id)
+    active_task_obj = next(
+        (t for t in (deliv_parsed.get("tasks") or []) if str(t.get("id") or "").strip() == active_task_id),
+        {},
+    )
+    t998_reconvergence_required = False
+    t998_appended_non_release: list[str] = []
+
     if dtype == "implement":
+        # U6M8-C1: T001 scoping ACCEPTANCE.json must have a valid baseline BEFORE any state mutation.
+        if active_task_id == "T001" and _task_scopes_acceptance(active_task_obj, goal_rel_deliv):
+            acc_path = goal_dir / "ACCEPTANCE.json"
+            if not acc_path.is_file():
+                return _emit(
+                    False,
+                    {
+                        "errors": [
+                            "MISSING_ACCEPTANCE_BASELINE: T001 scopes ACCEPTANCE.json and cannot settle without a valid acceptance baseline"
+                        ],
+                        "task_id": active_task_id,
+                        "epoch": active_epoch,
+                        "delivery_type": dtype,
+                    },
+                    1,
+                )
+            try:
+                acc_obj = json.loads(acc_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                return _emit(
+                    False,
+                    {
+                        "errors": [f"MISSING_ACCEPTANCE_BASELINE: invalid ACCEPTANCE.json ({exc})"],
+                        "task_id": active_task_id,
+                        "epoch": active_epoch,
+                        "delivery_type": dtype,
+                    },
+                    1,
+                )
+            obs = acc_obj.get("obligations") if isinstance(acc_obj, dict) else None
+            if not isinstance(obs, dict) or not obs:
+                return _emit(
+                    False,
+                    {
+                        "errors": ["MISSING_ACCEPTANCE_BASELINE: ACCEPTANCE.json must contain a non-empty obligations object"],
+                        "task_id": active_task_id,
+                        "epoch": active_epoch,
+                        "delivery_type": dtype,
+                    },
+                    1,
+                )
+            goal_md_path = goal_dir / "GOAL.md"
+            if goal_md_path.is_file():
+                g_clauses = _goal_clauses(goal_md_path.read_text(encoding="utf-8"))
+                missing_clauses = sorted(c for c in g_clauses if c not in obs)
+                if missing_clauses:
+                    return _emit(
+                        False,
+                        {
+                            "errors": [f"MISSING_ACCEPTANCE_BASELINE: ACCEPTANCE.json missing Goal clauses: {missing_clauses}"],
+                            "task_id": active_task_id,
+                            "epoch": active_epoch,
+                            "delivery_type": dtype,
+                        },
+                        1,
+                    )
+
         if run_verify:
             if active_task_id == "T999":
                 stale_t999 = goal_dir / "evidence" / "verify-T999.json"
@@ -8209,30 +8330,91 @@ def cmd_deliver_result(
                 )
             applied_plan_update = pu_res
 
+        # U6M8-C1: Check if T001 created or modified ACCEPTANCE.json or GOAL.md relative to base_sha/HEAD
+        baseline_or_goal_changed = False
+        if active_task_id == "T001":
+            diff_ref = active_base or "HEAD"
+            bg_targets = [f"{goal_rel_deliv}/ACCEPTANCE.json", f"{goal_rel_deliv}/GOAL.md"]
+            bg_diff = subprocess.run(
+                ["git", "diff", "--name-only", diff_ref, "--", *bg_targets],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            bg_st = subprocess.run(
+                ["git", "status", "--porcelain", "-uall", "--", *bg_targets],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            baseline_or_goal_changed = bool(
+                (bg_diff.returncode == 0 and bg_diff.stdout.strip())
+                or (bg_st.returncode == 0 and bg_st.stdout.strip())
+            )
+
+        # U6M8-C2: If T998 appended non-release tasks or has any unmet dependency, keep T998 TODO for re-convergence.
+        if active_task_id == "T998":
+            t998_appended_non_release = [
+                tid for tid in ((applied_plan_update or {}).get("appended_tasks") or [])
+                if tid not in {"T998", "T999"}
+            ]
+            if t998_appended_non_release:
+                t998_reconvergence_required = True
+            elif tasks_path.is_file():
+                _cur_doc = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
+                _cur_map = {str(t.get("id") or "").strip(): t for t in (_cur_doc.get("tasks") or [])}
+                _t998_cur = _cur_map.get("T998") or {}
+                for _dep in (_t998_cur.get("depends_on") or []):
+                    if _dep in _cur_map and str(_cur_map[_dep].get("status") or "") not in {"DONE", "DEFERRED"}:
+                        t998_reconvergence_required = True
+                        break
+
         raw_verdict_upper = str(norm.get("verdict") or "").strip().upper()
         t999_wants_review = active_task_id == "T999" and raw_verdict_upper == "READY_FOR_REVIEW"
         single_pass_meta = (
             active_task_id in {"T001", "T998", "T999"}
             and not t999_wants_review
+            and not baseline_or_goal_changed
+            and not t998_reconvergence_required
             and _is_independent_meta_session()
             and not is_blocking_review
         )
-        next_status = "DONE" if (active_task_id == "T000" or single_pass_meta) else "IN_REVIEW"
+        if t998_reconvergence_required:
+            next_status = "TODO"
+        elif active_task_id == "T000" or single_pass_meta:
+            next_status = "DONE"
+        else:
+            next_status = "IN_REVIEW"
         _set_task_fields_in_yaml(tasks_path, active_task_id, status=next_status)
         if active_task_id == "T999" and next_status == "DONE":
             mark_goal_accepted = True
-        ev = {
-            "ts": now_iso,
-            "node": owner,
-            "epoch": active_epoch,
-            "task_id": active_task_id,
-            "action": "implement",
-            "commit": head_sha[:12],
-            "verify_exit": 0,
-            "summary": norm["summary"],
-        }
-        if single_pass_meta:
-            ev["single_pass_independent"] = True
+        if t998_reconvergence_required:
+            ev = {
+                "ts": now_iso,
+                "node": owner,
+                "epoch": active_epoch,
+                "task_id": "T998",
+                "action": "plan_update",
+                "commit": head_sha[:12],
+                "appended_task_ids": t998_appended_non_release,
+                "verify_exit": 0,
+                "summary": norm["summary"],
+            }
+        else:
+            ev = {
+                "ts": now_iso,
+                "node": owner,
+                "epoch": active_epoch,
+                "task_id": active_task_id,
+                "action": "implement",
+                "commit": head_sha[:12],
+                "verify_exit": 0,
+                "summary": norm["summary"],
+            }
+            if single_pass_meta:
+                ev["single_pass_independent"] = True
         with open(prog_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(ev, ensure_ascii=False) + "\n")
         _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["handoff_notes"], goal_id=eff_goal_id)
@@ -8404,6 +8586,9 @@ def cmd_deliver_result(
     }
     if applied_plan_update is not None:
         emit_payload["plan_updates_applied"] = applied_plan_update
+    if t998_reconvergence_required:
+        emit_payload["reconvergence_required"] = True
+        emit_payload["next_status"] = "TODO"
     return _emit(True, emit_payload, 0)
 
 
@@ -9504,25 +9689,27 @@ def cmd_driver_settle(
     except Exception:
         next_hint = {}
 
-    return _emit(
-        {
-            "ok": True,
-            "task_id": res_task_id,
-            "owner": str(deliv_data.get("owner") or eff_owner),
-            "epoch": int(deliv_data.get("epoch", eff_epoch) or 0),
-            "delivery_type": str(deliv_data.get("delivery_type") or ""),
-            "verdict": str(deliv_data.get("verdict") or ""),
-            "effective_verdict": str(deliv_data.get("effective_verdict") or deliv_data.get("verdict") or ""),
-            "blocking": bool(deliv_data.get("blocking", False)),
-            "unlocked": bool(deliv_data.get("unlocked", True)),
-            "commit_sha": commit_sha,
-            "pushed": pushed,
-            "summary": str(deliv_data.get("summary") or ""),
-            "ignored_untracked_out_of_scope": ignored_untracked_out_of_scope,
-            "next_decision": next_hint,
-        },
-        0,
-    )
+    settle_out: dict[str, Any] = {
+        "ok": True,
+        "task_id": res_task_id,
+        "owner": str(deliv_data.get("owner") or eff_owner),
+        "epoch": int(deliv_data.get("epoch", eff_epoch) or 0),
+        "delivery_type": str(deliv_data.get("delivery_type") or ""),
+        "verdict": str(deliv_data.get("verdict") or ""),
+        "effective_verdict": str(deliv_data.get("effective_verdict") or deliv_data.get("verdict") or ""),
+        "blocking": bool(deliv_data.get("blocking", False)),
+        "unlocked": bool(deliv_data.get("unlocked", True)),
+        "commit_sha": commit_sha,
+        "pushed": pushed,
+        "summary": str(deliv_data.get("summary") or ""),
+        "ignored_untracked_out_of_scope": ignored_untracked_out_of_scope,
+        "next_decision": next_hint,
+    }
+    if deliv_data.get("reconvergence_required"):
+        settle_out["reconvergence_required"] = True
+    if deliv_data.get("next_status"):
+        settle_out["next_status"] = str(deliv_data["next_status"])
+    return _emit(settle_out, 0)
 
 
 def cmd_inspect_authority(repo_root: Path, *, remote: str = "origin", as_json: bool = False) -> int:
