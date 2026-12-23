@@ -3,7 +3,7 @@ tasks:
   - id: T000
     milestone: U6M8
     title: Verify baseline environment and test suite
-    status: TODO
+    status: DONE
     context_files:
       - .agents/PLAYBOOK.md
     bdd_criteria:
@@ -15,7 +15,7 @@ tasks:
   - id: T001
     milestone: U6M8
     title: Holistic Goal kickoff quality review and acceptance baseline
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/U6M8/GOAL.md
       - .agents/goals/U6M8/TASKS.yaml
@@ -31,7 +31,7 @@ tasks:
   - id: T951
     milestone: U6M8
     title: "Fix T001 baseline/single-pass consistency, T998 plan_updates re-convergence loop, forge-loop.py native CLI session continuation, honest capability boundaries, and positive/negative regression tests"
-    status: TODO
+    status: DONE
     clauses:
       - U6M8-C1
       - U6M8-C2
@@ -65,7 +65,7 @@ tasks:
   - id: T952
     milestone: U6M8
     title: "Bump VERSION=0.5.10, update CHANGELOG and active docs, sync 21 .agents/ controller assets, and pin TRUSTED_CONTROLLER_SHA"
-    status: TODO
+    status: DONE
     clauses:
       - U6M8-C3
     context_files:
@@ -98,7 +98,7 @@ tasks:
   - id: T998
     milestone: U6M8
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/U6M8/GOAL.md
     bdd_criteria:
