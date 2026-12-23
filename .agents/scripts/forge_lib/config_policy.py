@@ -458,6 +458,7 @@ def probe_capabilities(
     which_fn: Callable[[str], str | None] = shutil.which,
     check_remote: bool = True,
     run_cmd_fn: Callable[..., subprocess.CompletedProcess[str] | None] | None = None,
+    custom_harness_cmd: str | None = None,
 ) -> dict[str, Any]:
     """Probe local host trigger & execution capabilities honestly (never inspects env tokens/secrets).
 
@@ -500,6 +501,20 @@ def probe_capabilities(
                 break
         except OSError:
             continue
+
+    ci_placeholder_detected = False
+    project_ci_configured = False
+    for wf in wf_files:
+        try:
+            if wf.name in {"ci.yml", "ci.yaml"}:
+                txt = wf.read_text(encoding="utf-8")
+                if "Configure your real project build/test command" in txt or ("project-tests" in txt and "exit 1" in txt):
+                    ci_placeholder_detected = True
+                else:
+                    project_ci_configured = True
+        except OSError:
+            continue
+    forge_protocol_ready = bool(git_bin and in_repo and py_ok and (repo_root / ".agents/scripts/proto.py").is_file())
 
     cli_harnesses = [name for name in ("codex", "claude", "opencode") if which_fn(name) is not None]
     has_cli_harness = bool(cli_harnesses)
@@ -695,6 +710,9 @@ def probe_capabilities(
         "highest_supported_tier": tier,
         "tier_label": label,
         "zero_idle_model_cost": zero_idle,
+        "forge_protocol_ready": forge_protocol_ready,
+        "project_ci_configured": project_ci_configured,
+        "ci_placeholder_detected": ci_placeholder_detected,
         "capabilities": {
             "git": {"available": git_bin, "in_repo": in_repo, "has_origin": has_origin},
             "python": {"version": py_ver, "meets_minimum": py_ok},
@@ -705,8 +723,23 @@ def probe_capabilities(
             "github_workflows": {
                 "available": bool(wf_files),
                 "event_trigger_configured": event_trigger_configured,
+                "project_ci_configured": project_ci_configured,
+                "ci_placeholder_detected": ci_placeholder_detected,
             },
-            "cli_harnesses": {"available": cli_harnesses, "any": has_cli_harness},
+            "cli_harnesses": {
+                "available": cli_harnesses,
+                "any": has_cli_harness,
+                "native_cli_harnesses": cli_harnesses,
+                "custom_harness_cmd_configured": bool((custom_harness_cmd or "").strip()),
+                "external_native_automation": {
+                    "dsh": {
+                        "binary_present": which_fn("dsh") is not None,
+                        "custom_cmd_configured": bool((custom_harness_cmd or "").strip()),
+                        "available": bool((custom_harness_cmd or "").strip()),
+                        "note": "DSH CLI flags vary by version; use DSH native automation or set FORGE_HARNESS_CMD.",
+                    }
+                },
+            },
         },
         "capability_matrix": capability_matrix,
         "missing_capabilities": missing,

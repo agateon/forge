@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.9] - 2026-12-22
+### Fixed
+- **Protocol Reliability & Autonomous Closure (`U6M7-C1`)**: Enforced a single authoritative review verdict across `PROGRESS.jsonl`, `TASKS.yaml`, lease, commit, and downstream clone claims (strict `type(...) is bool` for `required_obligations_passed`, non-default blank `verdict` in `result_template`, blocking P0/P1 or `required_obligations_passed=False` never marking `DONE` even if `verdict: "APPROVE"`, and `CONTRADICTORY_REVIEW_VERDICT` detection in `check` and `verify-diff`). Switched fresh `templates/install.sh` installs to unified v0.5 state (`.agents/coordination.json` + `.agents/goals/`, zero legacy `halted` deadlock) while preserving legacy v0.4 upgrades, added `proto.py activate-goal`, atomic `driver-settle` protocol rollback on commit-hook failure, stopped `VERIFY_CMD_FAILED` from self-triggering `WORKER_STATE_TAMPERED`, bounded staging to `write_scope` + tracked changes (excluding out-of-scope untracked files), aligned post-lock `worker_prompt` `Base SHA` with `result_template.base_sha`, and improved `forge(...)` settlement commit messages.
+- **Cross-Task Independence & Meta-Task Integrity (`U6M7-C1`, `U6M7-C4`)**: Added shared `_is_owner_independent_for_meta_task()` enforced in both `cmd_deliver_result()` and `verify_diff()` so `T000`/product authors cannot single-pass self-approve `T001`/`T998`/`T999`, while preserving single-pass sign-off for genuinely independent sessions and `T999` `READY_FOR_REVIEW -> IN_REVIEW` backward compatibility.
+
+### Added
+- **`forge-loop.py` Orchestration & Harness Adaptation (`U6M7-C2`)**: Migrated core loop orchestration from `runtime/scripts/forge-loop.sh` into `runtime/scripts/forge-loop.py` (registered in `runtime/manifest.json` alongside a thin POSIX `forge-loop.sh` wrapper) reusing `proto.py` and `forge_lib` directly with zero second controller. Added pre-claim `preflight_harness()` (eliminating DSH `WAIT_ACTIVE_LEASE` leaks when `FORGE_HARNESS_CMD` is unset), lock-free signal handling + process-group timeout cleanup (`unknown_timeout` lease release without incrementing logic `fail_count`), bounded same-role `IMPLEMENT`/`REWORK` session reuse with fresh independent evaluation boundaries (`REVIEW`/`T001`/`T998`/`T999`), and honest capability separation (`forge_protocol_ready`, `project_ci_configured`, native CLI vs `FORGE_HARNESS_CMD` vs external platform automation).
+- **Dynamic Plan Remediation & 4D Quality Governance (`U6M7-C3`)**: Added Driver-validated `plan_updates` in `T001`/`T998` delivery envelopes and `proto.py plan-update` backed by `coordination.bump_plan_revision` (validating DAG acyclicity, duplicate IDs, and `T998`/`T999` auto-wiring), and aligned `runtime/skills/autodev-protocol/SKILL.md`, `runtime/PROTOCOL.md`, `runtime/adapters/dsh.md`, `runtime/adapters/local-cli.md`, and `docs/ADOPTION-GUIDE.md` around continuous Goal-level cognition, 4D engineering quality, and defect-vs-preference triage.
+- **Engineering Economics & `v0.5.9` Regression Matrix (`U6M7-C4`)**: Added `--allow-pending-release-task` on `check --require-release` for pre-`T999` checks, `T998` stale-receipt surfacing, and 21 positive/negative regression tests in `tests/unit/test_v059_reliability_and_loop.py` covering bare-Git multi-clone verdict enforcement, fresh unified install + legacy preservation, `forge-loop.py` preflight/session reuse/timeout recovery, and autonomous defect discovery -> `plan_updates` -> rework -> re-verify -> independent pass.
+
+### Changed
+- **`v0.5.9` Release Sync (`U6M7-C4`)**: Bumped `VERSION` to `0.5.9`, updated active pinned docs (`README.md`, `README.zh-CN.md`, `docs/ADOPTION-GUIDE.md`, `docs/research/README.md`), synced all 21 `.agents/` controller assets (`262161d0804d9e1d891c2b2079f920b5c223268b`, including `.agents/scripts/forge-loop.py`), and pinned `TRUSTED_CONTROLLER_SHA`.
+
 ## [0.5.8] - 2026-12-16
 ### Fixed
 - **Delivery-Fact Verification in `complete-release` (`U6M6-C1`)**: Hardened `proto.py complete-release` to verify actual delivery on the hosting authority's `default_branch` (reusing `hosting.detect_git_authority`, explicit refspec fetch with fail-closed `DELIVERY_FETCH_FAILED`, strict `--merge-sha` ancestry check `MERGE_SHA_NOT_ON_DEFAULT_BRANCH`, `candidate` ancestry or `product_tree_digest` + `goal_id`-matched accepted `RELEASE.json` verification, and `acceptance_mode == "none"` `.agents/`-only bypass protection), rejecting undelivered releases with `DELIVERY_NOT_CONFIRMED`.
@@ -271,7 +284,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.8...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.9...HEAD
+[0.5.9]: https://github.com/agateon/forge/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/agateon/forge/compare/v0.5.7...v0.5.8
 [0.5.7]: https://github.com/agateon/forge/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/agateon/forge/compare/v0.5.5...v0.5.6
