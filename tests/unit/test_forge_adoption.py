@@ -136,6 +136,7 @@ def test_forge_loop_dry_run_and_custom_harness_blocks_unverified_release(tmp_pat
     _git(target, "config", "user.name", "dev")
     _git(target, "config", "user.email", "dev@example.com")
     (target / "README.md").write_text("# Loop App\n", encoding="utf-8")
+    (target / ".agents/current").mkdir(parents=True, exist_ok=True)
     subprocess.run(["sh", str(REPO_ROOT / "templates" / "install.sh"), str(target)], check=True, capture_output=True)
     _seed_starter_goal(target)
     _git(target, "add", ".")
@@ -210,6 +211,7 @@ def test_custom_integration_branch_and_6_harness_cas_race(tmp_path: Path) -> Non
     _git(seed, "config", "user.name", "seed")
     _git(seed, "config", "user.email", "seed@example.com")
     (seed / "README.md").write_text("# Custom Branch Repo\n", encoding="utf-8")
+    (seed / ".agents/current").mkdir(parents=True, exist_ok=True)
     subprocess.run(["sh", str(REPO_ROOT / "templates" / "install.sh"), str(seed)], check=True, capture_output=True)
     _seed_starter_goal(seed)
 
@@ -275,6 +277,7 @@ def test_wrong_branch_guard_and_status_command(tmp_path: Path) -> None:
     _git(target, "config", "user.name", "dev")
     _git(target, "config", "user.email", "dev@example.com")
     (target / "README.md").write_text("# Guard App\n", encoding="utf-8")
+    (target / ".agents/current").mkdir(parents=True, exist_ok=True)
     subprocess.run(["sh", str(REPO_ROOT / "templates" / "install.sh"), str(target)], check=True, capture_output=True)
     _seed_starter_goal(target)
     _git(target, "add", ".")
@@ -457,6 +460,7 @@ def test_reusable_protocol_gate_executes_real_git_scenarios(tmp_path: Path) -> N
     _git(repo, "config", "user.name", "dev")
     _git(repo, "config", "user.email", "dev@example.com")
     (repo / "README.md").write_text("# Host\nInline example: `[demo](missing-inline.md)`\n", encoding="utf-8")
+    (repo / ".agents/current").mkdir(parents=True, exist_ok=True)
     subprocess.run(["sh", str(REPO_ROOT / "templates/install.sh"), str(repo)], check=True, capture_output=True)
 
     cfg_path = repo / ".agents/config.json"
@@ -730,6 +734,7 @@ def test_subagent_dispatch_distinct_worker_owners_and_child_process_delegation(t
     _git(target, "config", "user.name", "dev")
     _git(target, "config", "user.email", "dev@example.com")
     (target / "README.md").write_text("# Dispatch App\n", encoding="utf-8")
+    (target / ".agents/current").mkdir(parents=True, exist_ok=True)
     subprocess.run(["sh", str(REPO_ROOT / "templates" / "install.sh"), str(target)], check=True, capture_output=True)
     _seed_starter_goal(target)
     _git(target, "add", ".")
@@ -956,6 +961,7 @@ def test_dispatch_stale_rejection_failure_propagation_and_real_implement_review_
     _git(coord, "config", "user.email", "coord@example.com")
     (coord / "README.md").write_text("# App\n", encoding="utf-8")
     (coord / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (coord / ".agents/current").mkdir(parents=True, exist_ok=True)
     subprocess.run(["sh", str(REPO_ROOT / "templates" / "install.sh"), str(coord)], check=True, capture_output=True)
     _seed_starter_goal(coord)
     (coord / ".agents/current/GOAL.md").write_text("# Goal G1\n\n- **G1-C1**: Update app value.\n", encoding="utf-8")
@@ -1126,6 +1132,7 @@ def test_progressive_disclosure_adapters_dispatch_and_loop_routing(tmp_path: Pat
     _git(host, "add", ".")
     _git(host, "commit", "-m", "init")
 
+    (host / ".agents/current").mkdir(parents=True, exist_ok=True)
     res = subprocess.run(["sh", str(REPO_ROOT / "templates/install.sh"), str(host)], cwd=REPO_ROOT, capture_output=True, text=True)
     assert res.returncode == 0, res.stderr
 
@@ -1223,6 +1230,7 @@ def test_connector_3d_dispatch_isolation_and_legacy_upgrade_migration(tmp_path: 
     _git(host, "commit", "-m", "seed legacy host")
 
     # 1. Upgrading via install.sh removes legacy CONNECTOR-ADAPTER.md without touching private files
+    (host / ".agents/current").mkdir(parents=True, exist_ok=True)
     up = subprocess.run(
         ["sh", str(REPO_ROOT / "templates/install.sh"), str(host)],
         cwd=REPO_ROOT,
@@ -1288,6 +1296,7 @@ def test_install_sh_host_asset_boundary_identity_and_local_ref_guard(tmp_path: P
     target.mkdir()
     subprocess.run(["git", "init", "-b", "main", str(target)], check=True, capture_output=True)
 
+    (target / ".agents/current").mkdir(parents=True, exist_ok=True)
     res = subprocess.run(
         ["sh", str(REPO_ROOT / "templates/install.sh"), str(target), "--source-dir", str(REPO_ROOT), "--require-sha"],
         capture_output=True,
@@ -1517,6 +1526,7 @@ def test_unified_dispatch_forgel_loop_skill_and_gemini_sandbox_lock_commit_push_
     subprocess.run(["git", "init", "-b", "dev/auto-dev", str(repo)], check=True, capture_output=True)
     _git(repo, "config", "user.name", "coord")
     _git(repo, "config", "user.email", "coord@example.com")
+    (repo / ".agents/current").mkdir(parents=True, exist_ok=True)
     subprocess.run(["sh", str(REPO_ROOT / "templates/install.sh"), str(repo)], check=True, capture_output=True)
     (repo / ".agents/config.json").write_text(
         json.dumps({"integration_branch": "dev/auto-dev"}, indent=2) + "\n",
@@ -1588,9 +1598,11 @@ def test_unified_dispatch_forgel_loop_skill_and_gemini_sandbox_lock_commit_push_
     assert "per_milestone" not in wp2
 
     # The native loop uses the same staged commit and CAS instructions from dispatch.
-    loop_txt = (REPO_ROOT / "runtime/scripts/forge-loop.sh").read_text(encoding="utf-8")
-    assert "proto.py dispatch --json" in loop_txt
-    assert '["worker_prompt"]' in loop_txt
+    loop_sh = (REPO_ROOT / "runtime/scripts/forge-loop.sh").read_text(encoding="utf-8")
+    assert "forge-loop.py" in loop_sh
+    loop_txt = (REPO_ROOT / "runtime/scripts/forge-loop.py").read_text(encoding="utf-8")
+    assert "proto.cmd_dispatch" in loop_txt
+    assert 'get("worker_prompt")' in loop_txt
 
     skill_txt = (REPO_ROOT / "runtime/skills/autodev-protocol/SKILL.md").read_text(encoding="utf-8")
     assert "only mutates local" in skill_txt

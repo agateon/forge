@@ -2026,6 +2026,7 @@ def check_invariants(
     strict_lock: bool = False,
     strict_soft_caps: bool = False,
     require_release: bool = False,
+    allow_pending_release_task: bool = False,
     require_verify_proof: bool = True,
 ) -> list[str]:
     """Blocking invariant checks across lock.json, TASKS.yaml, and PROGRESS.jsonl.
@@ -2120,16 +2121,22 @@ def check_invariants(
                     "before resetting TASKS.yaml to empty in halted state"
                 )
         else:
-            errors.extend(
-                _release_task_errors(
-                    repo_root,
-                    parsed,
-                    require=require_release or releasing,
-                    require_verify_proof=require_verify_proof,
-                )
+            rel_inv_errs = _release_task_errors(
+                repo_root,
+                parsed,
+                require=require_release or releasing,
+                require_verify_proof=require_verify_proof,
             )
+            if allow_pending_release_task and require_release and not releasing:
+                rel_inv_errs = [
+                    e for e in rel_inv_errs
+                    if "T999 must be DONE" not in e and "unfinished tasks" not in e
+                ]
+            errors.extend(rel_inv_errs)
         if (require_release or releasing) and any(
-            task.get("status") not in {"DONE", "DEFERRED"} for task in tasks
+            task.get("status") not in {"DONE", "DEFERRED"}
+            and not (allow_pending_release_task and require_release and not releasing and task.get("id") == "T999")
+            for task in tasks
         ):
             errors.append("release: current Goal still has unfinished tasks")
         if not tasks and not dormant_halted:
@@ -2269,9 +2276,10 @@ def check_invariants(
             else:
                 print(f"[proto] WARN: {msg}")
 
-    # 4. PROGRESS.jsonl format (hard invariant)
+    # 4. PROGRESS.jsonl format + contradictory review verdict invariant (hard invariant)
     progress_path = goal_dir / "PROGRESS.jsonl"
     if progress_path.is_file():
+        prog_parsed: list[dict[str, Any]] = []
         for lineno, raw in enumerate(
             progress_path.read_text(encoding="utf-8").splitlines(), start=1
         ):
@@ -2292,6 +2300,27 @@ def check_invariants(
                 errors.append(
                     f"{goal_rel}/PROGRESS.jsonl:{lineno}: invalid action {act!r}"
                 )
+            prog_parsed.append(entry)
+
+        if tasks_path.is_file():
+            latest_review_by_task: dict[str, dict[str, Any]] = {}
+            for ev in prog_parsed:
+                ev_tid = str(ev.get("task_id") or "").strip()
+                if ev_tid and ev.get("action") in {"review_pass", "review_reject"}:
+                    latest_review_by_task[ev_tid] = ev
+            parsed_for_rev = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
+            for t in parsed_for_rev.get("tasks", []):
+                tid = str(t.get("id") or "").strip()
+                if str(t.get("status") or "") != "DONE" or tid not in latest_review_by_task:
+                    continue
+                last_rev = latest_review_by_task[tid]
+                rg = last_rev.get("review_grading") if isinstance(last_rev.get("review_grading"), dict) else {}
+                if last_rev.get("action") == "review_reject" or bool(rg.get("blocking")):
+                    errors.append(
+                        f"CONTRADICTORY_REVIEW_VERDICT: {goal_rel}/TASKS.yaml task {tid} is DONE "
+                        f"but its latest review entry in PROGRESS.jsonl is blocking "
+                        f"(action={last_rev.get('action')!r}, epoch={last_rev.get('epoch')})"
+                    )
 
     return errors
 
@@ -2444,6 +2473,34 @@ def _baseline_transition(
         errors.append("baseline: use one pre-scoped task and submit the change as IN_REVIEW")
         return errors, None
     return errors, reviewers[0]
+
+
+def _is_owner_independent_for_meta_task(
+    tid: str, owner: str, prior_entries: list[dict[str, Any]]
+) -> bool:
+    """Return True iff owner is independent of prior authors for meta-task single-pass sign-off."""
+    if tid not in {"T001", "T998", "T999"}:
+        return False
+    cur_owner = str(owner or "").strip()
+    if not cur_owner:
+        return False
+    for ev in prior_entries:
+        if ev.get("task_id") == tid and ev.get("action") in {"implement", "review_fix"}:
+            if str(ev.get("node") or "").strip() == cur_owner:
+                return False
+    if tid == "T001":
+        for ev in reversed(prior_entries):
+            if ev.get("task_id") == "T000" and ev.get("action") in {"implement", "review_fix"}:
+                if str(ev.get("node") or "").strip() == cur_owner:
+                    return False
+                break
+    elif tid in {"T998", "T999"}:
+        for ev in prior_entries:
+            prev_tid = str(ev.get("task_id") or "").strip()
+            if prev_tid not in {"T000", "T001", "T998", "T999"} and ev.get("action") in {"implement", "review_fix"}:
+                if str(ev.get("node") or "").strip() == cur_owner:
+                    return False
+    return True
 
 
 def verify_diff(
@@ -2854,7 +2911,24 @@ def verify_diff(
                 continue
             old_st = old_t.get("status")
             new_st = new_t.get("status")
-            if old_st in {"TODO", "IN_PROGRESS"} and new_st == "DONE" and has_code_or_protected_change:
+            has_single_pass_meta = False
+            if tid in {"T001", "T998", "T999"}:
+                for ev_idx, ev in enumerate(added_prog_entries):
+                    if (
+                        ev.get("task_id") == tid
+                        and ev.get("action") == "implement"
+                        and ev.get("verify_exit") == 0
+                        and ev.get("single_pass_independent") is True
+                    ):
+                        prior_for_ev = old_prog_entries + added_prog_entries[:ev_idx]
+                        if _is_owner_independent_for_meta_task(tid, str(ev.get("node") or ""), prior_for_ev):
+                            has_single_pass_meta = True
+                        else:
+                            errors.append(
+                                f"Self-approval violation on {tid}: single_pass_independent claimed by "
+                                f"non-independent author {ev.get('node')!r}"
+                            )
+            if old_st in {"TODO", "IN_PROGRESS"} and new_st == "DONE" and has_code_or_protected_change and not has_single_pass_meta:
                 errors.append(
                     f"Transition violation on {tid}: non-doc or protected files changed, "
                     f"cannot jump {old_st} -> DONE directly (must set IN_REVIEW)"
@@ -2863,11 +2937,25 @@ def verify_diff(
                 active_lease = (
                     old_lock_diff.get("status") == "locked" or new_lock_diff.get("status") == "locked"
                 )
-                if active_lease or (task_id is not None) or bool(added_prog_entries):
+                if not has_single_pass_meta and (active_lease or (task_id is not None) or bool(added_prog_entries)):
                     errors.append(
                         f"Transition violation on T998: convergence task cannot jump {old_st} -> DONE directly "
                         "(must pass through IN_REVIEW and independent review_pass)"
                     )
+            if new_st == "DONE":
+                all_prog_entries_rev = old_prog_entries + added_prog_entries
+                latest_rev_ev: dict[str, Any] | None = None
+                for ev in all_prog_entries_rev:
+                    if str(ev.get("task_id") or "").strip() == tid and ev.get("action") in {"review_pass", "review_reject"}:
+                        latest_rev_ev = ev
+                if latest_rev_ev is not None:
+                    rg = latest_rev_ev.get("review_grading") if isinstance(latest_rev_ev.get("review_grading"), dict) else {}
+                    if latest_rev_ev.get("action") == "review_reject" or bool(rg.get("blocking")):
+                        errors.append(
+                            f"CONTRADICTORY_REVIEW_VERDICT: task {tid} is DONE "
+                            f"but its latest review entry in PROGRESS.jsonl is blocking "
+                            f"(action={latest_rev_ev.get('action')!r}, epoch={latest_rev_ev.get('epoch')})"
+                        )
             if old_st == "IN_REVIEW" and new_st == "DONE":
                 last_impl_node = ""
                 for ev in reversed(old_prog_entries):
@@ -3928,7 +4016,6 @@ def cmd_init_goal(
                 "context_files": [f"{target_goal_rel}/GOAL.md", f"{target_goal_rel}/TASKS.yaml", *clean_refs],
                 "write_scope": [
                     f"{target_goal_rel}/GOAL.md",
-                    f"{target_goal_rel}/TASKS.yaml",
                     f"{target_goal_rel}/ACCEPTANCE.json",
                 ],
                 "bdd_criteria": [
@@ -7058,7 +7145,11 @@ def cmd_probe_capabilities(
     as_json: bool = False,
     check_remote: bool = True,
 ) -> int:
-    report = config_policy.probe_capabilities(repo_root, check_remote=check_remote)
+    report = config_policy.probe_capabilities(
+        repo_root,
+        check_remote=check_remote,
+        custom_harness_cmd=os.environ.get("FORGE_HARNESS_CMD", ""),
+    )
     if as_json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
@@ -7617,6 +7708,295 @@ def _git_committed_tampered_paths(
     return tampered
 
 
+def _apply_plan_updates(
+    repo_root: Path,
+    *,
+    goal_id: str | None,
+    plan_updates: dict[str, Any],
+    owner: str = "driver",
+    reason: str = "",
+) -> tuple[bool, list[str], dict[str, Any]]:
+    """Driver-validated dynamic plan_updates for T001/T998 (U6M7-C3)."""
+    goal_dir = _resolve_goal_dir(repo_root, goal_id=goal_id)
+    tasks_path = goal_dir / "TASKS.yaml"
+    if not tasks_path.is_file():
+        return False, [f"MISSING_TASKS_YAML: {tasks_path}"], {}
+    parsed = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
+    eff_gid = str(parsed.get("goal_id") or goal_id or "").strip()
+    tasks: list[dict[str, Any]] = [dict(t) for t in (parsed.get("tasks") or []) if isinstance(t, dict)]
+    task_map: dict[str, dict[str, Any]] = {str(t.get("id") or "").strip(): t for t in tasks if t.get("id")}
+    errors: list[str] = []
+    appended_ids: list[str] = []
+    updated_ids: list[str] = []
+
+    append_items = plan_updates.get("append_tasks") or []
+    update_items = plan_updates.get("update_tasks") or []
+    if not isinstance(append_items, list) or not isinstance(update_items, list):
+        return False, ["INVALID_PLAN_UPDATES: append_tasks and update_tasks must be lists"], {}
+
+    for item in append_items:
+        if not isinstance(item, dict):
+            errors.append("INVALID_PLAN_UPDATES: append_tasks entry must be an object")
+            continue
+        tid = str(item.get("id") or "").strip()
+        if not tid:
+            errors.append("INVALID_PLAN_UPDATES: append_tasks entry missing id")
+            continue
+        if tid in task_map:
+            errors.append(f"DUPLICATE_TASK_ID: task {tid!r} already exists in TASKS.yaml")
+            continue
+        ws = item.get("write_scope")
+        deps = item.get("depends_on")
+        if not isinstance(ws, list) or not all(isinstance(x, str) and x.strip() for x in ws):
+            errors.append(f"INVALID_WRITE_SCOPE: task {tid!r} write_scope must be a list of non-empty globs")
+            continue
+        if not isinstance(deps, list):
+            errors.append(f"INVALID_DEPENDS_ON: task {tid!r} depends_on must be a list")
+            continue
+        new_task: dict[str, Any] = {
+            "id": tid,
+            "milestone": str(item.get("milestone") or eff_gid).strip(),
+            "title": str(item.get("title") or "").strip(),
+            "context_files": [str(x).strip() for x in (item.get("context_files") or []) if str(x).strip()],
+            "write_scope": [str(x).strip() for x in ws if str(x).strip()],
+            "bdd_criteria": [str(x).strip() for x in (item.get("bdd_criteria") or []) if str(x).strip()],
+            "status": "TODO",
+            "depends_on": [str(x).strip() for x in deps if str(x).strip()],
+            "fail_count": 0,
+            "review_rounds": 0,
+            "verify_cmd": str(item.get("verify_cmd") or "").strip(),
+        }
+        if isinstance(item.get("clauses"), list):
+            new_task["clauses"] = [str(x).strip() for x in item["clauses"] if str(x).strip()]
+        if not new_task["title"]:
+            errors.append(f"INVALID_PLAN_UPDATES: task {tid!r} missing title")
+            continue
+        tasks.append(new_task)
+        task_map[tid] = new_task
+        appended_ids.append(tid)
+
+    allowed_update_keys = {"title", "context_files", "write_scope", "bdd_criteria", "depends_on", "verify_cmd", "clauses", "milestone"}
+    for item in update_items:
+        if not isinstance(item, dict):
+            errors.append("INVALID_PLAN_UPDATES: update_tasks entry must be an object")
+            continue
+        tid = str(item.get("id") or "").strip()
+        if tid not in task_map:
+            errors.append(f"UNKNOWN_TASK_ID: cannot update unknown task {tid!r}")
+            continue
+        target = task_map[tid]
+        if str(target.get("status") or "") != "TODO":
+            errors.append(f"INVALID_TASK_UPDATE_STATE: task {tid!r} must be TODO to update (got {target.get('status')!r})")
+            continue
+        for k, v in item.items():
+            if k == "id":
+                continue
+            if k not in allowed_update_keys:
+                continue
+            target[k] = v
+        updated_ids.append(tid)
+
+    if errors:
+        return False, errors, {}
+
+    # Auto-wire T998 / T999 depends_on if remediation tasks were appended before release
+    non_release_appended = [tid for tid in appended_ids if tid not in {"T998", "T999"}]
+    if non_release_appended:
+        if "T998" in task_map and str(task_map["T998"].get("status") or "") == "TODO":
+            t998_deps = list(task_map["T998"].get("depends_on") or [])
+            for tid in non_release_appended:
+                if tid not in t998_deps:
+                    t998_deps.append(tid)
+            task_map["T998"]["depends_on"] = t998_deps
+        elif "T999" in task_map and str(task_map["T999"].get("status") or "") == "TODO":
+            t999_deps = list(task_map["T999"].get("depends_on") or [])
+            for tid in non_release_appended:
+                if tid not in t999_deps:
+                    t999_deps.append(tid)
+            task_map["T999"]["depends_on"] = t999_deps
+
+    # Validate dependency existence & acyclicity
+    for tid, t in task_map.items():
+        for dep in t.get("depends_on") or []:
+            if dep not in task_map:
+                errors.append(f"UNKNOWN_DEPENDENCY: task {tid!r} depends on unknown task {dep!r}")
+    if not errors:
+        dag_res = coordination.detect_dag_cycles(tasks)
+        if not dag_res.get("ok"):
+            errors.append(f"DAG_CYCLE_DETECTED: cycle involving {dag_res.get('cycle')}")
+    if errors:
+        return False, errors, {}
+
+    # Keep T998/T999 ordered at the end of TASKS.yaml
+    tail_ids = {"T998", "T999"}
+    body_tasks = [t for t in tasks if str(t.get("id") or "") not in tail_ids]
+    tail_tasks = [t for t in tasks if str(t.get("id") or "") in tail_ids]
+    ordered_tasks = body_tasks + sorted(tail_tasks, key=lambda x: str(x.get("id") or ""))
+
+    tasks_path.write_text(_render_tasks_yaml(eff_gid, ordered_tasks), encoding="utf-8")
+
+    rev_result: dict[str, Any] = {}
+    if coordination.is_unified_state(repo_root) and eff_gid and (appended_ids or updated_ids):
+        rev_reason = reason or str(plan_updates.get("reason") or "").strip() or (
+            f"plan_updates by {owner}: appended={appended_ids} updated={updated_ids}"
+        )
+        rev_result = coordination.bump_plan_revision(repo_root, goal_id=eff_gid, reason=rev_reason)
+
+    return True, [], {
+        "goal_id": eff_gid,
+        "appended_tasks": appended_ids,
+        "updated_tasks": updated_ids,
+        "plan_revision": rev_result.get("plan_revision"),
+    }
+
+
+def _detect_stale_receipts(repo_root: Path, *, goal_id: str | None = None) -> list[dict[str, Any]]:
+    """Surface tasks whose verify receipt digest no longer matches the current product tree (U6M7-C4)."""
+    goal_dir = _resolve_goal_dir(repo_root, goal_id=goal_id)
+    tasks_path = goal_dir / "TASKS.yaml"
+    if not tasks_path.is_file():
+        return []
+    parsed = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
+    eff_gid = str(parsed.get("goal_id") or goal_id or "").strip()
+    stale: list[dict[str, Any]] = []
+    for t in parsed.get("tasks") or []:
+        tid = str(t.get("id") or "").strip()
+        if not tid or str(t.get("status") or "") not in {"DONE", "IN_REVIEW"}:
+            continue
+        v_cmd = str(t.get("verify_cmd") or "").strip()
+        if not v_cmd or auto_exec.is_meta_release_verify_cmd(tid, v_cmd):
+            continue
+        v_errs = validate_verify_receipt(
+            repo_root,
+            tid,
+            t,
+            goal_id=eff_gid,
+            check_digest=True,
+        )
+        if v_errs:
+            stale.append({"task_id": tid, "status": str(t.get("status") or ""), "reasons": v_errs})
+    return stale
+
+
+def cmd_plan_update(
+    repo_root: Path,
+    *,
+    from_json: Path,
+    goal_id: str | None = None,
+    reason: str = "",
+    as_json: bool = False,
+) -> int:
+    if not from_json.is_file():
+        msg = f"plan-update JSON file not found: {from_json}"
+        print(json.dumps({"ok": False, "errors": [msg]}, indent=2) if as_json else f"[proto] FAIL: {msg}")
+        return 1
+    try:
+        payload = json.loads(from_json.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        msg = f"Invalid JSON in {from_json}: {exc}"
+        print(json.dumps({"ok": False, "errors": [msg]}, indent=2) if as_json else f"[proto] FAIL: {msg}")
+        return 1
+    ok, errs, res = _apply_plan_updates(
+        repo_root,
+        goal_id=goal_id,
+        plan_updates=payload if isinstance(payload, dict) else {},
+        owner="driver",
+        reason=reason,
+    )
+    out = {"ok": ok, "errors": errs, **res}
+    if as_json:
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+    elif ok:
+        print(f"[proto] plan-update OK: appended={res.get('appended_tasks')} updated={res.get('updated_tasks')} plan_revision={res.get('plan_revision')}")
+    else:
+        print(f"[proto] plan-update FAIL: {'; '.join(errs)}")
+    return 0 if ok else 1
+
+
+def cmd_activate_goal(
+    repo_root: Path,
+    *,
+    goal_id: str | None = None,
+    authorization_ref: str = "",
+    as_json: bool = False,
+) -> int:
+    """Audited unlock / activation of an initialized Goal (U6M7-C1)."""
+    now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    is_unified = coordination.is_unified_state(repo_root)
+    goal_dir = _resolve_goal_dir(repo_root, goal_id=goal_id)
+    tasks_path = goal_dir / "TASKS.yaml"
+    prog_path = goal_dir / "PROGRESS.jsonl"
+    if not tasks_path.is_file():
+        msg = f"No TASKS.yaml found under {goal_dir}"
+        print(json.dumps({"ok": False, "error": msg}, indent=2) if as_json else f"[proto] FAIL: {msg}")
+        return 1
+    parsed = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
+    eff_gid = str(parsed.get("goal_id") or goal_id or "").strip()
+    head_sha = _current_head_sha(repo_root) or "HEAD"
+
+    if is_unified:
+        coord = coordination._ensure_coord_defaults(coordination.load_coordination(repo_root))
+        now_utc = datetime.now(UTC)
+        for uk, lv in (coord.get("leases") or {}).items():
+            if isinstance(lv, dict) and coordination._is_lease_active(lv, now_utc):
+                msg = f"ACTIVE_LEASE_EXISTS: cannot activate-goal while lease {uk!r} is active"
+                print(json.dumps({"ok": False, "error": msg}, indent=2) if as_json else f"[proto] FAIL: {msg}")
+                return 1
+        if eff_gid and eff_gid in coord["active_goals"] and isinstance(coord["active_goals"][eff_gid], dict):
+            coord["active_goals"][eff_gid]["status"] = "ACTIVE"
+        token = int(coord.get("fencing_token", 0) or 0)
+        coordination.save_coordination(repo_root, coord)
+        status_after = "ACTIVE"
+    else:
+        lock_path = repo_root / ".agents/lock.json"
+        if not lock_path.is_file():
+            msg = "Missing .agents/lock.json"
+            print(json.dumps({"ok": False, "error": msg}, indent=2) if as_json else f"[proto] FAIL: {msg}")
+            return 1
+        lock = json.loads(lock_path.read_text(encoding="utf-8"))
+        cur_status = str(lock.get("status") or "")
+        if cur_status in {"locked", "releasing"}:
+            msg = f"ACTIVE_LEASE_EXISTS: cannot activate-goal while lock status is {cur_status!r}"
+            print(json.dumps({"ok": False, "error": msg}, indent=2) if as_json else f"[proto] FAIL: {msg}")
+            return 1
+        token = int(lock.get("fencing_token", 0) or 0)
+        lock["status"] = "unlocked"
+        lock["owner"] = ""
+        lock["task_id"] = ""
+        lock["acquired_at"] = ""
+        lock["heartbeat_at"] = ""
+        lock["expire_at"] = ""
+        lock_path.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+        status_after = "unlocked"
+
+    ev = {
+        "ts": now_iso,
+        "node": "activate-goal",
+        "epoch": token,
+        "task_id": "T000",
+        "action": "bootstrap",
+        "commit": head_sha[:12],
+        "verify_exit": 0,
+        "summary": f"activate Goal {eff_gid}" + (f" (auth={authorization_ref})" if authorization_ref else ""),
+    }
+    prog_path.parent.mkdir(parents=True, exist_ok=True)
+    with prog_path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(ev, ensure_ascii=False) + "\n")
+
+    out = {
+        "ok": True,
+        "goal_id": eff_gid,
+        "status": status_after,
+        "epoch": token,
+        "authorization_ref": authorization_ref,
+    }
+    if as_json:
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+    else:
+        print(f"[proto] activate-goal OK: goal={eff_gid} status={status_after} epoch={token}")
+    return 0
+
+
 def cmd_deliver_result(
     repo_root: Path,
     *,
@@ -7632,7 +8012,7 @@ def cmd_deliver_result(
     write_commit_msg: Path | None = None,
     as_json: bool = False,
 ) -> int:
-    """Driver-owned post-worker settlement (Forge v0.4.5 §4 / I-C4 & v0.5.4 U6M2-C1 unit mode)."""
+    """Driver-owned post-worker settlement (Forge v0.4.5 §4 / I-C4, v0.5.4 U6M2-C1 & v0.5.9 U6M7)."""
     def _emit(ok: bool, data: dict[str, Any], code: int) -> int:
         data["ok"] = ok
         if as_json:
@@ -7747,10 +8127,25 @@ def cmd_deliver_result(
     _hp = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_root, capture_output=True, text=True)
     head_sha = (_hp.stdout.strip() if _hp.returncode == 0 else "") or active_base or "pending"
     dtype = norm["delivery_type"]
+    effective_verdict = str(norm.get("effective_verdict") or norm["verdict"])
+    is_blocking_review = bool(norm.get("blocking", False))
     now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     deliv_parsed = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")) if tasks_path.is_file() else {}
     deliv_goal_id = str(deliv_parsed.get("goal_id") or "").strip()
     mark_goal_accepted = False
+    applied_plan_update: dict[str, Any] | None = None
+
+    # Validate plan_updates permissions early (only T001 and T998 may propose plan_updates)
+    if norm.get("plan_updates") is not None and active_task_id not in {"T001", "T998"}:
+        return _emit(
+            False,
+            {"errors": [f"PLAN_UPDATES_FORBIDDEN: only T001/T998 may deliver plan_updates (got {active_task_id})"]},
+            1,
+        )
+
+    def _is_independent_meta_session() -> bool:
+        entries = _progress_entries(prog_path.read_text(encoding="utf-8")) if prog_path.is_file() else []
+        return _is_owner_independent_for_meta_task(active_task_id, owner, entries)
 
     if dtype == "implement":
         if run_verify:
@@ -7774,7 +8169,6 @@ def cmd_deliver_result(
                     if "T999 must be DONE" not in e and "unfinished tasks" not in e
                 ]
                 if blocking_rel_errs:
-                    _set_task_fields_in_yaml(tasks_path, active_task_id, fail_count_delta=1)
                     return _emit(
                         False,
                         {
@@ -7790,7 +8184,6 @@ def cmd_deliver_result(
             else:
                 vrc = cmd_run_verify(repo_root, task_id=active_task_id, goal_id=eff_goal_id, owner=active_owner, fencing_token=active_epoch)
                 if vrc != 0:
-                    _set_task_fields_in_yaml(tasks_path, active_task_id, fail_count_delta=1)
                     return _emit(
                         False,
                         {
@@ -7801,8 +8194,33 @@ def cmd_deliver_result(
                         },
                         1,
                     )
-        next_status = "DONE" if active_task_id == "T000" else "IN_REVIEW"
+        if norm.get("plan_updates") is not None and active_task_id in {"T001", "T998"}:
+            pu_ok, pu_errs, pu_res = _apply_plan_updates(
+                repo_root,
+                goal_id=eff_goal_id or deliv_goal_id,
+                plan_updates=norm["plan_updates"],
+                owner=owner,
+            )
+            if not pu_ok:
+                return _emit(
+                    False,
+                    {"errors": pu_errs, "task_id": active_task_id, "epoch": active_epoch},
+                    1,
+                )
+            applied_plan_update = pu_res
+
+        raw_verdict_upper = str(norm.get("verdict") or "").strip().upper()
+        t999_wants_review = active_task_id == "T999" and raw_verdict_upper == "READY_FOR_REVIEW"
+        single_pass_meta = (
+            active_task_id in {"T001", "T998", "T999"}
+            and not t999_wants_review
+            and _is_independent_meta_session()
+            and not is_blocking_review
+        )
+        next_status = "DONE" if (active_task_id == "T000" or single_pass_meta) else "IN_REVIEW"
         _set_task_fields_in_yaml(tasks_path, active_task_id, status=next_status)
+        if active_task_id == "T999" and next_status == "DONE":
+            mark_goal_accepted = True
         ev = {
             "ts": now_iso,
             "node": owner,
@@ -7813,6 +8231,8 @@ def cmd_deliver_result(
             "verify_exit": 0,
             "summary": norm["summary"],
         }
+        if single_pass_meta:
+            ev["single_pass_independent"] = True
         with open(prog_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(ev, ensure_ascii=False) + "\n")
         _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["handoff_notes"], goal_id=eff_goal_id)
@@ -7842,14 +8262,14 @@ def cmd_deliver_result(
             commit=head_sha[:12],
             summary=norm["summary"],
             findings_json=json.dumps(norm["findings"], ensure_ascii=False),
-            required_obligations_passed=norm["required_obligations_passed"] and (norm["verdict"] == "APPROVE"),
+            required_obligations_passed=(norm["required_obligations_passed"] is True) and (norm["verdict"] == "APPROVE"),
             goal_id=eff_goal_id,
             epoch=active_epoch,
             as_json=False,
         )
         if rc_rev != 0:
             return _emit(False, {"errors": [f"REVIEW_RECORD_FAILED: record-review rejected delivery for {active_task_id}"]}, 1)
-        if norm["verdict"] == "APPROVE":
+        if not is_blocking_review and effective_verdict == "APPROVE":
             if active_task_id == "T999":
                 prev_t999_status = next(
                     (str(t.get("status", "IN_REVIEW")) for t in deliv_parsed.get("tasks", []) if str(t.get("id", "")) == "T999"),
@@ -7946,20 +8366,22 @@ def cmd_deliver_result(
             "evidence_refs": norm["evidence_refs"],
             "summary": norm["summary"],
         }
+        if active_task_id in {"T001", "T998", "T999"} and accept_action == "implement" and _is_independent_meta_session():
+            ev["single_pass_independent"] = True
         with open(prog_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(ev, ensure_ascii=False) + "\n")
         _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["handoff_notes"], goal_id=eff_goal_id)
 
     if unlock:
-        urc = cmd_unlock(repo_root, write_commit_msg=write_commit_msg)
+        urc = cmd_unlock(repo_root, write_commit_msg=None)
         if urc != 0:
             return _emit(False, {"errors": [f"UNLOCK_FAILED: proto.py unlock failed (exit={urc})"]}, 1)
-    elif write_commit_msg is not None:
+    if write_commit_msg is not None:
         write_commit_msg.parent.mkdir(parents=True, exist_ok=True)
         unit_lbl = f"{eff_goal_id}/{active_task_id}" if eff_goal_id else active_task_id
         msg_summary = norm.get("summary") or f"deliver {dtype}"
         write_commit_msg.write_text(
-            f"forge({dtype}): {unit_lbl} [epoch={active_epoch}]\n\n{msg_summary}\n",
+            f"forge({dtype}): {unit_lbl} [epoch={active_epoch}] ({effective_verdict})\n\n{msg_summary}\n",
             encoding="utf-8",
         )
 
@@ -7969,19 +8391,20 @@ def cmd_deliver_result(
             coord_doc["active_goals"][deliv_goal_id]["status"] = "ACCEPTED"
             coordination.save_coordination(repo_root, coord_doc)
 
-    return _emit(
-        True,
-        {
-            "task_id": active_task_id,
-            "owner": owner,
-            "epoch": active_epoch,
-            "delivery_type": dtype,
-            "verdict": norm["verdict"],
-            "unlocked": bool(unlock),
-            "summary": norm["summary"],
-        },
-        0,
-    )
+    emit_payload: dict[str, Any] = {
+        "task_id": active_task_id,
+        "owner": owner,
+        "epoch": active_epoch,
+        "delivery_type": dtype,
+        "verdict": norm["verdict"],
+        "effective_verdict": effective_verdict,
+        "blocking": is_blocking_review,
+        "unlocked": bool(unlock),
+        "summary": norm["summary"],
+    }
+    if applied_plan_update is not None:
+        emit_payload["plan_updates_applied"] = applied_plan_update
+    return _emit(True, emit_payload, 0)
 
 
 
@@ -8684,6 +9107,14 @@ def cmd_driver_begin(
         "role": str(sp_full.get("role") or ec.get("role") or ""),
     }
 
+    raw_worker_prompt = str(plan.get("worker_prompt") or "")
+    if commit_sha and raw_worker_prompt:
+        raw_worker_prompt = re.sub(
+            r"(Base SHA:\s*)[0-9a-fA-F]{7,40}",
+            rf"\g<1>{commit_sha}",
+            raw_worker_prompt,
+        )
+
     return _emit(
         {
             "ok": True,
@@ -8698,7 +9129,7 @@ def cmd_driver_begin(
             "result_file": str(result_file),
             "result_template": result_template,
             "session_policy": session_policy,
-            "worker_prompt": str(plan.get("worker_prompt") or ""),
+            "worker_prompt": raw_worker_prompt,
             "commit_sha": commit_sha,
             "pushed": pushed,
         },
@@ -8797,6 +9228,52 @@ def cmd_driver_settle(
     except ValueError:
         rf_untracked_rel = None
 
+    # Snapshot pre-settle authoritative protocol files for atomic rollback on failure (U6M7-C1)
+    is_unified_settle = coordination.is_unified_state(repo_root)
+    lock_rel_settle = coordination.COORDINATION_REL if is_unified_settle else ".agents/lock.json"
+    eff_goal_dir_settle = _resolve_goal_dir(repo_root, goal_id=goal_id)
+    eff_goal_rel_settle = _resolve_goal_rel(repo_root, goal_id=goal_id).rstrip("/")
+    infer_tid_settle = str(task_id or "").strip()
+    if not infer_tid_settle and _has_lock_state(repo_root):
+        try:
+            _lv_s, _ = _load_lock_state(repo_root)
+            infer_tid_settle = str(_lv_s.get("task_id") or "").strip()
+        except Exception:
+            infer_tid_settle = ""
+
+    auth_snapshot_rels: list[str] = [
+        lock_rel_settle,
+        f"{eff_goal_rel_settle}/TASKS.yaml",
+        f"{eff_goal_rel_settle}/PROGRESS.jsonl",
+        f"{eff_goal_rel_settle}/HANDOFF.md",
+        f"{eff_goal_rel_settle}/RELEASE.json",
+    ]
+    if infer_tid_settle:
+        auth_snapshot_rels.append(f"{eff_goal_rel_settle}/evidence/verify-{infer_tid_settle}.json")
+
+    pre_settle_snapshot: dict[str, bytes | None] = {}
+    for rel_p in auth_snapshot_rels:
+        abs_p = repo_root / rel_p
+        pre_settle_snapshot[rel_p] = abs_p.read_bytes() if abs_p.is_file() else None
+
+    def _restore_pre_settle_protocol(staged_paths: list[str] | None = None) -> None:
+        if staged_paths:
+            subprocess.run(
+                ["git", "reset", "--", *staged_paths],
+                cwd=repo_root,
+                capture_output=True,
+                check=False,
+            )
+        for rel_p, raw_bytes in pre_settle_snapshot.items():
+            abs_p = repo_root / rel_p
+            if raw_bytes is None:
+                if abs_p.is_file():
+                    abs_p.unlink()
+            else:
+                abs_p.parent.mkdir(parents=True, exist_ok=True)
+                abs_p.write_bytes(raw_bytes)
+
+    ignored_untracked_out_of_scope: list[str] = []
     with tempfile.TemporaryDirectory(prefix="forge-driver-settle-") as tmpdir:
         msg_path = Path(tmpdir) / "settle-msg.txt"
         buf = io.StringIO()
@@ -8837,6 +9314,7 @@ def cmd_driver_settle(
                     except ValueError:
                         deliv_data = {}
         if deliv_rc != 0:
+            _restore_pre_settle_protocol()
             return _emit(
                 {
                     "ok": False,
@@ -8864,6 +9342,7 @@ def cmd_driver_settle(
                     require_verify_proof=not no_verify,
                 )
                 if diff_errors:
+                    _restore_pre_settle_protocol()
                     return _emit(
                         {
                             "ok": False,
@@ -8875,22 +9354,88 @@ def cmd_driver_settle(
                         1,
                     )
 
-        add_proc = subprocess.run(
-            ["git", "add", "-A"],
+        # Scoped staging (replaces blind git add -A): authoritative settlement files + write_scope matches
+        task_write_scope: list[str] = []
+        tasks_p_s = eff_goal_dir_settle / "TASKS.yaml"
+        if res_task_id and tasks_p_s.is_file():
+            try:
+                _parsed_s = parse_tasks_yaml(tasks_p_s.read_text(encoding="utf-8"))
+                _t_obj_s = next((t for t in (_parsed_s.get("tasks") or []) if str(t.get("id") or "") == res_task_id), None)
+                if isinstance(_t_obj_s, dict):
+                    task_write_scope = [str(s).strip() for s in (_t_obj_s.get("write_scope") or []) if str(s).strip()]
+            except Exception:
+                task_write_scope = []
+
+        auth_stage_set: set[str] = {
+            lock_rel_settle,
+            f"{eff_goal_rel_settle}/TASKS.yaml",
+            f"{eff_goal_rel_settle}/PROGRESS.jsonl",
+            f"{eff_goal_rel_settle}/HANDOFF.md",
+        }
+        if (eff_goal_dir_settle / "RELEASE.json").is_file():
+            auth_stage_set.add(f"{eff_goal_rel_settle}/RELEASE.json")
+        if res_task_id and (eff_goal_dir_settle / "evidence" / f"verify-{res_task_id}.json").is_file():
+            auth_stage_set.add(f"{eff_goal_rel_settle}/evidence/verify-{res_task_id}.json")
+
+        def _is_in_scoped_stage(rel_f: str, is_untracked: bool) -> bool:
+            rel_norm = rel_f.replace("\\", "/")
+            while rel_norm.startswith("./"):
+                rel_norm = rel_norm[2:]
+            rel_norm = rel_norm.lstrip("/")
+            if rf_untracked_rel and rel_norm == rf_untracked_rel:
+                return False
+            if rel_norm in auth_stage_set:
+                return True
+            if rel_norm.startswith(f"{eff_goal_rel_settle}/evidence/"):
+                return True
+            if task_write_scope:
+                return any(_matches_glob(rel_norm, pat) for pat in task_write_scope)
+            if is_untracked:
+                # Never blindly sweep unrelated untracked files when write_scope is empty
+                if "/__pycache__/" in f"/{rel_norm}" or rel_norm.endswith(".pyc") or rel_norm.startswith("build/"):
+                    return False
+                return False
+            return True
+
+        status_proc = subprocess.run(
+            ["git", "status", "--porcelain", "-uall"],
             cwd=repo_root,
             capture_output=True,
             text=True,
             check=False,
         )
-        if add_proc.returncode != 0:
-            return _emit({"ok": False, "errors": [f"git add -A failed: {add_proc.stderr.strip()}"]}, 1)
-        if rf_untracked_rel:
-            subprocess.run(
-                ["git", "reset", "--", rf_untracked_rel],
+        paths_to_stage: list[str] = []
+        for raw_ln in (status_proc.stdout or "").splitlines():
+            if len(raw_ln) < 4:
+                continue
+            code_xy = raw_ln[:2]
+            path_part = raw_ln[3:].strip()
+            if " -> " in path_part:
+                old_p, new_p = path_part.split(" -> ", 1)
+                old_p = old_p.strip('"')
+                new_p = new_p.strip('"')
+                if _is_in_scoped_stage(new_p, False) or _is_in_scoped_stage(old_p, False):
+                    paths_to_stage.extend([old_p, new_p])
+                continue
+            path_clean = path_part.strip('"')
+            is_untracked = code_xy == "??"
+            if _is_in_scoped_stage(path_clean, is_untracked):
+                paths_to_stage.append(path_clean)
+            elif is_untracked and not (rf_untracked_rel and path_clean == rf_untracked_rel):
+                ignored_untracked_out_of_scope.append(path_clean)
+
+        paths_to_stage = list(dict.fromkeys(paths_to_stage))
+        if paths_to_stage:
+            add_proc = subprocess.run(
+                ["git", "add", "--", *paths_to_stage],
                 cwd=repo_root,
                 capture_output=True,
+                text=True,
                 check=False,
             )
+            if add_proc.returncode != 0:
+                _restore_pre_settle_protocol(paths_to_stage)
+                return _emit({"ok": False, "errors": [f"git add failed: {add_proc.stderr.strip()}"]}, 1)
 
         commit_cmd = (
             ["git", "commit", "-F", str(msg_path)]
@@ -8905,6 +9450,7 @@ def cmd_driver_settle(
             check=False,
         )
         if commit_proc.returncode != 0:
+            _restore_pre_settle_protocol(paths_to_stage)
             return _emit(
                 {
                     "ok": False,
@@ -8966,10 +9512,13 @@ def cmd_driver_settle(
             "epoch": int(deliv_data.get("epoch", eff_epoch) or 0),
             "delivery_type": str(deliv_data.get("delivery_type") or ""),
             "verdict": str(deliv_data.get("verdict") or ""),
+            "effective_verdict": str(deliv_data.get("effective_verdict") or deliv_data.get("verdict") or ""),
+            "blocking": bool(deliv_data.get("blocking", False)),
             "unlocked": bool(deliv_data.get("unlocked", True)),
             "commit_sha": commit_sha,
             "pushed": pushed,
             "summary": str(deliv_data.get("summary") or ""),
+            "ignored_untracked_out_of_scope": ignored_untracked_out_of_scope,
             "next_decision": next_hint,
         },
         0,
@@ -10282,11 +10831,33 @@ def main(argv: list[str] | None = None) -> int:
 
     p_check.add_argument("--require-release", action="store_true", help="Require valid T999 closure")
     p_check.add_argument(
+        "--allow-pending-release-task",
+        action="store_true",
+        help="With --require-release, allow T999 itself to be pending (for intra-T999 verification)",
+    )
+    p_check.add_argument(
+        "--stale-receipts",
+        action="store_true",
+        help="Surface tasks whose verify receipt digest no longer matches the current product tree",
+    )
+    p_check.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+    p_check.add_argument(
         "--require-verify-proof",
         action="store_true",
         default=True,
         help="Default-on (compatible flag): with --require-release, require candidate-bound verify_cmd execution proof",
     )
+
+    p_activate = sub.add_parser("activate-goal", help="Audited unlock/activation of an initialized Goal")
+    p_activate.add_argument("--goal-id", default=None, help="Target Goal ID (default: active primary goal)")
+    p_activate.add_argument("--authorization-ref", default="", help="Optional authorization reference for audit log")
+    p_activate.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_pupdate = sub.add_parser("plan-update", help="Driver-validated dynamic TASKS.yaml update (U6M7-C3)")
+    p_pupdate.add_argument("--goal-id", default=None, help="Target Goal ID (default: active primary goal)")
+    p_pupdate.add_argument("--from-json", required=True, help="Path to plan_updates JSON file")
+    p_pupdate.add_argument("--reason", default="", help="Audit reason for plan revision bump")
+    p_pupdate.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_vdiff = sub.add_parser("verify-diff", help="Blocking transition & write_scope audit")
     p_vdiff.add_argument("--base-ref", default="HEAD~1", help="Git ref to diff against (or 'auto' to use lock.json base_sha)")
@@ -10842,15 +11413,51 @@ def main(argv: list[str] | None = None) -> int:
             strict_lock=args.strict_lock,
             strict_soft_caps=args.strict_soft_caps,
             require_release=args.require_release,
+            allow_pending_release_task=args.allow_pending_release_task,
             require_verify_proof=args.require_verify_proof,
         )
+        stale_receipts = _detect_stale_receipts(repo_root) if (args.stale_receipts or args.as_json) else []
+        if args.as_json:
+            print(
+                json.dumps(
+                    {
+                        "ok": not errs,
+                        "errors": errs,
+                        "stale_receipts": stale_receipts,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 1 if errs else 0
         if errs:
             print("[proto] FAIL: Protocol state invariant violations:")
             for e in errs:
                 print(f"  - {e}")
             return 1
+        if args.stale_receipts and stale_receipts:
+            print(f"[proto] WARN: {len(stale_receipts)} stale verify receipt(s) detected:")
+            for sr in stale_receipts:
+                print(f"  - {sr['task_id']} ({sr['status']}): {'; '.join(sr['reasons'])}")
         print("[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.")
         return 0
+
+    if args.cmd == "activate-goal":
+        return cmd_activate_goal(
+            repo_root,
+            goal_id=args.goal_id,
+            authorization_ref=args.authorization_ref,
+            as_json=args.as_json,
+        )
+
+    if args.cmd == "plan-update":
+        return cmd_plan_update(
+            repo_root,
+            from_json=Path(args.from_json),
+            goal_id=args.goal_id,
+            reason=args.reason,
+            as_json=args.as_json,
+        )
 
     if args.cmd == "verify-history":
         problems = verify_history(

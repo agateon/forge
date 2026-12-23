@@ -92,15 +92,19 @@ Forge does not require GitHub. Run `python3 .agents/scripts/proto.py inspect-aut
 ## 5. Autonomous Execution
 
 - **Capability-Based Driver Selection (Platform-Neutral Core)**:
-  - *Shell can spawn Worker subprocesses*: Run `sh .agents/scripts/forge-loop.sh --driver-managed --harness-timeout 600 --once --owner <node-name>` (unified across native `codex`, `claude`, `opencode`, `dsh`, or custom `FORGE_HARNESS_CMD` including local offline LLMs). The Driver owns `proto.py lock`, injects unified `FORGE_*` delivery env vars, and settles exclusively via `proto.py deliver-result`, while `--harness-timeout` classifies hung workers as non-logic `UNKNOWN_TIMEOUT`.
-  - *Main session orchestrates SubAgents directly (shell cannot spawn SubAgents / no nested SubAgents)*: Use the 2-call compound commands `python3 .agents/scripts/proto.py driver-begin --owner <node-name> --json` (sync -> dispatch -> lock -> commit -> push, returning compact `worker_prompt`, `result_template`, and `session_policy`) -> run/reuse SubAgent -> `python3 .agents/scripts/proto.py driver-settle --json` (deliver-result -> verify-diff -> commit -> push).
+  - *Shell can spawn Worker subprocesses*: Run `sh .agents/scripts/forge-loop.sh --driver-managed --harness-timeout 600 --once --owner <node-name>` (thin POSIX wrapper exec-ing `forge-loop.py`, unified across native `codex`/`claude`/`opencode`, `FORGE_HARNESS_CMD`, or external native automation like DSH). Pre-claim capability preflight exits `2` cleanly before acquiring any lease when a harness is unavailable. The Driver owns `driver-begin` / `driver-settle` with scoped staging (never blind `git add -A`), bounded same-role session reuse vs fresh independent evaluation boundaries, process-group `--harness-timeout` classified as non-logic `unknown_timeout`, and controlled `plan_updates` for `T001`/`T998`.
+  - *Main session orchestrates SubAgents directly (shell cannot spawn SubAgents / no nested SubAgents)*: Use the 2-call compound commands `python3 .agents/scripts/proto.py driver-begin --owner <node-name> --json` (sync -> dispatch -> lock -> commit -> push, returning compact `worker_prompt`, post-lock `Base SHA`, non-prefilled `result_template`, and `session_policy`) -> run/reuse SubAgent -> `python3 .agents/scripts/proto.py driver-settle --json` (atomic protocol rollback on hook/commit failure, scoped staging, `verify-diff`, readable commit, push).
   - *No local shell*: Use Connector Adapter 3D (`connector_turn.py` + `.agents/connector-result.json`).
 - **Scheduled Agent Platforms**: Use the thin wake pointer in `.agents/TEMPLATES.md` and the platform adapter in `.agents/adapters/`.
 - **Verification, Release Closure, Status, Authority & Metrics**:
   - `python3 .agents/scripts/proto.py run-verify --task-id <ID> [--no-reuse]` (records candidate-bound `verify_cmd` proof under `.agents/goals/<gid>/evidence/verify-<ID>.json`; fails closed by default and only reuses same-candidate receipts when `verify_deterministic: true` is declared with no disqualifiers, preserving original provenance unless `--no-reuse` is passed)
+  - `python3 .agents/scripts/proto.py check --require-release [--allow-pending-release-task]` (use `--allow-pending-release-task` for intra-`T999` checks before `T999` itself flips to `DONE`; strict mode remains unchanged)
+  - `python3 .agents/scripts/proto.py plan-update --goal-id <GID> --from-json <FILE>` (Driver-validated dynamic plan amendment with cycle/duplicate checks and `plan_revision` bump)
+  - `python3 .agents/scripts/proto.py activate-goal [--goal-id <GID>] [--authorization-ref <REF>]` (audited unlock for halted legacy hosts / unified activation)
   - `python3 .agents/scripts/proto.py complete-release [--goal-id <GID>] [--merge-sha <SHA>] [--no-fetch]` (protected transition to `completed`/`COMPLETED` after `check --require-release` passes AND actual delivery onto the authoritative `default_branch` is verified, prior to `proto.py archive`)
   - `python3 .agents/scripts/proto.py inspect-authority --json`
   - `python3 .agents/scripts/proto.py status`
-  - `python3 .agents/scripts/proto.py check`
+  - `python3 .agents/scripts/proto.py check [--stale-receipts] [--json]`
   - `python3 .agents/scripts/hygiene_check.py`
   - `python3 .agents/scripts/proto.py metrics --progress-file .agents/archive/<Goal>/PROGRESS.jsonl --json`
+  - Fresh installs initialize unified v0.5 state directly (`.agents/coordination.json` + `.agents/goals/`) and report `forge_protocol_ready` separately from `project_ci_configured` (placeholder `ci.yml` is flagged explicitly).

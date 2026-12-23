@@ -81,6 +81,8 @@ def _init_host(tmp_path: Path, name: str) -> Path:
     _git(host, "commit", "-m", "init host")
     _git(host, "checkout", "-b", "dev/auto-dev")
 
+    # Seed legacy v0.4 marker so install.sh uses legacy layout (fresh installs now default to unified v0.5).
+    (host / ".agents/current").mkdir(parents=True, exist_ok=True)
     res = subprocess.run(
         ["sh", str(INSTALL_SH), str(host), "--source-dir", str(REPO_ROOT)],
         env=_clean_env(),
@@ -286,11 +288,14 @@ def test_driver_begin_and_driver_settle_end_to_end_implement_and_review(tmp_path
     assert rev_begin["ok"] is True
     assert rev_begin["mode"] == "REVIEW"
     assert rev_begin["result_template"]["delivery_type"] == "review"
-    assert rev_begin["result_template"]["verdict"] == "APPROVE"
+    assert rev_begin["result_template"]["verdict"] == ""
+    assert rev_begin["result_template"]["required_obligations_passed"] is None
     assert rev_begin["session_policy"]["requires_fresh_independent_session"] is True
     assert 'delivery_type: "review"' in rev_begin["worker_prompt"]
 
     rev_tmpl = rev_begin["result_template"]
+    rev_tmpl["verdict"] = "APPROVE"
+    rev_tmpl["required_obligations_passed"] = True
     rev_tmpl["summary"] = "Reviewed T101 implementation; all checks pass"
     result_path.write_text(json.dumps(rev_tmpl, indent=2), encoding="utf-8")
 
@@ -408,13 +413,15 @@ def test_result_template_and_validate_worker_delivery_role_hint(tmp_path: Path) 
         mode="REVIEW", task_id="T101", owner="w2", epoch=6, base_sha="b" * 40
     )
     assert t_rev["delivery_type"] == "review"
-    assert t_rev["verdict"] == "APPROVE"
+    assert t_rev["verdict"] == ""
+    assert t_rev["required_obligations_passed"] is None
+    assert t_rev["findings"] == []
 
     t_acc = auto_exec.build_worker_result_template(
         mode="ACCEPT", task_id="T999", owner="w3", epoch=7, base_sha="c" * 40
     )
     assert t_acc["delivery_type"] == "accept"
-    assert t_acc["verdict"] == "PASS"
+    assert t_acc["verdict"] == ""
 
     # Using 'role' instead of 'delivery_type' produces explicit actionable diagnostic
     ok, errs, _ = auto_exec.validate_worker_delivery(

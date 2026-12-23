@@ -337,6 +337,7 @@ def test_install_sh_non_destructive_agents_and_claude_pointer_merge_idempotent(t
 def test_configure_github_policy_wired_into_discover_project_decide_and_loop(tmp_path: Path, monkeypatch) -> None:
     """proto.py configure --enable-github --github-repo org/repo drives discover_inputs, project-decide, and forge-loop without --fetch-github."""
     host = _init_host(tmp_path, "host-gh-wiring")
+    (host / ".agents/current").mkdir(parents=True, exist_ok=True)
     assert _install(host).returncode == 0
 
     # Put host in dormant halted state with NO origin remote (must use configured github_repo)

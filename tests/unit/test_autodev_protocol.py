@@ -2941,6 +2941,7 @@ def test_t202_forge_loop_inputs_file_dormant_wake_stop_and_driver_doc_unificatio
     shutil.copy2(REPO_ROOT / "runtime/scripts/proto.py", scripts_dir / "proto.py")
     shutil.copytree(REPO_ROOT / "runtime/scripts/forge_lib", scripts_dir / "forge_lib")
     shutil.copy2(REPO_ROOT / "runtime/scripts/forge-loop.sh", scripts_dir / "forge-loop.sh")
+    shutil.copy2(REPO_ROOT / "runtime/scripts/forge-loop.py", scripts_dir / "forge-loop.py")
 
     cfg_path = tmp_path / ".agents/config.json"
     cfg_data: dict[str, Any] = {
