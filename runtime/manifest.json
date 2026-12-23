@@ -86,6 +86,12 @@
       "executable": true
     },
     {
+      "src": "runtime/scripts/forge-loop.py",
+      "dst": ".agents/scripts/forge-loop.py",
+      "overwrite": true,
+      "executable": true
+    },
+    {
       "src": "runtime/scripts/forge_lib/__init__.py",
       "dst": ".agents/scripts/forge_lib/__init__.py",
       "overwrite": true,

@@ -862,7 +862,7 @@ def evaluate_review_findings(
     norm_dims = normalize_quality_dimensions(quality_dimensions)
 
     has_p0_or_p1 = (severity_counts["P0"] > 0) or (severity_counts["P1"] > 0)
-    req_ok = bool(required_obligations_passed)
+    req_ok = required_obligations_passed is True
     blocking = has_p0_or_p1 or (not req_ok)
     override_reason = ""
     if not req_ok and not has_p0_or_p1:
@@ -2864,11 +2864,23 @@ def build_worker_result_template(
     """Return a concrete pre-filled worker-result JSON template for the active slice."""
     mode_u = str(mode or decision or "").strip().upper()
     if mode_u == "REVIEW":
-        delivery_type = "review"
-        verdict = "APPROVE"
+        tpl: dict[str, Any] = {
+            "schema_version": 1,
+            "delivery_type": "review",
+            "task_id": str(task_id or "").strip(),
+            "owner": str(owner or "").strip(),
+            "epoch": int(epoch or 0),
+            "base_sha": str(base_sha or "").strip(),
+            "verdict": "",
+            "required_obligations_passed": None,
+            "findings": [],
+            "summary": "",
+            "evidence_refs": [],
+        }
+        return tpl
     elif mode_u in {"ACCEPT", "RELEASE", "READY_TO_RELEASE"}:
         delivery_type = "accept"
-        verdict = "PASS"
+        verdict = ""
     else:
         delivery_type = "implement"
         verdict = "DONE"
@@ -2895,7 +2907,7 @@ def validate_worker_delivery(
     dirty_paths: set[str] | list[str] | None = None,
     allowed_authoritative_paths: set[str] | list[str] | None = None,
 ) -> tuple[bool, list[str], dict[str, Any]]:
-    """Validate structured Driver-Worker delivery contract (Forge v0.4.5 §4 / I-C4).
+    """Validate structured Driver-Worker delivery contract (Forge v0.4.5 §4 / I-C4 & v0.5.9 U6M7-C1).
 
     Driver is the sole authoritative writer of protocol state files. Any direct
     Worker edit to AUTHORITATIVE_STATE_FILES or missing/stale/mismatched verdict
@@ -2970,12 +2982,27 @@ def validate_worker_delivery(
         evidence_refs = []
     evidence_refs = [str(x).strip() for x in evidence_refs if str(x).strip()]
 
+    has_req_field = "required_obligations_passed" in payload
+    raw_req_passed = payload.get("required_obligations_passed")
+    req_passed_bool: bool | None = None
+    if has_req_field and raw_req_passed is not None:
+        if type(raw_req_passed) is not bool:
+            errors.append(
+                f"INVALID_REQUIRED_OBLIGATIONS_TYPE: expected JSON boolean true/false, got {type(raw_req_passed).__name__} ({raw_req_passed!r})"
+            )
+        else:
+            req_passed_bool = raw_req_passed
+
     if delivery_type == "implement":
         if verdict not in {"PASS", "READY_FOR_REVIEW", "DONE"}:
             errors.append(f"INVALID_IMPLEMENT_VERDICT: got {verdict!r}")
     elif delivery_type == "review":
         if verdict not in {"APPROVE", "REJECT"}:
             errors.append(f"INVALID_REVIEW_VERDICT: expected APPROVE or REJECT, got {verdict!r}")
+        if not has_req_field or raw_req_passed is None:
+            errors.append(
+                "MISSING_REQUIRED_OBLIGATIONS_PASSED: review delivery requires explicit boolean 'required_obligations_passed' (true or false)"
+            )
         findings = payload.get("findings")
         if findings is not None and not isinstance(findings, list):
             errors.append("INVALID_FINDINGS: findings must be a list.")
@@ -2991,6 +3018,51 @@ def validate_worker_delivery(
         if verdict in {"PASS", "APPROVE"} and not evidence_refs:
             errors.append("MISSING_ACCEPT_EVIDENCE: accept PASS/APPROVE requires non-empty evidence_refs (self-reported PASS forbidden).")
 
+    raw_plan_updates = payload.get("plan_updates")
+    norm_plan_updates: dict[str, Any] | None = None
+    if raw_plan_updates is not None:
+        if not isinstance(raw_plan_updates, dict):
+            errors.append("INVALID_PLAN_UPDATES: plan_updates must be a JSON object.")
+        else:
+            append_tasks = raw_plan_updates.get("append_tasks") or []
+            update_tasks = raw_plan_updates.get("update_tasks") or []
+            if not isinstance(append_tasks, list):
+                errors.append("INVALID_PLAN_UPDATES: plan_updates.append_tasks must be a list.")
+                append_tasks = []
+            if not isinstance(update_tasks, list):
+                errors.append("INVALID_PLAN_UPDATES: plan_updates.update_tasks must be a list.")
+                update_tasks = []
+            for idx, item in enumerate(append_tasks):
+                if not isinstance(item, dict):
+                    errors.append(f"INVALID_PLAN_UPDATES: append_tasks[{idx}] must be an object.")
+                    continue
+                for req_key in ("id", "title", "write_scope", "verify_cmd", "depends_on"):
+                    if req_key not in item:
+                        errors.append(f"INVALID_PLAN_UPDATES: append_tasks[{idx}] missing required field {req_key!r}.")
+            for idx, item in enumerate(update_tasks):
+                if not isinstance(item, dict) or not str(item.get("id") or "").strip():
+                    errors.append(f"INVALID_PLAN_UPDATES: update_tasks[{idx}] must be an object with non-empty 'id'.")
+            norm_plan_updates = {
+                "append_tasks": append_tasks,
+                "update_tasks": update_tasks,
+                "reason": str(raw_plan_updates.get("reason") or "").strip(),
+            }
+
+    norm_findings = list(payload.get("findings") or []) if isinstance(payload.get("findings"), list) else []
+    review_grading: dict[str, Any] | None = None
+    effective_verdict = verdict
+    blocking = False
+    if delivery_type == "review" and not errors:
+        try:
+            review_grading = evaluate_review_findings(
+                norm_findings,
+                required_obligations_passed=(req_passed_bool is True) and (verdict == "APPROVE"),
+            )
+            blocking = bool(review_grading["blocking"])
+            effective_verdict = "REJECT" if blocking else "APPROVE"
+        except ValueError as exc:
+            errors.append(f"INVALID_FINDINGS: {exc}")
+
     normalized = {
         "delivery_type": delivery_type,
         "task_id": task_id,
@@ -2998,14 +3070,18 @@ def validate_worker_delivery(
         "epoch": epoch,
         "base_sha": base_sha or expected_base_sha,
         "verdict": verdict,
+        "effective_verdict": effective_verdict,
+        "blocking": blocking,
+        "review_grading": review_grading,
         "summary": summary,
         "evidence_refs": evidence_refs,
         "handoff_notes": str(payload.get("handoff_notes") or "").strip(),
-        "findings": list(payload.get("findings") or []) if isinstance(payload.get("findings"), list) else [],
-        "required_obligations_passed": bool(payload.get("required_obligations_passed", verdict == "APPROVE")),
+        "findings": norm_findings,
+        "required_obligations_passed": (req_passed_bool is True) if req_passed_bool is not None else False,
         "block_kind": str(payload.get("block_kind") or "engineering").strip().lower(),
         "recovery_condition": str(payload.get("recovery_condition") or "").strip(),
         "release_obligations": payload.get("release_obligations") if isinstance(payload.get("release_obligations"), dict) else None,
+        "plan_updates": norm_plan_updates,
         "published_artifacts": [
             {
                 "artifact_id": str(a.get("artifact_id") or "").strip(),

@@ -72,6 +72,7 @@ def _install_host(
     _git(target, "config", "user.email", "host-dev@example.com")
     (target / "README.md").write_text("# Isolated Host App\n", encoding="utf-8")
 
+    (target / ".agents/current").mkdir(parents=True, exist_ok=True)
     cmd = ["sh", str(INSTALL_SH), str(target), "--source-dir", str(REPO_ROOT)]
     if extra_args:
         cmd.extend(extra_args)
@@ -864,6 +865,24 @@ tasks:
     assert bad_sha_chk.returncode == 1
 
     # 5. Valid independent verification (producer != verifier, OBSERVED/PASS, real SHA-256) passes & unlocks READY_TO_RELEASE
+    prog_p = host / ".agents/current/PROGRESS.jsonl"
+    prog_p.write_text(
+        prog_p.read_text(encoding="utf-8")
+        + json.dumps(
+            {
+                "ts": "2026-12-22T00:00:00Z",
+                "node": "independent-qa",
+                "epoch": 3,
+                "task_id": "T010",
+                "action": "review_pass",
+                "commit": candidate[:12],
+                "verify_exit": 0,
+                "summary": "Verified fix",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     _write_release_receipt(
         host,
         goal_id="G1",
