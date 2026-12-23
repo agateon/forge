@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "goal_id": "U6M8",
+  "obligations": {
+    "U6M8-C1": {
+      "criterion": "T001 creating or modifying ACCEPTANCE.json or GOAL.md settles cleanly to IN_REVIEW without conflict and unlocks implementation only after independent review; missing or invalid ACCEPTANCE.json when T001 scopes it is rejected (MISSING_ACCEPTANCE_BASELINE) and never unblocks implementation; pre-existing unchanged valid ACCEPTANCE.json allows fresh independent single-pass DONE.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "U6M8-C2": {
+      "criterion": "T998 submitting non-release plan_updates always wires appended remediation tasks into T998.depends_on and keeps/resets T998 to TODO (never premature DONE) so T999 stays blocked until remediation completes and T998 re-runs full convergence with zero new gaps; check and verify-diff reject DONE tasks with unmet dependencies (PREMATURE_DONE_WITH_UNMET_DEPENDENCY).",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "U6M8-C3": {
+      "criterion": "forge-loop.py captures native CLI session IDs and passes official resume flags for Codex, Claude Code, and OpenCode on same-role IMPLEMENT/REWORK turns, resets strictly at evaluation boundaries (REVIEW/T001/T998/T999), clears native_session_id on resume failure, exposes honest per-harness session_continuation boundaries (including DSH platform/custom-cmd-only limit) in config_policy.py/adapters/docs without conflating stub tests with live binary runs, bumps VERSION=0.5.10, syncs 21 .agents/ assets, pins TRUSTED_CONTROLLER_SHA, and passes full pytest + hygiene + GitHub CI.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    }
+  }
+}
