@@ -1,17 +1,5 @@
 {
-  "active_goals": {
-    "U6M7": {
-      "completed_at": "2026-12-23T05:17:25Z",
-      "delivery_provider": "github",
-      "delivery_ref": "refs/remotes/origin/main",
-      "delivery_sha": "5172d179d6089071e72c549c0757a9efe3467656",
-      "delivery_verification": "ancestry",
-      "goal_dir": ".agents/goals/U6M7",
-      "merge_sha": "5172d179d6089071e72c549c0757a9efe3467656",
-      "status": "COMPLETED",
-      "umbrella_ref": null
-    }
-  },
+  "active_goals": {},
   "artifacts": {},
   "committed_tx_ids": [],
   "committed_tx_meta": {},
