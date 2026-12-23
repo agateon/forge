@@ -32,7 +32,7 @@ tasks:
   - id: T941
     milestone: U6M7
     title: "Fix protocol reliability, unified fresh install, atomic settlement recovery, scoped staging, Base SHA parity, T001/T998 plan_updates, and engineering economics in proto.py / forge_lib / install.sh"
-    status: TODO
+    status: DONE
     clauses:
       - U6M7-C1
       - U6M7-C3
@@ -62,7 +62,7 @@ tasks:
   - id: T942
     milestone: U6M7
     title: "Migrate forge-loop.sh core orchestration to forge-loop.py with thin shell wrapper, pre-claim harness preflight, session-lifecycle decoupling, and adapter/SKILL/PROTOCOL alignment"
-    status: TODO
+    status: DONE
     clauses:
       - U6M7-C2
       - U6M7-C3
@@ -99,7 +99,7 @@ tasks:
   - id: T943
     milestone: U6M7
     title: "Bump VERSION=0.5.9, update CHANGELOG and active docs, sync all .agents/ controller assets, and pin TRUSTED_CONTROLLER_SHA"
-    status: TODO
+    status: DONE
     clauses:
       - U6M7-C4
     context_files:
@@ -132,7 +132,7 @@ tasks:
   - id: T998
     milestone: U6M7
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/U6M7/GOAL.md
     bdd_criteria:
