@@ -1,0 +1,159 @@
+goal_id: U6M7
+tasks:
+  - id: T000
+    milestone: U6M7
+    title: Verify baseline environment and test suite
+    status: TODO
+    context_files:
+      - .agents/PLAYBOOK.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: U6M7
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: TODO
+    context_files:
+      - .agents/goals/U6M7/GOAL.md
+      - .agents/goals/U6M7/TASKS.yaml
+    write_scope:
+      - .agents/goals/U6M7/GOAL.md
+      - .agents/goals/U6M7/TASKS.yaml
+      - .agents/goals/U6M7/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T941
+    milestone: U6M7
+    title: "Fix protocol reliability, unified fresh install, atomic settlement recovery, scoped staging, Base SHA parity, T001/T998 plan_updates, and engineering economics in proto.py / forge_lib / install.sh"
+    status: TODO
+    clauses:
+      - U6M7-C1
+      - U6M7-C3
+      - U6M7-C4
+    context_files:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/coordination.py
+      - runtime/scripts/forge_lib/config_policy.py
+      - templates/install.sh
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/coordination.py
+      - runtime/scripts/forge_lib/config_policy.py
+      - templates/install.sh
+      - tests/unit/test_v059_reliability_and_loop.py
+    bdd_criteria:
+      - "All 7 review verdict scenarios produce identical authoritative verdict across PROGRESS.jsonl, TASKS.yaml, lease, commit, and downstream clone claim; contradictory records are caught by check/verify-diff."
+      - Fresh install.sh creates unified v0.5 state without halted deadlock while legacy upgrades preserve goals/progress/leases.
+      - Commit hook failure restores protocol state cleanly; VERIFY_CMD_FAILED never self-triggers WORKER_STATE_TAMPERED; staging excludes out-of-scope untracked files; worker_prompt Base SHA matches result_template.base_sha.
+      - T001/T998 can submit Driver-validated plan_updates; single-pass independent meta-task sign-off and --allow-pending-release-task work cleanly.
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v059_reliability_and_loop.py tests/unit/test_v058_closure_hardening.py tests/unit/test_v057_low_friction_and_tx.py
+  - id: T942
+    milestone: U6M7
+    title: "Migrate forge-loop.sh core orchestration to forge-loop.py with thin shell wrapper, pre-claim harness preflight, session-lifecycle decoupling, and adapter/SKILL/PROTOCOL alignment"
+    status: TODO
+    clauses:
+      - U6M7-C2
+      - U6M7-C3
+      - U6M7-C4
+    context_files:
+      - runtime/scripts/forge-loop.sh
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/config_policy.py
+      - runtime/manifest.json
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/PROTOCOL.md
+      - runtime/adapters/dsh.md
+      - runtime/adapters/local-cli.md
+    write_scope:
+      - runtime/scripts/forge-loop.py
+      - runtime/scripts/forge-loop.sh
+      - runtime/manifest.json
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/PROTOCOL.md
+      - runtime/adapters/dsh.md
+      - runtime/adapters/local-cli.md
+      - docs/ADOPTION-GUIDE.md
+      - tests/unit/test_v059_reliability_and_loop.py
+    bdd_criteria:
+      - "forge-loop.py handles serial, parallel_worktree, AUTO, --driver-managed, --once, --dry-run, and signal/timeout cleanup reusing proto.py and forge_lib; forge-loop.sh is a thin compatible wrapper registered alongside forge-loop.py in runtime/manifest.json."
+      - Missing/unconfigured harness (including dsh without FORGE_HARNESS_CMD) fails preflight before claiming any lease (no WAIT_ACTIVE_LEASE).
+      - Session-lifecycle decoupling reuses same-role implementer sessions across eligible slices and strictly resets with fresh independent owner at REVIEW/T001/T998/T999.
+      - "Pure-auto and driver-managed flows, plus autonomous end-to-end defect discovery -> plan_updates -> rework -> re-verify -> independent pass, are verified by regression tests."
+    depends_on: [T941]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v059_reliability_and_loop.py tests/unit/test_v058_closure_hardening.py tests/unit/test_v057_low_friction_and_tx.py
+  - id: T943
+    milestone: U6M7
+    title: "Bump VERSION=0.5.9, update CHANGELOG and active docs, sync all .agents/ controller assets, and pin TRUSTED_CONTROLLER_SHA"
+    status: TODO
+    clauses:
+      - U6M7-C4
+    context_files:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/research/README.md
+      - .github/workflows/ci.yml
+      - runtime/manifest.json
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+      - .github/workflows/ci.yml
+      - .agents/controller-version.json
+      - .agents/PROTOCOL.md
+      - .agents/adapters/**
+      - .agents/skills/**
+      - .agents/scripts/**
+    bdd_criteria:
+      - "VERSION=0.5.9, CHANGELOG.md and active docs updated, all manifest runtime assets (including forge-loop.py) synced into .agents/, and TRUSTED_CONTROLLER_SHA pinned in .github/workflows/ci.yml."
+    depends_on: [T942]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v059_reliability_and_loop.py tests/unit/test_v058_closure_hardening.py
+  - id: T998
+    milestone: U6M7
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: TODO
+    context_files:
+      - .agents/goals/U6M7/GOAL.md
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T943]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
+  - id: T999
+    milestone: U6M7
+    title: Validate the release candidate in the target environment
+    status: TODO
+    context_files:
+      - .agents/goals/U6M7/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    write_scope:
+      - .agents/goals/U6M7/RELEASE.json
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
