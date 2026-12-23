@@ -1,0 +1,125 @@
+goal_id: U6M8
+tasks:
+  - id: T000
+    milestone: U6M8
+    title: Verify baseline environment and test suite
+    status: DONE
+    context_files:
+      - .agents/PLAYBOOK.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: U6M8
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: DONE
+    context_files:
+      - .agents/goals/U6M8/GOAL.md
+      - .agents/goals/U6M8/TASKS.yaml
+    write_scope:
+      - .agents/goals/U6M8/GOAL.md
+      - .agents/goals/U6M8/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T951
+    milestone: U6M8
+    title: "Fix T001 baseline/single-pass consistency, T998 plan_updates re-convergence loop, forge-loop.py native CLI session continuation, honest capability boundaries, and positive/negative regression tests"
+    status: DONE
+    clauses:
+      - U6M8-C1
+      - U6M8-C2
+      - U6M8-C3
+    context_files:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.py
+      - runtime/scripts/forge_lib/config_policy.py
+      - runtime/adapters/local-cli.md
+      - runtime/adapters/dsh.md
+      - runtime/PROTOCOL.md
+      - docs/ADOPTION-GUIDE.md
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge-loop.py
+      - runtime/scripts/forge_lib/config_policy.py
+      - runtime/adapters/local-cli.md
+      - runtime/adapters/dsh.md
+      - runtime/PROTOCOL.md
+      - docs/ADOPTION-GUIDE.md
+      - tests/unit/test_v0510_targeted_closure.py
+      - tests/unit/test_v059_reliability_and_loop.py
+    bdd_criteria:
+      - T001 missing ACCEPTANCE.json blocked; T001 creating ACCEPTANCE.json settles IN_REVIEW -> independent review -> DONE; pre-existing unchanged ACCEPTANCE.json allows single-pass DONE.
+      - T998 with plan_updates stays TODO depending on remediation task; T999 unlocks only after remediation DONE + T998 re-convergence DONE; check/verify-diff reject DONE with unmet deps.
+      - "forge-loop.py implements real native session capture/resume for codex/claude/opencode, resets on REVIEW/meta boundaries, clears on resume failure, and honestly reports DSH/uninstalled-CLI boundaries."
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v0510_targeted_closure.py tests/unit/test_v059_reliability_and_loop.py
+  - id: T952
+    milestone: U6M8
+    title: "Bump VERSION=0.5.10, update CHANGELOG and active docs, sync 21 .agents/ controller assets, and pin TRUSTED_CONTROLLER_SHA"
+    status: DONE
+    clauses:
+      - U6M8-C3
+    context_files:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+      - .github/workflows/ci.yml
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+      - .github/workflows/ci.yml
+      - .agents/controller-version.json
+      - .agents/PROTOCOL.md
+      - .agents/adapters/**
+      - .agents/skills/**
+      - .agents/scripts/**
+    bdd_criteria:
+      - "VERSION=0.5.10, CHANGELOG and active docs updated, all 21 .agents/ assets synced, TRUSTED_CONTROLLER_SHA pinned, full pytest + hygiene green."
+    depends_on: [T951]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v0510_targeted_closure.py tests/unit/test_v059_reliability_and_loop.py
+  - id: T998
+    milestone: U6M8
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: DONE
+    context_files:
+      - .agents/goals/U6M8/GOAL.md
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T952]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v0510_targeted_closure.py tests/unit/test_v059_reliability_and_loop.py && python3 .agents/scripts/hygiene_check.py --strict-contracts
+  - id: T999
+    milestone: U6M8
+    title: Validate the release candidate in the target environment
+    status: DONE
+    context_files:
+      - .agents/goals/U6M8/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    write_scope:
+      - .agents/goals/U6M8/RELEASE.json
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release

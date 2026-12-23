@@ -176,11 +176,32 @@ def _init_unified_goal(
     spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
     res = _proto(host, "init-goal", "--from-json", str(spec_path), "--force")
     assert res.returncode == 0, res.stdout + res.stderr
+    goal_dir = host / f".agents/goals/{goal_id}"
+    acc_path = goal_dir / "ACCEPTANCE.json"
+    if not acc_path.is_file():
+        acc_path.write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "obligations": {
+                        f"{goal_id}-C1": {
+                            "criterion": "src/app.py VALUE == 2",
+                            "applicability": "REQUIRED",
+                            "environment": "HOST",
+                            "independent": True,
+                        }
+                    },
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
     _git(host, "add", "-A")
     _git(host, "commit", "-m", f"init goal {goal_id}")
     if push:
         _git(host, "push", "origin", "dev/auto-dev")
-    return host / f".agents/goals/{goal_id}"
+    return goal_dir
 
 
 def _prepare_t101_in_review(host: Path, goal_id: str = "G59", *, push: bool = False) -> Path:

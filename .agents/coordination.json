@@ -1,7 +1,7 @@
 {
   "active_goals": {
-    "U6M7": {
-      "goal_dir": ".agents/goals/U6M7",
+    "U6M8": {
+      "goal_dir": ".agents/goals/U6M8",
       "status": "ACTIVE",
       "umbrella_ref": null
     }

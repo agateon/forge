@@ -4,7 +4,7 @@ This guide explains how to adopt **Forge (AutoDev Protocol)** in any Git reposit
 
 ## 1. Quick Start (Install -> Ready State -> Init Goal)
 
-Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.5.9`):
+Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.5.10`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/agateon/forge/<FORGE_TAG>/templates/install.sh | FORGE_REF=<FORGE_TAG> sh -s -- . --ref <FORGE_TAG> --require-sha --with-auto-pr
@@ -36,7 +36,7 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
 - Generates `.agents/config.json` from the single authoritative `forge_lib/config_policy.py` `DEFAULT_CONFIG`.
 - Initializes a **genuine ready state** (`status: "halted"`, empty `TASKS.yaml`, no fake `G1` Goal, no fake `ACCEPTANCE.json`) that passes `python3 .agents/scripts/proto.py check` immediately.
 - Non-destructively merges delimited `<!-- FORGE:BEGIN -->`...`<!-- FORGE:END -->` pointers into `AGENTS.md` and `CLAUDE.md`.
-- On **upgrade** (e.g. `v0.4.8` -> `v0.5.9`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/current/*`, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and `.agents/lock.json`.
+- On **upgrade** (e.g. `v0.4.8` -> `v0.5.10`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/current/*`, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and `.agents/lock.json`.
 
 ## 2. Configure Your Repository
 
@@ -92,7 +92,7 @@ Forge does not require GitHub. Run `python3 .agents/scripts/proto.py inspect-aut
 ## 5. Autonomous Execution
 
 - **Capability-Based Driver Selection (Platform-Neutral Core)**:
-  - *Shell can spawn Worker subprocesses*: Run `sh .agents/scripts/forge-loop.sh --driver-managed --harness-timeout 600 --once --owner <node-name>` (thin POSIX wrapper exec-ing `forge-loop.py`, unified across native `codex`/`claude`/`opencode`, `FORGE_HARNESS_CMD`, or external native automation like DSH). Pre-claim capability preflight exits `2` cleanly before acquiring any lease when a harness is unavailable. The Driver owns `driver-begin` / `driver-settle` with scoped staging (never blind `git add -A`), bounded same-role session reuse vs fresh independent evaluation boundaries, process-group `--harness-timeout` classified as non-logic `unknown_timeout`, and controlled `plan_updates` for `T001`/`T998`.
+  - *Shell can spawn Worker subprocesses*: Run `sh .agents/scripts/forge-loop.sh --driver-managed --harness-timeout 600 --once --owner <node-name>` (thin POSIX wrapper exec-ing `forge-loop.py`, unified across native `codex`/`claude`/`opencode`, `FORGE_HARNESS_CMD`, or external native automation like DSH). Pre-claim capability preflight exits `2` cleanly before acquiring any lease when a harness is unavailable. The Driver owns `driver-begin` / `driver-settle` with scoped staging (never blind `git add -A`), bounded same-role native CLI session continuation (`codex exec resume <id> --json`, `claude -p --resume <id> --output-format json`, `opencode run --session <id> --format json`, or `FORGE_NATIVE_SESSION_ID` for custom commands; cleared on resume failure and never passed at `T001`/`REVIEW`/`T998`/`T999` evaluation boundaries), process-group `--harness-timeout` classified as non-logic `unknown_timeout`, `T001` baseline validation (`IN_REVIEW` when `ACCEPTANCE.json`/`GOAL.md` changes, single-pass `DONE` only when pre-existing and unchanged), and `T998` closed-loop re-convergence (`plan_updates` always wire remediation tasks into `T998.depends_on` and keep `T998` in `TODO` until re-convergence passes). `probe-capabilities` honestly reports `live_binary_verified: false` (and `native_cli_resume: false` for DSH); stub contract tests do not replace live host CLI verification.
   - *Main session orchestrates SubAgents directly (shell cannot spawn SubAgents / no nested SubAgents)*: Use the 2-call compound commands `python3 .agents/scripts/proto.py driver-begin --owner <node-name> --json` (sync -> dispatch -> lock -> commit -> push, returning compact `worker_prompt`, post-lock `Base SHA`, non-prefilled `result_template`, and `session_policy`) -> run/reuse SubAgent -> `python3 .agents/scripts/proto.py driver-settle --json` (atomic protocol rollback on hook/commit failure, scoped staging, `verify-diff`, readable commit, push).
   - *No local shell*: Use Connector Adapter 3D (`connector_turn.py` + `.agents/connector-result.json`).
 - **Scheduled Agent Platforms**: Use the thin wake pointer in `.agents/TEMPLATES.md` and the platform adapter in `.agents/adapters/`.
