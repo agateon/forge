@@ -145,7 +145,7 @@ tasks:
   - id: T999
     milestone: U6M7
     title: Validate the release candidate in the target environment
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/U6M7/GOAL.md
       - .agents/RELEASE-ACCEPTANCE.md
