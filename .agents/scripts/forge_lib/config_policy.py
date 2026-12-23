@@ -731,6 +731,35 @@ def probe_capabilities(
                 "any": has_cli_harness,
                 "native_cli_harnesses": cli_harnesses,
                 "custom_harness_cmd_configured": bool((custom_harness_cmd or "").strip()),
+                "session_continuation": {
+                    "codex": {
+                        "mode": "native_cli_resume",
+                        "capture_flag": "--json",
+                        "resume_subcommand": "exec resume <session_id>",
+                        "binary_present": which_fn("codex") is not None,
+                        "live_binary_verified": False,
+                    },
+                    "claude": {
+                        "mode": "native_cli_resume",
+                        "capture_flag": "--output-format json",
+                        "resume_flag": "--resume <session_id>",
+                        "binary_present": which_fn("claude") is not None,
+                        "live_binary_verified": False,
+                    },
+                    "opencode": {
+                        "mode": "native_cli_resume",
+                        "capture_flag": "--format json",
+                        "resume_flag": "--session <session_id>",
+                        "binary_present": which_fn("opencode") is not None,
+                        "live_binary_verified": False,
+                    },
+                    "dsh": {
+                        "mode": "platform_or_custom_cmd_only",
+                        "native_cli_resume": False,
+                        "live_binary_verified": False,
+                        "note": "No standardized headless DSH CLI resume contract; use DSH platform-native continuation or FORGE_HARNESS_CMD with FORGE_NATIVE_SESSION_ID.",
+                    },
+                },
                 "external_native_automation": {
                     "dsh": {
                         "binary_present": which_fn("dsh") is not None,
