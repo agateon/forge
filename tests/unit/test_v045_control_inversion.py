@@ -553,7 +553,8 @@ time.sleep(15)
     assert p_codex.returncode == 0, f"stdout={p_codex.stdout}\nstderr={p_codex.stderr}"
     cap_codex = json.loads(codex_capture.read_text(encoding="utf-8"))
     assert cap_codex["argv"][1] == "exec"
-    prompt_codex = cap_codex["argv"][2]
+    assert "--json" in cap_codex["argv"]
+    prompt_codex = cap_codex["argv"][-1]
     assert "Driver-Managed Contract" in prompt_codex
     assert "The Driver owns the lease" in prompt_codex
     assert "$FORGE_RESULT_FILE" in prompt_codex

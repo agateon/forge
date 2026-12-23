@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.10] - 2026-12-22
+### Fixed
+- **`T001` Acceptance Baseline, Independent Semantic Review & Single-Pass Consistency (`U6M8-C1`)**: Resolved the conflict between `T001` creating `ACCEPTANCE.json` and single-pass `DONE` settlement. When `T001` scopes `ACCEPTANCE.json`, missing or invalid `ACCEPTANCE.json` (or missing numbered `GOAL.md` clauses) is now rejected before any state mutation (`MISSING_ACCEPTANCE_BASELINE`) across `deliver-result`, `check`, and `verify-diff`, closing the bypass where omitting `ACCEPTANCE.json` allowed `T001 -> DONE`. When `T001` creates or modifies `ACCEPTANCE.json` or `GOAL.md`, `cmd_deliver_result` cleanly settles `T001` to `IN_REVIEW` (matching `_baseline_transition` with zero conflict) so an independent reviewer approves the authored baseline before unlocking implementation tasks; an unchanged pre-existing valid baseline still allows fresh independent single-pass `DONE`.
+- **`T998` Discovery -> `plan_updates` -> Remediation -> Re-Verify -> Re-Convergence Closed Loop (`U6M8-C2`)**: Fixed premature `T998 -> DONE` after submitting remediation `plan_updates`. `_apply_plan_updates()` now always wires non-release appended tasks into `T998.depends_on`, resets `DONE`/`IN_REVIEW` `T998` to `TODO`, and keeps `T999` dependent on `T998`; `cmd_deliver_result()` keeps `T998` at `TODO` (`reconvergence_required: true`, `action: "plan_update"`) whenever remediation tasks are appended or unmet dependencies exist, ensuring `T999` unlocks only after remediation finishes and `T998` re-runs full convergence cleanly. Added hard invariant `PREMATURE_DONE_WITH_UNMET_DEPENDENCY` to `check_invariants()` and `verify_diff()`.
+
+### Added
+- **Native CLI Session Continuation & Honest Capability Boundaries (`U6M8-C3`)**: Implemented real native CLI session ID capture and resume argv construction in `runtime/scripts/forge-loop.py` for Codex (`codex exec --json` / `codex exec resume <id> --json`), Claude Code (`claude -p --output-format json` / `claude -p --resume <id> --output-format json`), and OpenCode (`opencode run --format json` / `opencode run --session <id> --format json`) with bounded stdout capture, strict session reset (no resume flags) at evaluation boundaries (`REVIEW`/`T001`/`T998`/`T999`), and automatic `native_session_id` clearing on resume failure. Added per-harness `session_continuation` metadata in `runtime/scripts/forge_lib/config_policy.py` (marking `live_binary_verified: false` until verified on a host with live binaries and `native_cli_resume: false` for DSH), updated `runtime/adapters/local-cli.md`, `runtime/adapters/dsh.md`, `runtime/PROTOCOL.md`, and `docs/ADOPTION-GUIDE.md`, and added 9 positive/negative tests in `tests/unit/test_v0510_targeted_closure.py`.
+
+### Changed
+- **`v0.5.10` Targeted Closure Sync (`U6M8-C3`)**: Bumped `VERSION` to `0.5.10`, updated active pinned docs (`README.md`, `README.zh-CN.md`, `docs/ADOPTION-GUIDE.md`, `docs/research/README.md`), synced all 21 `.agents/` controller assets (`66c21e55997bc00bb26c01b547ad0c46d1aabf18`), and pinned `TRUSTED_CONTROLLER_SHA`.
+
 ## [0.5.9] - 2026-12-22
 ### Fixed
 - **Protocol Reliability & Autonomous Closure (`U6M7-C1`)**: Enforced a single authoritative review verdict across `PROGRESS.jsonl`, `TASKS.yaml`, lease, commit, and downstream clone claims (strict `type(...) is bool` for `required_obligations_passed`, non-default blank `verdict` in `result_template`, blocking P0/P1 or `required_obligations_passed=False` never marking `DONE` even if `verdict: "APPROVE"`, and `CONTRADICTORY_REVIEW_VERDICT` detection in `check` and `verify-diff`). Switched fresh `templates/install.sh` installs to unified v0.5 state (`.agents/coordination.json` + `.agents/goals/`, zero legacy `halted` deadlock) while preserving legacy v0.4 upgrades, added `proto.py activate-goal`, atomic `driver-settle` protocol rollback on commit-hook failure, stopped `VERIFY_CMD_FAILED` from self-triggering `WORKER_STATE_TAMPERED`, bounded staging to `write_scope` + tracked changes (excluding out-of-scope untracked files), aligned post-lock `worker_prompt` `Base SHA` with `result_template.base_sha`, and improved `forge(...)` settlement commit messages.
@@ -284,7 +295,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.9...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.10...HEAD
+[0.5.10]: https://github.com/agateon/forge/compare/v0.5.9...v0.5.10
 [0.5.9]: https://github.com/agateon/forge/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/agateon/forge/compare/v0.5.7...v0.5.8
 [0.5.7]: https://github.com/agateon/forge/compare/v0.5.6...v0.5.7
