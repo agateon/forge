@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "goal_id": "U6M8",
+  "candidate": "3252f360d1f8d8d605f769e4276e01d78c1c1ff9",
+  "candidate_sha": "3252f360d1f8d8d605f769e4276e01d78c1c1ff9",
+  "verifier_node": "u6m8-release-reviewer",
+  "verified_at": "2026-12-23T05:19:38Z",
+  "release_version": "0.5.10",
+  "product_tree_digest": "5343ac138b8a612f2d016c230b360e1c6e10be477b290a981394d18e23281659",
+  "verdict": "PASS",
+  "accepted": true,
+  "accepted_obligations": [
+    "U6M8-C1",
+    "U6M8-C2",
+    "U6M8-C3"
+  ],
+  "unobserved_obligations": [],
+  "results": {
+    "U6M8-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/proto.py + tests/unit/test_v0510_targeted_closure.py",
+      "observation": "Verified T001 scoping ACCEPTANCE.json rejects missing/invalid baseline (MISSING_ACCEPTANCE_BASELINE) across deliver-result, check, and verify-diff before mutating state; creating or modifying ACCEPTANCE.json/GOAL.md in T001 settles cleanly to IN_REVIEW (matching _baseline_transition with zero conflict) and unlocks implementation only after independent review; unchanged pre-existing valid ACCEPTANCE.json permits fresh independent single-pass DONE.",
+      "producer": "u6m8-impl-subagent",
+      "verifier": "u6m8-adv-reviewer",
+      "artifact": ".agents/goals/U6M8/evidence/verify-T951.json",
+      "sha256": "d473654e9de4a12cfd911e0ee403a0932ffbd5f2e941204503c876d91b6477c0"
+    },
+    "U6M8-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/proto.py + tests/unit/test_v0510_targeted_closure.py",
+      "observation": "Verified T998 submitting non-release plan_updates always wires appended remediation tasks into T998.depends_on and keeps/resets T998 to TODO (action='plan_update', reconvergence_required=true) so T999 remains blocked until remediation completes and T998 re-runs full convergence with zero new gaps; check_invariants and verify_diff enforce PREMATURE_DONE_WITH_UNMET_DEPENDENCY.",
+      "producer": "u6m8-impl-subagent",
+      "verifier": "u6m8-adv-reviewer",
+      "artifact": ".agents/goals/U6M8/evidence/verify-T951.json",
+      "sha256": "d473654e9de4a12cfd911e0ee403a0932ffbd5f2e941204503c876d91b6477c0"
+    },
+    "U6M8-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "runtime/scripts/forge-loop.py + runtime/scripts/forge_lib/config_policy.py + VERSION (0.5.10) + .github/workflows/ci.yml (TRUSTED_CONTROLLER_SHA=66c21e55997bc00bb26c01b547ad0c46d1aabf18) + tests/unit/test_v0510_targeted_closure.py",
+      "observation": "Implemented native CLI session ID capture and official resume flags in forge-loop.py for Codex, Claude Code, and OpenCode with bounded stdout capture, strict evaluation-boundary reset, and resume-failure fallback; exposed honest session_continuation metadata (live_binary_verified=false, DSH native_cli_resume=false) in config_policy.py/adapters/docs; verified via 9 local stub/protocol contract tests, full pytest (309 passed, 13 skipped, 0 failed), bump_version check OK, hygiene_check --strict-contracts (3/3 clauses, 147 MD files), and 21 synced .agents/ assets.",
+      "producer": "u6m8-driver",
+      "verifier": "u6m8-release-reviewer",
+      "artifact": ".agents/goals/U6M8/evidence/verify-T952.json",
+      "sha256": "9b360fe6ec362d2af1cb10ec7e27278111e21c1065c834f4718f84ebf4659840",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/U6M8/evidence/verify-T998.json",
+          "sha256": "6637ffb435c9209f0d6b77272b099d722138129e04bed8d5e281d8a0297ccb98"
+        }
+      ]
+    }
+  },
+  "economics_and_evidence_boundaries": {
+    "api_token_and_billing_cost": "UNKNOWN (not exposed by sandbox harness; recorded honestly without fabrication)",
+    "stub_vs_live_cli_boundary": "Codex/Claude Code/OpenCode native session continuation argv, JSON/JSONL session ID extraction, evaluation-boundary reset, and resume-failure fallback were verified via local stub CLI contract tests in sandbox; live authenticated CLI binaries (codex, claude, opencode, dsh) are NOT installed in this sandbox (`which codex claude opencode dsh` empty) and live binary execution remains UNOBSERVED.",
+    "unobserved_external_environments": [
+      "live authenticated Codex CLI binary execution",
+      "live authenticated Claude Code CLI binary execution",
+      "live authenticated OpenCode CLI binary execution",
+      "live DeepSeek Harness (DSH) host execution"
+    ],
+    "historical_tags_immutable": {
+      "v0.5.3": "fd150b67a8affe2473de02b3ad2bddeb56413dc0",
+      "v0.5.4": "f15a70b6a8ff406b0360c2b3dfccff993e751f6d",
+      "v0.5.5": "ba3d1d6a22d391a704c989e3bde12f78b5b1ed4c",
+      "v0.5.6": "10b79a580094f96c54d4ed77885ead79fe3f840c",
+      "v0.5.7": "5832e8a5726bea498670d3e37d8cdc426aabc76b",
+      "v0.5.8": "9022d8af3d7a252a2821f14b3771119b74431a1c",
+      "v0.5.9": "5172d179d6089071e72c549c0757a9efe3467656"
+    }
+  }
+}
