@@ -43,7 +43,7 @@ sys.dont_write_bytecode = True
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
-from forge_lib import auto_exec, config_policy, coordination, hosting, research_evidence  # noqa: E402
+from forge_lib import auto_exec, config_policy, coordination, hosting, research_evidence, state_store  # noqa: E402
 
 VALID_LOCK_STATUSES = {"unlocked", "locked", "releasing", "completed", "halted"}
 VALID_TASK_STATUSES = {"TODO", "IN_PROGRESS", "IN_REVIEW", "DONE", "BLOCKED", "DEFERRED"}
@@ -448,15 +448,15 @@ def _task_readiness(
 
 
 def _resolve_goal_dir(repo_root: Path, goal_id: str | None = None) -> Path:
-    return coordination.resolve_active_goal_dir(repo_root, goal_id=goal_id)
+    return state_store.resolve_goal_dir(repo_root, goal_id=goal_id)
 
 
 def _resolve_goal_rel(repo_root: Path, goal_id: str | None = None) -> str:
-    return coordination.resolve_active_goal_rel(repo_root, goal_id=goal_id)
+    return state_store.resolve_goal_rel(repo_root, goal_id=goal_id)
 
 
 def _has_lock_state(repo_root: Path) -> bool:
-    return coordination.is_unified_state(repo_root) or (repo_root / ".agents/lock.json").is_file()
+    return state_store.has_lock_state(repo_root)
 
 
 def _load_lock_state(
@@ -465,7 +465,7 @@ def _load_lock_state(
     goal_id: str | None = None,
     now: datetime | None = None,
 ) -> tuple[dict[str, Any], bool]:
-    return coordination.read_lock_view(repo_root, goal_id=goal_id, now=now)
+    return state_store.load_lock_state(repo_root, goal_id=goal_id, now=now)
 
 
 def _write_lock_state(
@@ -474,22 +474,7 @@ def _write_lock_state(
     *,
     goal_id: str | None = None,
 ) -> None:
-    if coordination.is_unified_state(repo_root):
-        coordination.write_unified_lock(
-            repo_root,
-            status=str(lock_payload.get("status", "unlocked")),
-            owner=str(lock_payload.get("owner") or ""),
-            task_id=str(lock_payload.get("task_id") or ""),
-            goal_id=goal_id or str(lock_payload.get("goal_id") or ""),
-            fencing_token=int(lock_payload.get("fencing_token", 0) or 0),
-            base_sha=str(lock_payload.get("base_sha") or ""),
-            acquired_at=str(lock_payload.get("acquired_at") or ""),
-            heartbeat_at=str(lock_payload.get("heartbeat_at") or ""),
-            expire_at=str(lock_payload.get("expire_at") or ""),
-        )
-        return
-    lock_path = repo_root / ".agents/lock.json"
-    lock_path.write_text(json.dumps(lock_payload, indent=2) + "\n", encoding="utf-8")
+    state_store.save_lock_state(repo_root, lock_payload, goal_id=goal_id)
 
 
 def compute_next(
@@ -4443,7 +4428,7 @@ def detect_pre_claim_anomaly(repo_root: Path) -> dict[str, Any]:
                 seen.add(cleaned)
                 dirty_files.append(cleaned)
 
-    lock_rel = coordination.COORDINATION_REL if coordination.is_unified_state(repo_root) else ".agents/lock.json"
+    lock_rel = state_store.resolve_lock_rel(repo_root)
     lock_dirty = lock_rel in seen
     product_dirty = any(p != lock_rel for p in dirty_files)
     return {
@@ -4537,7 +4522,7 @@ def cmd_recover_preclaim(
             print(f"[proto] CROSS_NODE: {payload['reason']}")
         return 0
 
-    lock_rel = coordination.COORDINATION_REL if coordination.is_unified_state(repo_root) else ".agents/lock.json"
+    lock_rel = state_store.resolve_lock_rel(repo_root)
     rec_model = auto_exec.build_recovery_context(workspace_mode="same_workspace", anomaly=anomaly)
     if not anomaly["lock_dirty"]:
         payload = {
@@ -4653,7 +4638,7 @@ def _build_next_action(
     runtime_resolution: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a self-contained next_action object for unfamiliar Agents and human users (U6-C3)."""
-    state_layout = "unified" if coordination.is_unified_state(repo_root) else "legacy"
+    state_layout = state_store.state_layout(repo_root)
     if local_loop_running:
         orch_mode = "external_loop"
     elif driver_managed:
@@ -5299,7 +5284,7 @@ def build_dispatch_plan(
             if authority_refs:
                 scope_lines.append(f"- Authority refs: {', '.join(authority_refs)}")
             disp_goal_rel = _resolve_goal_rel(repo_root, goal_id=selected_goal_id or None)
-            disp_lock_rel = coordination.COORDINATION_REL if coordination.is_unified_state(repo_root) else ".agents/lock.json"
+            disp_lock_rel = state_store.resolve_lock_rel(repo_root)
             if clauses:
                 scope_lines.append(f"- Obligations: {', '.join(clauses)} ({disp_goal_rel}/ACCEPTANCE.json)")
             if bdd_criteria:
@@ -6609,7 +6594,7 @@ def _prepare_github_writeback(
     if not policy["authorization_ref"] or inputs["writeback_sink"] != "github" or not inputs["github_repo"]:
         raise WritebackPrecheckError("GitHub writeback requires committed authorization, a repository and a GitHub sink.")
     head = _github_writeback_head(repo_root)
-    state_rel = coordination.COORDINATION_REL if coordination.is_unified_state(repo_root) else ".agents/lock.json"
+    state_rel = state_store.resolve_lock_rel(repo_root)
     for path in (".agents/config.json", state_rel):
         committed = auto_exec._git_cmd(repo_root, "show", f"{head}:{path}")
         if committed.returncode or committed.stdout != (repo_root / path).read_text(encoding="utf-8"):
@@ -7740,7 +7725,7 @@ def _git_committed_tampered_paths(
         text=True,
     )
     if p_anc.returncode != 0:
-        return {coordination.COORDINATION_REL if coordination.is_unified_state(repo_root) else ".agents/lock.json"}
+        return {state_store.resolve_lock_rel(repo_root)}
 
     # Check if base_sha itself is already the Driver lock commit (e.g. caller passed lock commit SHA).
     def _is_matching_lock_commit(rev: str) -> bool:
@@ -8200,7 +8185,7 @@ def cmd_deliver_result(
         eff_goal_id = req_gid
     else:
         if not _has_lock_state(repo_root):
-            missing_lock = coordination.COORDINATION_REL if coordination.is_unified_state(repo_root) else ".agents/lock.json"
+            missing_lock = state_store.resolve_lock_rel(repo_root)
             return _emit(False, {"errors": [f"Missing {missing_lock}"]}, 1)
         lock, _ = _load_lock_state(repo_root)
         if lock.get("status") != "locked":
@@ -9373,7 +9358,7 @@ def cmd_driver_begin(
     pre_lock_head = _current_head_sha(repo_root)
     goal_rel = _resolve_goal_rel(repo_root, goal_id=goal_id or None).rstrip("/")
     tasks_rel = f"{goal_rel}/TASKS.yaml"
-    lock_rel = coordination.COORDINATION_REL if coordination.is_unified_state(repo_root) else ".agents/lock.json"
+    lock_rel = state_store.resolve_lock_rel(repo_root)
 
     with tempfile.TemporaryDirectory(prefix="forge-driver-begin-") as tmpdir:
         msg_path = Path(tmpdir) / "lock-msg.txt"

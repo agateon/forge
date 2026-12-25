@@ -122,6 +122,12 @@
       "executable": false
     },
     {
+      "src": "runtime/scripts/forge_lib/state_store.py",
+      "dst": ".agents/scripts/forge_lib/state_store.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
       "src": "runtime/scripts/forge_lib/coordination.py",
       "dst": ".agents/scripts/forge_lib/coordination.py",
       "overwrite": true,
@@ -132,11 +138,6 @@
     {
       "src": "templates/.agents/PLAYBOOK.md",
       "dst": ".agents/PLAYBOOK.md",
-      "overwrite": false
-    },
-    {
-      "src": "templates/.agents/current/DECISIONS.md",
-      "dst": ".agents/current/DECISIONS.md",
       "overwrite": false
     },
     {
