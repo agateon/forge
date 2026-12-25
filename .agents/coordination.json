@@ -14,21 +14,7 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "V513/T198": {
-      "acquired_at": "2026-12-25T11:33:16Z",
-      "base_sha": "d2831224700c9d54e8db9a1492f083615aac9240",
-      "expires_at": "2026-12-25T12:18:16Z",
-      "goal_id": "V513",
-      "heartbeat_at": "2026-12-25T11:33:16Z",
-      "lease_epoch": 180,
-      "owner": "redteam-t198-indep",
-      "plan_revision": 5,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T198"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
   "plan_revision": 5,
   "plan_revisions": [
