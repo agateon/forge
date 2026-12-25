@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.11] - 2026-12-25
+### Added
+- **Orthogonal Deterministic Runtime Resolution (`runtime_resolution`) & `init-goal --schema`**: Added 4-axis `runtime_resolution` (`control_plane`, `trigger`, `transport`, `adapter`, `selected_harness`, `driver_command`, `degradation_reasons`) in `runtime/scripts/forge_lib/config_policy.py` and embedded it in `proto.py project-decide --json` alongside `next_action.driver_command` and `entry_hint`. Added `proto.py init-goal --schema` (and `--schema` error hints on invalid goal specs) to eliminate cold-start Goal spec guesswork.
+- **Claude Code Native Skill Auto-Discovery**: `templates/install.sh` now mirrors `.agents/skills/autodev-protocol/SKILL.md` to `.claude/skills/autodev-protocol/SKILL.md` with rewritten relative links (`../../../.agents/`), passing `hygiene_check.py` with zero broken links.
+- **Startup & Runtime Resolution Regression Suite**: Added `tests/unit/test_startup_and_runtime_resolution.py` covering fresh install + Claude skill mirror, `probe_capabilities` matrix, `forge-loop.py` auto-harness detection + Host-Driver guidance, `init-goal --schema`, and real Git E2E Driver-managed tamper-rejection/recovery + Host-Driver handoff.
+
+### Fixed
+- **Cold-Start Entrypoint Dead-End & Mode Ambiguity**: Broke the idle `STOP_GOAL_COMPLETED -> status --json` dead-end by emitting `init-goal --from-json <spec.json>` and `init-goal --schema` guidance in `next_action`, converged `templates/AGENTS.md` and `templates/CLAUDE.md` onto a single deterministic `project-decide --json` entrypoint, merged duplicated routing lists in `SKILL.md` and `runtime/adapters/README.md`, and added `default_adapter` to `templates/.agents/config.json`.
+- **Capability Probe & `forge-loop.py` Default Traps**: Fixed `probe_capabilities()` so `FORGE_HARNESS_CMD` counts as a configured CLI harness (`external_loop`/`custom`) and plain `.github/workflows/ci.yml` no longer falsely triggers `tier_3`; replaced `forge-loop.py`'s hardcoded `--harness codex` default with automatic `FORGE_HARNESS_CMD` / `PATH` detection (`codex` / `claude` / `opencode`) and explicit Host-Driver (`driver-begin`/`driver-settle`) fallback guidance on exit 2.
+
+### Changed
+- **CI Workflow Fail-Fast & Release Efficiency**: Optimized `.github/workflows/{ci.yml,release.yml,auto-pr.yml}` with fail-fast protocol-gate ordering, release CI reuse, and explicit job timeouts.
+- **`v0.5.11` Release Sync**: Bumped `VERSION` to `0.5.11`, updated active pinned docs (`README.md`, `README.zh-CN.md`, `docs/ADOPTION-GUIDE.md`, `docs/research/README.md`), synced all 21 `.agents/` controller assets, and pinned `TRUSTED_CONTROLLER_SHA`.
+
 ## [0.5.10] - 2026-12-22
 ### Fixed
 - **`T001` Acceptance Baseline, Independent Semantic Review & Single-Pass Consistency (`U6M8-C1`)**: Resolved the conflict between `T001` creating `ACCEPTANCE.json` and single-pass `DONE` settlement. When `T001` scopes `ACCEPTANCE.json`, missing or invalid `ACCEPTANCE.json` (or missing numbered `GOAL.md` clauses) is now rejected before any state mutation (`MISSING_ACCEPTANCE_BASELINE`) across `deliver-result`, `check`, and `verify-diff`, closing the bypass where omitting `ACCEPTANCE.json` allowed `T001 -> DONE`. When `T001` creates or modifies `ACCEPTANCE.json` or `GOAL.md`, `cmd_deliver_result` cleanly settles `T001` to `IN_REVIEW` (matching `_baseline_transition` with zero conflict) so an independent reviewer approves the authored baseline before unlocking implementation tasks; an unchanged pre-existing valid baseline still allows fresh independent single-pass `DONE`.
@@ -295,7 +309,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.10...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.11...HEAD
+[0.5.11]: https://github.com/agateon/forge/compare/v0.5.10...v0.5.11
 [0.5.10]: https://github.com/agateon/forge/compare/v0.5.9...v0.5.10
 [0.5.9]: https://github.com/agateon/forge/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/agateon/forge/compare/v0.5.7...v0.5.8

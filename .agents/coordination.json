@@ -1,11 +1,5 @@
 {
-  "active_goals": {
-    "U6M8": {
-      "goal_dir": ".agents/goals/U6M8",
-      "status": "ACTIVE",
-      "umbrella_ref": null
-    }
-  },
+  "active_goals": {},
   "artifacts": {},
   "committed_tx_ids": [],
   "committed_tx_meta": {},

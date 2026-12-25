@@ -3817,6 +3817,25 @@ def cmd_archive(
     return 0
 
 
+_INIT_GOAL_SPEC_SCHEMA_EXAMPLE: dict[str, Any] = {
+    "goal_id": "G1",
+    "title": "Short Goal title",
+    "summary": "One-sentence Goal summary",
+    "authority_refs": ["README.md"],
+    "clauses": [{"id": "G1-C1", "text": "Verifiable acceptance criterion"}],
+    "tasks": [
+        {
+            "id": "T101",
+            "title": "Implement feature and unit tests",
+            "write_scope": ["src/module.py", "tests/test_module.py"],
+            "verify_cmd": "python3 -m unittest discover -s tests",
+        }
+    ],
+}
+
+_INIT_GOAL_SCHEMA_HINT = "Hint: run `python3 .agents/scripts/proto.py init-goal --schema` to print a minimal valid JSON spec template."
+
+
 def cmd_init_goal(
     repo_root: Path,
     *,
@@ -3888,15 +3907,18 @@ def cmd_init_goal(
         return 1
     if not isinstance(spec, dict):
         print("[proto] FAIL: Goal spec must be a JSON object.")
+        print(_INIT_GOAL_SCHEMA_HINT)
         return 1
 
     goal_id = str(spec.get("goal_id", "")).strip()
     title = str(spec.get("title", "")).strip()
     if not re.fullmatch(r"[A-Z][A-Z0-9]*\d+", goal_id):
         print(f"[proto] FAIL: Invalid goal_id {goal_id!r} (expected e.g. G2, F1, M1).")
+        print(_INIT_GOAL_SCHEMA_HINT)
         return 1
     if not title:
         print("[proto] FAIL: Goal spec missing non-empty title.")
+        print(_INIT_GOAL_SCHEMA_HINT)
         return 1
 
     if is_unified:
@@ -3951,6 +3973,7 @@ def cmd_init_goal(
     raw_clauses = spec.get("clauses")
     if not isinstance(raw_clauses, list) or not raw_clauses:
         print("[proto] FAIL: Goal spec must provide at least one numbered clause in `clauses`.")
+        print(_INIT_GOAL_SCHEMA_HINT)
         return 1
     clause_re = re.compile(rf"^{re.escape(goal_id)}-C\d+$")
     authority_clause_re = coordination.EXACT_OBLIGATION_ID_RE
@@ -4612,6 +4635,7 @@ def _build_next_action(
     pre_claim_anomaly: dict[str, Any] | None = None,
     local_loop_running: bool = False,
     driver_managed: bool = False,
+    runtime_resolution: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a self-contained next_action object for unfamiliar Agents and human users (U6-C3)."""
     state_layout = "unified" if coordination.is_unified_state(repo_root) else "legacy"
@@ -4675,9 +4699,29 @@ def _build_next_action(
         cmd = "python3 .agents/scripts/proto.py check"
         act_reason = reason or "Inspect Forge state-machine invariants."
 
+    rr = runtime_resolution if isinstance(runtime_resolution, dict) else {}
+    control_plane = str(rr.get("control_plane") or "host_driver")
+    rr_driver_cmd = str(rr.get("driver_command") or "").replace("<SLOT_ID>", slot_owner)
+    entry_hint = ""
+    if action == "DISPATCH_SLICE":
+        driver_cmd = rr_driver_cmd or f"python3 .agents/scripts/proto.py driver-begin --owner {slot_owner} --json"
+    elif action in {"STOP_GOAL_COMPLETED", "WAIT_FOR_WORK"}:
+        driver_cmd = "python3 .agents/scripts/proto.py init-goal --from-json <spec.json>"
+        entry_hint = (
+            "No active Goal is running. If the user authorized a new development objective, "
+            "run `python3 .agents/scripts/proto.py init-goal --schema` for the spec template, "
+            "initialize a Forge Goal via `python3 .agents/scripts/proto.py init-goal --from-json <spec.json>`, "
+            "and re-run `project-decide --json` instead of bypassing Forge with ad-hoc coding."
+        )
+    else:
+        driver_cmd = cmd
+
     return {
         "action": action,
         "recommended_command": cmd,
+        "driver_command": driver_cmd,
+        "control_plane": control_plane,
+        "entry_hint": entry_hint,
         "reason": act_reason,
         "active_goal_id": str(active_goal_id or ""),
         "state_layout": state_layout,
@@ -6099,6 +6143,13 @@ def compute_project_decision(
     if not pd_goal_id and pd_tasks_path.is_file():
         pd_goal_id = str(parse_tasks_yaml(pd_tasks_path.read_text(encoding="utf-8")).get("goal_id") or "")
     pd_nxt = res.get("next") if isinstance(res.get("next"), dict) else {}
+    pd_caps = config_policy.probe_capabilities(
+        repo_root,
+        check_remote=False,
+        custom_harness_cmd=os.environ.get("FORGE_HARNESS_CMD", ""),
+    )
+    pd_runtime_resolution = pd_caps.get("runtime_resolution") if isinstance(pd_caps, dict) else {}
+    res["runtime_resolution"] = pd_runtime_resolution
     res["next_action"] = _build_next_action(
         repo_root,
         project_action=str(res.get("project_action") or "ERROR"),
@@ -6109,6 +6160,7 @@ def compute_project_decision(
         task_id=str(pd_nxt.get("task_id") or ""),
         pre_claim_anomaly=anomaly,
         local_loop_running=_is_local_loop_running(repo_root),
+        runtime_resolution=pd_runtime_resolution,
     )
     return res
 
@@ -11065,7 +11117,8 @@ def main(argv: list[str] | None = None) -> int:
     p_archive.add_argument("--dry-run", action="store_true", help="Validate preconditions without modifying files")
 
     p_init = sub.add_parser("init-goal", help="Validate and materialize a new Goal from structured JSON spec")
-    p_init.add_argument("--from-json", required=True, help="Path to structured goal-spec JSON file")
+    p_init.add_argument("--from-json", default=None, help="Path to structured goal-spec JSON file")
+    p_init.add_argument("--schema", action="store_true", help="Print a minimal valid goal-spec JSON template and exit")
     p_init.add_argument(
         "--acceptance-mode",
         choices=["task", "bootstrap", "none"],
@@ -11684,6 +11737,13 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     if args.cmd == "init-goal":
+        if getattr(args, "schema", False):
+            print(json.dumps(_INIT_GOAL_SPEC_SCHEMA_EXAMPLE, ensure_ascii=False, indent=2))
+            return 0
+        if not args.from_json:
+            print("[proto] FAIL: --from-json <spec.json> is required.")
+            print(_INIT_GOAL_SCHEMA_HINT)
+            return 1
         return cmd_init_goal(
             repo_root,
             from_json=Path(args.from_json),

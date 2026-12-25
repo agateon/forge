@@ -4,12 +4,12 @@ on:
   push:
     branches: [main, "dev/**", "forge/connector/claim/**", "forge/connector/work/**"]
     paths-ignore:
-      - ".agents/lock.json"
+      - ".agents/coordination.json"
       - ".agents/archive/**"
   pull_request:
     branches: [main, "dev/**"]
     paths-ignore:
-      - ".agents/lock.json"
+      - ".agents/coordination.json"
       - ".agents/archive/**"
   workflow_dispatch:
   workflow_call:
@@ -23,13 +23,13 @@ on:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ inputs.candidate_sha || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 permissions:
   contents: read
 
 env:
-  TRUSTED_CONTROLLER_SHA: 66c21e55997bc00bb26c01b547ad0c46d1aabf18
+  TRUSTED_CONTROLLER_SHA: 657014782f395c2476f7d12fb76c6a8ac56d35bb
 
 jobs:
   protocol-gate:
@@ -42,6 +42,8 @@ jobs:
         startsWith(github.head_ref, 'chore/') || startsWith(github.head_ref, 'refactor/') ||
         startsWith(github.head_ref, 'docs/'))
     runs-on: ubuntu-latest
+    outputs:
+      product_changed: ${{ steps.classify-changes.outputs.product_changed }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,7 +53,56 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Extract pinned trusted controller (v0.5.2) & verify root .agents integrity
+      - name: Classify product vs coordination-only changes
+        id: classify-changes
+        env:
+          CANDIDATE: ${{ inputs.candidate_sha }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$CANDIDATE" ] || [ "$EVENT" = "workflow_call" ] || [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "product_changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$EVENT" = "pull_request" ] && [ "$BASE_REF" = "$DEFAULT_BRANCH" ]; then
+            echo "product_changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
+            echo "product_changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          case "$REF" in
+            refs/heads/forge/connector/*)
+              echo "product_changed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
+          if [ "$EVENT" != "push" ]; then
+            echo "product_changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BASE_SHA=""
+          if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git rev-parse --verify "${BEFORE}^{commit}" >/dev/null 2>&1; then
+            BASE_SHA="$BEFORE"
+          elif git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
+            BASE_SHA="HEAD^1"
+          fi
+          if [ -z "$BASE_SHA" ]; then
+            echo "product_changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          COORD_ONLY_RE='^\.agents/(coordination\.json$|lock\.json$|archive/|state/|research/run-handles/|(current|goals/[^/]+)/(TASKS\.yaml$|PROGRESS\.jsonl$|HANDOFF\.md$|DECISIONS\.md$|evidence/))'
+          NON_COORD="$(git diff --name-only "$BASE_SHA" HEAD -- | grep -Ev "$COORD_ONLY_RE" || true)"
+          if [ -n "$NON_COORD" ]; then
+            echo "product_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "product_changed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Extract pinned trusted controller & verify root .agents integrity
         run: |
           rm -rf /tmp/forge-trusted-controller
           mkdir -p /tmp/forge-trusted-controller
@@ -131,13 +182,15 @@ jobs:
 
   unit-tests:
     timeout-minutes: 15
+    needs: [protocol-gate]
     if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.user.login != 'github-actions[bot]' ||
-      github.base_ref != github.event.repository.default_branch ||
-      !(startsWith(github.head_ref, 'feat/') || startsWith(github.head_ref, 'fix/') ||
-        startsWith(github.head_ref, 'chore/') || startsWith(github.head_ref, 'refactor/') ||
-        startsWith(github.head_ref, 'docs/'))
+      always() &&
+      needs.protocol-gate.result == 'success' &&
+      (needs.protocol-gate.outputs.product_changed == 'true' ||
+       inputs.candidate_sha != '' ||
+       (github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch) ||
+       github.event_name == 'workflow_dispatch' ||
+       startsWith(github.ref, 'refs/heads/forge/connector/'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

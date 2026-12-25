@@ -493,12 +493,14 @@ def probe_capabilities(
     wf_dir = repo_root / ".github/workflows"
     wf_files = sorted(list(wf_dir.glob("*.yml")) + list(wf_dir.glob("*.yaml"))) if wf_dir.is_dir() else []
     event_trigger_configured = False
+    scheduled_workflow_configured = False
     for wf in wf_files:
         try:
             txt = wf.read_text(encoding="utf-8")
             if ("issues:" in txt or "pull_request_review:" in txt) and "proto.py" in txt:
                 event_trigger_configured = True
-                break
+            if "schedule:" in txt and ("cron:" in txt or "proto.py" in txt or "forge-loop" in txt):
+                scheduled_workflow_configured = True
         except OSError:
             continue
 
@@ -517,7 +519,8 @@ def probe_capabilities(
     forge_protocol_ready = bool(git_bin and in_repo and py_ok and (repo_root / ".agents/scripts/proto.py").is_file())
 
     cli_harnesses = [name for name in ("codex", "claude", "opencode") if which_fn(name) is not None]
-    has_cli_harness = bool(cli_harnesses)
+    custom_cmd_configured = bool((custom_harness_cmd or "").strip())
+    has_cli_harness = bool(cli_harnesses or custom_cmd_configured)
     has_scheduler = crontab_available or systemctl_available
 
     missing: list[str] = []
@@ -548,7 +551,7 @@ def probe_capabilities(
         label = "program_scheduled"
         zero_idle = True
         degradation = "No verified Tier 1 event-trigger workflow; using Tier 2 program-scheduled trigger (cron/systemd + forge-loop.sh) with zero idle model cost."
-    elif git_bin and in_repo and py_ok and forge_loop_available and (has_scheduler or bool(wf_files)):
+    elif git_bin and in_repo and py_ok and forge_loop_available and (has_scheduler or scheduled_workflow_configured):
         tier = "tier_3"
         label = "agent_scheduled"
         zero_idle = False
@@ -706,6 +709,74 @@ def probe_capabilities(
         "blockers": s56_blockers,
     }
 
+    # Orthogonal 4-axis runtime resolution (control_plane / trigger / transport / adapter)
+    default_adapter_cfg = str((load_config(repo_root).get("protocol") or {}).get("default_adapter") or "").strip()
+    if default_adapter_cfg == "connector-3d" or (not git_bin) or (in_repo and not has_origin and not forge_protocol_ready):
+        resolved_transport = "connector_3d" if default_adapter_cfg == "connector-3d" else "native_git"
+    else:
+        resolved_transport = "native_git"
+
+    selected_harness = ""
+    if custom_cmd_configured:
+        selected_harness = "custom"
+    elif cli_harnesses:
+        selected_harness = cli_harnesses[0]
+
+    resolution_degradations: list[str] = []
+    if resolved_transport == "connector_3d":
+        resolved_control_plane = "connector_ci"
+        resolved_adapter = "connector-3d"
+        resolved_driver_cmd = "python3 .agents/scripts/connector_turn.py propose --help"
+        resolution_degradations.append("Configured for connector-3d transport; use trusted transaction CI path.")
+    elif git_bin and in_repo and py_ok and forge_loop_available and has_cli_harness:
+        resolved_control_plane = "external_loop"
+        if default_adapter_cfg in {"local-cli", "dsh", "gemini-task-sandbox"}:
+            resolved_adapter = default_adapter_cfg
+        elif which_fn("dsh") is not None and not cli_harnesses and custom_cmd_configured:
+            resolved_adapter = "dsh"
+        else:
+            resolved_adapter = "local-cli"
+        resolved_driver_cmd = f"sh .agents/scripts/forge-loop.sh --driver-managed --harness {selected_harness}"
+    elif git_bin and in_repo and py_ok and forge_protocol_ready:
+        resolved_control_plane = "host_driver"
+        if default_adapter_cfg in {"local-cli", "dsh", "gemini-task-sandbox"}:
+            resolved_adapter = default_adapter_cfg
+        elif which_fn("dsh") is not None:
+            resolved_adapter = "dsh"
+        else:
+            resolved_adapter = "gemini-task-sandbox"
+        resolved_driver_cmd = "python3 .agents/scripts/proto.py driver-begin --owner <SLOT_ID> --json"
+        if not has_cli_harness:
+            resolution_degradations.append("No native CLI harness (codex/claude/opencode) or FORGE_HARNESS_CMD detected; using host-session driver-begin/driver-settle control plane.")
+        if not forge_loop_available:
+            resolution_degradations.append("Missing .agents/scripts/forge-loop.sh; using host-session driver-begin/driver-settle control plane.")
+    else:
+        resolved_control_plane = "interactive_fallback"
+        resolved_adapter = default_adapter_cfg or "local-cli"
+        resolved_driver_cmd = "python3 .agents/scripts/proto.py check"
+        resolution_degradations.append("Missing core Forge runtime prerequisites (git/python>=3.11/.agents/scripts/proto.py); cannot start automated driver.")
+
+    if tier == "tier_1":
+        resolved_trigger = "event_driven"
+    elif tier == "tier_2" and (local_cron_configured or local_unit_configured):
+        resolved_trigger = "program_scheduled"
+    elif tier == "tier_3" and (local_cron_configured or local_unit_configured or scheduled_workflow_configured):
+        resolved_trigger = "agent_scheduled"
+    else:
+        resolved_trigger = "on_demand"
+        if tier in {"tier_2", "tier_3"} and not (local_cron_configured or local_unit_configured or scheduled_workflow_configured):
+            resolution_degradations.append("Scheduler binary present but no Forge cron/systemd/schedule workflow is configured; trigger remains on_demand.")
+
+    runtime_resolution = {
+        "control_plane": resolved_control_plane,
+        "trigger": resolved_trigger,
+        "transport": resolved_transport,
+        "adapter": resolved_adapter,
+        "selected_harness": selected_harness,
+        "driver_command": resolved_driver_cmd,
+        "degradation_reasons": resolution_degradations,
+    }
+
     return {
         "highest_supported_tier": tier,
         "tier_label": label,
@@ -771,6 +842,7 @@ def probe_capabilities(
             },
         },
         "capability_matrix": capability_matrix,
+        "runtime_resolution": runtime_resolution,
         "missing_capabilities": missing,
         "degradation_reason": degradation,
         "section_5_6_probe": section_5_6_probe,

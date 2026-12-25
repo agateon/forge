@@ -47,7 +47,7 @@ on:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ inputs.candidate_sha || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 permissions:
   contents: read
@@ -68,6 +68,7 @@ jobs:
   #
   # Option B (Inline — default below; required if enabling Connector Adapter 3D staging steps):
   protocol-gate:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     outputs:
       product_changed: ${{ steps.classify-changes.outputs.product_changed }}
@@ -95,6 +96,10 @@ jobs:
             exit 0
           fi
           if [ "$EVENT" = "pull_request" ] && [ "$BASE_REF" = "$DEFAULT_BRANCH" ]; then
+            echo "product_changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
             echo "product_changed=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -177,6 +182,7 @@ jobs:
   # (e.g. `npm ci && npm test`, `pytest -q`, `go test ./...`, `cargo test`).
   # auto-pr.yml requires BOTH `protocol-gate` and `project-tests` to pass before merging.
   project-tests:
+    timeout-minutes: 30
     needs: [protocol-gate]
     if: always() && needs.protocol-gate.result == 'success' && (needs.protocol-gate.outputs.product_changed == 'true' || inputs.candidate_sha != '' || (github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch) || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/forge/connector/'))
     runs-on: ubuntu-latest
@@ -196,6 +202,7 @@ jobs:
 
   # 3. Low-privilege Connector seal (executes verify_cmd with read-only permissions and uploads sealed payload)
   connector-seal:
+    timeout-minutes: 15
     needs: [protocol-gate, project-tests]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
     runs-on: ubuntu-latest
@@ -221,6 +228,7 @@ jobs:
 
   # 4. High-privilege trusted transaction writeback (checks out ONLY default_branch; NEVER executes candidate code or verify_cmd)
   trusted-tx-writeback:
+    timeout-minutes: 10
     needs: [protocol-gate, project-tests, connector-seal]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
     runs-on: ubuntu-latest

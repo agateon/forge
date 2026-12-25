@@ -166,7 +166,10 @@ def preflight_harness(harness: str, harness_cmd: str, *, adapter: str = "") -> t
     if h not in KNOWN_HARNESSES and not cmd:
         return False, f"Unknown harness '{harness}'. Set FORGE_HARNESS_CMD for custom runners."
     if h in SUPPORTED_NATIVE_HARNESSES and not cmd and shutil.which(h) is None:
-        return False, f"Harness CLI '{h}' not found in PATH. Install '{h}' or set FORGE_HARNESS_CMD."
+        return False, (
+            f"Harness CLI '{h}' not found in PATH. Install '{h}' (or another native CLI: {'/'.join(SUPPORTED_NATIVE_HARNESSES)}), "
+            "set FORGE_HARNESS_CMD, or use host-session Driver mode (`python3 .agents/scripts/proto.py driver-begin --owner <SLOT_ID> --json` + `driver-settle --json`)."
+        )
     return True, ""
 
 
@@ -898,7 +901,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         prog="forge-loop",
         description="Continuous fresh-session autonomous loop driver for Forge.",
     )
-    p.add_argument("--harness", default=os.environ.get("FORGE_HARNESS", "codex"))
+    p.add_argument("--harness", default=os.environ.get("FORGE_HARNESS", ""))
     p.add_argument("--adapter", default=os.environ.get("FORGE_ADAPTER", ""))
     p.add_argument("--owner", default=os.environ.get("FORGE_OWNER", "forge-loop"))
     p.add_argument("--capabilities", default=os.environ.get("FORGE_CAPABILITIES", ""))
@@ -928,7 +931,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     os.chdir(REPO_ROOT)
 
-    harness = str(args.harness or "codex").strip()
+    harness_cmd = os.environ.get("FORGE_HARNESS_CMD", "")
+    harness = str(args.harness or "").strip()
+    if not harness:
+        if harness_cmd.strip():
+            harness = "custom"
+        else:
+            detected_native = [name for name in SUPPORTED_NATIVE_HARNESSES if shutil.which(name) is not None]
+            harness = detected_native[0] if detected_native else "codex"
     adapter = str(args.adapter or "").strip()
     if not adapter:
         if harness in SUPPORTED_NATIVE_HARNESSES:
@@ -938,7 +948,6 @@ def main(argv: list[str] | None = None) -> int:
         if adapter and not (REPO_ROOT / ".agents/adapters" / f"{adapter}.md").is_file():
             adapter = ""
 
-    harness_cmd = os.environ.get("FORGE_HARNESS_CMD", "")
     max_failures = int(os.environ.get("FORGE_MAX_CONSECUTIVE_FAILURES", "3") or "3")
 
     # Pre-claim harness capability preflight (U6M7-C2): exit 2 cleanly BEFORE claiming any lease!

@@ -19,11 +19,12 @@ permissions:
   actions: write
 
 concurrency:
-  group: auto-pr-${{ github.ref }}
+  group: auto-pr-${{ inputs.head_branch || github.ref }}
   cancel-in-progress: true
 
 jobs:
   prepare:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     outputs:
       number: ${{ steps.candidate.outputs.number }}
@@ -32,9 +33,6 @@ jobs:
       checked_base: ${{ steps.candidate.outputs.checked_base }}
       tree: ${{ steps.candidate.outputs.tree }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
       - name: Resolve PR and candidate
         id: candidate
         env:
@@ -43,12 +41,15 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
-          DEFAULT_BRANCH=$(jq -r '.default_branch // "main"' .agents/config.json)
+          DEFAULT_BRANCH=$(gh api "repos/$REPO/contents/.agents/config.json?ref=$SHA" \
+            -H "Accept: application/vnd.github.raw" 2>/dev/null | jq -r '.default_branch // "main"' || echo "main")
           PR_NUM=$(gh pr list --repo "$REPO" --head "$HEAD_BRANCH" --base "$DEFAULT_BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -z "$PR_NUM" ]; then
             URL=$(gh pr create --repo "$REPO" --base "$DEFAULT_BRANCH" --head "$HEAD_BRANCH" --title "$HEAD_BRANCH" --body "Automated PR for $SHA.")
             PR_NUM=${URL##*/}
           fi
+          git init -q
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
           for attempt in $(seq 1 12); do
             if git fetch --no-tags --depth=2 origin "refs/pull/$PR_NUM/merge"; then
               CANDIDATE=$(git rev-parse FETCH_HEAD)
@@ -73,6 +74,7 @@ jobs:
       candidate_sha: ${{ needs.prepare.outputs.candidate }}
 
   merge:
+    timeout-minutes: 15
     needs: [prepare, candidate-ci]
     concurrency:
       group: auto-pr-merge-${{ needs.prepare.outputs.base }}
