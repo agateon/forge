@@ -3,7 +3,7 @@ tasks:
   - id: T000
     milestone: V513
     title: Verify baseline environment and test suite
-    status: TODO
+    status: DONE
     context_files:
       - .agents/PLAYBOOK.md
       - runtime/manifest.json
