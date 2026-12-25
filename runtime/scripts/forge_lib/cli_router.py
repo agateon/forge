@@ -380,6 +380,9 @@ def main(argv: list[str] | None = None) -> int:
     p_status = sub.add_parser("status", help="Show branch check, lock state, task counts, and loop status")
     p_status.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
     p_status.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+    p_status.add_argument("--brief", action="store_true", help="Concise read-only status summary (V513-C4)")
+    p_status.add_argument("--html", action="store_true", help="Render self-contained zero-CDN HTML status report (V513-C4)")
+    p_status.add_argument("--out", default="", help="Output file path for --html status report (V513-C4)")
 
     p_recover = sub.add_parser(
         "recover-preclaim",
@@ -968,7 +971,36 @@ def main(argv: list[str] | None = None) -> int:
     repo_root = Path(args.repo_root).resolve()
 
     if args.cmd == "status":
-        return _PROTO.cmd_status(repo_root, capabilities=_PROTO._parse_capabilities(args.capabilities), as_json=args.as_json)
+        caps = _PROTO._parse_capabilities(args.capabilities)
+        if getattr(args, "brief", False) or getattr(args, "html", False):
+            if __package__:
+                from . import report_ops as _report_ops
+            else:
+                _report_ops = _load_sibling("report_ops")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = _PROTO.cmd_status(repo_root, capabilities=caps, as_json=True)
+            base_status = json.loads(buf.getvalue()) if buf.getvalue().strip() else {}
+            report_data = _report_ops.build_status_report_data(repo_root, base_status=base_status)
+            if args.html:
+                if args.out:
+                    out_path = Path(args.out)
+                    if not out_path.is_absolute():
+                        out_path = repo_root / out_path
+                    _report_ops.write_status_html(report_data, out_path)
+                    if args.as_json:
+                        print(json.dumps({"ok": rc == 0, "html_path": str(out_path), "report": report_data}, ensure_ascii=False, indent=2))
+                    else:
+                        print(f"[forge:status] HTML report written to {out_path}")
+                else:
+                    print(_report_ops.render_status_html(report_data), end="")
+            else:
+                if args.as_json:
+                    print(json.dumps(report_data, ensure_ascii=False, indent=2))
+                else:
+                    print(_report_ops.render_status_brief(report_data), end="")
+            return rc
+        return _PROTO.cmd_status(repo_root, capabilities=caps, as_json=args.as_json)
 
     if args.cmd == "recover-preclaim":
         return _PROTO.cmd_recover_preclaim(repo_root, workspace_mode=args.mode, as_json=args.as_json)

@@ -222,6 +222,18 @@
       "dst": ".agents/scripts/forge_lib/writeback_ops.py",
       "overwrite": true,
       "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/guard_ops.py",
+      "dst": ".agents/scripts/forge_lib/guard_ops.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/report_ops.py",
+      "dst": ".agents/scripts/forge_lib/report_ops.py",
+      "overwrite": true,
+      "executable": false
     }
   ],
   "init_templates": [
