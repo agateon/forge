@@ -198,6 +198,6 @@ tasks:
       - docs/ADOPTION-GUIDE.md
       - docs/research/README.md
     depends_on: [T998]
-    fail_count: 0
+    fail_count: 1
     review_rounds: 0
     verify_cmd: python3 scripts/bump_version.py check && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ && python3 .agents/scripts/proto.py check --require-release --allow-pending-release-task
