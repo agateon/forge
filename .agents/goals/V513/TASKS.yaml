@@ -35,7 +35,7 @@ tasks:
   - id: T101
     milestone: V513
     title: Extract forge_lib/state_store.py unified storage adapter and clean stale runtime manifest/PROTOCOL paths
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V513-C1
     write_scope:
