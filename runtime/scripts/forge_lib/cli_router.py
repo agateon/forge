@@ -57,7 +57,318 @@ def _f(name: str) -> Any:
     return getattr(_PROTO, name)
 
 
+PRIMARY_COMMANDS: tuple[tuple[str, str], ...] = (
+    ("init", "Initialize Forge policy/config, probe capabilities, or start a Goal"),
+    ("guard", "Stateless lightweight guard (init / verify / check)"),
+    ("goal", "Manage Goals, plans, revisions, and umbrella status"),
+    ("run", "Execute autonomous loop, decisions, dispatch, or AUTO actions"),
+    ("status", "Show branch check, lease state, task counts, and loop status"),
+    ("verify", "Run protocol invariants, task verify proofs, diff/history, and checks"),
+    ("release", "Complete release verification and hosting-neutral integration"),
+    ("archive", "Archive a completed or authorized Goal and enter halted state"),
+)
+
+PRIMARY_GROUP_ROUTES: dict[str, dict[str, tuple[str, str]]] = {
+    "init": {
+        "config": ("configure", "Validate and update .agents/config.json project_policy"),
+        "goal": ("init-goal", "Validate and materialize a new Goal from structured JSON spec"),
+        "probe": ("probe-capabilities", "Probe local host trigger & execution capabilities"),
+        "authority": ("inspect-authority", "Inspect hosting-neutral Git authority metadata"),
+    },
+    "goal": {
+        "init": ("init-goal", "Validate and materialize a new Goal from structured JSON spec"),
+        "activate": ("activate-goal", "Audited activation of an initialized Goal"),
+        "plan-update": ("plan-update", "Driver-validated dynamic TASKS.yaml update"),
+        "plan-revision": ("plan-revision", "Increment plan_revision and flag older sealed leases"),
+        "register": ("register-goal", "Register or update a concurrent/umbrella Goal"),
+        "next": ("next-multigoal", "Evaluate all ACTIVE goals for continuation"),
+        "umbrella": ("check-umbrella", "Verify umbrella REQUIRED obligations & candidate"),
+        "umbrella-accept": ("record-umbrella-acceptance", "Record verified umbrella acceptance"),
+    },
+    "run": {
+        "auto": ("run-auto", "Execute deterministic AUTO actions without invoking an LLM"),
+        "decide": ("project-decide", "Compute project-level operational decision"),
+        "next": ("next", "Compute lock status and next claimable task"),
+        "dispatch": ("dispatch", "Build a single-slice dispatch packet"),
+        "discover": ("discover-inputs", "Discover and classify multi-source inputs"),
+        "triage": ("triage-input", "Record triage disposition for an external input"),
+        "writeback": ("execute-writeback", "Execute an idempotent external writeback"),
+    },
+    "verify": {
+        "check": ("check", "Blocking invariant validation of .agents/ state files"),
+        "task": ("run-verify", "Execute exact TASKS.yaml verify_cmd and record proof"),
+        "diff": ("verify-diff", "Blocking transition & write_scope audit"),
+        "history": ("verify-history", "Audit the separate turns of a proposed merge"),
+        "progress": ("verify-progress", "Verify Git/protocol state advanced since snapshot"),
+        "artifact": ("verify-artifact", "Dual-phase verification for controlled artifacts"),
+        "research": ("check-research-freshness", "Check research evidence freshness triggers"),
+        "external": ("validate-external-source", "Validate untrusted external source text"),
+        "digest": ("verification-digest", "Compute six-tuple verification_input_digest"),
+        "breaker": ("check-breaker", "Evaluate progress-aware adaptive circuit breaker"),
+        "ensemble": ("check-ensemble", "Evaluate multi-party capability ensemble admission"),
+    },
+    "release": {
+        "complete": ("complete-release", "Mark a release-verified Goal completed"),
+        "gate": ("check-release-gate", "Anti-piggyback release gate for shared branches"),
+        "integrate-bare": ("integrate-bare", "RELEASE-gated atomic update-ref on bare Git"),
+        "integrate-gitea": ("integrate-gitea", "RELEASE-gated PR merge on Gitea"),
+        "setup-bare-guard": ("setup-bare-guard", "Install pre-receive guard hook on bare Git"),
+    },
+}
+
+INTERNAL_COMMANDS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
+    (
+        "State & Lease Primitives",
+        (
+            ("lock", "Acquire named lease in .agents/coordination.json"),
+            ("unlock", "Release lease while preserving fencing_token"),
+            ("recover-preclaim", "Safely restore uncommitted lease state from HEAD"),
+            ("snapshot-state", "Emit deterministic snapshot of Git + protocol state"),
+            ("project-state", "Show minimal project-state.json index and policy"),
+            ("migrate-v05", "One-time idempotent migration to unified v0.5 state"),
+        ),
+    ),
+    (
+        "Driver & Delivery Primitives",
+        (
+            ("driver-begin", "Compound Driver begin: sync -> dispatch -> lock -> commit -> push"),
+            ("driver-settle", "Compound Driver settle: deliver-result -> verify-diff -> commit -> push"),
+            ("deliver-result", "Driver-owned post-worker settlement via delivery contract"),
+            ("record-review", "Evaluate P0-P3 review findings and record verdict"),
+            ("record-writeback", "Record idempotent external writeback intent/result"),
+            ("execute-writeback", "Execute idempotent external writeback to sink"),
+            ("check-harness-context", "Refuse AGENT execution with GitHub API credentials"),
+            ("classify-failure", "Classify failure into transient|environment|conflict|logic|permission"),
+            ("metrics", "Compute objective effectiveness metrics from PROGRESS.jsonl"),
+        ),
+    ),
+    (
+        "Bounded Concurrency & Artifact DAG",
+        (
+            ("claim-unit", "Claim a per-work-unit lease"),
+            ("release-unit", "Release a claimed per-work-unit lease"),
+            ("renew-lease", "Renew an active per-work-unit lease"),
+            ("seal-unit", "Seal an active per-work-unit lease"),
+            ("publish-artifact", "Publish a verified producer artifact"),
+            ("invalidate-artifact", "Invalidate an artifact and freeze downstream units"),
+            ("integrate-unit", "Optimistic prepare + digest equivalence CAS integration"),
+            ("confirm-tx", "Check committed_tx_ids for idempotent crash recovery"),
+            ("classify-conflict", "Classify file/contract overlap vs benign churn"),
+        ),
+    ),
+    (
+        "Research & Run Handles",
+        (
+            ("record-research", "Record structured research evidence"),
+            ("check-research-freshness", "Check research evidence invalidation triggers"),
+            ("validate-external-source", "Validate untrusted external source text"),
+            ("record-run-handle", "Persist an isolated exploration native Run Handle"),
+            ("list-run-handles", "List persisted isolated exploration Run Handles"),
+        ),
+    ),
+    (
+        "All Other Legacy Top-Level Commands",
+        (
+            ("status", "Show branch check, lock state, task counts, and loop status"),
+            ("next", "Compute lock status and next claimable task"),
+            ("dispatch", "Build a single-slice dispatch packet"),
+            ("run-verify", "Execute exact TASKS.yaml verify_cmd and record proof"),
+            ("check", "Blocking invariant validation of .agents/ state files"),
+            ("activate-goal", "Audited activation of an initialized Goal"),
+            ("plan-update", "Driver-validated dynamic TASKS.yaml update"),
+            ("plan-revision", "Increment plan_revision and flag older sealed leases"),
+            ("verify-diff", "Blocking transition & write_scope audit"),
+            ("verify-history", "Audit the separate turns of a proposed merge"),
+            ("verify-progress", "Verify Git/protocol state advanced since snapshot"),
+            ("verify-artifact", "Dual-phase verification for controlled artifacts"),
+            ("verification-digest", "Compute six-tuple verification_input_digest"),
+            ("check-ensemble", "Evaluate multi-party capability ensemble admission"),
+            ("check-breaker", "Evaluate progress-aware adaptive circuit breaker"),
+            ("archive", "Archive completed Goal and enter halted state"),
+            ("init-goal", "Validate and materialize a new Goal from JSON spec"),
+            ("project-decide", "Compute project-level operational decision"),
+            ("discover-inputs", "Discover and classify multi-source inputs"),
+            ("triage-input", "Record triage disposition for an external input"),
+            ("run-auto", "Execute deterministic AUTO actions without invoking an LLM"),
+            ("configure", "Validate and update .agents/config.json project_policy"),
+            ("probe-capabilities", "Probe local host trigger & execution capabilities"),
+            ("complete-release", "Mark a release-verified Goal completed"),
+            ("inspect-authority", "Inspect hosting-neutral Git authority metadata"),
+            ("setup-bare-guard", "Install pre-receive guard hook on bare Git authority"),
+            ("integrate-bare", "RELEASE-gated atomic update-ref on bare Git authority"),
+            ("integrate-gitea", "RELEASE-gated PR merge on Gitea"),
+            ("register-goal", "Register or update a concurrent/umbrella Goal"),
+            ("next-multigoal", "Evaluate all ACTIVE goals for continuation"),
+            ("check-umbrella", "Verify umbrella REQUIRED obligations & candidate"),
+            ("record-umbrella-acceptance", "Record verified umbrella acceptance"),
+            ("check-release-gate", "Anti-piggyback release gate for shared branches"),
+        ),
+    ),
+)
+
+_ALL_INTERNAL_NAMES: frozenset[str] = frozenset(
+    cmd for _, items in INTERNAL_COMMANDS for cmd, _ in items
+)
+
+
+def _format_primary_help(prog: str = "proto.py") -> str:
+    lines = [
+        f"usage: {prog} [--repo-root REPO_ROOT] <command> [args...]",
+        "",
+        "AutoDev Protocol deterministic FSM CLI",
+        "",
+        "primary commands:",
+    ]
+    for name, desc in PRIMARY_COMMANDS:
+        lines.append(f"  {name:<12} {desc}")
+    lines.extend([
+        "",
+        "options:",
+        "  -h, --help            Show this concise help message and exit",
+        "  --help-all            Show all primary and internal/legacy commands",
+        "  --repo-root REPO_ROOT Repository root directory",
+        "",
+        f"Advanced low-level primitives: run `{prog} internal --help`.",
+        "All legacy top-level subcommands remain silently supported for compatibility.",
+    ])
+    return "\n".join(lines) + "\n"
+
+
+def _format_group_help(group: str, prog: str = "proto.py") -> str:
+    actions = PRIMARY_GROUP_ROUTES[group]
+    lines = [
+        f"usage: {prog} [--repo-root REPO_ROOT] {group} <action> [args...]",
+        "",
+        f"actions for `{group}`:",
+    ]
+    for action, (target, desc) in actions.items():
+        lines.append(f"  {action:<18} {desc} (maps to `{target}`)")
+    lines.extend([
+        "",
+        f"Run `{prog} {group} <action> --help` for full flags.",
+    ])
+    return "\n".join(lines) + "\n"
+
+
+def _format_internal_help(prog: str = "proto.py") -> str:
+    lines = [
+        f"usage: {prog} [--repo-root REPO_ROOT] internal <subcommand> [args...]",
+        "",
+        "AutoDev Protocol low-level internal & legacy commands:",
+    ]
+    for section, items in INTERNAL_COMMANDS:
+        lines.append("")
+        lines.append(f"{section}:")
+        for name, desc in items:
+            lines.append(f"  {name:<28} {desc}")
+    lines.extend([
+        "",
+        f"Run `{prog} internal <subcommand> --help` (or legacy `{prog} <subcommand> --help`) for flags.",
+    ])
+    return "\n".join(lines) + "\n"
+
+
+def _extract_global_prefix(argv: list[str]) -> tuple[list[str], list[str]]:
+    """Extract leading global options (--repo-root) before the command token."""
+    prefix: list[str] = []
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if tok == "--repo-root" and i + 1 < len(argv):
+            prefix.extend([tok, argv[i + 1]])
+            i += 2
+            continue
+        if tok.startswith("--repo-root="):
+            prefix.append(tok)
+            i += 1
+            continue
+        break
+    return prefix, argv[i:]
+
+
+def _dispatch_guard(prefix: list[str], rest: list[str], prog: str) -> int:
+    """Route `guard` subcommands to forge_lib.guard_ops when installed (V513-C4)."""
+    if not rest or rest[0] in ("-h", "--help"):
+        print(
+            f"usage: {prog} [--repo-root REPO_ROOT] guard <action> [args...]\n\n"
+            "Stateless lightweight guard (never creates/mutates coordination.json, GOAL.md, or TASKS.yaml):\n"
+            "  init [--with-ci]        Initialize lightweight guard config\n"
+            "  verify --cmd <CMD>      Run verification command and emit candidate-bound receipt\n"
+            "  check [--review-file]   Validate fresh receipt and independent review status\n"
+        )
+        return 0
+    guard_mod = None
+    try:
+        if __package__:
+            from . import guard_ops as guard_mod  # type: ignore[import-not-found]
+        else:
+            guard_mod = _load_sibling("guard_ops")
+    except (ImportError, FileNotFoundError):
+        guard_mod = None
+    if guard_mod is not None and hasattr(guard_mod, "main"):
+        return int(guard_mod.main(prefix + rest))
+    print(
+        "[proto] INFO: `guard` subcommand is registered in the dual-layer CLI; "
+        "full guard_ops implementation is scheduled in task T203 (V513-C4).",
+        file=sys.stderr,
+    )
+    return 2
+
+
 def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    prog = Path(sys.argv[0]).name if sys.argv else "proto.py"
+    prefix, rest = _extract_global_prefix(raw_argv)
+
+    if not rest or rest[0] in ("-h", "--help"):
+        if not rest:
+            print(_format_primary_help(prog), file=sys.stderr, end="")
+            return 2
+        print(_format_primary_help(prog), end="")
+        return 0
+
+    if rest[0] == "--help-all":
+        print(_format_primary_help(prog), end="")
+        print("\n" + _format_internal_help(prog), end="")
+        return 0
+
+    cmd_tok = rest[0]
+    cmd_args = rest[1:]
+
+    if cmd_tok == "internal":
+        if not cmd_args or cmd_args[0] in ("-h", "--help"):
+            print(_format_internal_help(prog), end="")
+            return 0
+        inner_cmd = cmd_args[0]
+        if inner_cmd not in _ALL_INTERNAL_NAMES:
+            print(
+                f"[proto] FAIL: Unknown internal subcommand {inner_cmd!r}. "
+                f"Run `{prog} internal --help` to list available primitives.",
+                file=sys.stderr,
+            )
+            return 2
+        argv = prefix + cmd_args
+    elif cmd_tok == "guard":
+        return _dispatch_guard(prefix, cmd_args, prog)
+    elif cmd_tok in PRIMARY_GROUP_ROUTES:
+        if not cmd_args or cmd_args[0] in ("-h", "--help"):
+            print(_format_group_help(cmd_tok, prog), end="")
+            return 0 if cmd_args else 2
+        action = cmd_args[0]
+        routes = PRIMARY_GROUP_ROUTES[cmd_tok]
+        if action not in routes:
+            valid = ", ".join(routes.keys())
+            print(
+                f"[proto] FAIL: Unknown action {action!r} for `{cmd_tok}`. "
+                f"Valid actions: {valid}.",
+                file=sys.stderr,
+            )
+            return 2
+        legacy_target = routes[action][0]
+        argv = prefix + [legacy_target] + cmd_args[1:]
+    else:
+        argv = raw_argv
+
     parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
     parser.add_argument(
         "--repo-root",
