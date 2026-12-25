@@ -892,6 +892,8 @@ def record_review_entry(
     findings: list[dict[str, Any]] | None = None,
     required_obligations_passed: bool = True,
     quality_dimensions: dict[str, str] | None = None,
+    worker_session_id: str = "",
+    isolation_mode: str = "",
     ts: str = "",
 ) -> dict[str, Any]:
     """Evaluate P0-P3 findings and append a structured review entry to PROGRESS.jsonl."""
@@ -915,6 +917,10 @@ def record_review_entry(
         "summary": summary,
         "review_grading": grading,
     }
+    if str(worker_session_id or "").strip():
+        entry["worker_session_id"] = str(worker_session_id).strip()
+    if str(isolation_mode or "").strip():
+        entry["isolation_mode"] = str(isolation_mode).strip().lower()
     progress_path = coordination.resolve_active_goal_dir(repo_root) / "PROGRESS.jsonl"
     progress_path.parent.mkdir(parents=True, exist_ok=True)
     existing = progress_path.read_text(encoding="utf-8") if progress_path.is_file() else ""
@@ -2852,6 +2858,34 @@ AUTHORITATIVE_STATE_FILES = frozenset({
 VALID_DELIVERY_TYPES = frozenset({"implement", "review", "blocked", "accept"})
 
 
+VALID_ISOLATION_MODES = ("fresh_subagent", "fresh_subprocess", "independent_session", "same_session")
+INDEPENDENT_ISOLATION_MODES = frozenset({"fresh_subagent", "fresh_subprocess", "independent_session"})
+SYNTHETIC_OWNER_SUFFIX_RE = re.compile(
+    r"-e\d+-(?:implement|rework|review|accept|release|rollover_archive_and_triage|triage_and_init_goal|retry_writeback)-[a-z0-9_-]+$",
+    re.IGNORECASE,
+)
+
+
+def canonical_base_owner(owner: str) -> str:
+    """Strip Forge auto-synthesized per-epoch dispatch suffix to recover logical base owner."""
+    raw = str(owner or "").strip()
+    if not raw:
+        return ""
+    stripped = SYNTHETIC_OWNER_SUFFIX_RE.sub("", raw).strip()
+    return stripped or raw
+
+
+def is_same_logical_owner(owner_a: str, owner_b: str) -> bool:
+    """Return True iff two owners refer to the same identity directly or via synthetic dispatch suffix."""
+    a = str(owner_a or "").strip()
+    b = str(owner_b or "").strip()
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    return canonical_base_owner(a) == canonical_base_owner(b)
+
+
 def build_worker_result_template(
     *,
     mode: str = "",
@@ -2860,6 +2894,8 @@ def build_worker_result_template(
     owner: str = "",
     epoch: int = 0,
     base_sha: str = "",
+    host_driver: bool = False,
+    requires_fresh_independent_session: bool = False,
 ) -> dict[str, Any]:
     """Return a concrete pre-filled worker-result JSON template for the active slice."""
     mode_u = str(mode or decision or "").strip().upper()
@@ -2877,6 +2913,9 @@ def build_worker_result_template(
             "summary": "",
             "evidence_refs": [],
         }
+        if host_driver or requires_fresh_independent_session:
+            tpl["isolation_mode"] = "fresh_subagent"
+            tpl["worker_session_id"] = ""
         return tpl
     elif mode_u in {"ACCEPT", "RELEASE", "READY_TO_RELEASE"}:
         delivery_type = "accept"
@@ -2884,7 +2923,7 @@ def build_worker_result_template(
     else:
         delivery_type = "implement"
         verdict = "DONE"
-    return {
+    tpl_out: dict[str, Any] = {
         "schema_version": 1,
         "delivery_type": delivery_type,
         "task_id": str(task_id or "").strip(),
@@ -2895,6 +2934,10 @@ def build_worker_result_template(
         "summary": "",
         "evidence_refs": [],
     }
+    if host_driver:
+        tpl_out["isolation_mode"] = "fresh_subagent" if requires_fresh_independent_session else "fresh_subagent"
+        tpl_out["worker_session_id"] = ""
+    return tpl_out
 
 
 def validate_worker_delivery(
@@ -2906,6 +2949,9 @@ def validate_worker_delivery(
     expected_base_sha: str = "",
     dirty_paths: set[str] | list[str] | None = None,
     allowed_authoritative_paths: set[str] | list[str] | None = None,
+    require_independent_session: bool = False,
+    strict_isolation_attestation: bool = False,
+    driver_session_id: str = "",
 ) -> tuple[bool, list[str], dict[str, Any]]:
     """Validate structured Driver-Worker delivery contract (Forge v0.4.5 §4 / I-C4 & v0.5.9 U6M7-C1).
 
@@ -3018,6 +3064,35 @@ def validate_worker_delivery(
         if verdict in {"PASS", "APPROVE"} and not evidence_refs:
             errors.append("MISSING_ACCEPT_EVIDENCE: accept PASS/APPROVE requires non-empty evidence_refs (self-reported PASS forbidden).")
 
+    isolation_mode = str(payload.get("isolation_mode") or "").strip().lower()
+    worker_session_id = str(payload.get("worker_session_id") or "").strip()
+    if isolation_mode and isolation_mode not in VALID_ISOLATION_MODES:
+        errors.append(
+            f"INVALID_ISOLATION_MODE: expected one of {list(VALID_ISOLATION_MODES)}, got {isolation_mode!r}"
+        )
+    if require_independent_session:
+        if isolation_mode == "same_session":
+            errors.append(
+                "SAME_SESSION_EVALUATION_FORBIDDEN: Evaluation boundary (REVIEW/T001/T998/T999) "
+                "cannot be settled with isolation_mode='same_session'."
+            )
+        if driver_session_id and worker_session_id and worker_session_id == driver_session_id:
+            errors.append(
+                "DRIVER_SESSION_COLLISION: worker_session_id matches driver_session_id; "
+                "evaluation boundary requires a fresh independent session."
+            )
+        if strict_isolation_attestation:
+            if isolation_mode not in INDEPENDENT_ISOLATION_MODES:
+                errors.append(
+                    "FRESH_INDEPENDENT_SESSION_REQUIRED: host_driver evaluation boundary requires "
+                    f"isolation_mode in {sorted(INDEPENDENT_ISOLATION_MODES)} (got {isolation_mode!r})."
+                )
+            if not worker_session_id:
+                errors.append(
+                    "MISSING_WORKER_SESSION_ID: host_driver evaluation boundary requires a non-empty "
+                    "'worker_session_id' from the independent SubAgent/session."
+                )
+
     raw_plan_updates = payload.get("plan_updates")
     norm_plan_updates: dict[str, Any] | None = None
     if raw_plan_updates is not None:
@@ -3081,6 +3156,8 @@ def validate_worker_delivery(
         "block_kind": str(payload.get("block_kind") or "engineering").strip().lower(),
         "recovery_condition": str(payload.get("recovery_condition") or "").strip(),
         "release_obligations": payload.get("release_obligations") if isinstance(payload.get("release_obligations"), dict) else None,
+        "isolation_mode": isolation_mode,
+        "worker_session_id": worker_session_id,
         "plan_updates": norm_plan_updates,
         "published_artifacts": [
             {

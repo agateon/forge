@@ -745,9 +745,9 @@ def probe_capabilities(
             resolved_adapter = "dsh"
         else:
             resolved_adapter = "gemini-task-sandbox"
-        resolved_driver_cmd = "python3 .agents/scripts/proto.py driver-begin --owner <SLOT_ID> --json"
+        resolved_driver_cmd = "python3 .agents/scripts/proto.py driver-begin --host-driver --owner <WORKER_ID> --json"
         if not has_cli_harness:
-            resolution_degradations.append("No native CLI harness (codex/claude/opencode) or FORGE_HARNESS_CMD detected; using host-session driver-begin/driver-settle control plane.")
+            resolution_degradations.append("No native CLI harness (codex/claude/opencode) or FORGE_HARNESS_CMD detected; using host_driver control plane (main session acts as lightweight Driver and delegates REVIEW/T001/T998/T999 to fresh independent SubAgents).")
         if not forge_loop_available:
             resolution_degradations.append("Missing .agents/scripts/forge-loop.sh; using host-session driver-begin/driver-settle control plane.")
     else:

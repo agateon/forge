@@ -2502,29 +2502,44 @@ def _baseline_transition(
 
 
 def _is_owner_independent_for_meta_task(
-    tid: str, owner: str, prior_entries: list[dict[str, Any]]
+    tid: str,
+    owner: str,
+    prior_entries: list[dict[str, Any]],
+    *,
+    worker_session_id: str = "",
 ) -> bool:
-    """Return True iff owner is independent of prior authors for meta-task single-pass sign-off."""
+    """Return True iff owner & session are independent of prior authors for meta-task single-pass sign-off."""
     if tid not in {"T001", "T998", "T999"}:
         return False
     cur_owner = str(owner or "").strip()
+    cur_sid = str(worker_session_id or "").strip()
     if not cur_owner:
         return False
+
+    def _conflicts(ev: dict[str, Any]) -> bool:
+        prev_node = str(ev.get("node") or "").strip()
+        if auto_exec.is_same_logical_owner(prev_node, cur_owner):
+            return True
+        prev_sid = str(ev.get("worker_session_id") or "").strip()
+        if cur_sid and prev_sid and cur_sid == prev_sid:
+            return True
+        return False
+
     for ev in prior_entries:
         if ev.get("task_id") == tid and ev.get("action") in {"implement", "review_fix"}:
-            if str(ev.get("node") or "").strip() == cur_owner:
+            if _conflicts(ev):
                 return False
     if tid == "T001":
         for ev in reversed(prior_entries):
             if ev.get("task_id") == "T000" and ev.get("action") in {"implement", "review_fix"}:
-                if str(ev.get("node") or "").strip() == cur_owner:
+                if _conflicts(ev):
                     return False
                 break
     elif tid in {"T998", "T999"}:
         for ev in prior_entries:
             prev_tid = str(ev.get("task_id") or "").strip()
             if prev_tid not in {"T000", "T001", "T998", "T999"} and ev.get("action") in {"implement", "review_fix"}:
-                if str(ev.get("node") or "").strip() == cur_owner:
+                if _conflicts(ev):
                     return False
     return True
 
@@ -4701,7 +4716,12 @@ def _build_next_action(
 
     rr = runtime_resolution if isinstance(runtime_resolution, dict) else {}
     control_plane = str(rr.get("control_plane") or "host_driver")
-    rr_driver_cmd = str(rr.get("driver_command") or "").replace("<SLOT_ID>", slot_owner)
+    worker_placeholder = owner.strip() if owner.strip() else "<WORKER_ID>"
+    rr_driver_cmd = (
+        str(rr.get("driver_command") or "")
+        .replace("<SLOT_ID>", slot_owner)
+        .replace("<WORKER_ID>", worker_placeholder)
+    )
     entry_hint = ""
     if action == "DISPATCH_SLICE":
         driver_cmd = rr_driver_cmd or f"python3 .agents/scripts/proto.py driver-begin --owner {slot_owner} --json"
@@ -7333,6 +7353,8 @@ def cmd_record_review(
     quality_dimensions_json: str | None = None,
     goal_id: str | None = None,
     epoch: int | None = None,
+    worker_session_id: str = "",
+    isolation_mode: str = "",
     as_json: bool = False,
 ) -> int:
     try:
@@ -7347,15 +7369,24 @@ def cmd_record_review(
             quality_dimensions=quality_dimensions,
         )
         prog_p = _resolve_goal_dir(repo_root, goal_id=goal_id) / "PROGRESS.jsonl"
+        cur_sid = str(worker_session_id or "").strip()
+        cur_iso = str(isolation_mode or "").strip().lower()
         if not preview_grading["blocking"]:
             if prog_p.is_file():
                 for ev in reversed(_progress_entries(prog_p.read_text(encoding="utf-8"))):
                     if ev.get("task_id") == task_id and ev.get("action") in {"implement", "review_fix"}:
                         last_author = str(ev.get("node") or "").strip()
-                        if last_author and last_author == str(node).strip():
+                        if last_author and auto_exec.is_same_logical_owner(last_author, str(node).strip()):
                             raise ValueError(
                                 f"Review independence violation on {task_id}: implementer {last_author!r} "
-                                "cannot self-approve review_pass."
+                                f"(logical base {auto_exec.canonical_base_owner(last_author)!r}) "
+                                f"cannot self-approve review_pass as {str(node).strip()!r}."
+                            )
+                        last_sid = str(ev.get("worker_session_id") or "").strip()
+                        if cur_sid and last_sid and cur_sid == last_sid:
+                            raise ValueError(
+                                f"SESSION_ISOLATION_VIOLATION on {task_id}: reviewer worker_session_id "
+                                f"{cur_sid!r} matches implementer session."
                             )
                         break
         if coordination.is_unified_state(repo_root):
@@ -7371,6 +7402,10 @@ def cmd_record_review(
                 "summary": summary,
                 "review_grading": preview_grading,
             }
+            if cur_sid:
+                entry["worker_session_id"] = cur_sid
+            if cur_iso:
+                entry["isolation_mode"] = cur_iso
             prog_p.parent.mkdir(parents=True, exist_ok=True)
             existing = prog_p.read_text(encoding="utf-8") if prog_p.is_file() else ""
             prefix = "" if (not existing or existing.endswith("\n")) else "\n"
@@ -7387,6 +7422,8 @@ def cmd_record_review(
                 findings=findings,
                 required_obligations_passed=required_obligations_passed,
                 quality_dimensions=quality_dimensions,
+                worker_session_id=cur_sid,
+                isolation_mode=cur_iso,
             )
     except (ValueError, OSError) as exc:
         if as_json:
@@ -8220,6 +8257,29 @@ def cmd_deliver_result(
                     if any(_matches_glob(rel_cand, pat) for pat in t999_scope):
                         allowed_auth_paths.add(rel_cand)
 
+    slice_ctx: dict[str, Any] = {}
+    slice_ctx_path = repo_root / ".tmp" / "driver-slice-context.json"
+    if slice_ctx_path.is_file():
+        try:
+            raw_ctx = json.loads(slice_ctx_path.read_text(encoding="utf-8"))
+            if (
+                isinstance(raw_ctx, dict)
+                and str(raw_ctx.get("task_id") or "").strip() == active_task_id
+                and int(raw_ctx.get("epoch", -1) or -1) == active_epoch
+            ):
+                slice_ctx = raw_ctx
+        except (OSError, ValueError):
+            slice_ctx = {}
+
+    raw_dtype_preview = str(payload.get("delivery_type") or "").strip().lower() if isinstance(payload, dict) else ""
+    is_eval_boundary = (
+        active_task_id in {"T001", "T998", "T999"}
+        or raw_dtype_preview == "review"
+        or bool(slice_ctx.get("requires_fresh_independent_session", False))
+    )
+    strict_iso_attestation = bool(slice_ctx.get("host_driver", False)) and is_eval_boundary
+    driver_sid_ctx = str(slice_ctx.get("driver_session_id") or os.environ.get("FORGE_DRIVER_SESSION_ID") or "").strip()
+
     ok_val, val_errors, norm = auto_exec.validate_worker_delivery(
         payload,
         expected_task_id=active_task_id,
@@ -8228,9 +8288,49 @@ def cmd_deliver_result(
         expected_base_sha=active_base,
         dirty_paths=dirty_paths,
         allowed_authoritative_paths=allowed_auth_paths,
+        require_independent_session=is_eval_boundary,
+        strict_isolation_attestation=strict_iso_attestation,
+        driver_session_id=driver_sid_ctx,
     )
     if not ok_val:
         return _emit(False, {"errors": val_errors, "task_id": active_task_id, "epoch": active_epoch}, 1)
+
+    if is_eval_boundary and norm.get("worker_session_id") and prog_path.is_file():
+        cur_wsid = str(norm["worker_session_id"]).strip()
+        prior_evs = _progress_entries(prog_path.read_text(encoding="utf-8"))
+        collided_tid = ""
+        if raw_dtype_preview == "review":
+            for pev in reversed(prior_evs):
+                if pev.get("task_id") == active_task_id and pev.get("action") in {"implement", "review_fix"}:
+                    if str(pev.get("worker_session_id") or "").strip() == cur_wsid:
+                        collided_tid = active_task_id
+                    break
+        elif active_task_id == "T001":
+            for pev in reversed(prior_evs):
+                if pev.get("task_id") == "T000" and pev.get("action") in {"implement", "review_fix"}:
+                    if str(pev.get("worker_session_id") or "").strip() == cur_wsid:
+                        collided_tid = "T000"
+                    break
+        elif active_task_id in {"T998", "T999"}:
+            for pev in prior_evs:
+                ptid = str(pev.get("task_id") or "").strip()
+                if ptid not in {"T000", "T001", "T998", "T999"} and pev.get("action") in {"implement", "review_fix"}:
+                    if str(pev.get("worker_session_id") or "").strip() == cur_wsid:
+                        collided_tid = ptid
+                        break
+        if collided_tid:
+            return _emit(
+                False,
+                {
+                    "errors": [
+                        f"SESSION_ISOLATION_VIOLATION: evaluation slice {active_task_id} worker_session_id "
+                        f"{cur_wsid!r} collides with prior implementer session from {collided_tid}."
+                    ],
+                    "task_id": active_task_id,
+                    "epoch": active_epoch,
+                },
+                1,
+            )
 
     _hp = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_root, capture_output=True, text=True)
     head_sha = (_hp.stdout.strip() if _hp.returncode == 0 else "") or active_base or "pending"
@@ -8253,7 +8353,12 @@ def cmd_deliver_result(
 
     def _is_independent_meta_session() -> bool:
         entries = _progress_entries(prog_path.read_text(encoding="utf-8")) if prog_path.is_file() else []
-        return _is_owner_independent_for_meta_task(active_task_id, owner, entries)
+        return _is_owner_independent_for_meta_task(
+            active_task_id,
+            owner,
+            entries,
+            worker_session_id=str(norm.get("worker_session_id") or ""),
+        )
 
     goal_rel_deliv = _resolve_goal_rel(repo_root, goal_id=eff_goal_id)
     active_task_obj = next(
@@ -8467,6 +8572,10 @@ def cmd_deliver_result(
             }
             if single_pass_meta:
                 ev["single_pass_independent"] = True
+        if norm.get("worker_session_id"):
+            ev["worker_session_id"] = norm["worker_session_id"]
+        if norm.get("isolation_mode"):
+            ev["isolation_mode"] = norm["isolation_mode"]
         with open(prog_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(ev, ensure_ascii=False) + "\n")
         _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["handoff_notes"], goal_id=eff_goal_id)
@@ -8499,6 +8608,8 @@ def cmd_deliver_result(
             required_obligations_passed=(norm["required_obligations_passed"] is True) and (norm["verdict"] == "APPROVE"),
             goal_id=eff_goal_id,
             epoch=active_epoch,
+            worker_session_id=str(norm.get("worker_session_id") or ""),
+            isolation_mode=str(norm.get("isolation_mode") or ""),
             as_json=False,
         )
         if rc_rev != 0:
@@ -8602,6 +8713,10 @@ def cmd_deliver_result(
         }
         if active_task_id in {"T001", "T998", "T999"} and accept_action == "implement" and _is_independent_meta_session():
             ev["single_pass_independent"] = True
+        if norm.get("worker_session_id"):
+            ev["worker_session_id"] = norm["worker_session_id"]
+        if norm.get("isolation_mode"):
+            ev["isolation_mode"] = norm["isolation_mode"]
         with open(prog_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(ev, ensure_ascii=False) + "\n")
         _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["handoff_notes"], goal_id=eff_goal_id)
@@ -9102,6 +9217,9 @@ def cmd_driver_begin(
     no_sync: bool = False,
     no_push: bool = False,
     allow_any_branch: bool = False,
+    host_driver: bool = False,
+    driver_session_id: str = "",
+    inline_prompt: bool = False,
     as_json: bool = False,
 ) -> int:
     """Deterministic low-friction Driver pre-slice compound command: sync -> dispatch -> lock -> commit -> push."""
@@ -9200,6 +9318,57 @@ def cmd_driver_begin(
     goal_id = str(plan.get("goal_id") or "").strip()
     mode = str(plan.get("mode") or decision).strip()
     worker_owner = str(plan.get("worker_owner") or owner or "").strip()
+
+    pre_ec = plan.get("execution_contract") or {}
+    pre_sp = pre_ec.get("session_policy") or {}
+    pre_requires_fresh = bool(pre_sp.get("requires_fresh_independent_session", False))
+    if pre_requires_fresh:
+        raw_owner_arg = str(owner or "").strip()
+        if not raw_owner_arg or raw_owner_arg.lower() == "driver":
+            return _emit(
+                {
+                    "ok": False,
+                    "action": "INDEPENDENT_WORKER_OWNER_REQUIRED",
+                    "error_code": "INDEPENDENT_WORKER_OWNER_REQUIRED",
+                    "decision": decision,
+                    "mode": mode,
+                    "task_id": task_id,
+                    "goal_id": goal_id,
+                    "reason": (
+                        f"Evaluation boundary ({task_id}/{mode}) requires an explicit distinct "
+                        "--owner <independent-worker-id> for a fresh independent session; "
+                        "anonymous/default 'driver' owner is forbidden."
+                    ),
+                },
+                1,
+            )
+        if mode.upper() == "REVIEW":
+            prog_pre = _resolve_goal_dir(repo_root, goal_id=goal_id or None) / "PROGRESS.jsonl"
+            if prog_pre.is_file():
+                for pev in reversed(_progress_entries(prog_pre.read_text(encoding="utf-8"))):
+                    if pev.get("task_id") == task_id and pev.get("action") in {"implement", "review_fix"}:
+                        last_author = str(pev.get("node") or "").strip()
+                        if last_author and auto_exec.is_same_logical_owner(last_author, worker_owner):
+                            return _emit(
+                                {
+                                    "ok": False,
+                                    "action": "SELF_REVIEW_FORBIDDEN",
+                                    "error_code": "SELF_REVIEW_FORBIDDEN",
+                                    "decision": decision,
+                                    "mode": mode,
+                                    "task_id": task_id,
+                                    "goal_id": goal_id,
+                                    "owner": worker_owner,
+                                    "prior_implementer": last_author,
+                                    "reason": (
+                                        f"Self-review forbidden on {task_id}: requested reviewer {worker_owner!r} "
+                                        f"shares identity with implementer {last_author!r}. "
+                                        "Claim REVIEW with a distinct independent SubAgent/session owner."
+                                    ),
+                                },
+                                1,
+                            )
+                        break
 
     pre_lock_head = _current_head_sha(repo_root)
     goal_rel = _resolve_goal_rel(repo_root, goal_id=goal_id or None).rstrip("/")
@@ -9328,6 +9497,15 @@ def cmd_driver_begin(
     new_lock, _ = _load_lock_state(repo_root)
     new_epoch = int(new_lock.get("fencing_token", cur_epoch + 1) or (cur_epoch + 1))
 
+    ec = plan.get("execution_contract") or {}
+    sp_full = ec.get("session_policy") or {}
+    req_fresh = bool(sp_full.get("requires_fresh_independent_session", False))
+    session_policy = {
+        "session_reuse_allowed": bool(sp_full.get("session_reuse_allowed", False)),
+        "requires_fresh_independent_session": req_fresh,
+        "role": str(sp_full.get("role") or ec.get("role") or ""),
+    }
+
     result_template = auto_exec.build_worker_result_template(
         mode=mode,
         decision=decision,
@@ -9335,14 +9513,9 @@ def cmd_driver_begin(
         owner=worker_owner,
         epoch=new_epoch,
         base_sha=commit_sha,
+        host_driver=host_driver,
+        requires_fresh_independent_session=req_fresh,
     )
-    ec = plan.get("execution_contract") or {}
-    sp_full = ec.get("session_policy") or {}
-    session_policy = {
-        "session_reuse_allowed": bool(sp_full.get("session_reuse_allowed", False)),
-        "requires_fresh_independent_session": bool(sp_full.get("requires_fresh_independent_session", False)),
-        "role": str(sp_full.get("role") or ec.get("role") or ""),
-    }
 
     raw_worker_prompt = str(plan.get("worker_prompt") or "")
     if commit_sha and raw_worker_prompt:
@@ -9352,26 +9525,64 @@ def cmd_driver_begin(
             raw_worker_prompt,
         )
 
-    return _emit(
-        {
-            "ok": True,
-            "action": action,
-            "decision": decision,
-            "mode": mode,
-            "goal_id": goal_id,
-            "task_id": task_id,
-            "owner": worker_owner,
-            "epoch": new_epoch,
-            "base_sha": commit_sha,
-            "result_file": str(result_file),
-            "result_template": result_template,
-            "session_policy": session_policy,
-            "worker_prompt": raw_worker_prompt,
-            "commit_sha": commit_sha,
-            "pushed": pushed,
-        },
-        0,
+    tmp_dir_db = repo_root / ".tmp"
+    tmp_dir_db.mkdir(parents=True, exist_ok=True)
+    prompt_rel = f".tmp/worker-prompt-{_slug_token(task_id or 'slice')}-e{new_epoch}.md"
+    (repo_root / prompt_rel).write_text(raw_worker_prompt + ("\n" if raw_worker_prompt and not raw_worker_prompt.endswith("\n") else ""), encoding="utf-8")
+
+    eff_driver_sid = str(driver_session_id or os.environ.get("FORGE_DRIVER_SESSION_ID") or "").strip()
+    slice_ctx_doc = {
+        "schema_version": 1,
+        "task_id": task_id,
+        "goal_id": goal_id,
+        "mode": mode,
+        "owner": worker_owner,
+        "epoch": new_epoch,
+        "host_driver": bool(host_driver),
+        "driver_session_id": eff_driver_sid,
+        "requires_fresh_independent_session": req_fresh,
+        "worker_prompt_file": prompt_rel,
+    }
+    (tmp_dir_db / "driver-slice-context.json").write_text(
+        json.dumps(slice_ctx_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
     )
+
+    emitted_prompt = raw_worker_prompt if (not host_driver or inline_prompt) else ""
+    payload_out: dict[str, Any] = {
+        "ok": True,
+        "action": action,
+        "decision": decision,
+        "mode": mode,
+        "goal_id": goal_id,
+        "task_id": task_id,
+        "owner": worker_owner,
+        "epoch": new_epoch,
+        "base_sha": commit_sha,
+        "result_file": str(result_file),
+        "result_template": result_template,
+        "session_policy": session_policy,
+        "worker_prompt_file": prompt_rel,
+        "worker_prompt": emitted_prompt,
+        "host_driver": bool(host_driver),
+        "commit_sha": commit_sha,
+        "pushed": pushed,
+    }
+    if host_driver:
+        payload_out["delegation_required"] = True
+        if req_fresh:
+            payload_out["delegation_instruction"] = (
+                f"Evaluation boundary ({task_id}/{mode}): spawn a fresh independent SubAgent reading "
+                f"{prompt_rel} and writing {result_file} with isolation_mode='fresh_subagent' and a "
+                "unique worker_session_id. Do NOT execute or self-approve this slice in the Driver session."
+            )
+        else:
+            payload_out["delegation_instruction"] = (
+                f"Delegate {task_id}/{mode} to a Worker SubAgent reading {prompt_rel} and writing "
+                f"{result_file} with its worker_session_id; keep the main session lightweight as Driver."
+            )
+
+    return _emit(payload_out, 0)
 
 
 def cmd_driver_settle(
@@ -11298,6 +11509,9 @@ def main(argv: list[str] | None = None) -> int:
     p_db.add_argument("--no-sync", action="store_true", help="Skip git fetch/pull --ff-only")
     p_db.add_argument("--no-push", action="store_true", help="Skip non-force push to origin")
     p_db.add_argument("--allow-any-branch", action="store_true", help="Allow dispatching outside configured integration branch")
+    p_db.add_argument("--host-driver", action="store_true", help="Enforce strict Host-Driver delegation & evaluation-boundary session isolation")
+    p_db.add_argument("--driver-session-id", default="", help="Optional Driver session ID to prevent evaluation self-execution")
+    p_db.add_argument("--inline-prompt", action="store_true", help="Include full worker_prompt inline even in --host-driver mode")
     p_db.add_argument("--json", action="store_true", dest="as_json", help="Compact JSON output")
 
     p_ds = sub.add_parser(
@@ -12003,6 +12217,9 @@ def main(argv: list[str] | None = None) -> int:
             no_sync=args.no_sync,
             no_push=args.no_push,
             allow_any_branch=args.allow_any_branch,
+            host_driver=args.host_driver,
+            driver_session_id=args.driver_session_id,
+            inline_prompt=args.inline_prompt,
             as_json=args.as_json,
         )
 
