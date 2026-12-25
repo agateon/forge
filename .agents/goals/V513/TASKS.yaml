@@ -17,7 +17,7 @@ tasks:
   - id: T001
     milestone: V513
     title: Holistic Goal kickoff quality review and acceptance baseline
-    status: TODO
+    status: IN_REVIEW
     context_files:
       - .agents/goals/V513/GOAL.md
       - .agents/goals/V513/TASKS.yaml
@@ -48,7 +48,7 @@ tasks:
     depends_on: [T001]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: "pytest -q tests/unit/test_v0513_state_store.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+    verify_cmd: "pytest -q tests/unit/test_v0513_state_store.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync\""
   - id: T102
     milestone: V513
     title: Decompose proto.py into <=800-line thin facade + 7-9 forge_lib/*_ops.py submodules (each <=2000 lines) and split coordination.py
@@ -63,7 +63,7 @@ tasks:
     depends_on: [T101]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: "pytest -q tests/unit/test_v0513_modular_kernel.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+    verify_cmd: "pytest -q tests/unit/test_v0513_modular_kernel.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync\""
   - id: T198
     milestone: V513
     title: "Mid-flight incremental red-team checkpoint: verify pure refactor zero regression and offline install.sh compatibility"
@@ -76,7 +76,7 @@ tasks:
     depends_on: [T102]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: "pytest -q tests/unit/test_v0513_modular_kernel.py tests/unit/test_forge_adoption.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+    verify_cmd: "pytest -q tests/unit/test_v0513_modular_kernel.py tests/unit/test_forge_adoption.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync\""
   - id: T201
     milestone: V513
     title: "Implement optional multi-harness routing, automatic failover, and deterministic RELEASE_OR_RECOVER/ROLLOVER AUTO closure"
@@ -92,7 +92,7 @@ tasks:
     depends_on: [T198]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: "pytest -q tests/unit/test_v0513_harness_routing_and_auto.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+    verify_cmd: "pytest -q tests/unit/test_v0513_harness_routing_and_auto.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync\""
   - id: T202
     milestone: V513
     title: Refactor SKILL.md to <=15KB progressive entrypoint and implement dual-layer human/internal CLI router
@@ -107,7 +107,7 @@ tasks:
     depends_on: [T198]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: "pytest -q tests/unit/test_v0513_cli_and_skill.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+    verify_cmd: "pytest -q tests/unit/test_v0513_cli_and_skill.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync\""
   - id: T203
     milestone: V513
     title: Implement stateless forge guard (init/verify/check) and read-only forge status --brief/--html
@@ -120,10 +120,10 @@ tasks:
       - runtime/scripts/forge_lib/cli_router.py
       - runtime/manifest.json
       - tests/unit/test_v0513_guard_and_report.py
-    depends_on: [T198]
+    depends_on: [T202]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: "pytest -q tests/unit/test_v0513_guard_and_report.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+    verify_cmd: "pytest -q tests/unit/test_v0513_guard_and_report.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync\""
   - id: T204
     milestone: V513
     title: Build standard src/agateon_forge/ wheel package and upgrade templates/install.sh for split manifest offline parity
@@ -138,7 +138,7 @@ tasks:
     depends_on: [T202, T203]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: "pytest -q tests/unit/test_v0513_packaging_and_offline.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+    verify_cmd: "pytest -q tests/unit/test_v0513_packaging_and_offline.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync\""
   - id: T205
     milestone: V513
     title: "Honest session_continuation experimental gating, 5-min examples/guard-demo/, and single-source-of-truth docs diet"
@@ -157,7 +157,7 @@ tasks:
     depends_on: [T201, T204]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: "pytest -q tests/unit/test_v0513_demo_and_honesty.py && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+    verify_cmd: "pytest -q tests/unit/test_v0513_demo_and_honesty.py && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync\""
   - id: T998
     milestone: V513
     title: "Full-repo convergence audit, 4-axis impact check, and remediation verification"
@@ -174,7 +174,7 @@ tasks:
     depends_on: [T205]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: "python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+    verify_cmd: "python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync\""
   - id: T999
     milestone: V513
     title: "Target acceptance, .agents/config.json drift fix, .agents/ controller sync, VERSION=0.5.13, TRUSTED_CONTROLLER_SHA promotion & unfiltered full pytest"

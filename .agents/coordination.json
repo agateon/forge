@@ -14,24 +14,18 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "V513/T001": {
-      "acquired_at": "2026-12-25T10:28:41Z",
-      "base_sha": "cf26c1232d2c74a633a2b07076a8c18c1bf2674d",
-      "expires_at": "2026-12-25T11:13:41Z",
-      "goal_id": "V513",
-      "heartbeat_at": "2026-12-25T10:28:41Z",
-      "lease_epoch": 174,
-      "owner": "kickoff-t001-indep",
-      "plan_revision": 1,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T001"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 1,
-  "plan_revisions": [],
+  "plan_revision": 2,
+  "plan_revisions": [
+    {
+      "goal_id": "V513",
+      "previous_revision": 1,
+      "reason": "Add missing release-sync-only test_u6m1_c3_legacy_path_convergence_and_controller_sync to T101-T205/T998 pytest -k filter (keeping T999 unfiltered) and resolve T202/T203 cli_router.py write_scope overlap by setting T203.depends_on=[T202] while keeping T201 parallel.",
+      "recorded_at": "2026-12-25T10:31:16Z",
+      "revision": 2
+    }
+  ],
   "resources": {},
   "schema_version": 1,
   "umbrellas": {}
