@@ -173,6 +173,221 @@ def preflight_harness(harness: str, harness_cmd: str, *, adapter: str = "") -> t
     return True, ""
 
 
+_RATE_LIMIT_TOKENS = ("rate limit", "rate_limit", "ratelimit", "too many requests", "http 429", "429 too many", "retry-after")
+_QUOTA_TOKENS = ("quota exceeded", "insufficient_quota", "quota exhausted", "credit balance", "usage limit", "billing limit", "exceeded your current")
+_BINARY_MISSING_TOKENS = ("command not found", "not found in path", "executable file not found")
+
+
+def classify_failover_reason(
+    rc: int,
+    timed_out: bool,
+    output_text: str,
+    *,
+    unavailable_binary: bool = False,
+    timeout_count: int = 0,
+    max_timeouts_before_failover: int = 2,
+) -> str | None:
+    """Classify whether a harness failure qualifies for multi-harness failover."""
+    if unavailable_binary:
+        return "unavailable_binary"
+    low = (output_text or "").lower()
+    if rc in (126, 127) and any(tok in low for tok in _BINARY_MISSING_TOKENS):
+        return "unavailable_binary"
+    if any(tok in low for tok in _RATE_LIMIT_TOKENS):
+        return "rate_limit"
+    if any(tok in low for tok in _QUOTA_TOKENS):
+        return "quota_exhausted"
+    if (timed_out or rc == 124) and timeout_count >= max(1, int(max_timeouts_before_failover)):
+        return "repeated_timeout"
+    return None
+
+
+def _record_routing_audit(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    role: str,
+    selected_harness: str,
+    attempted_harnesses: list[str],
+    failover_triggered: bool,
+    failover_reason: str,
+    routing_mode: str = "single",
+    epoch: int = 0,
+    owner: str = "",
+) -> Path | None:
+    """Append a structured harness routing audit record to <goal_dir>/PROGRESS.jsonl."""
+    try:
+        gdir = proto._resolve_goal_dir(repo_root, goal_id=goal_id or None)
+    except Exception:
+        return None
+    if not gdir.is_dir():
+        return None
+    prog_path = gdir / "PROGRESS.jsonl"
+    record: dict[str, Any] = {
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "action": "harness_routing",
+        "task_id": task_id,
+        "node": owner,
+        "epoch": int(epoch or 0),
+        "routing_role": role,
+        "routing_mode": routing_mode,
+        "selected_harness": selected_harness,
+        "attempted_harnesses": list(attempted_harnesses),
+        "failover_triggered": bool(failover_triggered),
+        "failover_reason": failover_reason or "",
+    }
+    with prog_path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return prog_path
+
+
+def run_with_harness_failover(
+    repo_root: Path,
+    *,
+    role: str,
+    candidates: list[dict[str, Any]],
+    failover_on: list[str],
+    max_timeouts_before_failover: int = 2,
+    preflight_fn: Any = None,
+    run_fn: Any,
+    goal_id: str = "",
+    task_id: str = "",
+    epoch: int = 0,
+    owner: str = "",
+    record_audit: bool = True,
+    routing_enabled: bool = False,
+) -> tuple[int, bool, str, dict[str, Any]]:
+    """Execute a harness candidate queue with automatic failover and PROGRESS.jsonl audit."""
+    check_pre = preflight_fn or preflight_harness
+    allowed = {str(x).strip().lower() for x in (failover_on or []) if str(x).strip()}
+    attempted: list[str] = []
+    failover_reasons: list[str] = []
+    selected = candidates[0]["harness"] if candidates else ""
+    last_rc, last_to, last_out = 1, False, ""
+    max_to = max(1, int(max_timeouts_before_failover or 2))
+
+    for idx, cand in enumerate(candidates):
+        c_harness = str(cand.get("harness") or "").strip().lower()
+        c_cmd = str(cand.get("cmd") or "").strip()
+        c_adapter = str(cand.get("adapter") or "").strip()
+        has_next = idx + 1 < len(candidates)
+
+        ok_pre, pre_err = check_pre(c_harness, c_cmd, adapter=c_adapter)
+        if not ok_pre:
+            attempted.append(c_harness)
+            reason = classify_failover_reason(127, False, pre_err, unavailable_binary=True) or "unavailable_binary"
+            failover_reasons.append(reason)
+            last_rc, last_to, last_out = 127, False, pre_err
+            if has_next and reason in allowed:
+                print(
+                    f"[forge:loop] WARN: Harness '{c_harness}' unavailable ({reason}); failing over to '{candidates[idx + 1]['harness']}'.",
+                    file=sys.stderr,
+                )
+                continue
+            selected = c_harness
+            break
+
+        timeout_count = 0
+        while True:
+            attempted.append(c_harness)
+            rc, timed_out, out = run_fn(cand)
+            last_rc, last_to, last_out = int(rc), bool(timed_out), str(out or "")
+            selected = c_harness
+            if last_rc == 0:
+                audit = {
+                    "routing_role": role,
+                    "routing_mode": "multi_harness" if (routing_enabled and len(candidates) > 1) else "single",
+                    "selected_harness": selected,
+                    "attempted_harnesses": attempted,
+                    "failover_triggered": len(set(attempted)) > 1 or bool(failover_reasons),
+                    "failover_reason": failover_reasons[-1] if failover_reasons else "",
+                }
+                if record_audit and (routing_enabled or audit["failover_triggered"]):
+                    _record_routing_audit(
+                        repo_root,
+                        goal_id=goal_id,
+                        task_id=task_id,
+                        role=role,
+                        selected_harness=selected,
+                        attempted_harnesses=attempted,
+                        failover_triggered=audit["failover_triggered"],
+                        failover_reason=audit["failover_reason"],
+                        routing_mode=audit["routing_mode"],
+                        epoch=epoch,
+                        owner=owner,
+                    )
+                return 0, False, last_out, audit
+
+            if last_to or last_rc == 124:
+                timeout_count += 1
+                if timeout_count < max_to and "repeated_timeout" in allowed and has_next:
+                    continue
+
+            reason = classify_failover_reason(
+                last_rc,
+                last_to,
+                last_out,
+                timeout_count=timeout_count,
+                max_timeouts_before_failover=max_to,
+            )
+            if reason and reason in allowed and has_next:
+                failover_reasons.append(reason)
+                print(
+                    f"[forge:loop] WARN: Harness '{c_harness}' failed ({reason}, exit={last_rc}); failing over to '{candidates[idx + 1]['harness']}'.",
+                    file=sys.stderr,
+                )
+                break
+            audit = {
+                "routing_role": role,
+                "routing_mode": "multi_harness" if (routing_enabled and len(candidates) > 1) else "single",
+                "selected_harness": selected,
+                "attempted_harnesses": attempted,
+                "failover_triggered": len(set(attempted)) > 1 or bool(failover_reasons),
+                "failover_reason": reason or (failover_reasons[-1] if failover_reasons else ""),
+            }
+            if record_audit and (routing_enabled or audit["failover_triggered"]):
+                _record_routing_audit(
+                    repo_root,
+                    goal_id=goal_id,
+                    task_id=task_id,
+                    role=role,
+                    selected_harness=selected,
+                    attempted_harnesses=attempted,
+                    failover_triggered=audit["failover_triggered"],
+                    failover_reason=audit["failover_reason"],
+                    routing_mode=audit["routing_mode"],
+                    epoch=epoch,
+                    owner=owner,
+                )
+            return last_rc, last_to, last_out, audit
+
+    audit = {
+        "routing_role": role,
+        "routing_mode": "multi_harness" if (routing_enabled and len(candidates) > 1) else "single",
+        "selected_harness": selected,
+        "attempted_harnesses": attempted,
+        "failover_triggered": len(set(attempted)) > 1 or bool(failover_reasons),
+        "failover_reason": failover_reasons[-1] if failover_reasons else "",
+    }
+    if record_audit and (routing_enabled or audit["failover_triggered"]):
+        _record_routing_audit(
+            repo_root,
+            goal_id=goal_id,
+            task_id=task_id,
+            role=role,
+            selected_harness=selected,
+            attempted_harnesses=attempted,
+            failover_triggered=audit["failover_triggered"],
+            failover_reason=audit["failover_reason"],
+            routing_mode=audit["routing_mode"],
+            epoch=epoch,
+            owner=owner,
+        )
+    return last_rc, last_to, last_out, audit
+
+
+
 def _extract_native_session_id(harness: str, stdout_text: str) -> str | None:
     """Extract a native CLI session/thread ID from JSON or JSONL stdout (U6M8-C3)."""
     text = (stdout_text or "").strip()
@@ -320,6 +535,7 @@ def _run_harness_subprocess(
     procs_lock: threading.Lock | None = None,
     stop_event: threading.Event | None = None,
     capture_stdout: bool = False,
+    merge_stderr: bool = False,
 ) -> tuple[int, bool, str]:
     """Run harness in its own process group with clean SIGTERM->SIGKILL timeout and stop_event handling."""
     proc = subprocess.Popen(
@@ -327,6 +543,7 @@ def _run_harness_subprocess(
         cwd=cwd,
         env=env,
         stdout=subprocess.PIPE if capture_stdout else None,
+        stderr=subprocess.STDOUT if (capture_stdout and merge_stderr) else None,
         text=True if capture_stdout else False,
         start_new_session=True,
     )
@@ -916,6 +1133,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--driver-managed", action="store_true", default=os.environ.get("FORGE_DRIVER_MANAGED", "0") in ("1", "true"))
     p.add_argument("--max-workers", default=os.environ.get("FORGE_MAX_WORKERS", "auto"))
+    p.add_argument(
+        "--enable-experimental-session-continuation",
+        action="store_true",
+        default=os.environ.get("FORGE_EXPERIMENTAL_SESSION_CONTINUATION", "0") in ("1", "true"),
+        help="Opt into experimental (unverified) native CLI session resume for same-role slices.",
+    )
     p.add_argument("--parallel", action="store_true")
     p.add_argument("--serial", action="store_true")
     args = p.parse_args(argv)
@@ -949,13 +1172,37 @@ def main(argv: list[str] | None = None) -> int:
             adapter = ""
 
     max_failures = int(os.environ.get("FORGE_MAX_CONSECUTIVE_FAILURES", "3") or "3")
+    harness_routing = config_policy.load_harness_routing(REPO_ROOT)
+    routing_enabled = bool(harness_routing.get("enabled"))
 
     # Pre-claim harness capability preflight (U6M7-C2): exit 2 cleanly BEFORE claiming any lease!
     if not args.dry_run:
-        ok_pre, pre_err = preflight_harness(harness, harness_cmd, adapter=adapter)
-        if not ok_pre:
-            print(f"[forge:loop] ERROR: {pre_err}", file=sys.stderr)
-            return 2
+        if routing_enabled:
+            all_cands: list[dict[str, Any]] = []
+            for _r_name in config_policy.HARNESS_ROUTING_ROLES:
+                all_cands.extend(harness_routing.get("roles", {}).get(_r_name, []))
+            any_ok = False
+            last_pre_err = ""
+            for _cand in all_cands:
+                ok_c, err_c = preflight_harness(
+                    str(_cand.get("harness") or ""),
+                    str(_cand.get("cmd") or ""),
+                    adapter=str(_cand.get("adapter") or adapter),
+                )
+                if ok_c:
+                    any_ok = True
+                    break
+                last_pre_err = err_c
+            if not any_ok:
+                ok_pre, pre_err = preflight_harness(harness, harness_cmd, adapter=adapter)
+                if not ok_pre:
+                    print(f"[forge:loop] ERROR: {last_pre_err or pre_err}", file=sys.stderr)
+                    return 2
+        else:
+            ok_pre, pre_err = preflight_harness(harness, harness_cmd, adapter=adapter)
+            if not ok_pre:
+                print(f"[forge:loop] ERROR: {pre_err}", file=sys.stderr)
+                return 2
     elif adapter == "connector-3d":
         print("[forge:loop] ERROR: Adapter 'connector-3d' uses Connector transport (.agents/adapters/connector-3d.md), not Native Git forge-loop.", file=sys.stderr)
         return 2
@@ -1260,8 +1507,16 @@ def main(argv: list[str] | None = None) -> int:
             ec_json = json.dumps(exec_contract, ensure_ascii=False, separators=(",", ":"))
             contract_file.write_text(ec_json + "\n", encoding="utf-8")
 
+            native_sc_enabled = bool(
+                getattr(args, "enable_experimental_session_continuation", False)
+                or config_policy.is_session_continuation_enabled(REPO_ROOT)
+            )
             is_session_reuse = session_env.get("FORGE_SESSION_REUSE") == "1" and active_session is not None
-            used_native_sid = (active_session.get("native_session_id") or None) if is_session_reuse else None
+            used_native_sid = (
+                (active_session.get("native_session_id") or None)
+                if (native_sc_enabled and is_session_reuse)
+                else None
+            )
 
             env = dict(os.environ)
             env.update(
@@ -1292,23 +1547,80 @@ def main(argv: list[str] | None = None) -> int:
             )
 
             print(f"[forge:driver] AGENT {project_action}")
-            argv_run = _build_harness_argv(
-                harness,
-                harness_cmd,
-                prompt,
-                session_reuse=is_session_reuse,
-                native_session_id=used_native_sid,
-            )
-            h_rc, timed_out, captured_stdout = _run_harness_subprocess(
-                argv_run,
-                cwd=REPO_ROOT,
-                env=env,
-                timeout_secs=args.harness_timeout,
-                active_procs=active_procs,
-                procs_lock=procs_lock,
-                stop_event=stop_event,
-                capture_stdout=is_session_reuse,
-            )
+            if routing_enabled:
+                r_role = config_policy.classify_harness_routing_role(mode, task_id=task_id, project_action=project_action)
+                r_candidates = config_policy.resolve_harness_queue(
+                    harness_routing,
+                    r_role,
+                    default_harness=harness,
+                    default_cmd=harness_cmd,
+                    default_adapter=adapter,
+                )
+
+                def _run_cand(cand: dict[str, Any]) -> tuple[int, bool, str]:
+                    c_harness = str(cand.get("harness") or harness)
+                    c_cmd = str(cand.get("cmd") or "")
+                    c_timeout = int(cand.get("timeout") or args.harness_timeout or 0)
+                    c_env = dict(env)
+                    c_env["FORGE_SELECTED_HARNESS"] = c_harness
+                    c_env["FORGE_ROUTING_ROLE"] = r_role
+                    c_argv = _build_harness_argv(
+                        c_harness,
+                        c_cmd,
+                        prompt,
+                        session_reuse=(is_session_reuse and c_harness == harness),
+                        native_session_id=(used_native_sid if c_harness == harness else None),
+                    )
+                    return _run_harness_subprocess(
+                        c_argv,
+                        cwd=REPO_ROOT,
+                        env=c_env,
+                        timeout_secs=c_timeout,
+                        active_procs=active_procs,
+                        procs_lock=procs_lock,
+                        stop_event=stop_event,
+                        capture_stdout=True,
+                        merge_stderr=True,
+                    )
+
+                h_rc, timed_out, captured_stdout, routing_audit = run_with_harness_failover(
+                    REPO_ROOT,
+                    role=r_role,
+                    candidates=r_candidates,
+                    failover_on=list(harness_routing.get("failover_on") or config_policy.DEFAULT_FAILOVER_TRIGGERS),
+                    max_timeouts_before_failover=int(harness_routing.get("max_timeouts_before_failover") or 2),
+                    run_fn=_run_cand,
+                    goal_id=claimed_goal_id or active_goal_id,
+                    task_id=task_id,
+                    epoch=claimed_epoch,
+                    owner=eff_worker_owner,
+                    record_audit=True,
+                    routing_enabled=True,
+                )
+                print(
+                    f"[forge:loop] routing role={routing_audit['routing_role']} "
+                    f"selected={routing_audit['selected_harness']} "
+                    f"failover={routing_audit['failover_triggered']} "
+                    f"reason={routing_audit['failover_reason'] or 'none'}"
+                )
+            else:
+                argv_run = _build_harness_argv(
+                    harness,
+                    harness_cmd,
+                    prompt,
+                    session_reuse=is_session_reuse,
+                    native_session_id=used_native_sid,
+                )
+                h_rc, timed_out, captured_stdout = _run_harness_subprocess(
+                    argv_run,
+                    cwd=REPO_ROOT,
+                    env=env,
+                    timeout_secs=args.harness_timeout,
+                    active_procs=active_procs,
+                    procs_lock=procs_lock,
+                    stop_event=stop_event,
+                    capture_stdout=is_session_reuse,
+                )
             contract_file.unlink(missing_ok=True)
 
             if interrupted:
@@ -1359,7 +1671,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"[forge:loop] ERROR: Reached max consecutive harness failures ({max_failures}). Stopping.", file=sys.stderr)
                     return 1
             else:
-                if is_session_reuse and active_session is not None and captured_stdout:
+                if native_sc_enabled and is_session_reuse and active_session is not None and captured_stdout:
                     extracted_sid = _extract_native_session_id("custom" if harness_cmd.strip() else harness, captured_stdout)
                     if extracted_sid:
                         active_session["native_session_id"] = extracted_sid
