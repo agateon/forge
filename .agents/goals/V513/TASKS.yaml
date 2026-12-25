@@ -129,7 +129,7 @@ tasks:
   - id: T204
     milestone: V513
     title: Build standard src/agateon_forge/ wheel package and upgrade templates/install.sh for split manifest offline parity
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - V513-C5
     write_scope:
