@@ -17,7 +17,7 @@ tasks:
   - id: T001
     milestone: V513
     title: Holistic Goal kickoff quality review and acceptance baseline
-    status: IN_REVIEW
+    status: DONE
     context_files:
       - .agents/goals/V513/GOAL.md
       - .agents/goals/V513/TASKS.yaml
