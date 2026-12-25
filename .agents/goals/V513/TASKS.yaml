@@ -69,7 +69,7 @@ tasks:
   - id: T198
     milestone: V513
     title: "Mid-flight incremental red-team checkpoint: verify pure refactor zero regression and offline install.sh compatibility"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V513-C1
     write_scope:
