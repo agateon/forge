@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "controller_version": "0.5.10",
-  "controller_sha": "66c21e55997bc00bb26c01b547ad0c46d1aabf18",
+  "controller_sha": "64033f35e337cd9a5a27f64897776c179f11e0b2",
   "controller_source_prefix": "runtime/",
   "notes": "Forge v0.5.10 (U6M8) targeted closure sync",
   "assets": {
