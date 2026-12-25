@@ -30,7 +30,7 @@
     }
   },
   "max_concurrency": 1,
-  "plan_revision": 3,
+  "plan_revision": 4,
   "plan_revisions": [
     {
       "goal_id": "V513",
@@ -45,6 +45,13 @@
       "reason": "T101 legitimately adds runtime/scripts/forge_lib/state_store.py and removes stale templates/.agents/current/DECISIONS.md in runtime/manifest.json per V513-C1; relax brittle hardcoded asset-count == 21 / == 4 assertions in 2 legacy tests to dynamic manifest-length / >= checks.",
       "recorded_at": "2026-12-25T10:46:05Z",
       "revision": 3
+    },
+    {
+      "goal_id": "V513",
+      "previous_revision": 3,
+      "reason": "Fix double-escaped quotes in T101-T205/T998 verify_cmd strings introduced during T001 plan_update.",
+      "recorded_at": "2026-12-25T10:54:03Z",
+      "revision": 4
     }
   ],
   "resources": {},
