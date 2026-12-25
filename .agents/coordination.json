@@ -30,7 +30,7 @@
     }
   },
   "max_concurrency": 1,
-  "plan_revision": 4,
+  "plan_revision": 5,
   "plan_revisions": [
     {
       "goal_id": "V513",
@@ -52,6 +52,13 @@
       "reason": "Fix double-escaped quotes in T101-T205/T998 verify_cmd strings introduced during T001 plan_update.",
       "recorded_at": "2026-12-25T10:54:03Z",
       "revision": 4
+    },
+    {
+      "goal_id": "V513",
+      "previous_revision": 4,
+      "reason": "Use single quotes around pytest -k expression in verify_cmd so proto.py minimal YAML parser does not preserve escaped double quotes.",
+      "recorded_at": "2026-12-25T10:55:22Z",
+      "revision": 5
     }
   ],
   "resources": {},
