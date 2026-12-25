@@ -1,0 +1,201 @@
+goal_id: V513
+tasks:
+  - id: T000
+    milestone: V513
+    title: Verify baseline environment and test suite
+    status: TODO
+    context_files:
+      - .agents/PLAYBOOK.md
+      - runtime/manifest.json
+      - pyproject.toml
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: V513
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: TODO
+    context_files:
+      - .agents/goals/V513/GOAL.md
+      - .agents/goals/V513/TASKS.yaml
+      - runtime/manifest.json
+      - pyproject.toml
+    write_scope:
+      - .agents/goals/V513/GOAL.md
+      - .agents/goals/V513/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T101
+    milestone: V513
+    title: Extract forge_lib/state_store.py unified storage adapter and clean stale runtime manifest/PROTOCOL paths
+    status: TODO
+    clauses:
+      - V513-C1
+    write_scope:
+      - runtime/scripts/forge_lib/state_store.py
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/coordination.py
+      - runtime/manifest.json
+      - runtime/PROTOCOL.md
+      - tests/unit/test_v0513_state_store.py
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_v0513_state_store.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+  - id: T102
+    milestone: V513
+    title: Decompose proto.py into <=800-line thin facade + 7-9 forge_lib/*_ops.py submodules (each <=2000 lines) and split coordination.py
+    status: TODO
+    clauses:
+      - V513-C1
+    write_scope:
+      - runtime/scripts/proto.py
+      - runtime/scripts/forge_lib/**
+      - runtime/manifest.json
+      - tests/unit/test_v0513_modular_kernel.py
+    depends_on: [T101]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_v0513_modular_kernel.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+  - id: T198
+    milestone: V513
+    title: "Mid-flight incremental red-team checkpoint: verify pure refactor zero regression and offline install.sh compatibility"
+    status: TODO
+    clauses:
+      - V513-C1
+    write_scope:
+      - .agents/goals/V513/evidence/**
+      - tests/unit/test_v0513_modular_kernel.py
+    depends_on: [T102]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_v0513_modular_kernel.py tests/unit/test_forge_adoption.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+  - id: T201
+    milestone: V513
+    title: "Implement optional multi-harness routing, automatic failover, and deterministic RELEASE_OR_RECOVER/ROLLOVER AUTO closure"
+    status: TODO
+    clauses:
+      - V513-C2
+    write_scope:
+      - runtime/scripts/forge-loop.py
+      - runtime/scripts/forge_lib/config_policy.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/release_ops.py
+      - tests/unit/test_v0513_harness_routing_and_auto.py
+    depends_on: [T198]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_v0513_harness_routing_and_auto.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+  - id: T202
+    milestone: V513
+    title: Refactor SKILL.md to <=15KB progressive entrypoint and implement dual-layer human/internal CLI router
+    status: TODO
+    clauses:
+      - V513-C3
+    write_scope:
+      - runtime/skills/autodev-protocol/SKILL.md
+      - runtime/scripts/forge_lib/cli_router.py
+      - runtime/scripts/proto.py
+      - tests/unit/test_v0513_cli_and_skill.py
+    depends_on: [T198]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_v0513_cli_and_skill.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+  - id: T203
+    milestone: V513
+    title: Implement stateless forge guard (init/verify/check) and read-only forge status --brief/--html
+    status: TODO
+    clauses:
+      - V513-C4
+    write_scope:
+      - runtime/scripts/forge_lib/guard_ops.py
+      - runtime/scripts/forge_lib/report_ops.py
+      - runtime/scripts/forge_lib/cli_router.py
+      - runtime/manifest.json
+      - tests/unit/test_v0513_guard_and_report.py
+    depends_on: [T198]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_v0513_guard_and_report.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+  - id: T204
+    milestone: V513
+    title: Build standard src/agateon_forge/ wheel package and upgrade templates/install.sh for split manifest offline parity
+    status: TODO
+    clauses:
+      - V513-C5
+    write_scope:
+      - pyproject.toml
+      - src/agateon_forge/**
+      - templates/install.sh
+      - tests/unit/test_v0513_packaging_and_offline.py
+    depends_on: [T202, T203]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_v0513_packaging_and_offline.py && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+  - id: T205
+    milestone: V513
+    title: "Honest session_continuation experimental gating, 5-min examples/guard-demo/, and single-source-of-truth docs diet"
+    status: TODO
+    clauses:
+      - V513-C6
+    write_scope:
+      - runtime/scripts/forge_lib/config_policy.py
+      - runtime/scripts/forge-loop.py
+      - examples/guard-demo/**
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+      - tests/unit/test_v0513_demo_and_honesty.py
+    depends_on: [T201, T204]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_v0513_demo_and_honesty.py && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+  - id: T998
+    milestone: V513
+    title: "Full-repo convergence audit, 4-axis impact check, and remediation verification"
+    status: TODO
+    clauses:
+      - V513-C1
+      - V513-C2
+      - V513-C3
+      - V513-C4
+      - V513-C5
+      - V513-C6
+    write_scope:
+      - .agents/goals/V513/evidence/**
+    depends_on: [T205]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k \"not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync\""
+  - id: T999
+    milestone: V513
+    title: "Target acceptance, .agents/config.json drift fix, .agents/ controller sync, VERSION=0.5.13, TRUSTED_CONTROLLER_SHA promotion & unfiltered full pytest"
+    status: TODO
+    clauses:
+      - V513-C1
+      - V513-C2
+      - V513-C3
+      - V513-C4
+      - V513-C5
+      - V513-C6
+    write_scope:
+      - .agents/**
+      - .github/workflows/ci.yml
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 scripts/bump_version.py check && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ && python3 .agents/scripts/proto.py check --require-release --allow-pending-release-task

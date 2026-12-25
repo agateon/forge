@@ -1,5 +1,11 @@
 {
-  "active_goals": {},
+  "active_goals": {
+    "V513": {
+      "goal_dir": ".agents/goals/V513",
+      "status": "ACTIVE",
+      "umbrella_ref": null
+    }
+  },
   "artifacts": {},
   "committed_tx_ids": [],
   "committed_tx_meta": {},
