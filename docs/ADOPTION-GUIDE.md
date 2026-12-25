@@ -32,7 +32,7 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
 
 ### What `install.sh` Does (and Does Not Do)
 
-- Installs versioned runtime assets from `runtime/manifest.json` (20 runtime assets) into `.agents/` (including `proto.py`, `hygiene_check.py`, `forge-loop.sh`, `connector_turn.py`, `forge_lib/{config_policy,auto_exec,research_evidence,hosting,coordination}.py`, `skills/autodev-protocol/SKILL.md`, `PROTOCOL.md`, `RELEASE-ACCEPTANCE.md`, `TEMPLATES.md`, and `adapters/`).
+- Installs versioned runtime assets from `runtime/manifest.json` (21 runtime assets) into `.agents/` (including `proto.py`, `hygiene_check.py`, `forge-loop.sh`, `connector_turn.py`, `forge_lib/{config_policy,auto_exec,research_evidence,hosting,coordination}.py`, `skills/autodev-protocol/SKILL.md`, `PROTOCOL.md`, `RELEASE-ACCEPTANCE.md`, `TEMPLATES.md`, and `adapters/`).
 - Generates `.agents/config.json` from the single authoritative `forge_lib/config_policy.py` `DEFAULT_CONFIG`.
 - Initializes a **genuine ready state** (`status: "halted"`, empty `TASKS.yaml`, no fake `G1` Goal, no fake `ACCEPTANCE.json`) that passes `python3 .agents/scripts/proto.py check` immediately.
 - Non-destructively merges delimited `<!-- FORGE:BEGIN -->`...`<!-- FORGE:END -->` pointers into `AGENTS.md` and `CLAUDE.md`.

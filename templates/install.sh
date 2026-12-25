@@ -683,6 +683,15 @@ def main() -> int:
             _fetch_file(src, stage_files_dir / dst, source_root, raw_base, fetch_ref, offline=offline)
             planned.append((dst, False, False, False))
 
+        # Mirror autodev-protocol SKILL.md into .claude/skills/ for native Claude Code auto-discovery
+        staged_skill_src = stage_files_dir / ".agents/skills/autodev-protocol/SKILL.md"
+        if staged_skill_src.is_file():
+            claude_skill_rel = ".claude/skills/autodev-protocol/SKILL.md"
+            claude_skill_stage = stage_files_dir / claude_skill_rel
+            claude_skill_stage.parent.mkdir(parents=True, exist_ok=True)
+            claude_skill_stage.write_text(staged_skill_src.read_text(encoding="utf-8").replace("](../../", "](../../../.agents/"), encoding="utf-8")
+            planned.append((claude_skill_rel, (target_dir / claude_skill_rel).exists(), False, False))
+
         # Programmatic fresh-host initialization (install != Goal init; never overwrites existing host state)
         staged_cfg_mod_path = stage_files_dir / ".agents/scripts/forge_lib/config_policy.py"
         if not (target_dir / ".agents/config.json").exists() and not (stage_files_dir / ".agents/config.json").exists():

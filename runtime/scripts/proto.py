@@ -4612,6 +4612,7 @@ def _build_next_action(
     pre_claim_anomaly: dict[str, Any] | None = None,
     local_loop_running: bool = False,
     driver_managed: bool = False,
+    runtime_resolution: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a self-contained next_action object for unfamiliar Agents and human users (U6-C3)."""
     state_layout = "unified" if coordination.is_unified_state(repo_root) else "legacy"
@@ -4675,9 +4676,28 @@ def _build_next_action(
         cmd = "python3 .agents/scripts/proto.py check"
         act_reason = reason or "Inspect Forge state-machine invariants."
 
+    rr = runtime_resolution if isinstance(runtime_resolution, dict) else {}
+    control_plane = str(rr.get("control_plane") or "host_driver")
+    rr_driver_cmd = str(rr.get("driver_command") or "").replace("<SLOT_ID>", slot_owner)
+    entry_hint = ""
+    if action == "DISPATCH_SLICE":
+        driver_cmd = rr_driver_cmd or f"python3 .agents/scripts/proto.py driver-begin --owner {slot_owner} --json"
+    elif action in {"STOP_GOAL_COMPLETED", "WAIT_FOR_WORK"}:
+        driver_cmd = "python3 .agents/scripts/proto.py init-goal --from-json <spec.json>"
+        entry_hint = (
+            "No active Goal is running. If the user authorized a new development objective, "
+            "initialize a Forge Goal via `python3 .agents/scripts/proto.py init-goal --from-json <spec.json>` "
+            "instead of bypassing Forge with ad-hoc coding."
+        )
+    else:
+        driver_cmd = cmd
+
     return {
         "action": action,
         "recommended_command": cmd,
+        "driver_command": driver_cmd,
+        "control_plane": control_plane,
+        "entry_hint": entry_hint,
         "reason": act_reason,
         "active_goal_id": str(active_goal_id or ""),
         "state_layout": state_layout,
@@ -6099,6 +6119,13 @@ def compute_project_decision(
     if not pd_goal_id and pd_tasks_path.is_file():
         pd_goal_id = str(parse_tasks_yaml(pd_tasks_path.read_text(encoding="utf-8")).get("goal_id") or "")
     pd_nxt = res.get("next") if isinstance(res.get("next"), dict) else {}
+    pd_caps = config_policy.probe_capabilities(
+        repo_root,
+        check_remote=False,
+        custom_harness_cmd=os.environ.get("FORGE_HARNESS_CMD", ""),
+    )
+    pd_runtime_resolution = pd_caps.get("runtime_resolution") if isinstance(pd_caps, dict) else {}
+    res["runtime_resolution"] = pd_runtime_resolution
     res["next_action"] = _build_next_action(
         repo_root,
         project_action=str(res.get("project_action") or "ERROR"),
@@ -6109,6 +6136,7 @@ def compute_project_decision(
         task_id=str(pd_nxt.get("task_id") or ""),
         pre_claim_anomaly=anomaly,
         local_loop_running=_is_local_loop_running(repo_root),
+        runtime_resolution=pd_runtime_resolution,
     )
     return res
 

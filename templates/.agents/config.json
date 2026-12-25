@@ -19,7 +19,8 @@
       ".agents/config.json",
       ".agents/project-state.json"
     ],
-    "state_files_prefix": ".agents/goals/"
+    "state_files_prefix": ".agents/goals/",
+    "default_adapter": ""
   },
   "hygiene": {
     "stale_patterns": [],
