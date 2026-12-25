@@ -423,3 +423,41 @@ sys.exit(0)
     assert settle_data["effective_verdict"] == "APPROVE"
     assert settle_data["unlocked"] is True
     assert settle_data["next_decision"]["task_id"] == "T998"
+
+
+def test_init_goal_schema_template_validates_dry_run_and_invalid_spec_prints_hint(tmp_path: Path) -> None:
+    """proto.py init-goal --schema outputs a minimal valid JSON spec that passes --dry-run,
+    and invalid specs print the --schema hint for cold-start Agents."""
+    host, _ = _init_host_with_origin(tmp_path, "init-schema-hint")
+
+    schema_res = subprocess.run(
+        [sys.executable, str(host / ".agents/scripts/proto.py"), "init-goal", "--schema"],
+        cwd=host,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    spec_obj = json.loads(schema_res.stdout)
+    assert spec_obj["goal_id"] == "G1"
+    spec_file = host / ".tmp/schema_example.json"
+    spec_file.parent.mkdir(parents=True, exist_ok=True)
+    spec_file.write_text(schema_res.stdout, encoding="utf-8")
+
+    dry = subprocess.run(
+        [sys.executable, str(host / ".agents/scripts/proto.py"), "init-goal", "--from-json", str(spec_file), "--dry-run"],
+        cwd=host,
+        capture_output=True,
+        text=True,
+    )
+    assert dry.returncode == 0, dry.stdout + dry.stderr
+
+    bad_file = host / ".tmp/bad_spec.json"
+    bad_file.write_text(json.dumps({"goal_id": "G1", "title": "Missing clauses"}), encoding="utf-8")
+    bad = subprocess.run(
+        [sys.executable, str(host / ".agents/scripts/proto.py"), "init-goal", "--from-json", str(bad_file)],
+        cwd=host,
+        capture_output=True,
+        text=True,
+    )
+    assert bad.returncode == 1
+    assert "init-goal --schema" in bad.stdout

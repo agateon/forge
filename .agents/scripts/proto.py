@@ -3817,6 +3817,25 @@ def cmd_archive(
     return 0
 
 
+_INIT_GOAL_SPEC_SCHEMA_EXAMPLE: dict[str, Any] = {
+    "goal_id": "G1",
+    "title": "Short Goal title",
+    "summary": "One-sentence Goal summary",
+    "authority_refs": ["README.md"],
+    "clauses": [{"id": "G1-C1", "text": "Verifiable acceptance criterion"}],
+    "tasks": [
+        {
+            "id": "T101",
+            "title": "Implement feature and unit tests",
+            "write_scope": ["src/module.py", "tests/test_module.py"],
+            "verify_cmd": "python3 -m unittest discover -s tests",
+        }
+    ],
+}
+
+_INIT_GOAL_SCHEMA_HINT = "Hint: run `python3 .agents/scripts/proto.py init-goal --schema` to print a minimal valid JSON spec template."
+
+
 def cmd_init_goal(
     repo_root: Path,
     *,
@@ -3888,15 +3907,18 @@ def cmd_init_goal(
         return 1
     if not isinstance(spec, dict):
         print("[proto] FAIL: Goal spec must be a JSON object.")
+        print(_INIT_GOAL_SCHEMA_HINT)
         return 1
 
     goal_id = str(spec.get("goal_id", "")).strip()
     title = str(spec.get("title", "")).strip()
     if not re.fullmatch(r"[A-Z][A-Z0-9]*\d+", goal_id):
         print(f"[proto] FAIL: Invalid goal_id {goal_id!r} (expected e.g. G2, F1, M1).")
+        print(_INIT_GOAL_SCHEMA_HINT)
         return 1
     if not title:
         print("[proto] FAIL: Goal spec missing non-empty title.")
+        print(_INIT_GOAL_SCHEMA_HINT)
         return 1
 
     if is_unified:
@@ -3951,6 +3973,7 @@ def cmd_init_goal(
     raw_clauses = spec.get("clauses")
     if not isinstance(raw_clauses, list) or not raw_clauses:
         print("[proto] FAIL: Goal spec must provide at least one numbered clause in `clauses`.")
+        print(_INIT_GOAL_SCHEMA_HINT)
         return 1
     clause_re = re.compile(rf"^{re.escape(goal_id)}-C\d+$")
     authority_clause_re = coordination.EXACT_OBLIGATION_ID_RE
@@ -4686,8 +4709,9 @@ def _build_next_action(
         driver_cmd = "python3 .agents/scripts/proto.py init-goal --from-json <spec.json>"
         entry_hint = (
             "No active Goal is running. If the user authorized a new development objective, "
-            "initialize a Forge Goal via `python3 .agents/scripts/proto.py init-goal --from-json <spec.json>` "
-            "instead of bypassing Forge with ad-hoc coding."
+            "run `python3 .agents/scripts/proto.py init-goal --schema` for the spec template, "
+            "initialize a Forge Goal via `python3 .agents/scripts/proto.py init-goal --from-json <spec.json>`, "
+            "and re-run `project-decide --json` instead of bypassing Forge with ad-hoc coding."
         )
     else:
         driver_cmd = cmd
@@ -11093,7 +11117,8 @@ def main(argv: list[str] | None = None) -> int:
     p_archive.add_argument("--dry-run", action="store_true", help="Validate preconditions without modifying files")
 
     p_init = sub.add_parser("init-goal", help="Validate and materialize a new Goal from structured JSON spec")
-    p_init.add_argument("--from-json", required=True, help="Path to structured goal-spec JSON file")
+    p_init.add_argument("--from-json", default=None, help="Path to structured goal-spec JSON file")
+    p_init.add_argument("--schema", action="store_true", help="Print a minimal valid goal-spec JSON template and exit")
     p_init.add_argument(
         "--acceptance-mode",
         choices=["task", "bootstrap", "none"],
@@ -11712,6 +11737,13 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     if args.cmd == "init-goal":
+        if getattr(args, "schema", False):
+            print(json.dumps(_INIT_GOAL_SPEC_SCHEMA_EXAMPLE, ensure_ascii=False, indent=2))
+            return 0
+        if not args.from_json:
+            print("[proto] FAIL: --from-json <spec.json> is required.")
+            print(_INIT_GOAL_SCHEMA_HINT)
+            return 1
         return cmd_init_goal(
             repo_root,
             from_json=Path(args.from_json),

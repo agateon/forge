@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "controller_version": "0.5.10",
+  "controller_version": "0.5.11",
   "controller_sha": "64033f35e337cd9a5a27f64897776c179f11e0b2",
   "controller_source_prefix": "runtime/",
-  "notes": "Forge v0.5.10 (U6M8) targeted closure sync",
+  "notes": "Forge v0.5.11 deterministic startup, orthogonal runtime_resolution, init-goal --schema, and CI optimization sync",
   "assets": {
     ".agents/PROTOCOL.md": "4fcce2fd8a3ea923d59f1bfa387f7a6123daf62ab5a37cbcc7047f59258bc781",
     ".agents/RELEASE-ACCEPTANCE.md": "c83000a57631af6e5bff89c6ddfd9eaa4820ccdec1394323d251af08096713e4",
@@ -14,7 +14,7 @@
     ".agents/adapters/local-cli.md": "7e8f363e68ea691f24063ea5db09d95932a038ce5f78b9eb62edac211f0112b0",
     ".agents/adapters/connector-3d.md": "045673c2c7955d39b7776995a4c7b06ebcabdffd6f907c9e78a3641987cf24cf",
     ".agents/skills/autodev-protocol/SKILL.md": "d7e70020947210912e40cd5b1402114790a917a6e3ca9c21814c23fd2af7877e",
-    ".agents/scripts/proto.py": "93ecbd039066a0f9bfd9c9f4938357915222a14c9ca058f7c228c71790370ef6",
+    ".agents/scripts/proto.py": "2129fb40e973789f78c415a3d003d4aa672f558fecfec1d439fa435b0a6398ca",
     ".agents/scripts/connector_turn.py": "a6a56f692b6a2fb7dac5de77ad14051e96df2e1ed8b5ad59f5d6b2ca225dafa5",
     ".agents/scripts/hygiene_check.py": "cb67c7d7aefadb98057c20b44abbbad04c0900b6ceb587cc98ba6dc24bd3c4a3",
     ".agents/scripts/init.sh": "cfb1881490a6936de6a034ce2f0dc523900dcdb917a10359fa6667a92fefa6ba",
@@ -29,5 +29,5 @@
   },
   "controller_ref": "dev/auto-dev",
   "promoted_at": "2026-12-23T05:07:44Z",
-  "version": "0.5.10"
+  "version": "0.5.11"
 }
