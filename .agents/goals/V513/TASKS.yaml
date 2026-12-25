@@ -163,7 +163,7 @@ tasks:
   - id: T998
     milestone: V513
     title: "Full-repo convergence audit, 4-axis impact check, and remediation verification"
-    status: TODO
+    status: DONE
     clauses:
       - V513-C1
       - V513-C2
