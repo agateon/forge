@@ -54,7 +54,7 @@ tasks:
   - id: T102
     milestone: V513
     title: Decompose proto.py into <=800-line thin facade + 7-9 forge_lib/*_ops.py submodules (each <=2000 lines) and split coordination.py
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V513-C1
     write_scope:
