@@ -92,9 +92,20 @@ Native Git（支持 GitHub、自托管 Gitea 或共享 bare Git）与 [Connector
 | `.agents/skills/autodev-protocol/` | AAIF 规范的自包含 `SKILL.md` 渐进披露入口 |
 | `templates/` | 空白 `.agents/` 模板、`AGENTS.md`、`CLAUDE.md`、CI/Auto-PR 工作流与 `install.sh` |
 | `docs/` | 外部项目接入指南与工程方法研究 |
+| [`examples/guard-demo/`](examples/guard-demo/README.md) | 5 分钟零网络可运行的 `forge guard` 反例演示脚本 |
 | `VERSION` 与 `CHANGELOG.md` | 语义化版本号与 [Keep a Changelog](CHANGELOG.md) 变更记录 |
 | `scripts/bump_version.py` | 零依赖版本 bump、校验与 Release Notes 提取脚本 |
 | `tests/unit/` | 协议状态机、Connector、托管中立、离线恢复与版本管理回归测试 |
+
+## 5 分钟零网络演示
+
+无需 API Key、无需联网，直接体验无状态 `forge guard`（拒绝同会话自审、拒绝过期回执、通过独立评审）：
+
+```bash
+python3 examples/guard-demo/run_demo.py
+```
+
+说明：未经过真实宿主 CLI 全量验证的原生 CLI `session_continuation` 在 `forge_lib/config_policy.py` 与 `forge-loop.py` 中已标记为 `experimental: true` 并默认禁用，仅在显式开启（`--enable-experimental-session-continuation` 或 `session_continuation.enabled: true`）后启用。
 
 ## 许可证
 

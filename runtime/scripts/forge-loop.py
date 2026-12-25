@@ -1133,6 +1133,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--driver-managed", action="store_true", default=os.environ.get("FORGE_DRIVER_MANAGED", "0") in ("1", "true"))
     p.add_argument("--max-workers", default=os.environ.get("FORGE_MAX_WORKERS", "auto"))
+    p.add_argument(
+        "--enable-experimental-session-continuation",
+        action="store_true",
+        default=os.environ.get("FORGE_EXPERIMENTAL_SESSION_CONTINUATION", "0") in ("1", "true"),
+        help="Opt into experimental (unverified) native CLI session resume for same-role slices.",
+    )
     p.add_argument("--parallel", action="store_true")
     p.add_argument("--serial", action="store_true")
     args = p.parse_args(argv)
@@ -1501,8 +1507,16 @@ def main(argv: list[str] | None = None) -> int:
             ec_json = json.dumps(exec_contract, ensure_ascii=False, separators=(",", ":"))
             contract_file.write_text(ec_json + "\n", encoding="utf-8")
 
+            native_sc_enabled = bool(
+                getattr(args, "enable_experimental_session_continuation", False)
+                or config_policy.is_session_continuation_enabled(REPO_ROOT)
+            )
             is_session_reuse = session_env.get("FORGE_SESSION_REUSE") == "1" and active_session is not None
-            used_native_sid = (active_session.get("native_session_id") or None) if is_session_reuse else None
+            used_native_sid = (
+                (active_session.get("native_session_id") or None)
+                if (native_sc_enabled and is_session_reuse)
+                else None
+            )
 
             env = dict(os.environ)
             env.update(
@@ -1657,7 +1671,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"[forge:loop] ERROR: Reached max consecutive harness failures ({max_failures}). Stopping.", file=sys.stderr)
                     return 1
             else:
-                if is_session_reuse and active_session is not None and captured_stdout:
+                if native_sc_enabled and is_session_reuse and active_session is not None and captured_stdout:
                     extracted_sid = _extract_native_session_id("custom" if harness_cmd.strip() else harness, captured_stdout)
                     if extracted_sid:
                         active_session["native_session_id"] = extracted_sid

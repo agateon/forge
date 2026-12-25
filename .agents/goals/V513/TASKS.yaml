@@ -144,7 +144,7 @@ tasks:
   - id: T205
     milestone: V513
     title: "Honest session_continuation experimental gating, 5-min examples/guard-demo/, and single-source-of-truth docs diet"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - V513-C6
     write_scope:

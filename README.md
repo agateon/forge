@@ -92,9 +92,20 @@ Native Git (across GitHub, self-hosted Gitea, or shared bare Git) and the [Conne
 | `.agents/skills/autodev-protocol/` | AAIF `SKILL.md` self-contained progressive-disclosure entrypoint |
 | `templates/` | Starter `.agents/` files, `AGENTS.md`, `CLAUDE.md`, CI/Auto-PR workflows, and `install.sh` |
 | `docs/` | Adoption guide and engineering method research |
+| [`examples/guard-demo/`](examples/guard-demo/README.md) | 5-minute zero-network runnable `forge guard` counterexample demo |
 | `VERSION` & `CHANGELOG.md` | SemVer release version & [Keep a Changelog](CHANGELOG.md) history |
 | `scripts/bump_version.py` | Zero-dependency SemVer bump, consistency check & release-notes CLI |
 | `tests/unit/` | Behavior-level protocol, Connector, hosting-neutrality, offline/recovery & versioning tests |
+
+## 5-Minute Zero-Network Demo
+
+Try stateless `forge guard` (same-session self-review rejection, stale-receipt detection, and independent-review pass) with zero API keys and zero network access:
+
+```bash
+python3 examples/guard-demo/run_demo.py
+```
+
+Note: native CLI `session_continuation` is marked `experimental: true` and disabled by default in `forge_lib/config_policy.py` and `forge-loop.py` until explicitly opted in (`--enable-experimental-session-continuation` or `session_continuation.enabled: true`).
 
 ## License
 

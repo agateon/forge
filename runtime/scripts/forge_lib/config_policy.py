@@ -155,6 +155,22 @@ def load_config(repo_root: Path) -> dict[str, Any]:
     return merged
 
 
+def is_session_continuation_enabled(repo_root: Path, *, cfg: dict[str, Any] | None = None) -> bool:
+    """Return True only when experimental native CLI session continuation is explicitly enabled.
+
+    Unverified native CLI resume remains experimental and disabled by default to avoid
+    untested flag incompatibilities across codex/claude/opencode/dsh versions.
+    """
+    loaded_cfg = cfg if isinstance(cfg, dict) else load_config(repo_root)
+    sc_cfg = loaded_cfg.get("session_continuation")
+    if isinstance(sc_cfg, dict) and sc_cfg.get("enabled") is True:
+        return True
+    proto_cfg = loaded_cfg.get("protocol")
+    if isinstance(proto_cfg, dict) and proto_cfg.get("experimental_session_continuation") is True:
+        return True
+    return False
+
+
 def load_project_state(repo_root: Path) -> dict[str, Any]:
     """Load minimal `.agents/project-state.json` index (never duplicates full Issues/Tasks/locks)."""
     ps_path = repo_root / ".agents/project-state.json"
@@ -805,6 +821,8 @@ def probe_capabilities(
                 "session_continuation": {
                     "codex": {
                         "mode": "native_cli_resume",
+                        "experimental": True,
+                        "enabled": is_session_continuation_enabled(repo_root),
                         "capture_flag": "--json",
                         "resume_subcommand": "exec resume <session_id>",
                         "binary_present": which_fn("codex") is not None,
@@ -812,6 +830,8 @@ def probe_capabilities(
                     },
                     "claude": {
                         "mode": "native_cli_resume",
+                        "experimental": True,
+                        "enabled": is_session_continuation_enabled(repo_root),
                         "capture_flag": "--output-format json",
                         "resume_flag": "--resume <session_id>",
                         "binary_present": which_fn("claude") is not None,
@@ -819,6 +839,8 @@ def probe_capabilities(
                     },
                     "opencode": {
                         "mode": "native_cli_resume",
+                        "experimental": True,
+                        "enabled": is_session_continuation_enabled(repo_root),
                         "capture_flag": "--format json",
                         "resume_flag": "--session <session_id>",
                         "binary_present": which_fn("opencode") is not None,
@@ -826,6 +848,8 @@ def probe_capabilities(
                     },
                     "dsh": {
                         "mode": "platform_or_custom_cmd_only",
+                        "experimental": True,
+                        "enabled": is_session_continuation_enabled(repo_root),
                         "native_cli_resume": False,
                         "live_binary_verified": False,
                         "note": "No standardized headless DSH CLI resume contract; use DSH platform-native continuation or FORGE_HARNESS_CMD with FORGE_NATIVE_SESSION_ID.",
