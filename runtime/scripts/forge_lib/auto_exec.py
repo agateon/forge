@@ -105,22 +105,23 @@ def build_orchestration_context(
         ctx["evaluated_goals"] = [str(g) for g in evaluated_goals]
     return ctx
 
+DETERMINISTIC_RELEASE_MODES = {
+    "integrate-bare": "integrate_bare",
+    "integrate_bare": "integrate_bare",
+    "integrate-gitea": "integrate_gitea",
+    "integrate_gitea": "integrate_gitea",
+    "complete-release": "complete_release",
+    "complete_release": "complete_release",
+}
+
 def classify_execution_mode(
     project_decision: dict[str, Any],
     *,
     pre_claim_anomaly: dict[str, Any] | None = None,
     lock_status: str = "",
+    release_config: dict[str, Any] | None = None,
 ) -> tuple[str, list[str]]:
-    """Classify a project decision into (execution_mode, auto_actions).
-
-    Returns:
-      - `("AUTO", [...])` when a deterministic program action can advance/recover
-        state directly without waking an LLM.
-      - `("AGENT", ["check"])` when semantic/implementation/review reasoning is
-        required (with deterministic preflight available).
-      - `("STOP", [])` when no work should execute (idle, active lease, revoked,
-        blocked, completed single-goal, or branch error).
-    """
+    """Classify a project decision into (execution_mode, auto_actions)."""
     project_action = str(project_decision.get("project_action") or "ERROR")
     if project_action in {"WRONG_BRANCH", "STOP_REVOKED"}:
         return "STOP", []
@@ -140,6 +141,15 @@ def classify_execution_mode(
 
     if project_action == "ROLLOVER_ARCHIVE_AND_TRIAGE":
         return "AUTO", ["archive"]
+
+    if project_action == "RELEASE_OR_RECOVER":
+        rel_cfg = release_config if isinstance(release_config, dict) else project_decision.get("release_config")
+        raw_mode = str((rel_cfg or {}).get("mode") or project_decision.get("deterministic_release") or "").strip().lower()
+        mapped = DETERMINISTIC_RELEASE_MODES.get(raw_mode)
+        if mapped:
+            actions = [mapped] if mapped == "complete_release" else [mapped, "complete_release"]
+            return "AUTO", actions
+        return "AGENT", ["check"]
 
     if project_action in AGENT_PROJECT_ACTIONS:
         return "AGENT", ["check"]
@@ -544,6 +554,50 @@ def _seal_auto_commit_and_push(
         "error": error,
     }
 
+def resolve_rollover_pre_archive_steps(
+    repo_root: Path,
+    goal_id: str,
+    *,
+    parse_tasks_fn: Callable[[str], dict[str, Any]],
+    load_project_state_fn: Callable[[Path], dict[str, Any]],
+    lock_status: str = "",
+) -> dict[str, Any]:
+    """Validate deterministic ROLLOVER pre-archive preconditions before archiving."""
+    errors: list[str] = []
+    goal_rel = coordination.resolve_active_goal_rel(repo_root) if coordination.is_unified_state(repo_root) else ".agents/current"
+    tasks_path = repo_root / goal_rel / "TASKS.yaml"
+    if not tasks_path.is_file():
+        errors.append(f"Missing {goal_rel}/TASKS.yaml before rollover archive.")
+    else:
+        parsed = parse_tasks_fn(tasks_path.read_text(encoding="utf-8"))
+        open_tasks = [
+            str(t.get("id") or "")
+            for t in (parsed.get("tasks") or [])
+            if isinstance(t, dict) and str(t.get("status") or "").strip() not in {"DONE", "DEFERRED"}
+        ]
+        if open_tasks:
+            errors.append(f"Non-terminal tasks block rollover archive: {', '.join(open_tasks)}")
+    if lock_status == "locked":
+        errors.append("Active lease blocks rollover archive.")
+    pstate = load_project_state_fn(repo_root)
+    pending_wbs = [
+        str(wb.get("id") or "")
+        for wb in (pstate.get("pending_writebacks") or [])
+        if isinstance(wb, dict) and wb.get("status") in {"pending", "failed"}
+    ]
+    return {"ok": not errors, "goal_id": goal_id, "goal_rel": goal_rel, "pending_writebacks": pending_wbs, "errors": errors}
+
+def _load_release_auto_config(repo_root: Path) -> dict[str, Any] | None:
+    cfg_path = repo_root / ".agents/config.json"
+    if not cfg_path.is_file():
+        return None
+    try:
+        raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    rel_cfg = raw.get("release_auto") if isinstance(raw, dict) else None
+    return rel_cfg if isinstance(rel_cfg, dict) and rel_cfg else None
+
 def run_auto_action(
     repo_root: Path,
     *,
@@ -562,6 +616,10 @@ def run_auto_action(
     parse_tasks_fn: Callable[[str], dict[str, Any]],
     progress_entries_fn: Callable[[str], list[dict[str, Any]]],
     load_project_state_fn: Callable[[Path], dict[str, Any]],
+    cmd_integrate_bare_fn: Callable[..., int] | None = None,
+    cmd_integrate_gitea_fn: Callable[..., int] | None = None,
+    cmd_complete_release_fn: Callable[..., int] | None = None,
+    release_config: dict[str, Any] | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Execute deterministic program-only actions without invoking any LLM."""
     def snapshot(ref: str = "") -> dict[str, Any]:
@@ -581,10 +639,12 @@ def run_auto_action(
         allow_any_branch=allow_any_branch,
     )
     anomaly = detect_pre_claim_anomaly_fn(repo_root)
+    eff_release_cfg = release_config if isinstance(release_config, dict) else _load_release_auto_config(repo_root)
     execution_mode, auto_actions = classify_execution_mode(
         decision,
         pre_claim_anomaly=anomaly,
         lock_status=before["lock_status"],
+        release_config=eff_release_cfg,
     )
     project_action = str(decision.get("project_action") or "ERROR")
 
@@ -684,7 +744,18 @@ def run_auto_action(
                 details["pending_writebacks"] = [str(wb.get("id", "")) for wb in pending_wbs]
                 reason = f"DRY_RUN: would execute {len(pending_wbs)} pending/failed writeback(s)."
         elif action_name == "archive":
-            if apply:
+            pre_arch = resolve_rollover_pre_archive_steps(
+                repo_root,
+                before["goal_id"],
+                parse_tasks_fn=parse_tasks_fn,
+                load_project_state_fn=load_project_state_fn,
+                lock_status=before["lock_status"],
+            )
+            details["pre_archive"] = pre_arch
+            if apply and not pre_arch["ok"]:
+                rc = 1
+                reason = f"ROLLOVER pre-archive failed: {'; '.join(pre_arch['errors'])}"
+            elif apply:
                 rc, out = _call_quiet(cmd_archive_fn, repo_root, dry_run=False)
                 executed = True
                 details["output"] = out
@@ -693,6 +764,23 @@ def run_auto_action(
                 rc, out = _call_quiet(cmd_archive_fn, repo_root, dry_run=True)
                 details["output"] = out
                 reason = "DRY_RUN: archive preconditions validated." if rc == 0 else out
+        elif action_name in {"integrate_bare", "integrate_gitea", "complete_release"}:
+            try:
+                from . import release_ops as _rel_ops
+            except ImportError:  # pragma: no cover
+                _r_spec = importlib.util.spec_from_file_location("forge_lib_release_ops", Path(__file__).resolve().with_name("release_ops.py"))
+                _rel_ops = importlib.util.module_from_spec(_r_spec)  # type: ignore[arg-type]
+                _r_spec.loader.exec_module(_rel_ops)  # type: ignore[union-attr]
+            rel_cfg = eff_release_cfg if isinstance(eff_release_cfg, dict) else (decision.get("release_config") or {})
+            rel_mode = str(rel_cfg.get("mode") or action_name).strip().lower()
+            rc, rel_res = _rel_ops.run_deterministic_release_closure(
+                repo_root, mode=rel_mode, release_config=rel_cfg, goal_id=before["goal_id"] or None,
+                apply=bool(apply), integrate_bare_fn=cmd_integrate_bare_fn,
+                integrate_gitea_fn=cmd_integrate_gitea_fn, complete_release_fn=cmd_complete_release_fn,
+            )
+            executed = bool(apply)
+            details["release_closure"] = rel_res
+            reason = f"Deterministic release closure ({rel_mode}) completed." if (apply and rc == 0) else (f"DRY_RUN: release closure ({rel_mode}) planned." if (not apply and rc == 0) else str(rel_res.get("error") or "release closure failed"))
     else:
         # AGENT mode: only run deterministic preflight check; never invoke LLM
         action_name = "preflight_check"
@@ -756,12 +844,17 @@ def run_auto_action(
         state_advanced = True
         changes.append("recovered_preclaim_lock")
     if execution_mode == "AUTO":
-        expected_change = {
-            "archive": "archived_goals_count",
-            "execute_writeback": "writeback_statuses",
-            "recover_preclaim": "recovered_preclaim_lock",
-        }.get(action_name)
-        state_advanced = rc == 0 and expected_change in changes
+        if action_name in {"integrate_bare", "integrate_gitea", "complete_release"}:
+            state_advanced = bool(apply) and rc == 0 and bool((details.get("release_closure") or {}).get("ok"))
+            if state_advanced and "release_closure" not in changes:
+                changes.append("release_closure")
+        else:
+            expected_change = {
+                "archive": "archived_goals_count",
+                "execute_writeback": "writeback_statuses",
+                "recover_preclaim": "recovered_preclaim_lock",
+            }.get(action_name)
+            state_advanced = rc == 0 and expected_change in changes
     if cas_conflict:
         state_advanced = False
 

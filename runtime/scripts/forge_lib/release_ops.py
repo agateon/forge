@@ -1783,3 +1783,109 @@ def cmd_check_release_gate(
                 f"{res.get('error')}"
             )
     return 0 if res["ok"] else 1
+
+
+def run_deterministic_release_closure(
+    repo_root: Path,
+    *,
+    mode: str,
+    release_config: dict[str, Any] | None = None,
+    goal_id: str | None = None,
+    fetch: bool = True,
+    apply: bool = False,
+    integrate_bare_fn: Any = None,
+    integrate_gitea_fn: Any = None,
+    complete_release_fn: Any = None,
+) -> tuple[int, dict[str, Any]]:
+    """Run deterministic RELEASE_OR_RECOVER closure steps (integrate-bare, integrate-gitea, complete-release)."""
+    norm_mode = str(mode or "").strip().lower().replace("_", "-")
+    cfg = release_config if isinstance(release_config, dict) else {}
+    steps: list[dict[str, Any]] = []
+
+    if norm_mode not in {"integrate-bare", "integrate-gitea", "complete-release"}:
+        return 1, {
+            "ok": False,
+            "mode": norm_mode,
+            "steps": steps,
+            "error": f"Unsupported deterministic release mode: {mode!r}",
+        }
+
+    def _run_step(name: str, fn: Any, **kwargs: Any) -> tuple[int, str]:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = int(fn(repo_root, **kwargs))
+        out = buf.getvalue().strip()
+        steps.append({"step": name, "exit_code": code, "output": out})
+        return code, out
+
+    if not apply:
+        planned = (
+            ["complete-release"]
+            if norm_mode == "complete-release"
+            else [norm_mode, "complete-release"]
+        )
+        return 0, {"ok": True, "mode": norm_mode, "dry_run": True, "planned_steps": planned, "steps": steps}
+
+    merge_sha = str(cfg.get("merge_sha") or "").strip()
+    if norm_mode == "integrate-bare":
+        bare_repo = cfg.get("bare_repo")
+        if not bare_repo:
+            return 1, {"ok": False, "mode": norm_mode, "steps": steps, "error": "Missing release_config.bare_repo"}
+        ib_fn = integrate_bare_fn or cmd_integrate_bare
+        ib_rc, ib_out = _run_step(
+            "integrate-bare",
+            ib_fn,
+            bare_repo=bare_repo,
+            source_ref=str(cfg.get("source_ref") or "refs/heads/dev/auto-dev"),
+            target_branch=str(cfg.get("target_branch") or "main"),
+            expected_old_sha=str(cfg.get("expected_old_sha") or ""),
+            as_json=True,
+        )
+        if ib_rc != 0:
+            return ib_rc, {"ok": False, "mode": norm_mode, "steps": steps, "error": ib_out or "integrate-bare failed"}
+        if not merge_sha and ib_out:
+            try:
+                parsed = json.loads(ib_out)
+                if isinstance(parsed, dict) and parsed.get("confirmed_sha"):
+                    merge_sha = str(parsed["confirmed_sha"]).strip()
+            except ValueError:
+                pass
+    elif norm_mode == "integrate-gitea":
+        required = ("url", "repo", "pr_number", "head_sha")
+        missing = [k for k in required if not cfg.get(k)]
+        if missing:
+            return 1, {
+                "ok": False,
+                "mode": norm_mode,
+                "steps": steps,
+                "error": f"Missing release_config field(s): {', '.join(missing)}",
+            }
+        ig_fn = integrate_gitea_fn or cmd_integrate_gitea
+        ig_rc, ig_out = _run_step(
+            "integrate-gitea",
+            ig_fn,
+            url=str(cfg["url"]),
+            repo=str(cfg["repo"]),
+            pr_number=int(cfg["pr_number"]),
+            head_sha=str(cfg["head_sha"]),
+            status_context=str(cfg.get("status_context") or "forge/protocol-gate"),
+            as_json=True,
+        )
+        if ig_rc != 0:
+            return ig_rc, {"ok": False, "mode": norm_mode, "steps": steps, "error": ig_out or "integrate-gitea failed"}
+        if not merge_sha:
+            merge_sha = str(cfg.get("head_sha") or "").strip()
+
+    cr_fn = complete_release_fn or cmd_complete_release
+    cr_rc, cr_out = _run_step(
+        "complete-release",
+        cr_fn,
+        goal_id=goal_id,
+        merge_sha=merge_sha,
+        fetch=bool(cfg.get("fetch", fetch)),
+        as_json=True,
+    )
+    if cr_rc != 0:
+        return cr_rc, {"ok": False, "mode": norm_mode, "steps": steps, "error": cr_out or "complete-release failed"}
+    return 0, {"ok": True, "mode": norm_mode, "merge_sha": merge_sha, "steps": steps}
+

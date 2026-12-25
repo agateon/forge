@@ -82,7 +82,7 @@ tasks:
   - id: T201
     milestone: V513
     title: "Implement optional multi-harness routing, automatic failover, and deterministic RELEASE_OR_RECOVER/ROLLOVER AUTO closure"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - V513-C2
     write_scope:
