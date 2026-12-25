@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.12] - 2026-12-25
+### Fixed
+- **Hard Evaluation-Boundary & Host-Driver Session Isolation (`driver-begin` / `driver-settle` / `deliver-result` / `record-review`)**: Closed the field-reported single-session self-review loophole where omitting `--owner` minted distinct synthetic `<base>-e<epoch>-<mode>-<task>` strings or where a main session ignored advisory `requires_fresh_independent_session: true`:
+  - Added `canonical_base_owner()` and `is_same_logical_owner()` in `runtime/scripts/forge_lib/auto_exec.py` and wired them into `cmd_record_review` and `_is_owner_independent_for_meta_task` so synthetic per-epoch dispatch suffixes from the same base identity can no longer bypass reviewer independence.
+  - Added pre-lock hard gates in `proto.py driver-begin`: evaluation boundaries (`REVIEW`, `T001`, `T998`, `T999`) now reject anonymous/default `driver` owners (`INDEPENDENT_WORKER_OWNER_REQUIRED`) and `REVIEW` slices reject same-author callers (`SELF_REVIEW_FORBIDDEN`) **before** acquiring a lock or committing an epoch.
+  - Added `--host-driver`, `--driver-session-id`, and `--inline-prompt` to `driver-begin` (emitted by default in `runtime_resolution.driver_command` for `host_driver` environments): `driver-begin --host-driver` writes full Worker instructions to `.tmp/worker-prompt-<task>-e<epoch>.md` (`worker_prompt_file`), suppresses inline prompt dumping into the Driver context, and persists slice isolation context to `.tmp/driver-slice-context.json`.
+  - Enforced deterministic isolation validation in `validate_worker_delivery` / `deliver-result` / `driver-settle`: unconditionally rejects `isolation_mode="same_session"` (`SAME_SESSION_EVALUATION_FORBIDDEN`) and `driver_session_id` / prior-implementer `worker_session_id` collisions (`DRIVER_SESSION_COLLISION`, `SESSION_ISOLATION_VIOLATION`) on evaluation boundaries, requires explicit independent `isolation_mode` + non-empty `worker_session_id` in `--host-driver` mode, and durably records both fields in `PROGRESS.jsonl`.
+- **Regression Suite**: Added `tests/unit/test_v0512_isolation_enforcement.py` verifying synthetic-owner collision detection, pre-lock anonymous/self-review blocking, prompt-file handoff, and Host-Driver `REVIEW`/`T998` session-isolation enforcement.
+
 ## [0.5.11] - 2026-12-25
 ### Added
 - **Orthogonal Deterministic Runtime Resolution (`runtime_resolution`) & `init-goal --schema`**: Added 4-axis `runtime_resolution` (`control_plane`, `trigger`, `transport`, `adapter`, `selected_harness`, `driver_command`, `degradation_reasons`) in `runtime/scripts/forge_lib/config_policy.py` and embedded it in `proto.py project-decide --json` alongside `next_action.driver_command` and `entry_hint`. Added `proto.py init-goal --schema` (and `--schema` error hints on invalid goal specs) to eliminate cold-start Goal spec guesswork.
@@ -309,7 +318,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.11...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.12...HEAD
+[0.5.12]: https://github.com/agateon/forge/compare/v0.5.11...v0.5.12
 [0.5.11]: https://github.com/agateon/forge/compare/v0.5.10...v0.5.11
 [0.5.10]: https://github.com/agateon/forge/compare/v0.5.9...v0.5.10
 [0.5.9]: https://github.com/agateon/forge/compare/v0.5.8...v0.5.9
