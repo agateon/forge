@@ -98,7 +98,7 @@ tasks:
   - id: T202
     milestone: V513
     title: Refactor SKILL.md to <=15KB progressive entrypoint and implement dual-layer human/internal CLI router
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V513-C3
     write_scope:
