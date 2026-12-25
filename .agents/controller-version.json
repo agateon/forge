@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "controller_version": "0.5.12",
-  "controller_sha": "657014782f395c2476f7d12fb76c6a8ac56d35bb",
+  "controller_sha": "3e2dc61b9cba66b4344a529817b8510148052484",
   "controller_source_prefix": "runtime/",
   "notes": "Forge v0.5.11 deterministic startup, orthogonal runtime_resolution, init-goal --schema, and CI optimization sync",
   "assets": {
