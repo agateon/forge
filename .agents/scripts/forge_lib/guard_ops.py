@@ -1,0 +1,546 @@
+"""Stateless lightweight `forge guard` implementation (Goal V513-C4).
+
+Never creates or mutates `.agents/coordination.json`, `GOAL.md`, or `TASKS.yaml`,
+and never forces a `dev/auto-dev` branch switch. Stores guard state strictly under
+`.forge-guard/` (and optional CI workflow under `.github/workflows/forge-guard.yml`
+only when `init --with-ci` is explicitly passed).
+
+100% Python stdlib-only (zero third-party runtime dependencies).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+GUARD_DIR_NAME = ".forge-guard"
+GUARD_CONFIG_REL = f"{GUARD_DIR_NAME}/config.json"
+GUARD_RECEIPT_REL = f"{GUARD_DIR_NAME}/receipt.json"
+GUARD_CI_REL = ".github/workflows/forge-guard.yml"
+GUARD_SCHEMA_VERSION = 1
+
+_CI_WORKFLOW_TEMPLATE = """name: Forge Guard Check
+
+on:
+  pull_request:
+  push:
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run stateless Forge Guard check
+        run: |
+          if [ -f .agents/scripts/proto.py ]; then
+            python3 .agents/scripts/proto.py guard check --json
+          else
+            python3 runtime/scripts/proto.py guard check --json
+          fi
+"""
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _sha256_text(text: str) -> str:
+    return _sha256_bytes(text.encode("utf-8", errors="replace"))
+
+
+def _run_git(repo_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def get_git_candidate(repo_root: Path) -> dict[str, Any]:
+    """Read current Git HEAD SHA and branch without mutating repo or switching branches."""
+    head_res = _run_git(repo_root, "rev-parse", "HEAD")
+    branch_res = _run_git(repo_root, "rev-parse", "--abbrev-ref", "HEAD")
+    return {
+        "is_git": head_res.returncode == 0,
+        "candidate_sha": head_res.stdout.strip() if head_res.returncode == 0 else "",
+        "branch": branch_res.stdout.strip() if branch_res.returncode == 0 else "",
+    }
+
+
+def _is_guard_internal_path(rel_path: str) -> bool:
+    norm = rel_path.replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm == GUARD_DIR_NAME or norm.startswith(f"{GUARD_DIR_NAME}/")
+
+
+def compute_tree_digest(repo_root: Path) -> str:
+    """Compute a deterministic fingerprint of working-tree state excluding `.forge-guard/`."""
+    h = hashlib.sha256()
+    cand = get_git_candidate(repo_root)
+    if cand["is_git"]:
+        h.update(f"head:{cand['candidate_sha']}\n".encode("utf-8"))
+        st_res = _run_git(repo_root, "status", "--porcelain=v1", "-z")
+        entries = st_res.stdout.split("\0") if st_res.returncode == 0 else []
+        relevant: list[str] = []
+        i = 0
+        while i < len(entries):
+            entry = entries[i]
+            i += 1
+            if not entry:
+                continue
+            status = entry[:2]
+            path = entry[3:]
+            if status.startswith("R") or status.startswith("C"):
+                # In -z mode, rename/copy carries an extra path entry.
+                if i < len(entries):
+                    old_path = entries[i]
+                    i += 1
+                    if _is_guard_internal_path(path) and _is_guard_internal_path(old_path):
+                        continue
+                    relevant.append(f"{status}:{old_path}->{path}")
+                    continue
+            if _is_guard_internal_path(path):
+                continue
+            relevant.append(f"{status}:{path}")
+
+        for item in sorted(relevant):
+            h.update(f"status:{item}\n".encode("utf-8"))
+            _, path_part = item.split(":", 1)
+            if "->" in path_part:
+                path_part = path_part.split("->", 1)[1]
+            fp = repo_root / path_part
+            if fp.is_file():
+                try:
+                    h.update(f"file:{path_part}:{_sha256_bytes(fp.read_bytes())}\n".encode("utf-8"))
+                except OSError:
+                    h.update(f"file:{path_part}:UNREADABLE\n".encode("utf-8"))
+            else:
+                h.update(f"file:{path_part}:MISSING\n".encode("utf-8"))
+        return h.hexdigest()
+
+    # Non-Git fallback: hash regular files excluding .forge-guard/ and .git/
+    for fp in sorted(repo_root.rglob("*")):
+        if not fp.is_file():
+            continue
+        rel = fp.relative_to(repo_root).as_posix()
+        if _is_guard_internal_path(rel) or rel.startswith(".git/"):
+            continue
+        try:
+            h.update(f"file:{rel}:{_sha256_bytes(fp.read_bytes())}\n".encode("utf-8"))
+        except OSError:
+            h.update(f"file:{rel}:UNREADABLE\n".encode("utf-8"))
+    return h.hexdigest()
+
+
+def _resolve_path(repo_root: Path, raw: str | None, default_rel: str) -> Path:
+    p = Path(raw) if raw else Path(default_rel)
+    return p if p.is_absolute() else (repo_root / p)
+
+
+def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def _load_json_object(path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, f"File not found: {path}"
+    except (OSError, json.JSONDecodeError) as exc:
+        return None, f"Invalid JSON in {path}: {exc}"
+    if not isinstance(data, dict):
+        return None, f"Expected JSON object in {path}"
+    return data, None
+
+
+def init_guard(
+    repo_root: Path,
+    *,
+    with_ci: bool = False,
+    verify_cmd: str = "",
+    force: bool = False,
+) -> dict[str, Any]:
+    """Initialize lightweight `.forge-guard/config.json` without touching `.agents/`."""
+    repo_root = Path(repo_root).resolve()
+    config_path = repo_root / GUARD_CONFIG_REL
+    created_files: list[str] = []
+    skipped_files: list[str] = []
+
+    if config_path.exists() and not force:
+        skipped_files.append(GUARD_CONFIG_REL)
+    else:
+        cfg = {
+            "schema_version": GUARD_SCHEMA_VERSION,
+            "mode": "guard",
+            "default_verify_cmd": verify_cmd,
+            "require_independent_review": True,
+            "created_at": _utc_now_iso(),
+        }
+        _write_json_atomic(config_path, cfg)
+        created_files.append(GUARD_CONFIG_REL)
+
+    if with_ci:
+        ci_path = repo_root / GUARD_CI_REL
+        if ci_path.exists() and not force:
+            skipped_files.append(GUARD_CI_REL)
+        else:
+            ci_path.parent.mkdir(parents=True, exist_ok=True)
+            ci_path.write_text(_CI_WORKFLOW_TEMPLATE, encoding="utf-8")
+            created_files.append(GUARD_CI_REL)
+
+    cand = get_git_candidate(repo_root)
+    return {
+        "ok": True,
+        "mode": "guard",
+        "config_path": GUARD_CONFIG_REL,
+        "created_files": created_files,
+        "skipped_files": skipped_files,
+        "with_ci": with_ci,
+        "branch": cand["branch"],
+        "candidate_sha": cand["candidate_sha"],
+        "touched_agents_dir": False,
+    }
+
+
+def verify_guard(
+    repo_root: Path,
+    *,
+    cmd: str,
+    receipt_path: str | None = None,
+    session_id: str | None = None,
+    actor: str | None = None,
+    timeout: int | None = None,
+) -> dict[str, Any]:
+    """Run verification command and emit candidate-bound receipt under `.forge-guard/`."""
+    repo_root = Path(repo_root).resolve()
+    if not cmd or not cmd.strip():
+        return {
+            "ok": False,
+            "passed": False,
+            "error": "EMPTY_VERIFY_CMD",
+            "message": "--cmd must be a non-empty command string",
+        }
+
+    target_receipt = _resolve_path(repo_root, receipt_path, GUARD_RECEIPT_REL)
+    cand = get_git_candidate(repo_root)
+    tree_digest_before = compute_tree_digest(repo_root)
+    impl_session = (session_id if session_id is not None else os.environ.get("FORGE_SESSION_ID", "")).strip()
+    impl_actor = (actor if actor is not None else os.environ.get("FORGE_ACTOR", "")).strip()
+
+    t0 = time.monotonic()
+    timed_out = False
+    try:
+        proc = subprocess.run(
+            cmd,
+            shell=True,
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        exit_code = proc.returncode
+        stdout = proc.stdout or ""
+        stderr = proc.stderr or ""
+    except subprocess.TimeoutExpired as exc:
+        timed_out = True
+        exit_code = 124
+        stdout = (exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or ""))
+        stderr = (exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or ""))
+    duration_sec = round(time.monotonic() - t0, 4)
+
+    tree_digest_after = compute_tree_digest(repo_root)
+    mutated_tree = tree_digest_after != tree_digest_before
+    passed = (exit_code == 0) and not timed_out
+
+    receipt: dict[str, Any] = {
+        "schema_version": GUARD_SCHEMA_VERSION,
+        "mode": "guard",
+        "cmd": cmd,
+        "exit_code": exit_code,
+        "passed": passed,
+        "timed_out": timed_out,
+        "candidate_sha": cand["candidate_sha"],
+        "branch": cand["branch"],
+        "tree_digest": tree_digest_after,
+        "tree_mutated_during_verify": mutated_tree,
+        "implement_session_id": impl_session,
+        "actor": impl_actor,
+        "duration_sec": duration_sec,
+        "stdout_sha256": _sha256_text(stdout),
+        "stderr_sha256": _sha256_text(stderr),
+        "stdout_tail": stdout[-2000:],
+        "stderr_tail": stderr[-2000:],
+        "created_at": _utc_now_iso(),
+    }
+    _write_json_atomic(target_receipt, receipt)
+
+    rel_receipt = (
+        target_receipt.relative_to(repo_root).as_posix()
+        if target_receipt.is_relative_to(repo_root)
+        else str(target_receipt)
+    )
+    return {
+        "ok": passed,
+        "receipt_path": rel_receipt,
+        **receipt,
+    }
+
+
+def _has_blocking_findings(findings: Any) -> list[str]:
+    if not isinstance(findings, list):
+        return []
+    blockers: list[str] = []
+    for item in findings:
+        if isinstance(item, dict):
+            sev = str(item.get("severity", "")).upper().strip()
+            status = str(item.get("status", "open")).lower().strip()
+            if sev in {"P0", "P1"} and status not in {"resolved", "waived", "closed"}:
+                blockers.append(f"{sev}: {item.get('message', '')}".strip(": "))
+        elif isinstance(item, str):
+            upper = item.upper().lstrip()
+            if upper.startswith("P0") or upper.startswith("P1"):
+                blockers.append(item)
+    return blockers
+
+
+def check_guard(
+    repo_root: Path,
+    *,
+    receipt_path: str | None = None,
+    review_file: str | None = None,
+    require_review: bool = False,
+    reviewer_session_id: str | None = None,
+) -> dict[str, Any]:
+    """Validate receipt freshness and optional/required independent review (read-only)."""
+    repo_root = Path(repo_root).resolve()
+    target_receipt = _resolve_path(repo_root, receipt_path, GUARD_RECEIPT_REL)
+    cand = get_git_candidate(repo_root)
+    current_digest = compute_tree_digest(repo_root)
+
+    errors: list[str] = []
+    reason_codes: list[str] = []
+
+    receipt, err = _load_json_object(target_receipt)
+    if receipt is None:
+        errors.append(err or "Missing receipt")
+        reason_codes.append("MISSING_RECEIPT")
+        return {
+            "ok": False,
+            "mode": "guard",
+            "candidate_sha": cand["candidate_sha"],
+            "branch": cand["branch"],
+            "tree_digest": current_digest,
+            "errors": errors,
+            "reason_codes": reason_codes,
+        }
+
+    if receipt.get("schema_version") != GUARD_SCHEMA_VERSION:
+        errors.append(f"Unsupported receipt schema_version: {receipt.get('schema_version')!r}")
+        reason_codes.append("INVALID_RECEIPT_SCHEMA")
+
+    if not receipt.get("passed") or receipt.get("exit_code") != 0:
+        errors.append(f"Verification receipt did not pass (exit_code={receipt.get('exit_code')!r})")
+        reason_codes.append("RECEIPT_FAILED")
+
+    rec_sha = str(receipt.get("candidate_sha") or "")
+    if rec_sha != cand["candidate_sha"]:
+        errors.append(
+            f"Stale receipt: receipt candidate_sha={rec_sha or '<none>'} != current HEAD={cand['candidate_sha'] or '<none>'}"
+        )
+        reason_codes.append("STALE_RECEIPT_HEAD_MISMATCH")
+
+    rec_digest = str(receipt.get("tree_digest") or "")
+    if not rec_digest or rec_digest != current_digest:
+        errors.append("Stale receipt: working tree digest changed since verification ran")
+        reason_codes.append("STALE_RECEIPT_TREE_DIRTY")
+
+    review_checked = False
+    review_verdict = ""
+    if review_file or require_review:
+        if not review_file:
+            errors.append("Independent review required (--require-review) but no --review-file provided")
+            reason_codes.append("MISSING_REVIEW_FILE")
+        else:
+            rev_path = _resolve_path(repo_root, review_file, review_file)
+            review, r_err = _load_json_object(rev_path)
+            if review is None:
+                errors.append(r_err or "Invalid review file")
+                reason_codes.append("INVALID_REVIEW_FILE")
+            else:
+                review_checked = True
+                review_verdict = str(review.get("verdict") or review.get("status") or "").upper().strip()
+                if review_verdict not in {"PASS", "APPROVED", "APPROVE"}:
+                    errors.append(f"Review verdict is not PASS/APPROVED: {review_verdict or '<missing>'}")
+                    reason_codes.append("REVIEW_NOT_PASSED")
+
+                rev_sha = str(review.get("candidate_sha") or review.get("commit") or "").strip()
+                if rev_sha and cand["candidate_sha"] and rev_sha != cand["candidate_sha"]:
+                    errors.append(
+                        f"Stale review: review candidate_sha={rev_sha} != current HEAD={cand['candidate_sha']}"
+                    )
+                    reason_codes.append("STALE_REVIEW_HEAD_MISMATCH")
+
+                blockers = _has_blocking_findings(review.get("findings"))
+                if blockers:
+                    errors.append(f"Review has open blocking finding(s): {'; '.join(blockers)}")
+                    reason_codes.append("REVIEW_BLOCKING_FINDINGS")
+
+                impl_session = str(
+                    receipt.get("implement_session_id") or review.get("implement_session_id") or ""
+                ).strip()
+                rev_session = str(
+                    reviewer_session_id
+                    if reviewer_session_id is not None
+                    else (
+                        review.get("reviewer_session_id")
+                        or review.get("session_id")
+                        or os.environ.get("FORGE_REVIEW_SESSION_ID", "")
+                    )
+                ).strip()
+                if impl_session and rev_session and impl_session == rev_session:
+                    errors.append(
+                        f"Same-session self-review rejected: implement_session_id == reviewer_session_id ({impl_session})"
+                    )
+                    reason_codes.append("SAME_SESSION_SELF_REVIEW")
+
+                impl_actor = str(receipt.get("actor") or review.get("implement_actor") or "").strip()
+                rev_actor = str(review.get("reviewer") or review.get("actor") or "").strip()
+                if (
+                    impl_actor
+                    and rev_actor
+                    and impl_actor.lower() == rev_actor.lower()
+                    and not (impl_session and rev_session and impl_session != rev_session)
+                ):
+                    errors.append(f"Same-actor self-review rejected: actor == reviewer ({impl_actor})")
+                    reason_codes.append("SAME_ACTOR_SELF_REVIEW")
+
+    return {
+        "ok": not errors,
+        "mode": "guard",
+        "candidate_sha": cand["candidate_sha"],
+        "branch": cand["branch"],
+        "tree_digest": current_digest,
+        "receipt_path": str(target_receipt),
+        "review_checked": review_checked,
+        "review_verdict": review_verdict,
+        "errors": errors,
+        "reason_codes": reason_codes,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="proto.py guard",
+        description="Stateless lightweight Forge guard (never mutates .agents/ state or switches branches).",
+    )
+    parser.add_argument(
+        "--repo-root",
+        default=str(Path.cwd()),
+        help="Repository root directory (default: cwd)",
+    )
+    sub = parser.add_subparsers(dest="action", required=True)
+
+    p_init = sub.add_parser("init", help="Initialize lightweight guard config under .forge-guard/")
+    p_init.add_argument("--with-ci", action="store_true", help="Also generate .github/workflows/forge-guard.yml")
+    p_init.add_argument("--verify-cmd", default="", help="Optional default verify command to record")
+    p_init.add_argument("--force", action="store_true", help="Overwrite existing guard config/workflow")
+    p_init.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_verify = sub.add_parser("verify", help="Run verification command and emit candidate-bound receipt")
+    p_verify.add_argument("--cmd", required=True, help="Verification command to execute")
+    p_verify.add_argument("--receipt", default=None, help=f"Receipt output path (default: {GUARD_RECEIPT_REL})")
+    p_verify.add_argument("--session-id", default=None, help="Implementer session ID for self-review prevention")
+    p_verify.add_argument("--actor", default=None, help="Implementer actor identifier")
+    p_verify.add_argument("--timeout", type=int, default=None, help="Optional timeout in seconds")
+    p_verify.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_check = sub.add_parser("check", help="Validate fresh receipt and independent review status")
+    p_check.add_argument("--receipt", default=None, help=f"Receipt path (default: {GUARD_RECEIPT_REL})")
+    p_check.add_argument("--review-file", default=None, help="Optional independent review JSON file")
+    p_check.add_argument("--require-review", action="store_true", help="Fail if --review-file is omitted")
+    p_check.add_argument("--reviewer-session-id", default=None, help="Override reviewer session ID")
+    p_check.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    args = parser.parse_args(argv)
+    repo_root = Path(args.repo_root).resolve()
+
+    if args.action == "init":
+        res = init_guard(repo_root, with_ci=args.with_ci, verify_cmd=args.verify_cmd, force=args.force)
+        if args.as_json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+        else:
+            print(
+                f"[forge:guard] init OK | created={','.join(res['created_files']) or '-'} "
+                f"skipped={','.join(res['skipped_files']) or '-'} branch={res['branch'] or 'detached'}"
+            )
+        return 0
+
+    if args.action == "verify":
+        res = verify_guard(
+            repo_root,
+            cmd=args.cmd,
+            receipt_path=args.receipt,
+            session_id=args.session_id,
+            actor=args.actor,
+            timeout=args.timeout,
+        )
+        if args.as_json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+        else:
+            tag = "PASS" if res.get("passed") else f"FAIL (exit={res.get('exit_code')})"
+            print(
+                f"[forge:guard] verify {tag} | sha={str(res.get('candidate_sha', ''))[:12] or '-'} "
+                f"receipt={res.get('receipt_path', '-')}"
+            )
+        return 0 if res.get("ok") else int(res.get("exit_code") or 1)
+
+    if args.action == "check":
+        res = check_guard(
+            repo_root,
+            receipt_path=args.receipt,
+            review_file=args.review_file,
+            require_review=args.require_review,
+            reviewer_session_id=args.reviewer_session_id,
+        )
+        if args.as_json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+        elif res["ok"]:
+            rev = f" review={res['review_verdict']}" if res["review_checked"] else ""
+            print(
+                f"[forge:guard] check OK | sha={str(res.get('candidate_sha', ''))[:12] or '-'}{rev}"
+            )
+        else:
+            print("[forge:guard] check FAIL:")
+            for msg in res["errors"]:
+                print(f"  - {msg}")
+        return 0 if res["ok"] else 1
+
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
