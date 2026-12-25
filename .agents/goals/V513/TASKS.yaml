@@ -113,7 +113,7 @@ tasks:
   - id: T203
     milestone: V513
     title: Implement stateless forge guard (init/verify/check) and read-only forge status --brief/--html
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V513-C4
     write_scope:
