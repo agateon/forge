@@ -52,7 +52,7 @@ tasks:
     depends_on: [T001]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: "pytest -q tests/unit/test_v0515_verify_warnings.py tests/unit/test_v0514_config_and_governance.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync'"
+    verify_cmd: "pytest -q tests/unit/test_v0515_verify_warnings.py tests/unit/test_v0514_config_and_governance.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
   - id: T102
     milestone: V515
     title: "Add Monorepo glob matching, auto invariant_cmds execution with timeout, REVIEW blast_radius_files, and T998 goal_diff_anchor"
@@ -71,7 +71,7 @@ tasks:
     depends_on: [T101]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: "pytest -q tests/unit/test_v0515_invariant_and_blast_radius.py tests/unit/test_v0515_verify_warnings.py tests/unit/test_v0514_config_and_governance.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync'"
+    verify_cmd: "pytest -q tests/unit/test_v0515_invariant_and_blast_radius.py tests/unit/test_v0515_verify_warnings.py tests/unit/test_v0514_config_and_governance.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
   - id: T103
     milestone: V515
     title: "Document invariant_cmds, high_blast_radius_globs, invariant_timeout_seconds, and fail_on_warning_patterns in ADOPTION-GUIDE and add V515-C4 contract tests"
@@ -84,7 +84,7 @@ tasks:
     depends_on: [T102]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: pytest -q tests/unit/test_v0515_invariant_and_blast_radius.py tests/unit/test_v0514_docs_governance.py && python3 runtime/scripts/hygiene_check.py --strict-contracts
+    verify_cmd: "pytest -q tests/unit/test_v0515_invariant_and_blast_radius.py tests/unit/test_v0514_docs_governance.py -k 'not test_v0514_c5_version_consistency_and_promotion_invariants' && python3 runtime/scripts/hygiene_check.py --strict-contracts"
   - id: T998
     milestone: V515
     title: "Goal convergence audit, integration review, and repository hygiene"
@@ -102,7 +102,7 @@ tasks:
     depends_on: [T103]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: "python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync'"
+    verify_cmd: "python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
   - id: T999
     milestone: V515
     title: Validate the release candidate in the target environment
@@ -124,4 +124,4 @@ tasks:
     depends_on: [T998]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: "python3 scripts/bump_version.py check && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ && python3 .agents/scripts/proto.py check --require-release --allow-pending-release-task"
+    verify_cmd: python3 scripts/bump_version.py check && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ && python3 .agents/scripts/proto.py check --require-release --allow-pending-release-task

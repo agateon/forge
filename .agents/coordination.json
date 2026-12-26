@@ -30,7 +30,7 @@
     }
   },
   "max_concurrency": 1,
-  "plan_revision": 8,
+  "plan_revision": 9,
   "plan_revisions": [
     {
       "goal_id": "V513",
@@ -80,6 +80,13 @@
       "reason": "Include test_v0514_docs_governance.py in T999 write_scope to fix V514-C5 manifest/config key lookup",
       "recorded_at": "2026-12-26T03:36:36Z",
       "revision": 8
+    },
+    {
+      "goal_id": "V515",
+      "previous_revision": 8,
+      "reason": "Add V514 release-sync-only test_v0514_c5_version_consistency_and_promotion_invariants to T101-T103/T998 dev-slice filter (keeping T999 100% unfiltered)",
+      "recorded_at": "2026-12-26T13:27:14Z",
+      "revision": 9
     }
   ],
   "resources": {},
