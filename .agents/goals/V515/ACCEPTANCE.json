@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "goal_id": "V515",
+  "release_sync_test_whitelist": [
+    "test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync",
+    "test_u6m1_c3_legacy_path_convergence_and_controller_sync"
+  ],
+  "obligations": {
+    "V515-C1": {
+      "criterion": "Create stdlib-only runtime/scripts/forge_lib/verify_signals.py (registered in runtime/manifest.json, bringing runtime_assets from 39 to 40) with full CSI ANSI + CR stripping, warning scanning (verify_warning_patterns and fail_on_warning_patterns), receipt signal/config-hash validation delegated in 2 lines from auto_exec.validate_verify_receipt (100% backward-compatible when unconfigured; auto_exec.py stays <= 2,000 lines with zero harness usurpation), reuse config-hash checking in fsm_ops.cmd_run_verify, and conditional verify_warnings injection into raw_worker_prompt before worker_prompt_file write in driver_ops.cmd_driver_begin (0 extra chars when empty), verified by tests/unit/test_v0515_verify_warnings.py. During T101-T103/T998, only the audited release-sync-only tests in release_sync_test_whitelist may be excluded via pytest -k; T999 must pass 100% unfiltered pytest.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T101", "T998", "T999"],
+      "verify_cmd": "pytest -q tests/unit/test_v0515_verify_warnings.py tests/unit/test_v0514_config_and_governance.py && python3 -c \"from pathlib import Path; assert sum(1 for _ in Path('runtime/scripts/forge_lib/auto_exec.py').open(encoding='utf-8')) <= 2000\""
+    },
+    "V515-C2": {
+      "criterion": "Add protocol.high_blast_radius_globs (with Monorepo **/ prefixes), protocol.invariant_cmds (default []), and protocol.invariant_timeout_seconds (default 300) to config_policy.DEFAULT_CONFIG and templates/.agents/config.json; implement zero-or-more **/ and trailing /** path matching in verify_signals.py; auto-run invariant_cmds in fsm_ops.cmd_run_verify when staged/unstaged/untracked or lock_base_sha..HEAD diff hits high_blast_radius_globs or on T998/T999, recording invariant_results and invariant_config_sha256 without altering main verify_cmd output_sha256 and handling timeouts (124) and missing binaries (127), verified by tests/unit/test_v0515_invariant_and_blast_radius.py.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T102", "T998", "T999"],
+      "verify_cmd": "pytest -q tests/unit/test_v0515_invariant_and_blast_radius.py tests/unit/test_v0515_verify_warnings.py tests/unit/test_v0514_config_and_governance.py"
+    },
+    "V515-C3": {
+      "criterion": "Surface deterministic objective facts in driver_ops.cmd_driver_begin before writing worker_prompt_file (consistent across host_driver and external_loop, 0 extra chars when empty, zero harness usurpation): REVIEW blast_radius_files resolved from task implement/review_fix commits in PROGRESS.jsonl, and T998 goal_diff_anchor (base_sha from earliest PROGRESS.jsonl commit^ with merge-base fallback, changed_files_count, blast_radius_files); preserve runtime/skills/autodev-protocol/SKILL.md and .agents/skills/autodev-protocol/SKILL.md <= 12,089 bytes and zero new mandatory deliver-result fields, verified by tests/unit/test_v0515_invariant_and_blast_radius.py.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T102", "T998", "T999"],
+      "verify_cmd": "pytest -q tests/unit/test_v0515_invariant_and_blast_radius.py && python3 -c \"from pathlib import Path; assert Path('runtime/skills/autodev-protocol/SKILL.md').stat().st_size <= 12089\""
+    },
+    "V515-C4": {
+      "criterion": "Document protocol.invariant_cmds, protocol.high_blast_radius_globs, protocol.invariant_timeout_seconds, and protocol.fail_on_warning_patterns in docs/ADOPTION-GUIDE.md; in T999 sync all 40 runtime_assets byte-for-byte from runtime/ to .agents/, align root .agents/config.json, bump VERSION=0.5.15, CHANGELOG.md, active docs, and TRUSTED_CONTROLLER_SHA, preserve SKILL.md <= 12,089 bytes and auto_exec.py <= 2,000 lines, pass 100% unfiltered pytest plus bump_version.py check, hygiene_check.py --strict-contracts, scripts/build_release_artifacts.py smoke-build (wheel/sdist/offline tarball), and proto.py check --require-release --allow-pending-release-task, publish GitHub Release v0.5.15 with all 4 assets, and complete-release + archive V515.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T103", "T998", "T999"],
+      "verify_cmd": "python3 scripts/bump_version.py check && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ && python3 scripts/build_release_artifacts.py smoke-build && python3 .agents/scripts/proto.py check --require-release --allow-pending-release-task"
+    }
+  },
+  "test_matrix": {
+    "development_slice_filter": "not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync",
+    "development_slice_cmd": "pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync'",
+    "full_release_cmd": "pytest -n auto -q tests/unit/",
+    "clauses": {
+      "V515-C1": [
+        "tests/unit/test_v0515_verify_warnings.py",
+        "tests/unit/test_v0514_config_and_governance.py"
+      ],
+      "V515-C2": [
+        "tests/unit/test_v0515_invariant_and_blast_radius.py",
+        "tests/unit/test_v0515_verify_warnings.py",
+        "tests/unit/test_v0514_config_and_governance.py"
+      ],
+      "V515-C3": [
+        "tests/unit/test_v0515_invariant_and_blast_radius.py"
+      ],
+      "V515-C4": [
+        "tests/unit/test_v0515_invariant_and_blast_radius.py",
+        "tests/unit/test_v0514_docs_governance.py",
+        "tests/unit/"
+      ]
+    }
+  },
+  "release_checks": [
+    "python3 scripts/bump_version.py check",
+    "python3 runtime/scripts/hygiene_check.py --strict-contracts",
+    "pytest -n auto -q tests/unit/",
+    "python3 scripts/build_release_artifacts.py smoke-build",
+    "python3 .agents/scripts/proto.py check --require-release --allow-pending-release-task",
+    "python3 -c \"import json; from pathlib import Path; m = json.loads(Path('runtime/manifest.json').read_text(encoding='utf-8')); assert len(m['runtime_assets']) == 40; assert Path('runtime/skills/autodev-protocol/SKILL.md').stat().st_size <= 12089; assert Path('.agents/skills/autodev-protocol/SKILL.md').stat().st_size <= 12089; assert sum(1 for _ in Path('runtime/scripts/forge_lib/auto_exec.py').open(encoding='utf-8')) <= 2000\""
+  ]
+}
