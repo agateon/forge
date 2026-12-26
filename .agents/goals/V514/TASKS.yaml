@@ -49,7 +49,7 @@ tasks:
   - id: T102
     milestone: V514
     title: "Fix read-only status exit codes on non-integration branches, isolate CLI probe PATH tests, and eliminate U5/U6 archived skip noise"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V514-C2
     write_scope:
