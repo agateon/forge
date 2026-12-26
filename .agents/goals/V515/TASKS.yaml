@@ -75,7 +75,7 @@ tasks:
   - id: T103
     milestone: V515
     title: "Document invariant_cmds, high_blast_radius_globs, invariant_timeout_seconds, and fail_on_warning_patterns in ADOPTION-GUIDE and add V515-C4 contract tests"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V515-C4
     write_scope:
