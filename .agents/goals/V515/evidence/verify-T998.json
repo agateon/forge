@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "execution_source": "proto.run-verify",
+  "goal_id": "V515",
+  "task_id": "T998",
+  "verify_cmd": "python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'",
+  "exit_code": 0,
+  "head_sha": "160b907593f99c0b1f654a40708bbe8a4be63106",
+  "product_tree_digest": "0a53bc5d4381c02e70ecb743a7629c909521d69fa9de381d2fb9a9a50c84fb75",
+  "executed_at": "2026-12-26T13:55:15Z",
+  "owner": "audit-t998-indep",
+  "fencing_token": 219,
+  "output_sha256": "98e7302f1d1925f69ab2070f2497aae1444cc68bc67bcc77a40573076c626348",
+  "output_truncated": false,
+  "stdout_tail": "[hygiene] Goal contract clauses: 4/4 mapped to contract tests\n[hygiene] OK (160 Markdown files checked, 0 broken links, 0 stale claims).\nbringing up nodes...\nbringing up nodes...\n\n........................................................................ [ 18%]\n........................................................................ [ 36%]\n..............................s......................................... [ 55%]\n........................................................................ [ 73%]\n........................................................................ [ 91%]\n................................                                         [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
+  "stderr_tail": "",
+  "receipt_sha256": "97d779838dd11016b67ad62cdf6a0bf00cda25d7f5ec113ee3654c5f14b7046a"
+}

@@ -88,7 +88,7 @@ tasks:
   - id: T998
     milestone: V515
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/V515/GOAL.md
       - pyproject.toml
