@@ -20,7 +20,15 @@
       ".agents/project-state.json"
     ],
     "state_files_prefix": ".agents/goals/",
-    "default_adapter": ""
+    "default_adapter": "",
+    "verify_warning_patterns": [
+      "(?i)^\\s*WARN(?:ING)?[:\\s\\[]",
+      "^\\s*\\(!\\)\\s+",
+      "(?i)is dynamically imported by .* but also statically imported by",
+      "(?i)Some chunks are larger than",
+      "(?i)DeprecationWarning:"
+    ],
+    "fail_on_warning_patterns": []
   },
   "hygiene": {
     "stale_patterns": [],

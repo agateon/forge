@@ -907,6 +907,14 @@ def cmd_driver_begin(
             raw_worker_prompt,
         )
 
+    from . import verify_signals
+    goal_rel_db = _PROTO._resolve_goal_rel(repo_root, goal_id=goal_id)
+    verify_warnings = verify_signals.load_task_verify_warnings(repo_root, goal_rel_db, task_id) if task_id else []
+    if verify_warnings and raw_worker_prompt:
+        warn_line = verify_signals.format_verify_warnings_line(verify_warnings)
+        if warn_line:
+            raw_worker_prompt = raw_worker_prompt.rstrip("\n") + "\n" + warn_line
+
     tmp_dir_db = repo_root / ".tmp"
     tmp_dir_db.mkdir(parents=True, exist_ok=True)
     prompt_rel = f".tmp/worker-prompt-{_PROTO._slug_token(task_id or 'slice')}-e{new_epoch}.md"
@@ -950,6 +958,8 @@ def cmd_driver_begin(
         "commit_sha": commit_sha,
         "pushed": pushed,
     }
+    if verify_warnings:
+        payload_out["verify_warnings"] = verify_warnings
     if host_driver:
         payload_out["delegation_required"] = True
         if req_fresh:

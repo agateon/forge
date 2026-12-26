@@ -38,6 +38,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
         ],
         "state_files_prefix": ".agents/goals/",
         "default_adapter": "",
+        "verify_warning_patterns": [
+            r"(?i)^\s*WARN(?:ING)?[:\s\[]",
+            r"^\s*\(!\)\s+",
+            r"(?i)is dynamically imported by .* but also statically imported by",
+            r"(?i)Some chunks are larger than",
+            r"(?i)DeprecationWarning:",
+        ],
+        "fail_on_warning_patterns": [],
     },
     "hygiene": {
         "stale_patterns": [],
