@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "goal_id": "V513",
+  "release_sync_test_whitelist": [
+    "test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync",
+    "test_u6m1_c3_legacy_path_convergence_and_controller_sync"
+  ],
+  "obligations": {
+    "V513-C1": {
+      "criterion": "Extract unified storage adapter runtime/scripts/forge_lib/state_store.py; decompose runtime/scripts/proto.py into a thin facade (<=800 lines, re-exporting all public symbols) plus 7-9 domain submodules in runtime/scripts/forge_lib/ (each <=2000 lines, AST scan reports 0 non-stdlib imports across runtime/); split coordination.py by lease/DAG vs integration/release gates; register all new runtime assets in runtime/manifest.json; remove stale .agents/current/ references in runtime/manifest.json and runtime/PROTOCOL.md; and fix .agents/config.json drift strictly at T999. T101-T205 must never modify .agents/ or .github/workflows/ci.yml TRUSTED_CONTROLLER_SHA; during T101-T205/T998, only the audited release-sync-only tests (test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and test_u6m1_c3_legacy_path_convergence_and_controller_sync) may be excluded from pytest -k, and T999 must pass 100% unfiltered pytest.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "V513-C2": {
+      "criterion": "Preserve zero-config single-harness default behavior; add optional config.json harness_routing (implement/review/meta_audit primary/fallback queues) with automatic failover on rate-limit, quota exhaustion, unavailable binary, or repeated timeout in forge-loop.py, recording routing audit fields in PROGRESS.jsonl; and bring deterministic RELEASE_OR_RECOVER (integrate-bare, integrate-gitea, complete-release) and ROLLOVER pre-archive steps under run-auto --apply with unit tests proving failover and deterministic closure.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "V513-C3": {
+      "criterion": "Refactor runtime/skills/autodev-protocol/SKILL.md to a <=15 KB (15360 bytes) progressive-disclosure entrypoint passing all startup, routing, and contract tests; establish a dual-layer CLI where default --help shows <=8 primary commands (init, guard, goal, run, status, verify, release, archive), low-level primitives live under internal <subcommand>, and all legacy top-level subcommands remain silently supported with identical JSON/exit-code schemas.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "V513-C4": {
+      "criterion": "Deliver stateless lightweight forge guard (init [--with-ci], verify --cmd, check [--review-file]) that never creates/mutates coordination.json, GOAL.md, or TASKS.yaml and never forces a dev/auto-dev branch switch, rejecting stale receipts and same-session self-review; and deliver read-only forge status --brief and self-contained zero-CDN forge status --html --out <path> verified by unit tests.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "V513-C5": {
+      "criterion": "Complete pyproject.toml [build-system] and [project] metadata (0 third-party runtime dependencies) with thin src/agateon_forge/ wrapper bundling runtime/ as package data and exposing console script forge = agateon_forge.cli:main without polluting global site-packages top-level proto or forge_lib namespaces; update templates/install.sh to install all split runtime/manifest.json submodules with air-gapped dual-anchor SHA/manifest verification and atomic rollback, verified in isolated offline test environments.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    },
+    "V513-C6": {
+      "criterion": "Mark unverified native CLI session_continuation in config_policy.py as experimental: true and disabled by default unless explicitly enabled; deliver a 5-min zero-network runnable counterexample script under examples/guard-demo/; trim README.md, README.zh-CN.md, and docs/ADOPTION-GUIDE.md under single-source-of-truth discipline (preserving active v{VERSION} install links until T999); and at T999 complete VERSION=0.5.13, CHANGELOG.md, .agents/ controller sync, .agents/config.json drift fix, TRUSTED_CONTROLLER_SHA promotion, bump_version.py check, hygiene_check.py --strict-contracts, 100% unfiltered pytest -n auto -q tests/unit/, and proto.py check --require-release --allow-pending-release-task.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true
+    }
+  }
+}

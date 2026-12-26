@@ -1,3 +1,38 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agateon-forge"
+dynamic = ["version"]
+description = "Agateon Forge: deterministic multi-agent governance, stateless forge guard, and autonomous workflow protocol (zero runtime dependencies)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+dependencies = []
+
+[project.scripts]
+forge = "agateon_forge.cli:main"
+
+[tool.setuptools]
+include-package-data = false
+packages = ["agateon_forge", "agateon_forge._runtime"]
+package-dir = {"" = "src", "agateon_forge._runtime" = "runtime"}
+
+[tool.setuptools.dynamic]
+version = {file = "VERSION"}
+
+[tool.setuptools.package-data]
+"agateon_forge._runtime" = [
+    "*.json",
+    "*.md",
+    "adapters/*.md",
+    "skills/autodev-protocol/*.md",
+    "scripts/*.py",
+    "scripts/*.sh",
+    "scripts/forge_lib/*.py",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
 addopts = "-q --strict-markers"

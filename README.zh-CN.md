@@ -10,7 +10,7 @@
 
 | 用户意图 | 直接对 Agent 说 |
 | :--- | :--- |
-| **新项目接入** | `用 https://github.com/agateon/forge（稳定版 v0.5.12）接入本项目并验证可用性` |
+| **新项目接入** | `用 https://github.com/agateon/forge（稳定版 v0.5.13）接入本项目并验证可用性` |
 | **启用与配置** | `按 Forge 为 <owner/repo> 配置持续维护并探测实际触发能力` |
 | **调整策略 / 目标** | `调整 Forge 运行策略（如切换模式或补充需求 X），保留既有验收义务` |
 | **看真实进度** | `按 Forge 看下当前进度` |
@@ -30,10 +30,10 @@
 
 ## 手动安装与存量升级
 
-推荐使用最新稳定版本标签（如 `v0.5.12`）配合 `--ref` / `FORGE_REF` 与 `--require-sha` / `--expected-sha <sha40>` 锁定安装；对已接入的存量项目重复执行同一命令即可安全升级协议与脚本（分阶段原子替换，部分失败时自动回滚），并幂等更新 `AGENTS.md`/`CLAUDE.md` 中的 Forge 指针区块，**不会覆盖**项目私有的 `config.json`、`PLAYBOOK.md`、既有 `AGENTS.md`/`CLAUDE.md` 自定义内容或活动 Goal 状态（`.agents/current/`、`.agents/goals/`、`.agents/coordination.json`）：
+推荐使用最新稳定版本标签（如 `v0.5.13`）配合 `--ref` / `FORGE_REF` 与 `--require-sha` / `--expected-sha <sha40>` 锁定安装；对已接入的存量项目重复执行同一命令即可安全升级协议与脚本（分阶段原子替换，部分失败时自动回滚），并幂等更新 `AGENTS.md`/`CLAUDE.md` 中的 Forge 指针区块，**不会覆盖**项目私有的 `config.json`、`PLAYBOOK.md`、既有 `AGENTS.md`/`CLAUDE.md` 自定义内容或活动 Goal 状态（`.agents/current/`、`.agents/goals/`、`.agents/coordination.json`）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.5.12/templates/install.sh | FORGE_REF=v0.5.12 bash -s -- . --ref v0.5.12 --require-sha --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.5.13/templates/install.sh | FORGE_REF=v0.5.13 bash -s -- . --ref v0.5.13 --require-sha --with-ci
 ```
 
 **气隙 / 离线包安装**（禁用任何公网回退，强制校验本地 `bundle-meta.json`、`--expected-sha` 与带外 `--expected-manifest-sha256`）：
@@ -92,9 +92,20 @@ Native Git（支持 GitHub、自托管 Gitea 或共享 bare Git）与 [Connector
 | `.agents/skills/autodev-protocol/` | AAIF 规范的自包含 `SKILL.md` 渐进披露入口 |
 | `templates/` | 空白 `.agents/` 模板、`AGENTS.md`、`CLAUDE.md`、CI/Auto-PR 工作流与 `install.sh` |
 | `docs/` | 外部项目接入指南与工程方法研究 |
+| [`examples/guard-demo/`](examples/guard-demo/README.md) | 5 分钟零网络可运行的 `forge guard` 反例演示脚本 |
 | `VERSION` 与 `CHANGELOG.md` | 语义化版本号与 [Keep a Changelog](CHANGELOG.md) 变更记录 |
 | `scripts/bump_version.py` | 零依赖版本 bump、校验与 Release Notes 提取脚本 |
 | `tests/unit/` | 协议状态机、Connector、托管中立、离线恢复与版本管理回归测试 |
+
+## 5 分钟零网络演示
+
+无需 API Key、无需联网，直接体验无状态 `forge guard`（拒绝同会话自审、拒绝过期回执、通过独立评审）：
+
+```bash
+python3 examples/guard-demo/run_demo.py
+```
+
+说明：未经过真实宿主 CLI 全量验证的原生 CLI `session_continuation` 在 `forge_lib/config_policy.py` 与 `forge-loop.py` 中已标记为 `experimental: true` 并默认禁用，仅在显式开启（`--enable-experimental-session-continuation` 或 `session_continuation.enabled: true`）后启用。
 
 ## 许可证
 

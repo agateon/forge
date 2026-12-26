@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.13] - 2026-12-25
+### Added
+- **Modular Kernel & Unified Storage Adapter (`V513-C1`)**: Extracted `runtime/scripts/forge_lib/state_store.py`, decomposed `runtime/scripts/proto.py` into a 118-line thin facade re-exporting all public symbols plus 24 stdlib-only `runtime/scripts/forge_lib/*.py` submodules (each `<= 2,000` lines, 0 third-party runtime imports), split `coordination.py` into focused `coordination_{digest,evidence,goals,integration,leases}.py` modules, registered all 39 assets in `runtime/manifest.json`, and cleaned stale `.agents/current/` runtime asset references.
+- **Elastic Multi-Harness Routing & Deterministic AUTO Closure (`V513-C2`)**: Added optional `config.json` `harness_routing` (`implement`/`review`/`meta_audit` primary/fallback queues) with automatic failover in `forge-loop.py` and `PROGRESS.jsonl` routing audit fields, while preserving zero-config single-harness defaults; brought deterministic `RELEASE_OR_RECOVER` (`integrate-bare`, `integrate-gitea`, `complete-release`) and `ROLLOVER` pre-archive checks under `run-auto --apply`.
+- **Dual-Layer CLI & Progressive `SKILL.md` Entrypoint (`V513-C3`)**: Slimmed `runtime/skills/autodev-protocol/SKILL.md` to 12 KB (`<= 15 KB`) and added `runtime/scripts/forge_lib/cli_router.py` exposing 8 primary human commands (`init`, `guard`, `goal`, `run`, `status`, `verify`, `release`, `archive`), `internal <subcommand>` primitives, and silent legacy top-level compatibility.
+- **Stateless `forge guard` & Read-Only Status Reporting (`V513-C4`)**: Added `runtime/scripts/forge_lib/guard_ops.py` (`guard init [--with-ci]`, `verify --cmd`, `check [--review-file]`) operating strictly inside `.forge-guard/` without mutating Goal state or forcing branch switches (rejecting stale receipts and same-session self-review), and `runtime/scripts/forge_lib/report_ops.py` (`status --brief` and self-contained zero-CDN `status --html --out <path>`).
+- **Standard Wheel Packaging & Split-Manifest Offline Installer (`V513-C5`)**: Completed `pyproject.toml` PEP 517/621 metadata (0 runtime deps) with thin `src/agateon_forge/` wrapper exposing `forge = agateon_forge.cli:main` without polluting top-level `proto`/`forge_lib` namespaces, and updated `templates/install.sh` for all split `runtime/manifest.json` submodules with air-gapped dual-anchor verification and atomic rollback.
+- **Honest Capability Gating, Zero-Network Demo & Docs Diet (`V513-C6`)**: Marked unverified native CLI `session_continuation` as `experimental: true` and disabled by default in `config_policy.py`, added 5-minute zero-network runnable `examples/guard-demo/run_demo.py`, trimmed README/adoption docs under single-source-of-truth discipline, and aligned `.agents/config.json`, all 39 `.agents/` controller assets, `VERSION=0.5.13`, and `TRUSTED_CONTROLLER_SHA`.
+
 ## [0.5.12] - 2026-12-25
 ### Fixed
 - **Hard Evaluation-Boundary & Host-Driver Session Isolation (`driver-begin` / `driver-settle` / `deliver-result` / `record-review`)**: Closed the field-reported single-session self-review loophole where omitting `--owner` minted distinct synthetic `<base>-e<epoch>-<mode>-<task>` strings or where a main session ignored advisory `requires_fresh_independent_session: true`:
@@ -318,7 +327,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.12...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.13...HEAD
+[0.5.13]: https://github.com/agateon/forge/compare/v0.5.12...v0.5.13
 [0.5.12]: https://github.com/agateon/forge/compare/v0.5.11...v0.5.12
 [0.5.11]: https://github.com/agateon/forge/compare/v0.5.10...v0.5.11
 [0.5.10]: https://github.com/agateon/forge/compare/v0.5.9...v0.5.10

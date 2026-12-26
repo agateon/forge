@@ -155,6 +155,22 @@ def load_config(repo_root: Path) -> dict[str, Any]:
     return merged
 
 
+def is_session_continuation_enabled(repo_root: Path, *, cfg: dict[str, Any] | None = None) -> bool:
+    """Return True only when experimental native CLI session continuation is explicitly enabled.
+
+    Unverified native CLI resume remains experimental and disabled by default to avoid
+    untested flag incompatibilities across codex/claude/opencode/dsh versions.
+    """
+    loaded_cfg = cfg if isinstance(cfg, dict) else load_config(repo_root)
+    sc_cfg = loaded_cfg.get("session_continuation")
+    if isinstance(sc_cfg, dict) and sc_cfg.get("enabled") is True:
+        return True
+    proto_cfg = loaded_cfg.get("protocol")
+    if isinstance(proto_cfg, dict) and proto_cfg.get("experimental_session_continuation") is True:
+        return True
+    return False
+
+
 def load_project_state(repo_root: Path) -> dict[str, Any]:
     """Load minimal `.agents/project-state.json` index (never duplicates full Issues/Tasks/locks)."""
     ps_path = repo_root / ".agents/project-state.json"
@@ -805,6 +821,8 @@ def probe_capabilities(
                 "session_continuation": {
                     "codex": {
                         "mode": "native_cli_resume",
+                        "experimental": True,
+                        "enabled": is_session_continuation_enabled(repo_root),
                         "capture_flag": "--json",
                         "resume_subcommand": "exec resume <session_id>",
                         "binary_present": which_fn("codex") is not None,
@@ -812,6 +830,8 @@ def probe_capabilities(
                     },
                     "claude": {
                         "mode": "native_cli_resume",
+                        "experimental": True,
+                        "enabled": is_session_continuation_enabled(repo_root),
                         "capture_flag": "--output-format json",
                         "resume_flag": "--resume <session_id>",
                         "binary_present": which_fn("claude") is not None,
@@ -819,6 +839,8 @@ def probe_capabilities(
                     },
                     "opencode": {
                         "mode": "native_cli_resume",
+                        "experimental": True,
+                        "enabled": is_session_continuation_enabled(repo_root),
                         "capture_flag": "--format json",
                         "resume_flag": "--session <session_id>",
                         "binary_present": which_fn("opencode") is not None,
@@ -826,6 +848,8 @@ def probe_capabilities(
                     },
                     "dsh": {
                         "mode": "platform_or_custom_cmd_only",
+                        "experimental": True,
+                        "enabled": is_session_continuation_enabled(repo_root),
                         "native_cli_resume": False,
                         "live_binary_verified": False,
                         "note": "No standardized headless DSH CLI resume contract; use DSH platform-native continuation or FORGE_HARNESS_CMD with FORGE_NATIVE_SESSION_ID.",
@@ -1088,3 +1112,160 @@ def advance_github_cursors(repo_root: Path, cursors: dict[str, str]) -> dict[str
     state["github_cursors"] = existing
     save_project_state(repo_root, state)
     return existing
+
+
+HARNESS_ROUTING_ROLES: tuple[str, ...] = ("implement", "review", "meta_audit")
+DEFAULT_FAILOVER_TRIGGERS: tuple[str, ...] = (
+    "rate_limit",
+    "quota_exhausted",
+    "unavailable_binary",
+    "repeated_timeout",
+)
+_META_AUDIT_TASK_IDS = frozenset({"T001", "T998", "T999"})
+
+
+def _normalize_harness_entry(raw: Any, *, is_primary: bool, role: str) -> dict[str, Any] | None:
+    if isinstance(raw, str):
+        name = raw.strip().lower()
+        if not name:
+            return None
+        return {"harness": name, "cmd": "", "adapter": "", "is_primary": is_primary, "role": role}
+    if isinstance(raw, dict):
+        name = str(raw.get("harness") or "").strip().lower()
+        cmd = str(raw.get("cmd") or "").strip()
+        if not name and cmd:
+            name = "custom"
+        if not name:
+            return None
+        entry: dict[str, Any] = {
+            "harness": name,
+            "cmd": cmd,
+            "adapter": str(raw.get("adapter") or "").strip(),
+            "is_primary": is_primary,
+            "role": role,
+        }
+        if raw.get("timeout") is not None:
+            try:
+                t_val = int(raw["timeout"])
+                if t_val > 0:
+                    entry["timeout"] = t_val
+            except (TypeError, ValueError):
+                pass
+        return entry
+    return None
+
+
+def _normalize_role_queue(raw: Any, role: str) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    if isinstance(raw, list):
+        for idx, cand in enumerate(raw):
+            entry = _normalize_harness_entry(cand, is_primary=(idx == 0), role=role)
+            if entry is not None:
+                items.append(entry)
+    elif isinstance(raw, dict):
+        primary_raw = raw.get("primary")
+        if primary_raw is not None:
+            entry = _normalize_harness_entry(primary_raw, is_primary=True, role=role)
+            if entry is not None:
+                items.append(entry)
+        fb_raw = raw.get("fallbacks") if raw.get("fallbacks") is not None else raw.get("fallback")
+        if isinstance(fb_raw, list):
+            for cand in fb_raw:
+                entry = _normalize_harness_entry(cand, is_primary=(not items), role=role)
+                if entry is not None:
+                    items.append(entry)
+        elif fb_raw is not None:
+            entry = _normalize_harness_entry(fb_raw, is_primary=(not items), role=role)
+            if entry is not None:
+                items.append(entry)
+    return items
+
+
+def load_harness_routing(repo_root: Path, *, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Load optional `harness_routing` config from `.agents/config.json`.
+
+    When absent or empty, returns `enabled: False` to preserve zero-config
+    single-harness default behavior.
+    """
+    loaded_cfg = cfg if isinstance(cfg, dict) else load_config(repo_root)
+    raw = loaded_cfg.get("harness_routing")
+    default_out: dict[str, Any] = {
+        "enabled": False,
+        "roles": {},
+        "failover_on": list(DEFAULT_FAILOVER_TRIGGERS),
+        "max_timeouts_before_failover": 2,
+    }
+    if not isinstance(raw, dict) or not raw:
+        return default_out
+
+    raw_roles = raw.get("roles") if isinstance(raw.get("roles"), dict) else raw
+    roles: dict[str, list[dict[str, Any]]] = {}
+    for role in HARNESS_ROUTING_ROLES:
+        if role in raw_roles:
+            q = _normalize_role_queue(raw_roles.get(role), role)
+            if q:
+                roles[role] = q
+
+    raw_triggers = raw.get("failover_on")
+    if isinstance(raw_triggers, list) and raw_triggers:
+        failover_on = [str(x).strip().lower() for x in raw_triggers if str(x).strip()]
+    else:
+        failover_on = list(DEFAULT_FAILOVER_TRIGGERS)
+
+    max_to = 2
+    if raw.get("max_timeouts_before_failover") is not None:
+        try:
+            max_to = max(1, int(raw["max_timeouts_before_failover"]))
+        except (TypeError, ValueError):
+            max_to = 2
+
+    explicit_enabled = raw.get("enabled")
+    enabled = bool(roles) if explicit_enabled is None else (bool(explicit_enabled) and bool(roles))
+    return {
+        "enabled": enabled,
+        "roles": roles,
+        "failover_on": failover_on,
+        "max_timeouts_before_failover": max_to,
+    }
+
+
+def classify_harness_routing_role(mode: str, task_id: str = "", project_action: str = "") -> str:
+    """Map dispatch mode/task/action to a harness_routing role key."""
+    tid = str(task_id or "").strip().upper()
+    m = str(mode or "").strip().upper()
+    pa = str(project_action or "").strip().upper()
+    if tid in _META_AUDIT_TASK_IDS or "AUDIT" in m or "META" in m or pa in {"RELEASE_OR_RECOVER"}:
+        return "meta_audit"
+    if m == "REVIEW":
+        return "review"
+    return "implement"
+
+
+def resolve_harness_queue(
+    routing: dict[str, Any] | None,
+    role: str,
+    *,
+    default_harness: str,
+    default_cmd: str = "",
+    default_adapter: str = "",
+) -> list[dict[str, Any]]:
+    """Return ordered primary+fallback harness candidates for `role`."""
+    role_key = str(role or "implement").strip().lower()
+    if role_key not in HARNESS_ROUTING_ROLES:
+        role_key = "implement"
+    if isinstance(routing, dict) and routing.get("enabled"):
+        roles = routing.get("roles")
+        if isinstance(roles, dict):
+            q = roles.get(role_key)
+            if isinstance(q, list) and q:
+                return [dict(item) for item in q if isinstance(item, dict) and item.get("harness")]
+    return [
+        {
+            "harness": str(default_harness or "codex").strip().lower(),
+            "cmd": str(default_cmd or "").strip(),
+            "adapter": str(default_adapter or "").strip(),
+            "is_primary": True,
+            "role": role_key,
+        }
+    ]
+

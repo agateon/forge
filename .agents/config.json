@@ -24,9 +24,11 @@
       ".agents/adapters/**",
       ".agents/skills/**",
       ".agents/scripts/**",
-      ".github/workflows/**"
+      ".github/workflows/**",
+      ".agents/project-state.json"
     ],
-    "state_files_prefix": ".agents/current/"
+    "state_files_prefix": ".agents/current/",
+    "default_adapter": ""
   },
   "hygiene": {
     "stale_patterns": [],
@@ -35,9 +37,28 @@
       "README.md",
       "README.zh-CN.md",
       "AGENTS.md",
+      "CLAUDE.md",
       ".agents/PROTOCOL.md",
       ".agents/PLAYBOOK.md",
       ".agents/skills/autodev-protocol/SKILL.md"
     ]
+  },
+  "project_policy": {
+    "mode": "single_goal",
+    "authorization_revoked": false,
+    "explicit_stop": false,
+    "authorization_ref": "",
+    "allowed_sources": [
+      "design_doc",
+      "github_issue",
+      "pr_review"
+    ],
+    "input_sources": {
+      "design_globs": [],
+      "external_feed": "",
+      "writeback_sink": "",
+      "github_enabled": false,
+      "github_repo": ""
+    }
   }
 }

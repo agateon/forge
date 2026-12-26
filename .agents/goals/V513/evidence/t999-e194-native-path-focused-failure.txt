@@ -1,0 +1,213 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3
+cachedir: .pytest_cache
+rootdir: /workspace/scratch/e8f69e8e1153/forge
+configfile: pyproject.toml
+plugins: xdist-3.9.0, anyio-4.14.2
+collecting ... collected 1 item
+
+tests/unit/test_startup_and_runtime_resolution.py::test_e2e_forge_loop_auto_harness_tamper_recovery_and_host_driver FAILED [100%]
+
+=================================== FAILURES ===================================
+_______ test_e2e_forge_loop_auto_harness_tamper_recovery_and_host_driver _______
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-1/test_e2e_forge_loop_auto_harne0')
+
+    def test_e2e_forge_loop_auto_harness_tamper_recovery_and_host_driver(tmp_path: Path) -> None:
+        """Real end-to-end test in an isolated Git repo:
+        1) Init Goal G1 with T000 + T001 + T101 (calc.py).
+        2) Run forge-loop.py --driver-managed WITHOUT specifying --harness (auto-detects custom via FORGE_HARNESS_CMD):
+           - Round 1: T000 settles DONE.
+           - Round 2: T001 creates ACCEPTANCE.json and settles IN_REVIEW (per v0.5.10 baseline review gate).
+           - Round 3: T001 independent REVIEW approves -> DONE.
+           - Round 4: T101 worker attempts to tamper TASKS.yaml -> deterministically blocked (WORKER_STATE_TAMPERED) & rolled back!
+           - Round 5: T101 worker implements src/calc.py & tests/test_calc.py cleanly -> Driver verifies & settles IN_REVIEW.
+        3) Switch to Host-Driver control plane (no CLI harness): project-decide emits driver-begin -> driver-begin ->
+           independent reviewer writes review JSON -> driver-settle settles T101 DONE.
+        """
+        host, _ = _init_host_with_origin(tmp_path, "e2e-autonomy")
+    
+        spec = {
+            "goal_id": "G1",
+            "title": "Build calculator module",
+            "summary": "Add src/calc.py add() function and unit test.",
+            "authority_refs": ["README.md"],
+            "clauses": [{"id": "G1-C1", "text": "calc.add returns sum and passes unit test"}],
+            "tasks": [
+                {
+                    "id": "T101",
+                    "title": "Implement src/calc.py and test",
+                    "write_scope": ["src/calc.py", "tests/test_calc.py"],
+                    "verify_cmd": f"{sys.executable} -m unittest discover -s tests",
+                    "depends_on": ["T001"],
+                }
+            ],
+        }
+        spec_file = host / ".tmp/g1_spec.json"
+        spec_file.parent.mkdir(parents=True, exist_ok=True)
+        spec_file.write_text(json.dumps(spec, indent=2), encoding="utf-8")
+    
+        init_res = subprocess.run(
+            [
+                sys.executable,
+                str(host / ".agents/scripts/proto.py"),
+                "init-goal",
+                "--from-json",
+                str(spec_file),
+                "--acceptance-mode",
+                "task",
+                "--force-skip-kickoff-review",
+                "--unlock",
+            ],
+            cwd=host,
+            capture_output=True,
+            text=True,
+        )
+        assert init_res.returncode == 0, init_res.stdout + init_res.stderr
+        _git(host, "add", ".agents/")
+        _git(host, "commit", "-m", "forge(G1): init Goal G1")
+        _git(host, "push", "origin", "dev/auto-dev")
+    
+        marker = tmp_path / "t101_tamper_done.flag"
+        worker_py = tmp_path / "sim_worker.py"
+        worker_py.write_text(
+            f"""import json, os, sys
+    from pathlib import Path
+    
+    repo = Path.cwd()
+    contract = json.loads(Path(os.environ["FORGE_EXECUTION_CONTRACT_FILE"]).read_text(encoding="utf-8"))
+    tpl = dict(contract["delivery_contract"]["result_template"])
+    task_id = contract["task_id"]
+    mode = os.environ["FORGE_MODE"]
+    res_file = Path(os.environ["FORGE_RESULT_FILE"])
+    marker = Path({str(marker)!r})
+    
+    if task_id == "T000":
+        tpl["status"] = "DONE"
+        tpl["summary"] = "Verified baseline environment."
+        tpl["changed_files"] = []
+        res_file.write_text(json.dumps(tpl, indent=2), encoding="utf-8")
+        sys.exit(0)
+    
+    if task_id == "T001" and mode == "IMPLEMENT":
+        acc = repo / ".agents/goals/G1/ACCEPTANCE.json"
+        acc.write_text(json.dumps({{
+            "schema_version": 1,
+            "goal_id": "G1",
+            "title": "Build calculator module",
+            "obligations": {{
+                "G1-C1": {{
+                    "id": "G1-C1",
+                    "title": "calc.add works",
+                    "type": "automated_test",
+                    "verification_cmd": "{sys.executable} -m unittest discover -s tests",
+                    "required": True,
+                }}
+            }}
+        }}, indent=2) + "\\n", encoding="utf-8")
+        tpl["status"] = "IN_REVIEW"
+        tpl["summary"] = "Established G1 ACCEPTANCE.json baseline."
+        tpl["changed_files"] = [".agents/goals/G1/ACCEPTANCE.json"]
+        res_file.write_text(json.dumps(tpl, indent=2), encoding="utf-8")
+        sys.exit(0)
+    
+    if task_id == "T001" and mode == "REVIEW":
+        tpl["verdict"] = "APPROVE"
+        tpl["required_obligations_passed"] = True
+        tpl["findings"] = []
+        tpl["summary"] = "Verified ACCEPTANCE.json baseline."
+        res_file.write_text(json.dumps(tpl, indent=2), encoding="utf-8")
+        sys.exit(0)
+    
+    if task_id == "T101" and mode == "IMPLEMENT":
+        if not marker.exists():
+            marker.write_text("tampered", encoding="utf-8")
+            tasks_p = repo / ".agents/goals/G1/TASKS.yaml"
+            tasks_p.write_text(tasks_p.read_text(encoding="utf-8") + "\\n# rogue worker edit\\n", encoding="utf-8")
+            tpl["status"] = "IN_REVIEW"
+            tpl["summary"] = "Rogue edit attempt"
+            tpl["changed_files"] = [".agents/goals/G1/TASKS.yaml"]
+            res_file.write_text(json.dumps(tpl, indent=2), encoding="utf-8")
+            sys.exit(0)
+        (repo / "src").mkdir(exist_ok=True)
+        (repo / "tests").mkdir(exist_ok=True)
+        (repo / "src/calc.py").write_text("def add(a: int, b: int) -> int:\\n    return a + b\\n", encoding="utf-8")
+        (repo / "tests/test_calc.py").write_text(
+            "import unittest\\nfrom src.calc import add\\nclass TestCalc(unittest.TestCase):\\n    def test_add(self):\\n        self.assertEqual(add(2, 3), 5)\\n",
+            encoding="utf-8",
+        )
+        tpl["status"] = "IN_REVIEW"
+        tpl["summary"] = "Implemented src/calc.py and tests/test_calc.py."
+        tpl["changed_files"] = ["src/calc.py", "tests/test_calc.py"]
+        res_file.write_text(json.dumps(tpl, indent=2), encoding="utf-8")
+        sys.exit(0)
+    
+    sys.exit(0)
+    """,
+            encoding="utf-8",
+        )
+    
+        env = dict(os.environ)
+        env["FORGE_HARNESS_CMD"] = f"{sys.executable} {worker_py}"
+        env.pop("FORGE_HARNESS", None)
+    
+        pd_res = subprocess.run(
+            [sys.executable, str(host / ".agents/scripts/proto.py"), "project-decide", "--json"],
+            cwd=host,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        pd_data = json.loads(pd_res.stdout)
+        assert pd_data["runtime_resolution"]["control_plane"] == "external_loop"
+        assert pd_data["next_action"]["driver_command"] == "sh .agents/scripts/forge-loop.sh --driver-managed --harness custom"
+    
+        # Run 5 rounds: R1=T000 DONE, R2=T001 IN_REVIEW, R3=T001 REVIEW->DONE, R4=T101 tamper rejected & rolled back, R5=T101 clean -> IN_REVIEW
+        loop_res = subprocess.run(
+            [sys.executable, str(host / ".agents/scripts/forge-loop.py"), "--driver-managed", "--max-rounds", "5", "--sleep", "0"],
+            cwd=host,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert loop_res.returncode == 0, loop_res.stdout + "\n" + loop_res.stderr
+        assert "WORKER_STATE_TAMPERED" in loop_res.stderr
+        assert marker.exists(), "Tamper fault round should have executed\n" + loop_res.stdout
+        assert (host / "src/calc.py").is_file(), "Recovery round should have landed src/calc.py\n" + loop_res.stdout
+        assert "rogue worker edit" not in (host / ".agents/goals/G1/TASKS.yaml").read_text(encoding="utf-8")
+    
+        # Switch to Host-Driver control plane (no FORGE_HARNESS_CMD, no CLI in PATH)
+        env_host = dict(os.environ)
+        env_host.pop("FORGE_HARNESS_CMD", None)
+        env_host.pop("FORGE_HARNESS", None)
+        pd_host = subprocess.run(
+            [sys.executable, str(host / ".agents/scripts/proto.py"), "project-decide", "--json"],
+            cwd=host,
+            env=env_host,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        pd_host_data = json.loads(pd_host.stdout)
+        assert pd_host_data["next"]["task_id"] == "T101"
+        assert pd_host_data["next"]["mode"] == "REVIEW"
+>       assert pd_host_data["runtime_resolution"]["control_plane"] == "host_driver"
+E       AssertionError: assert 'external_loop' == 'host_driver'
+E         
+E         - host_driver
+E         + external_loop
+
+tests/unit/test_startup_and_runtime_resolution.py:387: AssertionError
+=============================== warnings summary ===============================
+../../../../opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14
+  /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/unit/test_startup_and_runtime_resolution.py::test_e2e_forge_loop_auto_harness_tamper_recovery_and_host_driver
+======================== 1 failed, 1 warning in 11.25s =========================

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "execution_source": "proto.run-verify",
+  "goal_id": "V513",
+  "task_id": "T202",
+  "verify_cmd": "pytest -q tests/unit/test_v0513_cli_and_skill.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync'",
+  "exit_code": 0,
+  "head_sha": "0917fd7a100f853cdf37390cd82d2909be8f22ae",
+  "product_tree_digest": "14df0944c2ef6cb9d63e3aee0513a6301fef6a4e2f0ebe299399e3b7ea843eb9",
+  "executed_at": "2026-12-26T00:20:41Z",
+  "owner": "chatgpt-v513-t999-accept",
+  "fencing_token": 194,
+  "output_sha256": "9435a6054c62f82e4a8b13ebb6109b78548667c0e92e7c6cad2576ca365a1741",
+  "output_truncated": true,
+  "stdout_tail": "..............................ss...................... [ 19%]\n........ssssssssss...................................................... [ 38%]\n.......s...........s.................................................... [ 58%]\n........................................................................ [ 77%]\n........................................................................ [ 97%]\n..........                                                               [100%]\n=============================== warnings summary ===============================\n../../../../../../opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14\n../../../../../../opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14\n../../../../../../opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14\n../../../../../../opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14\n  /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\ntests/unit/test_v052_multigoal_and_convergence.py::test_v048_to_v052_real_upgrade_full_cli_surface_and_clean_rollback\n  /workspace/scratch/e8f69e8e1153/forge/.tmp/receipt-clone-B-e194/tests/unit/test_v052_multigoal_and_convergence.py:676: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.\n    tf.extractall(src)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
+  "stderr_tail": "",
+  "receipt_sha256": "1fe998093b5fb411b1dd86188d701f3a4744619b2198ac95d648ca1b1b3eeabd"
+}
