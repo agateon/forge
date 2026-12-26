@@ -56,7 +56,7 @@ tasks:
   - id: T102
     milestone: V515
     title: "Add Monorepo glob matching, auto invariant_cmds execution with timeout, REVIEW blast_radius_files, and T998 goal_diff_anchor"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V515-C2
       - V515-C3
