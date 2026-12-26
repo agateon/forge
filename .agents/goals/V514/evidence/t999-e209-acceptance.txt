@@ -1,0 +1,44 @@
+Agateon Forge Goal V514 Task T999 Independent Release Acceptance Evidence
+Verifier: accept-t999-indep (read-only; no files modified)
+Epoch: 209
+Repo: /working_dir/c_1141b197ee610ff2/forge
+Base / HEAD SHA: 579b022ca65642f93459820c78d937e9d9dc59ab
+Goal Obligation Digest: 23fb11dff8286bec1f905b2b707921e20af74536174abd814dff58434a694663
+Timestamp: 2026-12-25T19:42:05-08:00
+
+1. RELEASE METADATA & PINNING
+- VERSION: 0.5.14 (PASS)
+- CHANGELOG.md: has "## [0.5.14] - 2026-12-25" plus compare links
+  - [Unreleased]: https://github.com/agateon/forge/compare/v0.5.14...HEAD
+  - [0.5.14]: https://github.com/agateon/forge/compare/v0.5.13...v0.5.14 (PASS)
+- .github/workflows/ci.yml: TRUSTED_CONTROLLER_SHA = 579b022ca65642f93459820c78d937e9d9dc59ab (PASS)
+- .agents/controller-version.json:
+  - version: 0.5.14
+  - controller_version: 0.5.14
+  - controller_sha: 579b022ca65642f93459820c78d937e9d9dc59ab
+  - promoted_at: 2026-12-26T03:36:57Z (PASS)
+
+2. ROOT .agents/config.json POLICY
+- protocol.state_files_prefix: ".agents/goals/" (PASS)
+- protocol.protected_docs includes ".agents/goals/*/GOAL.md" and ".agents/goals/*/ACCEPTANCE.json" (PASS)
+
+3. RUNTIME ASSET SYNC
+- runtime/manifest.json runtime_assets vs .agents/: 39/39 byte-for-byte match (PASS)
+- .agents/controller-version.json assets SHA-256 vs .agents/: 39/39 match (PASS)
+
+4. VERIFICATION COMMANDS
+- python3 scripts/bump_version.py check -> exit 0
+  Output: [version] OK: VERSION=0.5.14 and CHANGELOG.md are valid and consistent.
+- python3 runtime/scripts/hygiene_check.py --strict-contracts -> exit 0
+  Output: [hygiene] Goal contract clauses: 5/5 mapped to contract tests
+          [hygiene] OK (157 Markdown files checked, 0 broken links, 0 stale claims).
+- python3 .agents/scripts/proto.py check --require-release --allow-pending-release-task -> exit 0
+  Output: [proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.
+- pytest -q tests/unit/test_v0514_config_and_governance.py tests/unit/test_v0514_cli_and_hygiene.py tests/unit/test_v0514_release_artifacts.py tests/unit/test_v0514_docs_governance.py tests/unit/test_u5_contract_baseline.py tests/unit/test_u6_contract_baseline.py tests/unit/test_v0513_packaging_and_offline.py tests/unit/test_startup_and_runtime_resolution.py -> exit 0
+  Output: 35 passed (0 failed, 0 skipped; 1 PytestRemovedIn10Warning from anyio)
+- pytest -q tests/unit/test_v053_maintenance_closure.py::test_u6m1_c3_legacy_path_convergence_and_controller_sync tests/unit/test_v054_parallel_driver_hardening.py::test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync -> exit 0
+  Output: 2 passed (0 failed, 0 skipped)
+- python3 scripts/build_release_artifacts.py smoke-build --repo-root . -> exit 0
+  Output: [release-artifacts] Wheel smoke check OK: agateon_forge-0.5.14-py3-none-any.whl
+
+VERDICT: DONE (V514-C1..V514-C5 PASS)

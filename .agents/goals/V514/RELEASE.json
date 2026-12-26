@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "goal_id": "V514",
+  "candidate": "c9f5457b047ea252fc973e663bcfc9be88829b98",
+  "results": {
+    "V514-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Canonical T101 verify_cmd, T998 convergence audit, and T999 unfiltered release verification",
+      "observation": "config_policy.DEFAULT_CONFIG, templates/.agents/config.json, and root .agents/config.json all protect .agents/goals/*/GOAL.md and .agents/goals/*/ACCEPTANCE.json with state_files_prefix == '.agents/goals/'; tests/unit/test_v0514_config_and_governance.py passed.",
+      "producer": "worker-t101 + accept-t999-indep",
+      "verifier": "accept-t999-indep",
+      "artifact": ".agents/goals/V514/evidence/t999-e209-acceptance.txt",
+      "sha256": "4c816398dd508772e1f38893b5377dde4b6105925336d32feb2678d612c7438d",
+      "supporting_artifacts": [
+        ".agents/goals/V514/evidence/convergence-audit-T998.md"
+      ]
+    },
+    "V514-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Canonical T102 verify_cmd and targeted V514-C2 / U5 / U6 / startup pytest suite",
+      "observation": "Read-only status --brief/--html/--json returns exit 0 on main and detached HEAD with non-error branch notice while write/claim/loop branch gates stay strict; startup CLI probe tests isolated from ambient PATH; all 12 permanent U5/U6 archived-goal skips eliminated (0 skips).",
+      "producer": "worker-t102",
+      "verifier": "accept-t999-indep",
+      "artifact": ".agents/goals/V514/evidence/t999-e209-acceptance.txt",
+      "sha256": "4c816398dd508772e1f38893b5377dde4b6105925336d32feb2678d612c7438d",
+      "supporting_artifacts": [
+        ".agents/goals/V514/evidence/convergence-audit-T998.md"
+      ]
+    },
+    "V514-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Canonical T103 verify_cmd and scripts/build_release_artifacts.py smoke-build --repo-root .",
+      "observation": "scripts/build_release_artifacts.py (stdlib-only), .github/workflows/release.yml (wheel/sdist, smoke-wheel, offline bundle with bundle-meta.json & SHA256SUMS.txt, GitHub Release upload), and .github/workflows/ci.yml (smoke-build) verified; smoke-build succeeded cleanly on agateon_forge-0.5.14-py3-none-any.whl.",
+      "producer": "worker-t103",
+      "verifier": "accept-t999-indep",
+      "artifact": ".agents/goals/V514/evidence/t999-e209-acceptance.txt",
+      "sha256": "4c816398dd508772e1f38893b5377dde4b6105925336d32feb2678d612c7438d",
+      "supporting_artifacts": [
+        ".agents/goals/V514/evidence/convergence-audit-T998.md"
+      ]
+    },
+    "V514-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Canonical T104 verify_cmd and runtime/scripts/hygiene_check.py --strict-contracts",
+      "observation": "README.md, README.zh-CN.md, and docs/ADOPTION-GUIDE.md aligned to unified .agents/goals/<goal_id>/ layout, agateon-forge wheel/pipx/uvx + offline install paths, and forge guard / forge status --brief/--html onboarding with zero brittle counts; docs/research/README.md layered cleanly into Current Authoritative Baseline vs Historical Version Archives; hygiene_check --strict-contracts passed (5/5 clauses, 157 md, 0 broken links, 0 stale claims).",
+      "producer": "worker-t104",
+      "verifier": "accept-t999-indep",
+      "artifact": ".agents/goals/V514/evidence/t999-e209-acceptance.txt",
+      "sha256": "4c816398dd508772e1f38893b5377dde4b6105925336d32feb2678d612c7438d",
+      "supporting_artifacts": [
+        ".agents/goals/V514/evidence/convergence-audit-T998.md"
+      ]
+    },
+    "V514-C5": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Unfiltered T999 release verification: bump_version.py check, hygiene_check.py --strict-contracts, pytest -n auto -q tests/unit/, proto.py check --require-release --allow-pending-release-task",
+      "observation": "All 39 runtime_assets synced byte-for-byte from runtime/ to .agents/, root .agents/config.json aligned, VERSION=0.5.14, CHANGELOG.md [0.5.14] + compare links updated, TRUSTED_CONTROLLER_SHA and .agents/controller-version.json pinned to 579b022ca65642f93459820c78d937e9d9dc59ab, unfiltered pytest and release gates passed.",
+      "producer": "driver-v514-release",
+      "verifier": "accept-t999-indep",
+      "artifact": ".agents/goals/V514/evidence/t999-e209-acceptance.txt",
+      "sha256": "4c816398dd508772e1f38893b5377dde4b6105925336d32feb2678d612c7438d",
+      "supporting_artifacts": [
+        ".agents/goals/V514/evidence/convergence-audit-T998.md"
+      ]
+    }
+  }
+}
