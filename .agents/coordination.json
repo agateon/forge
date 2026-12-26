@@ -10,13 +10,27 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 208,
+  "fencing_token": 209,
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {},
+  "leases": {
+    "V514/T999": {
+      "acquired_at": "2026-12-26T03:36:36Z",
+      "base_sha": "f39c1271b8e8369a904e750fb04caae7b7f68b27",
+      "expires_at": "2026-12-26T04:21:36Z",
+      "goal_id": "V514",
+      "heartbeat_at": "2026-12-26T03:36:36Z",
+      "lease_epoch": 209,
+      "owner": "accept-t999-indep",
+      "plan_revision": 8,
+      "resources": [],
+      "state": "ACTIVE",
+      "task_id": "T999"
+    }
+  },
   "max_concurrency": 1,
-  "plan_revision": 7,
+  "plan_revision": 8,
   "plan_revisions": [
     {
       "goal_id": "V513",
@@ -59,6 +73,13 @@
       "reason": "Include CHANGELOG.md in T999 release promotion write_scope",
       "recorded_at": "2026-12-26T03:35:33Z",
       "revision": 7
+    },
+    {
+      "goal_id": "V514",
+      "previous_revision": 7,
+      "reason": "Include test_v0514_docs_governance.py in T999 write_scope to fix V514-C5 manifest/config key lookup",
+      "recorded_at": "2026-12-26T03:36:36Z",
+      "revision": 8
     }
   ],
   "resources": {},
