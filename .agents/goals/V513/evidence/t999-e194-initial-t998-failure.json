@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "execution_source": "proto.run-verify",
+  "goal_id": "V513",
+  "task_id": "T998",
+  "verify_cmd": "python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync'",
+  "exit_code": 1,
+  "head_sha": "313cb7f260f402327a0e71c392ade7f5234b0798",
+  "product_tree_digest": "eaf8851147aa2dd2fe749b575436b73720c07539f30ae533cefcecbc85304eca",
+  "executed_at": "2026-12-25T23:56:50Z",
+  "owner": "chatgpt-v513-t999-accept",
+  "fencing_token": 194,
+  "output_sha256": "8f07566a70f556b5332aeb3a715a69f9587063156a900b66030ecc6052acb2d0",
+  "output_truncated": true,
+  "stdout_tail": "            [sys.executable, str(host / \".agents/scripts/proto.py\"), \"project-decide\", \"--json\"],\n            cwd=host,\n            env=env_host,\n            capture_output=True,\n            text=True,\n            check=True,\n        )\n        pd_host_data = json.loads(pd_host.stdout)\n        assert pd_host_data[\"next\"][\"task_id\"] == \"T101\"\n        assert pd_host_data[\"next\"][\"mode\"] == \"REVIEW\"\n>       assert pd_host_data[\"runtime_resolution\"][\"control_plane\"] == \"host_driver\"\nE       AssertionError: assert 'external_loop' == 'host_driver'\nE         \nE         - host_driver\nE         + external_loop\n\ntests/unit/test_startup_and_runtime_resolution.py:387: AssertionError\n=============================== warnings summary ===============================\n../../../../opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14: 10 warnings\n  /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\ntests/unit/test_v052_multigoal_and_convergence.py::test_v048_to_v052_real_upgrade_full_cli_surface_and_clean_rollback\n  /workspace/scratch/e8f69e8e1153/forge/tests/unit/test_v052_multigoal_and_convergence.py:676: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.\n    tf.extractall(src)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED tests/unit/test_startup_and_runtime_resolution.py::test_e2e_forge_loop_auto_harness_tamper_recovery_and_host_driver\n",
+  "stderr_tail": "",
+  "receipt_sha256": "a2b0b6535912c53649b50567580dd0939f4b7f2eec784b939de136d0e3bc5c80"
+}

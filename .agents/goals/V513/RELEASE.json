@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "goal_id": "V513",
+  "candidate": "313cb7f260f402327a0e71c392ade7f5234b0798",
+  "results": {
+    "V513-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Canonical T101, T102, T198 and T998 verify_cmd, independent AST/manifest/config checks, and exact unfiltered T999 verify_cmd",
+      "observation": "state_store.py extracted; 118-line proto facade with 9 direct named facade-domain submodules and 24 physical support/domain modules total, max 1988 lines; coordination split; AST scan zero non-stdlib imports; 39 runtime assets byte-identical in .agents; configuration drift resolved preserving project-specific supersets; all active modularity and compatibility tests passed. Both release-only sync checks included in unfiltered T999 (358 passed, 14 existing skips, no failures).",
+      "producer": "worker-t101 + worker-t102 + rev-t998-indep (release controller promotion)",
+      "verifier": "chatgpt-v513-t999-accept",
+      "artifact": ".agents/goals/V513/evidence/t999-e194-current-candidate-acceptance.txt",
+      "sha256": "2645c3dd694b1051baa32e8bf1d673b3b3cb5ed3442b81aada1570755dc00301",
+      "supporting_artifacts": [
+        ".agents/goals/V513/evidence/verify-T101.json",
+        ".agents/goals/V513/evidence/verify-T102.json",
+        ".agents/goals/V513/evidence/verify-T198.json",
+        ".agents/goals/V513/evidence/verify-T998.json",
+        ".agents/goals/V513/evidence/t999-e194-unfiltered-verify.txt"
+      ]
+    },
+    "V513-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Canonical T201 verify_cmd and independent capability probes in installed and absent-native-CLI configurations",
+      "observation": "Zero-config defaults, optional routing and failure handling, routing progress fields, and deterministic release/recovery and rollover closure verified by current candidate T201 suite and convergence runs. Real no-remote probe correctly identified external_loop/codex on installed-CLI PATH and host_driver when no native CLI existed; the host-driver test’s previously non-hermetic fixture was reproduced and then met without test filtering. No live model or external daemon operation claimed.",
+      "producer": "worker-t201",
+      "verifier": "chatgpt-v513-t999-accept",
+      "artifact": ".agents/goals/V513/evidence/t999-e194-current-candidate-acceptance.txt",
+      "sha256": "2645c3dd694b1051baa32e8bf1d673b3b3cb5ed3442b81aada1570755dc00301",
+      "supporting_artifacts": [
+        ".agents/goals/V513/evidence/verify-T201.json",
+        ".agents/goals/V513/evidence/verify-T998.json",
+        ".agents/goals/V513/evidence/t999-e194-runtime-resolution.json"
+      ]
+    },
+    "V513-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Canonical T202 verify_cmd and python3 runtime/scripts/proto.py --help",
+      "observation": "Skill entrypoint 12089 bytes, exactly 8 visible primary commands, internal and legacy silent compatibility covered by focused and convergence tests.",
+      "producer": "worker-t202",
+      "verifier": "chatgpt-v513-t999-accept",
+      "artifact": ".agents/goals/V513/evidence/t999-e194-current-candidate-acceptance.txt",
+      "sha256": "2645c3dd694b1051baa32e8bf1d673b3b3cb5ed3442b81aada1570755dc00301",
+      "supporting_artifacts": [
+        ".agents/goals/V513/evidence/verify-T202.json",
+        ".agents/goals/V513/evidence/verify-T998.json"
+      ]
+    },
+    "V513-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Canonical T203 verify_cmd and independent zero-network examples/guard-demo/run_demo.py",
+      "observation": "Stateless guard behavior, stale receipt and self-review rejections, read-only status --brief and self-contained --html verified on exact candidate; independent demo exit 0 with all five counterexample checks passing.",
+      "producer": "worker-t203",
+      "verifier": "chatgpt-v513-t999-accept",
+      "artifact": ".agents/goals/V513/evidence/t999-e194-current-candidate-acceptance.txt",
+      "sha256": "2645c3dd694b1051baa32e8bf1d673b3b3cb5ed3442b81aada1570755dc00301",
+      "supporting_artifacts": [
+        ".agents/goals/V513/evidence/verify-T203.json",
+        ".agents/goals/V513/evidence/verify-T998.json"
+      ]
+    },
+    "V513-C5": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Canonical T204 verify_cmd (isolated wheel build/install and offline install rollback tests) and T999 unfiltered suite",
+      "observation": "PEP 517/621 metadata zero runtime dependencies; isolated wheel has forge entrypoint and bundled 39 runtime assets, no top-level proto/forge_lib; offline dual-anchor SHA/manifest verification and rollback tests passed. Ephemeral wheel build directories ignored only locally and removed.",
+      "producer": "worker-t204",
+      "verifier": "chatgpt-v513-t999-accept",
+      "artifact": ".agents/goals/V513/evidence/t999-e194-current-candidate-acceptance.txt",
+      "sha256": "2645c3dd694b1051baa32e8bf1d673b3b3cb5ed3442b81aada1570755dc00301",
+      "supporting_artifacts": [
+        ".agents/goals/V513/evidence/verify-T204.json",
+        ".agents/goals/V513/evidence/verify-T998.json",
+        ".agents/goals/V513/evidence/t999-e194-unfiltered-verify.txt"
+      ]
+    },
+    "V513-C6": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "Canonical T205 verify_cmd, independent demo/version/assets/pin checks, exact unfiltered T999 verify_cmd",
+      "observation": "Experimental default-off session continuation, runnable offline counterexample, docs and active version links, VERSION=0.5.13, CHANGELOG, controller sync, config fixes and matching TRUSTED_CONTROLLER_SHA verified. Full declared T999 command exit 0: 372 selected, 358 passed, 14 original pytest-native optional/archived skips, 0 failures, no selection filter; strict hygiene and pending-release invariant check passed.",
+      "producer": "worker-t205 + rev-t998-indep (release promotion)",
+      "verifier": "chatgpt-v513-t999-accept",
+      "artifact": ".agents/goals/V513/evidence/t999-e194-current-candidate-acceptance.txt",
+      "sha256": "2645c3dd694b1051baa32e8bf1d673b3b3cb5ed3442b81aada1570755dc00301",
+      "supporting_artifacts": [
+        ".agents/goals/V513/evidence/verify-T205.json",
+        ".agents/goals/V513/evidence/verify-T998.json",
+        ".agents/goals/V513/evidence/t999-e194-unfiltered-verify.txt",
+        ".agents/goals/V513/evidence/t999-e194-skip-diagnostic.txt"
+      ]
+    }
+  }
+}
