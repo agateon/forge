@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.15] - 2026-12-26
+### Added
+- **Deterministic Verification Warning Signals & Fail-Closed Warning Gate (`V515-C1`)**: Added stdlib-only `runtime/scripts/forge_lib/verify_signals.py` (40th `runtime_asset` in `runtime/manifest.json`) with full CSI ANSI + `\r` stripping, warning capture (`warnings_detected` capped at 10 lines x 200 chars, `warnings_count`, `warning_gate_failed`, `warning_config_sha256`), fail-closed `exit_code=1` when `protocol.fail_on_warning_patterns` triggers, config-hash reuse checking in `fsm_ops.cmd_run_verify`, and a 2-line delegation in `auto_exec.validate_verify_receipt` (`auto_exec.py` stays at 1,990 lines `<= 2,000`, 100% backward-compatible when unconfigured).
+- **Monorepo Blast-Radius Globs & Automatic Invariant Commands (`V515-C2`)**: Added `protocol.high_blast_radius_globs` (14 Monorepo-safe `**/` defaults plus `.github/workflows/**`), `protocol.invariant_cmds` (default `[]`), and `protocol.invariant_timeout_seconds` (default `300`) to `config_policy.DEFAULT_CONFIG`, `templates/.agents/config.json`, and root `.agents/config.json`; `fsm_ops.cmd_run_verify` auto-runs `invariant_cmds` on blast-radius hits or `T998`/`T999` with timeout (`124`) and missing-binary (`127`) handling while keeping main `verify_cmd` `output_sha256`/`stdout_tail`/`stderr_tail` strictly isolated.
+- **Host-Driver-Safe Factual Prompt Signals (`V515-C3`)**: Injected `- Verify warnings observed`, `- Blast-radius files touched` (on `REVIEW` from `PROGRESS.jsonl` commits), and `- Whole-goal diff` (`goal_diff_anchor` on `T998`) into `raw_worker_prompt` before writing `worker_prompt_file` in `driver_ops.cmd_driver_begin`, adding 0 extra characters when clean while keeping `SKILL.md` at 12,089 bytes (`<= 12,089`) with zero new mandatory `deliver-result` fields.
+
+### Changed
+- **Adoption Guide & Release Promotion (`V515-C4`)**: Documented `protocol.invariant_cmds`, `protocol.high_blast_radius_globs`, `protocol.invariant_timeout_seconds`, and `protocol.fail_on_warning_patterns` in `docs/ADOPTION-GUIDE.md`; synced all 40 `.agents/` runtime assets byte-for-byte, bumped `VERSION=0.5.15`, updated active release URLs (`v0.5.15`), and updated `TRUSTED_CONTROLLER_SHA`.
+
 ## [0.5.14] - 2026-12-25
 ### Fixed
 - **Unified-Layout Config Protection (`V514-C1`)**: Updated `runtime/scripts/forge_lib/config_policy.py` (`DEFAULT_CONFIG`), `templates/.agents/config.json`, and root `.agents/config.json` so `protected_docs` protects `.agents/goals/*/GOAL.md` and `.agents/goals/*/ACCEPTANCE.json` and `state_files_prefix` converges to `.agents/goals/`, with regression tests in `tests/unit/test_v0514_config_and_governance.py`.
@@ -338,7 +347,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.14...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.15...HEAD
+[0.5.15]: https://github.com/agateon/forge/compare/v0.5.14...v0.5.15
 [0.5.14]: https://github.com/agateon/forge/compare/v0.5.13...v0.5.14
 [0.5.13]: https://github.com/agateon/forge/compare/v0.5.12...v0.5.13
 [0.5.12]: https://github.com/agateon/forge/compare/v0.5.11...v0.5.12

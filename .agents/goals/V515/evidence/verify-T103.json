@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "execution_source": "proto.run-verify",
+  "goal_id": "V515",
+  "task_id": "T103",
+  "verify_cmd": "pytest -q tests/unit/test_v0515_invariant_and_blast_radius.py tests/unit/test_v0514_docs_governance.py -k 'not test_v0514_c5_version_consistency_and_promotion_invariants' && python3 runtime/scripts/hygiene_check.py --strict-contracts",
+  "exit_code": 0,
+  "head_sha": "a58d105ed18cb55daf8ae9ddbe8d4cf2a97bb4a3",
+  "product_tree_digest": "e5a0517cf7249b1754411e10e0b3f2af0c4d4a20627f34c8fae4126b3584d76c",
+  "executed_at": "2026-12-26T14:01:09Z",
+  "owner": "accept-t999-indep",
+  "fencing_token": 220,
+  "output_sha256": "c960520a3676ebf3bd967f3d3a026a2ba68f4755836cbc6009d4ba1656d7f977",
+  "output_truncated": false,
+  "stdout_tail": ".........                                                                [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n[hygiene] Goal contract clauses: 4/4 mapped to contract tests\n[hygiene] OK (161 Markdown files checked, 0 broken links, 0 stale claims).\n",
+  "stderr_tail": "",
+  "warnings_detected": [],
+  "warnings_count": 0,
+  "warning_gate_failed": false,
+  "warning_config_sha256": "86512d0fa6ffad3e6040a2437bb6e0b03164a6a79dad767458b54bc782d8207f",
+  "invariant_results": [],
+  "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
+  "blast_radius_hits": [
+    ".github/workflows/ci.yml"
+  ],
+  "receipt_sha256": "78bdc4a95f57e2e61958b5271c51583763cb4025da3e9b1e2736ca0cdc4b5a5c"
+}

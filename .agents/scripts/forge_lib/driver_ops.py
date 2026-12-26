@@ -907,6 +907,44 @@ def cmd_driver_begin(
             raw_worker_prompt,
         )
 
+    from . import verify_signals
+    goal_rel_db = _PROTO._resolve_goal_rel(repo_root, goal_id=goal_id)
+    goal_dir_db = _PROTO._resolve_goal_dir(repo_root, goal_id=goal_id)
+    sig_cfg_db = verify_signals.get_signal_config(repo_root)
+    verify_warnings = verify_signals.load_task_verify_warnings(repo_root, goal_rel_db, task_id) if task_id else []
+    blast_radius_files: list[str] = []
+    goal_diff_anchor: dict[str, Any] | None = None
+    if mode == "REVIEW" and task_id:
+        blast_radius_files = verify_signals.resolve_task_blast_radius_files(
+            repo_root, goal_dir_db, task_id, sig_cfg_db["high_blast_radius_globs"]
+        )
+    if task_id == "T998":
+        default_br_db = str(config_policy.load_config(repo_root).get("default_branch") or "main")
+        goal_diff_anchor = verify_signals.compute_goal_diff_anchor(
+            repo_root, goal_dir_db, default_br_db, sig_cfg_db["high_blast_radius_globs"]
+        )
+
+    signal_lines: list[str] = []
+    if verify_warnings:
+        w_line = verify_signals.format_verify_warnings_line(verify_warnings)
+        if w_line:
+            signal_lines.append(w_line)
+    if blast_radius_files:
+        b_line = verify_signals.format_blast_radius_line(blast_radius_files)
+        if b_line:
+            signal_lines.append(b_line)
+    if goal_diff_anchor:
+        g_line = verify_signals.format_goal_diff_anchor_line(goal_diff_anchor)
+        if g_line:
+            signal_lines.append(g_line)
+        g_br = goal_diff_anchor.get("blast_radius_files") or []
+        if g_br and not blast_radius_files:
+            gb_line = verify_signals.format_blast_radius_line(g_br)
+            if gb_line:
+                signal_lines.append(gb_line)
+    if signal_lines and raw_worker_prompt:
+        raw_worker_prompt = raw_worker_prompt.rstrip("\n") + "\n" + "\n".join(signal_lines)
+
     tmp_dir_db = repo_root / ".tmp"
     tmp_dir_db.mkdir(parents=True, exist_ok=True)
     prompt_rel = f".tmp/worker-prompt-{_PROTO._slug_token(task_id or 'slice')}-e{new_epoch}.md"
@@ -950,6 +988,12 @@ def cmd_driver_begin(
         "commit_sha": commit_sha,
         "pushed": pushed,
     }
+    if verify_warnings:
+        payload_out["verify_warnings"] = verify_warnings
+    if blast_radius_files:
+        payload_out["blast_radius_files"] = blast_radius_files
+    if goal_diff_anchor:
+        payload_out["goal_diff_anchor"] = goal_diff_anchor
     if host_driver:
         payload_out["delegation_required"] = True
         if req_fresh:

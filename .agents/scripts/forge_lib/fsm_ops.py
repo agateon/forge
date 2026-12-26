@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import auto_exec, config_policy, coordination, hosting, research_evidence, state_store
+    from . import auto_exec, verify_signals, config_policy, coordination, hosting, research_evidence, state_store
 else:
     import importlib.util as _importlib_util
     from pathlib import Path as _Path
@@ -1183,6 +1183,17 @@ def cmd_run_verify(
         if isinstance(t, dict)
     }
 
+    sig_cfg = verify_signals.get_signal_config(repo_root)
+    current_w_sha = verify_signals.compute_warning_config_sha256(
+        sig_cfg["verify_warning_patterns"],
+        sig_cfg["fail_on_warning_patterns"],
+    )
+    current_i_sha = verify_signals.compute_invariant_config_sha256(
+        sig_cfg["invariant_cmds"],
+        sig_cfg["high_blast_radius_globs"],
+        sig_cfg["invariant_timeout_seconds"],
+    )
+
     if (
         allow_reuse
         and explicit_deterministic
@@ -1222,6 +1233,12 @@ def cmd_run_verify(
                     continue
                 if _is_reuse_disqualified(other_tid, task_map.get(other_tid), verify_cmd):
                     continue
+                if other_rec.get("warning_gate_failed") is True:
+                    continue
+                if sig_cfg["fail_on_warning_patterns"] and str(other_rec.get("warning_config_sha256") or "").strip() != current_w_sha:
+                    continue
+                if sig_cfg["invariant_cmds"] and str(other_rec.get("invariant_config_sha256") or "").strip() != current_i_sha:
+                    continue
                 now_utc = (now or datetime.now(UTC)).astimezone(UTC)
                 head_sha = _current_head_sha(repo_root)
                 receipt = {
@@ -1240,6 +1257,13 @@ def cmd_run_verify(
                     "output_truncated": bool(other_rec.get("output_truncated", False)),
                     "stdout_tail": str(other_rec.get("stdout_tail") or ""),
                     "stderr_tail": str(other_rec.get("stderr_tail") or ""),
+                    "warnings_detected": list(other_rec.get("warnings_detected") or []),
+                    "warnings_count": int(other_rec.get("warnings_count", 0) or 0),
+                    "warning_gate_failed": bool(other_rec.get("warning_gate_failed", False)),
+                    "warning_config_sha256": str(other_rec.get("warning_config_sha256") or current_w_sha),
+                    "invariant_results": list(other_rec.get("invariant_results") or []),
+                    "invariant_config_sha256": str(other_rec.get("invariant_config_sha256") or current_i_sha),
+                    "blast_radius_hits": list(other_rec.get("blast_radius_hits") or []),
                     "reused_at": _format_iso_utc(now_utc),
                     "reused_by": lock_owner,
                     "reused_fencing_token": eff_fencing_token,
@@ -1279,13 +1303,46 @@ def cmd_run_verify(
 
     stdout_raw = proc.stdout or ""
     stderr_raw = proc.stderr or ""
+    warn_sig = verify_signals.scan_warnings(
+        stdout_raw,
+        stderr_raw,
+        sig_cfg["verify_warning_patterns"],
+        sig_cfg["fail_on_warning_patterns"],
+    )
+    effective_exit_code = int(proc.returncode)
+    if effective_exit_code == 0 and warn_sig["warning_gate_failed"]:
+        effective_exit_code = 1
+
+    lock_base_sha = str(lock_data.get("base_sha") or "").strip() if isinstance(lock_data, dict) else ""
+    changed_paths = verify_signals.collect_changed_paths_for_verify(repo_root, lock_base_sha)
+    blast_radius_hits = verify_signals.filter_blast_radius_paths(
+        changed_paths,
+        sig_cfg["high_blast_radius_globs"],
+    )
+    invariant_results: list[dict[str, Any]] = []
+    if (
+        effective_exit_code == 0
+        and sig_cfg["invariant_cmds"]
+        and (blast_radius_hits or tid in {"T998", "T999"})
+    ):
+        invariant_results, inv_failed = verify_signals.run_invariant_cmds(
+            repo_root,
+            sig_cfg["invariant_cmds"],
+            sig_cfg["verify_warning_patterns"],
+            sig_cfg["fail_on_warning_patterns"],
+            timeout_seconds=sig_cfg["invariant_timeout_seconds"],
+            env=verify_env,
+        )
+        if inv_failed:
+            effective_exit_code = 1
+
     receipt = {
         "schema_version": 1,
         "execution_source": "proto.run-verify",
         "goal_id": goal_id,
         "task_id": tid,
         "verify_cmd": verify_cmd,
-        "exit_code": int(proc.returncode),
+        "exit_code": effective_exit_code,
         "head_sha": head_sha,
         "product_tree_digest": tree_digest,
         "executed_at": _format_iso_utc(now_utc),
@@ -1295,6 +1352,13 @@ def cmd_run_verify(
         "output_truncated": (len(stdout_raw) > 2000 or len(stderr_raw) > 2000),
         "stdout_tail": stdout_raw[-2000:],
         "stderr_tail": stderr_raw[-2000:],
+        "warnings_detected": warn_sig["warnings_detected"],
+        "warnings_count": warn_sig["warnings_count"],
+        "warning_gate_failed": warn_sig["warning_gate_failed"],
+        "warning_config_sha256": warn_sig["warning_config_sha256"],
+        "invariant_results": invariant_results,
+        "invariant_config_sha256": current_i_sha,
+        "blast_radius_hits": blast_radius_hits,
     }
     receipt["receipt_sha256"] = compute_verify_receipt_digest(receipt)
     ev_dir = goal_dir / "evidence"
@@ -1305,12 +1369,12 @@ def cmd_run_verify(
     if as_json:
         print(json.dumps(receipt, ensure_ascii=False, indent=2))
     else:
-        status_lbl = "PASS" if proc.returncode == 0 else "FAIL"
+        status_lbl = "PASS" if effective_exit_code == 0 else "FAIL"
         print(
-            f"[proto] run-verify {tid}: {status_lbl} (exit={proc.returncode}, "
+            f"[proto] run-verify {tid}: {status_lbl} (exit={effective_exit_code}, "
             f"digest={tree_digest[:12]}, receipt={goal_rel}/evidence/verify-{tid}.json)"
         )
-    return int(proc.returncode)
+    return effective_exit_code
 
 def cmd_unlock(
     repo_root: Path,

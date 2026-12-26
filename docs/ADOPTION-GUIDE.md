@@ -9,16 +9,16 @@ This guide explains how to adopt **Forge (AutoDev Protocol)** in any Git reposit
 Every tagged GitHub Release publishes a zero-dependency wheel (`agateon_forge-<version>-py3-none-any.whl`), source archive (`sdist`), offline bundle (`agateon-forge-<version>-offline.tar.gz`), and `SHA256SUMS.txt`:
 
 ```bash
-# Install from a pinned release wheel (replace <FORGE_TAG>/<VERSION>, e.g. v0.5.14 / 0.5.13)
-pipx install https://github.com/agateon/forge/releases/download/v0.5.14/agateon_forge-0.5.14-py3-none-any.whl
+# Install from a pinned release wheel (replace <FORGE_TAG>/<VERSION>, e.g. v0.5.15 / 0.5.13)
+pipx install https://github.com/agateon/forge/releases/download/v0.5.15/agateon_forge-0.5.15-py3-none-any.whl
 
 # Or run directly without global installation
-uvx --from https://github.com/agateon/forge/releases/download/v0.5.14/agateon_forge-0.5.14-py3-none-any.whl forge status --brief
+uvx --from https://github.com/agateon/forge/releases/download/v0.5.15/agateon_forge-0.5.15-py3-none-any.whl forge status --brief
 ```
 
 ### Option B: Direct Repository Installer (`install.sh`)
 
-Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.5.14`):
+Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.5.15`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/agateon/forge/<FORGE_TAG>/templates/install.sh | FORGE_REF=<FORGE_TAG> sh -s -- . --ref <FORGE_TAG> --require-sha --with-auto-pr
@@ -50,7 +50,7 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
 - Generates `.agents/config.json` from the single authoritative `forge_lib/config_policy.py` `DEFAULT_CONFIG` (with unified `state_files_prefix: ".agents/goals/"` and `protected_docs` covering `.agents/goals/*/GOAL.md` and `.agents/goals/*/ACCEPTANCE.json`).
 - Initializes a **genuine ready state** (`status: "halted"`, empty `.agents/coordination.json` / `.agents/goals/`, no fake `G1` Goal, no fake `ACCEPTANCE.json`) that passes `python3 .agents/scripts/proto.py check` immediately.
 - Non-destructively merges delimited `<!-- FORGE:BEGIN -->`...`<!-- FORGE:END -->` pointers into `AGENTS.md` and `CLAUDE.md`.
-- On **upgrade** (e.g. `v0.4.8` -> `v0.5.14`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and legacy `.agents/current/*` / `.agents/lock.json` during migration.
+- On **upgrade** (e.g. `v0.4.8` -> `v0.5.15`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and legacy `.agents/current/*` / `.agents/lock.json` during migration.
 
 ## 2. Configure Your Repository
 
@@ -124,3 +124,26 @@ Forge does not require GitHub. Run `python3 .agents/scripts/proto.py inspect-aut
   - `python3 .agents/scripts/hygiene_check.py`
   - `python3 .agents/scripts/proto.py metrics --progress-file .agents/archive/<Goal>/PROGRESS.jsonl --json`
   - Fresh installs initialize unified v0.5 state directly (`.agents/coordination.json` + `.agents/goals/`) and report `forge_protocol_ready` separately from `project_ci_configured` (placeholder `ci.yml` is flagged explicitly).
+
+### Deterministic Verification Signals & Invariant Commands (v0.5.15+)
+
+Host repositories can opt into deterministic warning gates and automatic blast-radius invariant checks in `.agents/config.json` under `protocol` without adding prompt bloat or mandatory agent form fields:
+
+```json
+{
+  "protocol": {
+    "fail_on_warning_patterns": ["(?i)Some chunks are larger than"],
+    "high_blast_radius_globs": [
+      "**/pyproject.toml",
+      "**/package.json",
+      "**/vite.config.*",
+      ".github/workflows/**"
+    ],
+    "invariant_cmds": ["npm run build", "pytest -q tests/smoke/"],
+    "invariant_timeout_seconds": 300
+  }
+}
+```
+
+- **`fail_on_warning_patterns`** (default `[]`): regex patterns checked against ANSI/CR-stripped `verify_cmd` output; matching lines mark `warning_gate_failed: true` and fail closed (`exit_code: 1`). Warnings matching `verify_warning_patterns` are always captured in `verify-<ID>.json` (`warnings_detected`) and surfaced factually to workers only when non-empty.
+- **`high_blast_radius_globs`** (Monorepo-safe `**/` defaults): when touched files match any glob—or during `T998`/`T999`—`proto.py run-verify` automatically executes `invariant_cmds` (enforcing `invariant_timeout_seconds`, recording `exit_code: 124` on timeout and `127` on missing binaries) without altering the main `verify_cmd` `output_sha256`.

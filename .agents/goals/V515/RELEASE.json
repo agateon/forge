@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "goal_id": "V515",
+  "candidate": "a58d105ed18cb55daf8ae9ddbe8d4cf2a97bb4a3",
+  "verdict": "PASS",
+  "results": {
+    "V515-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q tests/unit/test_v0515_verify_warnings.py tests/unit/test_v0514_config_and_governance.py; runtime/manifest.json 40-asset check; auto_exec.py line count check",
+      "observation": "All 40 runtime_assets match .agents/ byte-for-byte, auto_exec.py is 1990 lines (<= 2000), and test_v0515_verify_warnings.py + test_v0514_config_and_governance.py passed (exit 0).",
+      "producer": "impl-t101",
+      "verifier": "accept-t999-indep",
+      "artifact": ".agents/goals/V515/evidence/t999-e220-acceptance.txt",
+      "sha256": "300032437a968de477baf534c45886d2f5e84e45eea3c3e94c333176d6789891",
+      "supporting_artifacts": []
+    },
+    "V515-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q tests/unit/test_v0515_invariant_and_blast_radius.py tests/unit/test_v0515_verify_warnings.py tests/unit/test_v0514_config_and_governance.py",
+      "observation": "Monorepo glob matching, auto invariant_cmds execution/timeout/missing-binary handling, output_sha256 isolation, and receipt bypass closure tests passed (exit 0).",
+      "producer": "impl-t102",
+      "verifier": "accept-t999-indep",
+      "artifact": ".agents/goals/V515/evidence/t999-e220-acceptance.txt",
+      "sha256": "300032437a968de477baf534c45886d2f5e84e45eea3c3e94c333176d6789891",
+      "supporting_artifacts": []
+    },
+    "V515-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q tests/unit/test_v0515_invariant_and_blast_radius.py; SKILL.md byte-size check",
+      "observation": "REVIEW blast_radius_files and T998 goal_diff_anchor prompt-file injection tests passed (exit 0); SKILL.md is 12089 bytes (<= 12089) in runtime/ and .agents/ with zero new mandatory deliver-result fields.",
+      "producer": "impl-t102",
+      "verifier": "accept-t999-indep",
+      "artifact": ".agents/goals/V515/evidence/t999-e220-acceptance.txt",
+      "sha256": "300032437a968de477baf534c45886d2f5e84e45eea3c3e94c333176d6789891",
+      "supporting_artifacts": []
+    },
+    "V515-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "bump_version.py check; hygiene_check.py --strict-contracts; build_release_artifacts.py smoke-build; unfiltered pytest -n auto -q tests/unit/; proto.py check --require-release --allow-pending-release-task",
+      "observation": "VERSION=0.5.15 and CHANGELOG.md valid, hygiene_check --strict-contracts 4/4 mapped, smoke-build OK on agateon_forge-0.5.15-py3-none-any.whl, 40/40 runtime_assets synced, TRUSTED_CONTROLLER_SHA=4aa54f922da96d774f4c65e5f581c76e5d86774e aligned.",
+      "producer": "impl-t103",
+      "verifier": "accept-t999-indep",
+      "artifact": ".agents/goals/V515/evidence/t999-e220-acceptance.txt",
+      "sha256": "300032437a968de477baf534c45886d2f5e84e45eea3c3e94c333176d6789891",
+      "supporting_artifacts": []
+    }
+  }
+}
