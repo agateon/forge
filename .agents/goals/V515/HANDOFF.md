@@ -6,3 +6,4 @@
 - Next step: run `T000` baseline check then `T001` holistic kickoff quality review.
 - [T000 | epoch 210 | implement | impl-t000] Verified baseline environment and protocol invariants for Goal V515.
 - [T001 | epoch 211 | implement | impl-t001-indep] Authored Goal V515 ACCEPTANCE.json covering V515-C1..C4 and release gates via independent acceptance baseline author.
+- [T001 | epoch 212 | review | rev-t001-indep] Independent review approved ACCEPTANCE.json for Goal V515 (all 4 clauses, architectural redlines, and T999 release gates verified).
