@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "controller_version": "0.5.14",
-  "controller_sha": "579b022ca65642f93459820c78d937e9d9dc59ab",
+  "controller_version": "0.5.15",
+  "controller_sha": "4aa54f922da96d774f4c65e5f581c76e5d86774e",
   "controller_source_prefix": "runtime/",
-  "notes": "Forge v0.5.14 unified-layout config protection, read-only status UX, release artifact automation, and docs governance sync",
+  "notes": "Forge v0.5.15 deterministic verification warning signals, Monorepo blast-radius invariant auto-execution, and host_driver-safe factual prompt signals",
   "assets": {
     ".agents/PROTOCOL.md": "22dec4d64b6ad3bab4f68d9d4d3440a3cb1f9dcd8f2c91c64564497ae90d802c",
     ".agents/RELEASE-ACCEPTANCE.md": "c83000a57631af6e5bff89c6ddfd9eaa4820ccdec1394323d251af08096713e4",
@@ -21,8 +21,8 @@
     ".agents/scripts/forge-loop.sh": "7da8dc9d9d0871607106f909ed40c7f73acc70b113cc4a131be2dc7d5b5a19d7",
     ".agents/scripts/forge-loop.py": "545ff036214f9c32b741bb3681b968d5de338532d5bf0d5c9e6ac53e5de5a3f9",
     ".agents/scripts/forge_lib/__init__.py": "68137870b1fa1697e4d85e3a2fc56d571a9c47a47913cac7307452d3f9606108",
-    ".agents/scripts/forge_lib/config_policy.py": "761541d38e8f125ef94a5c1ce7443fed7e57cbc3653bca2be898edcb73f308e3",
-    ".agents/scripts/forge_lib/auto_exec.py": "1ad5d277f87debe838368f4e8c1d5c7d95396340e537ab9e2327a8e079a67da5",
+    ".agents/scripts/forge_lib/config_policy.py": "276e89024d78477d192789351c9946df020a3af191b6240dc9f5cc474ee5f59e",
+    ".agents/scripts/forge_lib/auto_exec.py": "06f8aa30000a862e37d060f679957f355b63438014b3004591d62c73de62947c",
     ".agents/scripts/forge_lib/research_evidence.py": "cdd2f42e3acfe16c5f308a6ef4c267da7eaed227255d078ad0523b40051d2266",
     ".agents/scripts/forge_lib/hosting.py": "a202b9cdd5e190b2e65bdbd037c2bfc6280bdb56ec14e032492ecdbdd19377c0",
     ".agents/scripts/forge_lib/state_store.py": "7817d610c78ce3dd032d3b397f1eb9a5f8f3dbdca73459763268db2ed3d45d12",
@@ -37,15 +37,16 @@
     ".agents/scripts/forge_lib/coordination_leases.py": "a824283379e681a572db3610ea08b080f26e0a45b92d9d52d7740d1e5905776f",
     ".agents/scripts/forge_lib/delivery_ops.py": "9dd746f3c3aa263ae7fbf28cb2d05872537d624b8778605c6a53ab457120a166",
     ".agents/scripts/forge_lib/dispatch_ops.py": "608c473268aaf8e21fb75820bc8062d78a5a70ce1ba743294f4a127adc680f54",
-    ".agents/scripts/forge_lib/driver_ops.py": "673b7dcc8ac9d3a621266658ce1e1544e0597444563f55605cf68da9e34936c6",
-    ".agents/scripts/forge_lib/fsm_ops.py": "73c7d071a59c0bb71aa5f061e7aac5529b04f9a81995cdd49e613b8e3842551b",
+    ".agents/scripts/forge_lib/driver_ops.py": "8e79e1a30990cc681e9cb14a70a83b1add178b05af4bd2e69136b063b860c530",
+    ".agents/scripts/forge_lib/fsm_ops.py": "9b5a44955762f49a9f835637217ecb3a1bc59096484bd741aa3396e60cf47b38",
     ".agents/scripts/forge_lib/init_goal_ops.py": "c0a03f775f6437a8dbfb01da69ee102bb36b5d09f88653f637ee1fd4ede7d672",
     ".agents/scripts/forge_lib/release_ops.py": "4bfb29795cc27c2b2c3d7671e573127cdc0d3c60fd95d9839cfe60c2a3693804",
     ".agents/scripts/forge_lib/writeback_ops.py": "ef48c552d346443632953e5561289de6bf6eb8d7e7a94cbfa3340b2f98d02cfc",
     ".agents/scripts/forge_lib/guard_ops.py": "5135101770863f174fa37918afb2c7fddd00babe926f415678a04c6f7210f473",
-    ".agents/scripts/forge_lib/report_ops.py": "c5aea4beffe12ae5af7c9b2e7524e1916d73238a2102147405f83edf4b4fe11d"
+    ".agents/scripts/forge_lib/report_ops.py": "c5aea4beffe12ae5af7c9b2e7524e1916d73238a2102147405f83edf4b4fe11d",
+    ".agents/scripts/forge_lib/verify_signals.py": "c8c487db6191834b927aa2c193c386ea9b2aa3465e6d3d66d9af9a1609bfa6fe"
   },
   "controller_ref": "dev/auto-dev",
-  "promoted_at": "2026-12-26T03:36:57Z",
-  "version": "0.5.14"
+  "promoted_at": "2026-12-26T13:56:00Z",
+  "version": "0.5.15"
 }
