@@ -982,6 +982,7 @@ def main(argv: list[str] | None = None) -> int:
                 rc = _PROTO.cmd_status(repo_root, capabilities=caps, as_json=True)
             base_status = json.loads(buf.getvalue()) if buf.getvalue().strip() else {}
             report_data = _report_ops.build_status_report_data(repo_root, base_status=base_status)
+            branch_ok = bool((report_data.get("branch") or {}).get("ok", rc == 0))
             if args.html:
                 if args.out:
                     out_path = Path(args.out)
@@ -989,7 +990,7 @@ def main(argv: list[str] | None = None) -> int:
                         out_path = repo_root / out_path
                     _report_ops.write_status_html(report_data, out_path)
                     if args.as_json:
-                        print(json.dumps({"ok": rc == 0, "html_path": str(out_path), "report": report_data}, ensure_ascii=False, indent=2))
+                        print(json.dumps({"ok": True, "branch_ok": branch_ok, "html_path": str(out_path), "report": report_data}, ensure_ascii=False, indent=2))
                     else:
                         print(f"[forge:status] HTML report written to {out_path}")
                 else:
@@ -999,8 +1000,9 @@ def main(argv: list[str] | None = None) -> int:
                     print(json.dumps(report_data, ensure_ascii=False, indent=2))
                 else:
                     print(_report_ops.render_status_brief(report_data), end="")
-            return rc
-        return _PROTO.cmd_status(repo_root, capabilities=caps, as_json=args.as_json)
+            return 0
+        rc = _PROTO.cmd_status(repo_root, capabilities=caps, as_json=args.as_json)
+        return 0 if args.as_json else rc
 
     if args.cmd == "recover-preclaim":
         return _PROTO.cmd_recover_preclaim(repo_root, workspace_mode=args.mode, as_json=args.as_json)

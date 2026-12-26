@@ -43,6 +43,13 @@
       "design_doc",
       "github_issue",
       "pr_review"
-    ]
+    ],
+    "input_sources": {
+      "design_globs": [],
+      "external_feed": "",
+      "writeback_sink": "",
+      "github_enabled": false,
+      "github_repo": ""
+    }
   }
 }

@@ -97,7 +97,10 @@ def render_status_brief(data: dict[str, Any]) -> str:
     guard = data.get("guard") or {}
 
     b_cur = branch.get("current") or "detached"
-    b_state = "OK" if branch.get("ok") else f"WRONG(expected {branch.get('expected') or '-'})"
+    b_exp = branch.get("expected") or "-"
+    b_is_detached = not branch.get("current") or b_cur == "detached"
+    b_mismatch = (not branch.get("ok")) or b_is_detached
+    b_state = "OK" if not b_mismatch else f"NON-INTEGRATION(expected {b_exp})"
     lock_line = (
         f"{lock.get('status', 'unknown')}"
         f"(owner={lock.get('owner') or '-'}, task={lock.get('task_id') or '-'}, epoch={lock.get('fencing_token', 0)})"
@@ -107,11 +110,14 @@ def render_status_brief(data: dict[str, Any]) -> str:
     if na.get("reason"):
         next_line += f" — {na['reason']}"
 
-    lines = [
+    lines = []
+    if b_mismatch:
+        lines.append(f"[NOTICE] Read-only view on branch '{b_cur}' (configured integration_branch='{b_exp}').")
+    lines.extend([
         f"Goal: {data.get('goal_id') or '-'} | Branch: {b_cur} [{b_state}]",
         f"Tasks: {prog_line} | Lock: {lock_line}",
         f"Next: {next_line}",
-    ]
+    ])
     if guard.get("present"):
         g_status = "PASS" if guard.get("passed") else "FAIL"
         g_fresh = "fresh" if guard.get("fresh") else "stale"
@@ -135,9 +141,20 @@ def render_status_html(data: dict[str, Any]) -> str:
 
     b_cur = esc(str(branch.get("current") or "detached"))
     b_exp = esc(str(branch.get("expected") or "-"))
-    b_ok = bool(branch.get("ok"))
+    b_ok = bool(branch.get("ok")) and bool(branch.get("current")) and b_cur != "detached"
     b_badge_cls = "badge-ok" if b_ok else "badge-warn"
-    b_badge_txt = "OK" if b_ok else "WRONG BRANCH"
+    b_badge_txt = "OK" if b_ok else "READ-ONLY BRANCH"
+    branch_notice_html = (
+        ""
+        if b_ok
+        else (
+            f'<div class="notice" role="status">'
+            f'<strong>Read-only branch notice:</strong> current branch <code>{b_cur}</code> '
+            f'differs from configured integration_branch <code>{b_exp}</code>. '
+            f'Inspection succeeded; switch to <code>{b_exp}</code> before write or claim operations.'
+            f'</div>'
+        )
+    )
 
     lock_status = esc(str(lock.get("status") or "unknown"))
     lock_owner = esc(str(lock.get("owner") or "-"))
@@ -228,6 +245,7 @@ def render_status_html(data: dict[str, Any]) -> str:
   }}
   header h1 {{ margin: 0; font-size: 1.4rem; }}
   .meta {{ color: var(--muted); font-size: 0.875rem; }}
+  .notice {{ background: var(--warn-bg); color: var(--warn-fg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; font-size: 0.9rem; }}
   .grid {{
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -273,6 +291,7 @@ def render_status_html(data: dict[str, Any]) -> str:
 </head>
 <body>
 <div class="wrap">
+  {branch_notice_html}
   <header>
     <h1>Forge Status &mdash; {goal_id}</h1>
     <div class="meta">Generated {generated_at} &middot; read-only snapshot</div>

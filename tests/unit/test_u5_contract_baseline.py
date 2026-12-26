@@ -51,10 +51,9 @@ def _resolve_u5_goal_dir() -> tuple[str, Path | None]:
 
 def _require_active_u5_dir() -> Path:
     state, goal_dir = _resolve_u5_goal_dir()
-    if state == "archived":
-        pytest.skip("Goal U5 has been archived into .agents/archive/U5/; skipping active-goal check.")
-    if state != "active" or goal_dir is None:
-        pytest.skip("Goal U5 is not currently active in .agents/current/ or .agents/goals/U5/.")
+    assert state in {"active", "archived"} and goal_dir is not None, (
+        "Goal U5 must exist in .agents/current/, .agents/goals/U5/, or .agents/archive/U5/."
+    )
     return goal_dir
 
 
