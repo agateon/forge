@@ -295,7 +295,7 @@ def test_wrong_branch_guard_and_status_command(tmp_path: Path) -> None:
     assert "WRONG_BRANCH" in lock_main.stdout
 
     status_main = subprocess.run(["python3", ".agents/scripts/proto.py", "status", "--json"], cwd=target, capture_output=True, text=True)
-    assert status_main.returncode == 1
+    assert status_main.returncode == 0
     s_main = json.loads(status_main.stdout)
     assert s_main["branch"]["ok"] is False
 

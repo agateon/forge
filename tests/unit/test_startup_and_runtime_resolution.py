@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -58,6 +59,20 @@ def _init_host_with_origin(tmp_path: Path, name: str) -> tuple[Path, Path]:
     _git(host, "commit", "-m", "chore: install Forge")
     _git(host, "push", "origin", "dev/auto-dev")
     return host, bare
+
+
+def _build_no_cli_path(tmp_path: Path, extra_dirs: list[Path] | None = None) -> str:
+    """Construct a deterministic PATH with git/sh/python3 but zero native agent CLIs."""
+    safe_bin = tmp_path / "_safe_bin"
+    safe_bin.mkdir(parents=True, exist_ok=True)
+    for tool in ("git", "sh", "env", "python3"):
+        found = shutil.which(tool)
+        if found:
+            link = safe_bin / tool
+            if not link.exists():
+                link.symlink_to(found)
+    parts = [str(d) for d in (extra_dirs or [])] + [str(safe_bin)]
+    return os.pathsep.join(parts)
 
 
 def test_fresh_install_startup_entrypoint_and_claude_skill_mirror(tmp_path: Path) -> None:
@@ -193,7 +208,7 @@ def test_forge_loop_auto_detects_path_harness_and_guides_host_driver_when_missin
     env_claude = dict(os.environ)
     env_claude.pop("FORGE_HARNESS_CMD", None)
     env_claude.pop("FORGE_HARNESS", None)
-    env_claude["PATH"] = f"{fake_bin}:{os.environ.get('PATH', '')}"
+    env_claude["PATH"] = _build_no_cli_path(tmp_path, extra_dirs=[fake_bin])
     res_claude = subprocess.run(
         [sys.executable, str(host / ".agents/scripts/forge-loop.py"), "--driver-managed", "--max-rounds", "1", "--sleep", "0"],
         cwd=host,
@@ -373,6 +388,7 @@ sys.exit(0)
     env_host = dict(os.environ)
     env_host.pop("FORGE_HARNESS_CMD", None)
     env_host.pop("FORGE_HARNESS", None)
+    env_host["PATH"] = _build_no_cli_path(tmp_path)
     pd_host = subprocess.run(
         [sys.executable, str(host / ".agents/scripts/proto.py"), "project-decide", "--json"],
         cwd=host,
