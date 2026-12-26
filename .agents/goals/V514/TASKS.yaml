@@ -126,6 +126,7 @@ tasks:
       - .agents/**
       - .github/workflows/ci.yml
       - VERSION
+      - CHANGELOG.md
       - README.md
       - README.zh-CN.md
       - docs/ADOPTION-GUIDE.md
