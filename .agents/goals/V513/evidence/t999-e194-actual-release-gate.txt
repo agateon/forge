@@ -1,0 +1,1 @@
+PASS: actual check_release, V513, require_verify_proof=True (no pending-task exemptions); all applicable obligations and current candidate receipts validated.

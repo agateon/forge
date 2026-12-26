@@ -1,0 +1,26 @@
+[version] OK: VERSION=0.5.13 and CHANGELOG.md are valid and consistent.
+[hygiene] Goal contract clauses: 6/6 mapped to contract tests
+[hygiene] OK (153 Markdown files checked, 0 broken links, 0 stale claims).
+bringing up nodes...
+bringing up nodes...
+
+ssss..s.....ssssss..s................................................... [ 19%]
+.....................................................s.................. [ 38%]
+.............................s.......................................... [ 58%]
+........................................................................ [ 77%]
+........................................................................ [ 96%]
+............                                                             [100%]
+=============================== warnings summary ===============================
+../../../../opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14: 10 warnings
+  /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+tests/unit/test_v052_multigoal_and_convergence.py::test_v048_to_v052_real_upgrade_full_cli_surface_and_clean_rollback
+  /workspace/scratch/e8f69e8e1153/forge/tests/unit/test_v052_multigoal_and_convergence.py:676: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+    tf.extractall(src)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "execution_source": "proto.run-verify",
+  "goal_id": "V513",
+  "task_id": "T201",
+  "verify_cmd": "pytest -q tests/unit/test_v0513_harness_routing_and_auto.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync'",
+  "exit_code": 0,
+  "head_sha": "0917fd7a100f853cdf37390cd82d2909be8f22ae",
+  "product_tree_digest": "14df0944c2ef6cb9d63e3aee0513a6301fef6a4e2f0ebe299399e3b7ea843eb9",
+  "executed_at": "2026-12-26T00:16:46Z",
+  "owner": "chatgpt-v513-t999-accept",
+  "fencing_token": 194,
+  "output_sha256": "18a7cc869d8f9cbd55176ecb7278fe7fac7feece7768f65bc5d7701dca88dabd",
+  "output_truncated": true,
+  "stdout_tail": "tRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\nbringing up nodes...\nbringing up nodes...\n\nsss.ss...s...ssssss..................................................... [ 19%]\n............................................................s........... [ 38%]\n...............................s........................................ [ 58%]\n........................................................................ [ 77%]\n........................................................................ [ 97%]\n..........                                                               [100%]\n=============================== warnings summary ===============================\n../../../../opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14: 10 warnings\n  /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\ntests/unit/test_v052_multigoal_and_convergence.py::test_v048_to_v052_real_upgrade_full_cli_surface_and_clean_rollback\n  /workspace/scratch/e8f69e8e1153/forge/tests/unit/test_v052_multigoal_and_convergence.py:676: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.\n    tf.extractall(src)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
+  "stderr_tail": "",
+  "receipt_sha256": "1653d99314c83711a9b2b90b4279294b8d423b5d69d66b48eed059f7a07114aa"
+}

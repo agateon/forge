@@ -122,8 +122,116 @@
       "executable": false
     },
     {
+      "src": "runtime/scripts/forge_lib/state_store.py",
+      "dst": ".agents/scripts/forge_lib/state_store.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
       "src": "runtime/scripts/forge_lib/coordination.py",
       "dst": ".agents/scripts/forge_lib/coordination.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/auto_metrics.py",
+      "dst": ".agents/scripts/forge_lib/auto_metrics.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/check_ops.py",
+      "dst": ".agents/scripts/forge_lib/check_ops.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/cli_router.py",
+      "dst": ".agents/scripts/forge_lib/cli_router.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/coordination_digest.py",
+      "dst": ".agents/scripts/forge_lib/coordination_digest.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/coordination_evidence.py",
+      "dst": ".agents/scripts/forge_lib/coordination_evidence.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/coordination_goals.py",
+      "dst": ".agents/scripts/forge_lib/coordination_goals.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/coordination_integration.py",
+      "dst": ".agents/scripts/forge_lib/coordination_integration.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/coordination_leases.py",
+      "dst": ".agents/scripts/forge_lib/coordination_leases.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/delivery_ops.py",
+      "dst": ".agents/scripts/forge_lib/delivery_ops.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/dispatch_ops.py",
+      "dst": ".agents/scripts/forge_lib/dispatch_ops.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/driver_ops.py",
+      "dst": ".agents/scripts/forge_lib/driver_ops.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/fsm_ops.py",
+      "dst": ".agents/scripts/forge_lib/fsm_ops.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/init_goal_ops.py",
+      "dst": ".agents/scripts/forge_lib/init_goal_ops.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/release_ops.py",
+      "dst": ".agents/scripts/forge_lib/release_ops.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/writeback_ops.py",
+      "dst": ".agents/scripts/forge_lib/writeback_ops.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/guard_ops.py",
+      "dst": ".agents/scripts/forge_lib/guard_ops.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/report_ops.py",
+      "dst": ".agents/scripts/forge_lib/report_ops.py",
       "overwrite": true,
       "executable": false
     }
@@ -132,11 +240,6 @@
     {
       "src": "templates/.agents/PLAYBOOK.md",
       "dst": ".agents/PLAYBOOK.md",
-      "overwrite": false
-    },
-    {
-      "src": "templates/.agents/current/DECISIONS.md",
-      "dst": ".agents/current/DECISIONS.md",
       "overwrite": false
     },
     {

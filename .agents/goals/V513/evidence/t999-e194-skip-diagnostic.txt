@@ -1,0 +1,15 @@
+ssssssssssssss                                                           [100%]
+=============================== warnings summary ===============================
+../../../../opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14
+  /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [6] tests/unit/test_u5_contract_baseline.py:55: Goal U5 has been archived into .agents/archive/U5/; skipping active-goal check.
+SKIPPED [6] tests/unit/test_u6_contract_baseline.py:51: Goal U6 has been archived into .agents/archive/U6/; skipping active-goal check.
+SKIPPED [1] tests/unit/test_v045_offline_and_recovery.py:394: Local offline GGUF model not present in this runner environment.
+SKIPPED [1] tests/unit/test_v045_hosting_neutrality.py:499: No live local Gitea instance available in this runner environment.
