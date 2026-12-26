@@ -1,0 +1,600 @@
+#!/usr/bin/env python3
+"""Deterministic verification signal scanning, glob matching, and receipt validation (stdlib-only)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from . import config_policy
+
+# Full CSI ANSI escape sequence pattern (colors, cursor movement, line erase, etc.)
+ANSI_CSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+
+DEFAULT_VERIFY_WARNING_PATTERNS: tuple[str, ...] = (
+    r"(?i)^\s*WARN(?:ING)?[:\s\[]",
+    r"^\s*\(!\)\s+",
+    r"(?i)is dynamically imported by .* but also statically imported by",
+    r"(?i)Some chunks are larger than",
+    r"(?i)DeprecationWarning:",
+)
+
+DEFAULT_FAIL_ON_WARNING_PATTERNS: tuple[str, ...] = ()
+
+DEFAULT_HIGH_BLAST_RADIUS_GLOBS: tuple[str, ...] = (
+    "**/pyproject.toml",
+    "**/package.json",
+    "**/Cargo.toml",
+    "**/go.mod",
+    "**/Dockerfile*",
+    "**/docker-compose*.yml",
+    "**/docker-compose*.yaml",
+    "**/vite.config.*",
+    "**/webpack.config.*",
+    "**/rollup.config.*",
+    "**/next.config.*",
+    "**/nuxt.config.*",
+    "**/router.*",
+    ".github/workflows/**",
+)
+
+DEFAULT_INVARIANT_TIMEOUT_SECONDS: int = 300
+
+
+def strip_ansi_and_cr(text: str) -> str:
+    """Strip full CSI ANSI control sequences and carriage returns."""
+    if not text:
+        return ""
+    return ANSI_CSI_RE.sub("", text).replace("\r", "")
+
+
+def _normalize_str_list(val: Any, default: tuple[str, ...] = ()) -> list[str]:
+    if isinstance(val, (list, tuple)):
+        return [str(x) for x in val if isinstance(x, str) and x.strip()]
+    return list(default)
+
+
+def get_signal_config(repo_root: Path) -> dict[str, Any]:
+    """Load protocol verification-signal and invariant settings from repo config."""
+    cfg = config_policy.load_config(repo_root)
+    proto = cfg.get("protocol") if isinstance(cfg.get("protocol"), dict) else {}
+
+    if "verify_warning_patterns" in proto and isinstance(proto.get("verify_warning_patterns"), list):
+        warning_patterns = _normalize_str_list(proto.get("verify_warning_patterns"))
+    else:
+        warning_patterns = list(DEFAULT_VERIFY_WARNING_PATTERNS)
+
+    fail_on_patterns = _normalize_str_list(proto.get("fail_on_warning_patterns"), DEFAULT_FAIL_ON_WARNING_PATTERNS)
+
+    if "high_blast_radius_globs" in proto and isinstance(proto.get("high_blast_radius_globs"), list):
+        blast_globs = _normalize_str_list(proto.get("high_blast_radius_globs"))
+    else:
+        blast_globs = list(DEFAULT_HIGH_BLAST_RADIUS_GLOBS)
+
+    invariant_cmds = _normalize_str_list(proto.get("invariant_cmds"))
+
+    raw_timeout = proto.get("invariant_timeout_seconds", DEFAULT_INVARIANT_TIMEOUT_SECONDS)
+    try:
+        timeout_sec = int(raw_timeout)
+        if timeout_sec <= 0:
+            timeout_sec = DEFAULT_INVARIANT_TIMEOUT_SECONDS
+    except (TypeError, ValueError):
+        timeout_sec = DEFAULT_INVARIANT_TIMEOUT_SECONDS
+
+    return {
+        "verify_warning_patterns": warning_patterns,
+        "fail_on_warning_patterns": fail_on_patterns,
+        "high_blast_radius_globs": blast_globs,
+        "invariant_cmds": invariant_cmds,
+        "invariant_timeout_seconds": timeout_sec,
+    }
+
+
+def compute_warning_config_sha256(
+    warning_patterns: list[str],
+    fail_on_patterns: list[str],
+) -> str:
+    """Compute a deterministic SHA-256 digest of warning scanning configuration."""
+    payload = {
+        "verify_warning_patterns": list(warning_patterns),
+        "fail_on_warning_patterns": list(fail_on_patterns),
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def compute_invariant_config_sha256(
+    invariant_cmds: list[str],
+    high_blast_radius_globs: list[str],
+    invariant_timeout_seconds: int = DEFAULT_INVARIANT_TIMEOUT_SECONDS,
+) -> str:
+    """Compute a deterministic SHA-256 digest of invariant execution configuration."""
+    payload = {
+        "invariant_cmds": list(invariant_cmds),
+        "high_blast_radius_globs": list(high_blast_radius_globs),
+        "invariant_timeout_seconds": int(invariant_timeout_seconds),
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _compile_patterns(patterns: list[str]) -> list[re.Pattern[str]]:
+    compiled: list[re.Pattern[str]] = []
+    for pat in patterns:
+        if not isinstance(pat, str) or not pat:
+            continue
+        try:
+            compiled.append(re.compile(pat))
+        except re.error:
+            continue
+    return compiled
+
+
+def scan_warnings(
+    stdout: str,
+    stderr: str,
+    warning_patterns: list[str],
+    fail_on_patterns: list[str],
+    *,
+    max_lines: int = 10,
+    max_line_len: int = 200,
+) -> dict[str, Any]:
+    """Scan ANSI/CR-cleaned stdout & stderr for warning patterns and fail-on-warning triggers."""
+    warn_res = _compile_patterns(warning_patterns)
+    fail_res = _compile_patterns(fail_on_patterns)
+
+    warnings_detected: list[str] = []
+    warnings_count = 0
+    warning_gate_failed = False
+
+    cleaned_chunks = []
+    if stdout:
+        cleaned_chunks.append(strip_ansi_and_cr(stdout))
+    if stderr:
+        cleaned_chunks.append(strip_ansi_and_cr(stderr))
+
+    for chunk in cleaned_chunks:
+        for line in chunk.splitlines():
+            if not line.strip():
+                continue
+            matched_fail = any(rx.search(line) for rx in fail_res)
+            matched_warn = matched_fail or any(rx.search(line) for rx in warn_res)
+            if matched_fail:
+                warning_gate_failed = True
+            if matched_warn:
+                warnings_count += 1
+                if len(warnings_detected) < max_lines:
+                    warnings_detected.append(line.strip()[:max_line_len])
+
+    return {
+        "warnings_detected": warnings_detected,
+        "warnings_count": warnings_count,
+        "warning_gate_failed": warning_gate_failed,
+        "warning_config_sha256": compute_warning_config_sha256(warning_patterns, fail_on_patterns),
+    }
+
+
+def _glob_to_regex(pattern: str) -> re.Pattern[str]:
+    """Compile a POSIX glob supporting zero-or-more leading **/, internal /**/, and trailing /**."""
+    pat = pattern.replace("\\", "/").strip()
+    if pat.startswith("./"):
+        pat = pat[2:]
+    i = 0
+    n = len(pat)
+    out: list[str] = ["^"]
+    while i < n:
+        if pat[i : i + 3] == "**/":
+            out.append("(?:.*/)?")
+            i += 3
+        elif pat[i : i + 3] == "/**" and i + 3 == n:
+            out.append("/.*")
+            i += 3
+        elif pat[i : i + 2] == "**":
+            out.append(".*")
+            i += 2
+        elif pat[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pat[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pat[i]))
+            i += 1
+    out.append("$")
+    return re.compile("".join(out))
+
+
+def match_path_glob(path_str: str, pattern: str) -> bool:
+    """Match a repo-relative POSIX path against a glob pattern."""
+    norm_path = str(path_str or "").replace("\\", "/").strip()
+    if norm_path.startswith("./"):
+        norm_path = norm_path[2:]
+    if not norm_path or not pattern:
+        return False
+    return bool(_glob_to_regex(pattern).match(norm_path))
+
+
+def filter_blast_radius_paths(paths: list[str], globs: list[str]) -> list[str]:
+    """Return sorted unique paths matching any high-blast-radius glob."""
+    if not paths or not globs:
+        return []
+    compiled = [_glob_to_regex(g) for g in globs if isinstance(g, str) and g.strip()]
+    hits: set[str] = set()
+    for raw in paths:
+        norm = str(raw or "").replace("\\", "/").strip()
+        if norm.startswith("./"):
+            norm = norm[2:]
+        if not norm:
+            continue
+        if any(rx.match(norm) for rx in compiled):
+            hits.add(norm)
+    return sorted(hits)
+
+
+def validate_receipt_signals(
+    repo_root: Path,
+    receipt: dict[str, Any],
+    task_id: str,
+) -> list[str]:
+    """Validate warning_gate_failed, warning_config_sha256, and invariant_config_sha256 in a receipt.
+
+    100% backward-compatible with legacy receipts when fail_on_warning_patterns and
+    invariant_cmds are both empty.
+    """
+    errors: list[str] = []
+    tid = str(task_id or "").strip()
+
+    if receipt.get("warning_gate_failed") is True:
+        errors.append(
+            f"verify-proof: warning_gate_failed=true in verify-{tid}.json "
+            f"(fail_on_warning_patterns triggered)"
+        )
+
+    sig_cfg = get_signal_config(repo_root)
+    fail_on_patterns = sig_cfg["fail_on_warning_patterns"]
+    warning_patterns = sig_cfg["verify_warning_patterns"]
+    invariant_cmds = sig_cfg["invariant_cmds"]
+    blast_globs = sig_cfg["high_blast_radius_globs"]
+    timeout_sec = sig_cfg["invariant_timeout_seconds"]
+
+    if fail_on_patterns:
+        expected_w_sha = compute_warning_config_sha256(warning_patterns, fail_on_patterns)
+        recorded_w_sha = str(receipt.get("warning_config_sha256") or "").strip()
+        if not recorded_w_sha or recorded_w_sha != expected_w_sha:
+            errors.append(
+                f"verify-proof: stale or missing warning_config_sha256 in verify-{tid}.json "
+                f"(recorded={recorded_w_sha[:12] or 'missing'} != expected={expected_w_sha[:12]}; "
+                f"re-run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+            )
+
+    if invariant_cmds:
+        expected_i_sha = compute_invariant_config_sha256(invariant_cmds, blast_globs, timeout_sec)
+        recorded_i_sha = str(receipt.get("invariant_config_sha256") or "").strip()
+        if not recorded_i_sha or recorded_i_sha != expected_i_sha:
+            errors.append(
+                f"verify-proof: stale or missing invariant_config_sha256 in verify-{tid}.json "
+                f"(recorded={recorded_i_sha[:12] or 'missing'} != expected={expected_i_sha[:12]}; "
+                f"re-run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+            )
+        inv_results = receipt.get("invariant_results")
+        if isinstance(inv_results, list):
+            for entry in inv_results:
+                if isinstance(entry, dict) and entry.get("exit_code") not in (0, None):
+                    cmd_str = str(entry.get("cmd") or "").strip()
+                    errors.append(
+                        f"verify-proof: invariant_cmd failed in verify-{tid}.json "
+                        f"(cmd={cmd_str!r}, exit_code={entry.get('exit_code')})"
+                    )
+
+    return errors
+
+
+def load_task_verify_warnings(repo_root: Path, goal_rel: str, task_id: str) -> list[str]:
+    """Load non-empty warnings_detected from a task's verify receipt if present."""
+    tid = str(task_id or "").strip()
+    if not tid or not goal_rel:
+        return []
+    receipt_path = repo_root / goal_rel / "evidence" / f"verify-{tid}.json"
+    if not receipt_path.is_file() or receipt_path.is_symlink():
+        return []
+    try:
+        data = json.loads(receipt_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    raw = data.get("warnings_detected")
+    if not isinstance(raw, list):
+        return []
+    return [str(x).strip() for x in raw if isinstance(x, str) and x.strip()]
+
+
+def format_verify_warnings_line(warnings: list[str], *, max_show: int = 3) -> str:
+    """Format a compact factual line for worker prompts; returns '' when empty."""
+    cleaned = [str(w).strip() for w in warnings if isinstance(w, str) and w.strip()]
+    if not cleaned:
+        return ""
+    shown = "; ".join(cleaned[:max_show])
+    extra = len(cleaned) - max_show
+    suffix = f" (+{extra} more)" if extra > 0 else ""
+    return f"- Verify warnings observed ({len(cleaned)}): {shown}{suffix}"
+
+
+def collect_changed_paths_for_verify(repo_root: Path, lock_base_sha: str = "") -> list[str]:
+    """Return union of staged/unstaged/untracked paths and lock_base_sha..HEAD diff paths."""
+    paths: set[str] = set()
+
+    st = subprocess.run(
+        ["git", "status", "--porcelain", "-uall", "-z"],
+        cwd=repo_root,
+        capture_output=True,
+        check=False,
+    )
+    if st.returncode == 0 and st.stdout:
+        tokens = st.stdout.split(b"\0")
+        i = 0
+        while i < len(tokens):
+            entry = tokens[i]
+            if len(entry) >= 4:
+                status_xy = entry[:2].decode("utf-8", errors="replace")
+                path_bytes = entry[3:]
+                p1 = path_bytes.decode("utf-8", errors="replace").replace("\\", "/").strip()
+                if p1:
+                    paths.add(p1)
+                if "R" in status_xy or "C" in status_xy:
+                    i += 1
+                    if i < len(tokens) and tokens[i]:
+                        p2 = tokens[i].decode("utf-8", errors="replace").replace("\\", "/").strip()
+                        if p2:
+                            paths.add(p2)
+            i += 1
+
+    base = str(lock_base_sha or "").strip()
+    if base:
+        chk = subprocess.run(
+            ["git", "rev-parse", "--verify", f"{base}^{{commit}}"],
+            cwd=repo_root,
+            capture_output=True,
+            check=False,
+        )
+        if chk.returncode == 0:
+            df = subprocess.run(
+                ["git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--"],
+                cwd=repo_root,
+                capture_output=True,
+                check=False,
+            )
+            if df.returncode == 0 and df.stdout:
+                for raw in df.stdout.split(b"\0"):
+                    if raw:
+                        p = raw.decode("utf-8", errors="replace").replace("\\", "/").strip()
+                        if p:
+                            paths.add(p)
+
+    return sorted(paths)
+
+
+def run_invariant_cmds(
+    repo_root: Path,
+    invariant_cmds: list[str],
+    warning_patterns: list[str],
+    fail_on_patterns: list[str],
+    *,
+    timeout_seconds: int = DEFAULT_INVARIANT_TIMEOUT_SECONDS,
+    env: dict[str, str] | None = None,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Execute host-declared invariant_cmds with timeout and missing-binary handling."""
+    results: list[dict[str, Any]] = []
+    any_failed = False
+    eff_timeout = max(1, int(timeout_seconds or DEFAULT_INVARIANT_TIMEOUT_SECONDS))
+
+    for cmd in invariant_cmds:
+        cmd_str = str(cmd or "").strip()
+        if not cmd_str:
+            continue
+        try:
+            proc = subprocess.run(
+                ["sh", "-c", cmd_str],
+                cwd=repo_root,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=eff_timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            results.append(
+                {
+                    "cmd": cmd_str,
+                    "exit_code": 124,
+                    "warnings_detected": [],
+                    "error": "timeout",
+                }
+            )
+            any_failed = True
+            continue
+        except OSError as exc:
+            results.append(
+                {
+                    "cmd": cmd_str,
+                    "exit_code": 127,
+                    "warnings_detected": [],
+                    "error": str(exc),
+                }
+            )
+            any_failed = True
+            continue
+
+        w_sig = scan_warnings(proc.stdout or "", proc.stderr or "", warning_patterns, fail_on_patterns)
+        eff_code = int(proc.returncode)
+        if eff_code == 0 and w_sig["warning_gate_failed"]:
+            eff_code = 1
+        entry: dict[str, Any] = {
+            "cmd": cmd_str,
+            "exit_code": eff_code,
+            "warnings_detected": w_sig["warnings_detected"],
+        }
+        if eff_code == 127:
+            entry["error"] = "command_not_found"
+        elif w_sig["warning_gate_failed"] and proc.returncode == 0:
+            entry["error"] = "warning_gate_failed"
+        results.append(entry)
+        if eff_code != 0:
+            any_failed = True
+
+    return results, any_failed
+
+
+def resolve_task_blast_radius_files(
+    repo_root: Path,
+    goal_dir: Path,
+    task_id: str,
+    globs: list[str],
+) -> list[str]:
+    """Resolve blast-radius files touched by task implement/review_fix commits in PROGRESS.jsonl."""
+    tid = str(task_id or "").strip()
+    prog_path = goal_dir / "PROGRESS.jsonl"
+    if not tid or not globs or not prog_path.is_file() or prog_path.is_symlink():
+        return []
+
+    commits: list[str] = []
+    try:
+        for line in prog_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            if str(obj.get("task_id") or obj.get("task") or "").strip() != tid:
+                continue
+            act = str(obj.get("action") or obj.get("delivery_type") or obj.get("phase") or "").strip().lower()
+            if act not in {"implement", "review_fix", "done", "deliver"}:
+                continue
+            sha = str(obj.get("commit") or obj.get("commit_sha") or "").strip()
+            if sha and sha not in commits:
+                commits.append(sha)
+    except OSError:
+        return []
+
+    touched: list[str] = []
+    for sha in commits:
+        proc = subprocess.run(
+            ["git", "diff-tree", "--no-commit-id", "--name-only", "-r", sha],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout:
+            for p in proc.stdout.splitlines():
+                p_clean = p.strip()
+                if p_clean:
+                    touched.append(p_clean)
+    return filter_blast_radius_paths(touched, globs)
+
+
+def compute_goal_diff_anchor(
+    repo_root: Path,
+    goal_dir: Path,
+    default_branch: str,
+    globs: list[str],
+) -> dict[str, Any] | None:
+    """Compute whole-goal diff anchor for T998 from earliest PROGRESS.jsonl commit^ (fallback merge-base)."""
+    base_sha = ""
+    prog_path = goal_dir / "PROGRESS.jsonl"
+    if prog_path.is_file() and not prog_path.is_symlink():
+        try:
+            for line in prog_path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                sha = str(obj.get("commit") or obj.get("commit_sha") or "").strip()
+                if not sha:
+                    continue
+                chk = subprocess.run(
+                    ["git", "rev-parse", "--verify", f"{sha}^"],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if chk.returncode == 0 and chk.stdout.strip():
+                    base_sha = chk.stdout.strip()
+                    break
+        except OSError:
+            pass
+
+    if not base_sha:
+        br = str(default_branch or "main").strip() or "main"
+        for candidate in (br, f"origin/{br}"):
+            mb = subprocess.run(
+                ["git", "merge-base", candidate, "HEAD"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if mb.returncode == 0 and mb.stdout.strip():
+                base_sha = mb.stdout.strip()
+                break
+
+    if not base_sha:
+        return None
+
+    df = subprocess.run(
+        ["git", "diff", "--name-only", "--no-renames", "-z", base_sha, "HEAD", "--"],
+        cwd=repo_root,
+        capture_output=True,
+        check=False,
+    )
+    product_paths: list[str] = []
+    if df.returncode == 0 and df.stdout:
+        for raw in df.stdout.split(b"\0"):
+            if not raw:
+                continue
+            p = raw.decode("utf-8", errors="replace").replace("\\", "/").strip()
+            if p and not p.startswith(".agents/"):
+                product_paths.append(p)
+
+    return {
+        "base_sha": base_sha,
+        "changed_files_count": len(product_paths),
+        "blast_radius_files": filter_blast_radius_paths(product_paths, globs),
+    }
+
+
+def format_blast_radius_line(files: list[str], *, max_show: int = 5) -> str:
+    """Format a compact factual line for touched blast-radius files; returns '' when empty."""
+    cleaned = [str(f).strip() for f in files if isinstance(f, str) and f.strip()]
+    if not cleaned:
+        return ""
+    shown = ", ".join(cleaned[:max_show])
+    extra = len(cleaned) - max_show
+    suffix = f" (+{extra} more)" if extra > 0 else ""
+    return f"- Blast-radius files touched: {shown}{suffix}"
+
+
+def format_goal_diff_anchor_line(anchor: dict[str, Any] | None) -> str:
+    """Format a compact factual whole-goal diff command line for T998; returns '' when None."""
+    if not isinstance(anchor, dict):
+        return ""
+    base = str(anchor.get("base_sha") or "").strip()
+    if not base:
+        return ""
+    cnt = int(anchor.get("changed_files_count", 0) or 0)
+    return f"- Whole-goal diff: git diff --stat {base[:12]}..HEAD ({cnt} files)"
