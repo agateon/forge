@@ -124,3 +124,26 @@ Forge does not require GitHub. Run `python3 .agents/scripts/proto.py inspect-aut
   - `python3 .agents/scripts/hygiene_check.py`
   - `python3 .agents/scripts/proto.py metrics --progress-file .agents/archive/<Goal>/PROGRESS.jsonl --json`
   - Fresh installs initialize unified v0.5 state directly (`.agents/coordination.json` + `.agents/goals/`) and report `forge_protocol_ready` separately from `project_ci_configured` (placeholder `ci.yml` is flagged explicitly).
+
+### Deterministic Verification Signals & Invariant Commands (v0.5.15+)
+
+Host repositories can opt into deterministic warning gates and automatic blast-radius invariant checks in `.agents/config.json` under `protocol` without adding prompt bloat or mandatory agent form fields:
+
+```json
+{
+  "protocol": {
+    "fail_on_warning_patterns": ["(?i)Some chunks are larger than"],
+    "high_blast_radius_globs": [
+      "**/pyproject.toml",
+      "**/package.json",
+      "**/vite.config.*",
+      ".github/workflows/**"
+    ],
+    "invariant_cmds": ["npm run build", "pytest -q tests/smoke/"],
+    "invariant_timeout_seconds": 300
+  }
+}
+```
+
+- **`fail_on_warning_patterns`** (default `[]`): regex patterns checked against ANSI/CR-stripped `verify_cmd` output; matching lines mark `warning_gate_failed: true` and fail closed (`exit_code: 1`). Warnings matching `verify_warning_patterns` are always captured in `verify-<ID>.json` (`warnings_detected`) and surfaced factually to workers only when non-empty.
+- **`high_blast_radius_globs`** (Monorepo-safe `**/` defaults): when touched files match any glob—or during `T998`/`T999`—`proto.py run-verify` automatically executes `invariant_cmds` (enforcing `invariant_timeout_seconds`, recording `exit_code: 124` on timeout and `127` on missing binaries) without altering the main `verify_cmd` `output_sha256`.

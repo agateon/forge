@@ -279,3 +279,15 @@ tasks:
     p998_text = (repo / pay_998["worker_prompt_file"]).read_text(encoding="utf-8")
     assert f"- Whole-goal diff: git diff --stat {anchor['base_sha'][:12]}..HEAD" in p998_text
     assert "- Blast-radius files touched: frontend/vite.config.ts" in p998_text
+
+
+# contract: V515-C4
+def test_v515_c4_adoption_guide_documents_signal_and_invariant_config() -> None:
+    doc_text = (REPO_ROOT / "docs" / "ADOPTION-GUIDE.md").read_text(encoding="utf-8")
+    for key in (
+        "invariant_cmds",
+        "high_blast_radius_globs",
+        "invariant_timeout_seconds",
+        "fail_on_warning_patterns",
+    ):
+        assert key in doc_text, f"Missing {key} documentation in docs/ADOPTION-GUIDE.md"
