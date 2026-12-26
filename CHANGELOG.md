@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.14] - 2026-12-25
+### Fixed
+- **Unified-Layout Config Protection (`V514-C1`)**: Updated `runtime/scripts/forge_lib/config_policy.py` (`DEFAULT_CONFIG`), `templates/.agents/config.json`, and root `.agents/config.json` so `protected_docs` protects `.agents/goals/*/GOAL.md` and `.agents/goals/*/ACCEPTANCE.json` and `state_files_prefix` converges to `.agents/goals/`, with regression tests in `tests/unit/test_v0514_config_and_governance.py`.
+- **Read-Only `status` UX & Test Suite Hygiene (`V514-C2`)**: Updated `cli_router.py` and `report_ops.py` so read-only `status --brief`/`--html`/`--json` return exit code `0` on non-integration branches (`main`, detached `HEAD`) with a non-error branch notice while keeping write/claim/loop branch gates strict; isolated CLI probe tests in `tests/unit/test_startup_and_runtime_resolution.py` from ambient host `PATH`; and eliminated permanent `U5`/`U6` archived-goal `pytest.skip` noise in `tests/unit/test_u5_contract_baseline.py` and `tests/unit/test_u6_contract_baseline.py`.
+
+### Added
+- **Release Last-Mile Packaging & CI Wheel Smoke Gate (`V514-C3`)**: Added zero-dependency `scripts/build_release_artifacts.py` (`offline-bundle`, `smoke-wheel`, `smoke-build` with `bundle-meta.json` and `SHA256SUMS.txt`), wired `.github/workflows/release.yml` to build, isolated-smoke-test, and upload wheel/sdist/offline-bundle/checksum assets to GitHub Releases, and added a lightweight wheel smoke check to `.github/workflows/ci.yml`.
+
+### Changed
+- **Unified Docs Governance & Release Promotion (`V514-C4`, `V514-C5`)**: Aligned `README.md`, `README.zh-CN.md`, and `docs/ADOPTION-GUIDE.md` to `.agents/goals/<goal_id>/`, `agateon-forge` wheel/`pipx`/`uvx` + offline install paths, and `forge guard` / `forge status --brief/--html` onboarding with zero brittle hardcoded counts; layered `docs/research/README.md` into Current Authoritative Baseline vs Historical Version Archives; synced all `.agents/` controller assets, bumped `VERSION=0.5.14`, and updated `TRUSTED_CONTROLLER_SHA`.
+
 ## [0.5.13] - 2026-12-25
 ### Added
 - **Modular Kernel & Unified Storage Adapter (`V513-C1`)**: Extracted `runtime/scripts/forge_lib/state_store.py`, decomposed `runtime/scripts/proto.py` into a 118-line thin facade re-exporting all public symbols plus 24 stdlib-only `runtime/scripts/forge_lib/*.py` submodules (each `<= 2,000` lines, 0 third-party runtime imports), split `coordination.py` into focused `coordination_{digest,evidence,goals,integration,leases}.py` modules, registered all 39 assets in `runtime/manifest.json`, and cleaned stale `.agents/current/` runtime asset references.
@@ -327,7 +338,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.13...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.14...HEAD
+[0.5.14]: https://github.com/agateon/forge/compare/v0.5.13...v0.5.14
 [0.5.13]: https://github.com/agateon/forge/compare/v0.5.12...v0.5.13
 [0.5.12]: https://github.com/agateon/forge/compare/v0.5.11...v0.5.12
 [0.5.11]: https://github.com/agateon/forge/compare/v0.5.10...v0.5.11

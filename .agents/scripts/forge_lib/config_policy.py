@@ -29,12 +29,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "max_decisions_lines": 80,
         "doc_only_globs": ["*.md", "docs/**/*.md"],
         "protected_docs": [
+            ".agents/goals/*/GOAL.md",
+            ".agents/goals/*/ACCEPTANCE.json",
             ".agents/current/GOAL.md",
             ".agents/current/ACCEPTANCE.json",
             ".agents/config.json",
             ".agents/project-state.json",
         ],
-        "state_files_prefix": ".agents/current/",
+        "state_files_prefix": ".agents/goals/",
         "default_adapter": "",
     },
     "hygiene": {

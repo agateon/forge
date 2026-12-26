@@ -10,7 +10,7 @@ All discovery, configuration, branch switching, lock checks, trigger capability 
 
 | User Intent | Say to Your Agent |
 | :--- | :--- |
-| **Install / Adopt** | `Set up https://github.com/agateon/forge (pinned release v0.5.13) and verify readiness` |
+| **Install / Adopt** | `Set up https://github.com/agateon/forge (pinned release v0.5.14) and verify readiness` |
 | **Enable & Configure** | `Configure Forge for continuous maintenance on <owner/repo> and probe trigger capabilities` |
 | **Adjust Policy / Goal** | `Adjust Forge policy (e.g. switch mode or add requirement X) without dropping existing obligations` |
 | **Check Real Status** | `Check Forge status` |
@@ -22,21 +22,34 @@ All discovery, configuration, branch switching, lock checks, trigger capability 
 
 ## End-to-End Workflow
 
-1. **Install & Configure (once per repo)**: Run `install.sh --with-ci` online or `--offline --source-dir <bundle> --require-sha --expected-sha <sha40>` in air-gapped environments (or ask your agent to set up Forge). Fresh installs start in a genuine `halted` + empty ready state (no fake `G1` Goal), generate `.agents/config.json` from single-source defaults, and merge a non-destructive `<!-- FORGE:BEGIN -->` ... `<!-- FORGE:END -->` pointer block into existing `AGENTS.md`/`CLAUDE.md` without overwriting project rules. Run `python3 .agents/scripts/proto.py configure`, `python3 .agents/scripts/proto.py probe-capabilities --json`, and `python3 .agents/scripts/proto.py inspect-authority --json` for a verifiable setup receipt, fill in `.agents/PLAYBOOK.md` and CI (`project-tests`), and switch to `integration_branch` (default `dev/auto-dev`).
-2. **Plan & Bootstrap a Goal (once per Goal)**: Author numbered acceptance clauses (`G1-C1..Cn`) and `Authority Refs` in `.agents/current/GOAL.md`, then materialize `TASKS.yaml` via `proto.py init-goal --from-json <spec.json>` (automatically inserts `T001` holistic kickoff review, `T998` convergence audit, and `T999` real-environment acceptance when release-gated, or omits `T999` cleanly under `--acceptance-mode none`).
+1. **Install & Configure (once per repo)**: Install the `agateon-forge` CLI (`pipx` / `uvx` / release wheel) or run `install.sh --with-ci` online—or `--offline --source-dir <bundle> --require-sha --expected-sha <sha40> --expected-manifest-sha256 <sha256>` in air-gapped environments (or ask your agent to set up Forge). Fresh installs start in a genuine `halted` + empty ready state (no fake `G1` Goal), generate `.agents/config.json` from single-source defaults, and merge a non-destructive `<!-- FORGE:BEGIN -->` ... `<!-- FORGE:END -->` pointer block into existing `AGENTS.md`/`CLAUDE.md` without overwriting project rules. Run `python3 .agents/scripts/proto.py configure`, `python3 .agents/scripts/proto.py probe-capabilities --json`, and `python3 .agents/scripts/proto.py inspect-authority --json` for a verifiable setup receipt, fill in `.agents/PLAYBOOK.md` and CI (`project-tests`), and switch to `integration_branch` (default `dev/auto-dev`).
+2. **Plan & Bootstrap a Goal (once per Goal)**: Materialize a unified Goal directory `.agents/goals/<goal_id>/` (`GOAL.md`, `TASKS.yaml`, `ACCEPTANCE.json`, `PROGRESS.jsonl`, `HANDOFF.md`, `DECISIONS.md`) with numbered acceptance clauses (`<GID>-C1..Cn`) and `Authority Refs` via `proto.py init-goal --from-json <spec.json>` (automatically inserts `T001` holistic kickoff review, `T998` convergence audit, and `T999` real-environment acceptance when release-gated, or omits `T999` cleanly under `--acceptance-mode none`).
 3. **Deterministic-First Autonomous Loop**: Program-executable actions (`AUTO`: preflight, archive, verified writeback, pre-claim lock recovery) execute via `proto.py run-auto` without waking an LLM. Semantic slices (`AGENT`) execute under one canonical structured `execution_contract` (`per_slice_remote_cas`) on `integration_branch`—either via Driver–Worker control inversion (`forge-loop.sh --driver-managed` + `proto.py dispatch --driver-managed` + `proto.py deliver-result` across native `codex`/`claude`/`opencode` or custom harnesses, and `.agents/connector-result.json` for Connector workers) or direct `next → lock → implement or independent review → local gates → unlock & push`. Code, test, CI, and protected-doc changes cannot skip fresh-context `IN_REVIEW`.
 4. **Convergence & Release (`T998` → `T999`)**: Once functional tasks are `DONE`, `T998` audits Goal coverage and repo hygiene (appending remediation tasks if gaps exist); `T999` verifies `ACCEPTANCE.json` in the real target environment and writes `RELEASE.json`, followed by `releasing` → `GITHUB_TOKEN`-only split CI (`connector-seal` → `trusted-tx-writeback`) / Auto-PR release to `main` (or unified Gitea `proto.py integrate-gitea` / bare Git `proto.py integrate-bare` atomic `update-ref` integration) → green default-branch verification → `completed` soft halt.
-5. **Archive & Roll Over**: Merge `main` back into `integration_branch`, run `proto.py archive` to move `.agents/current/` read-only into `.agents/archive/<goal-id>/`, and run `init-goal` for the next milestone while keeping the repository root clean.
+5. **Archive & Roll Over**: Merge `main` back into `integration_branch`, run `proto.py archive --goal-id <goal_id>` to move `.agents/goals/<goal_id>/` read-only into `.agents/archive/<goal_id>/`, and run `init-goal` for the next milestone while keeping the repository root clean.
 
-## Manual Install & Safe Upgrade
+## Manual Install, CLI Packaging & Safe Upgrade
 
-Pin a stable release tag (e.g. `v0.5.13`) with `--ref` / `FORGE_REF` (and `--require-sha` or `--expected-sha <sha40>`) for reproducible installs. Re-running the same command in an already-adopted repository safely updates runtime assets (with staged atomic rollback on partial failure) and refreshes only the delimited Forge pointer block in `AGENTS.md`/`CLAUDE.md` **without overwriting** project-private `config.json`, `PLAYBOOK.md`, existing `AGENTS.md`/`CLAUDE.md` user content, or active Goal state (`.agents/current/`, `.agents/goals/`, `.agents/coordination.json`):
+### Option A: `agateon-forge` CLI (`pipx` / `uvx` / GitHub Release Wheel)
+
+Install the zero-dependency Python package from a GitHub Release wheel (`agateon_forge-<version>-py3-none-any.whl`, verified against `SHA256SUMS.txt`) or via `pipx` / `uvx`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.5.13/templates/install.sh | FORGE_REF=v0.5.13 bash -s -- . --ref v0.5.13 --require-sha --with-ci
+# Install from a pinned GitHub Release wheel (or local wheel)
+pipx install https://github.com/agateon/forge/releases/download/v0.5.14/agateon_forge-0.5.14-py3-none-any.whl
+# Or run ephemerally with uvx
+uvx --from agateon-forge forge status --brief
 ```
 
-**Air-Gapped / Offline Bundle Install** (zero public network fallback; verifies local `bundle-meta.json`, `--expected-sha`, and out-of-band `--expected-manifest-sha256`):
+### Option B: Direct Repository Installer (`install.sh`, Online & Air-Gapped)
+
+Pin a stable release tag (e.g. `v0.5.14`) with `--ref` / `FORGE_REF` (and `--require-sha` or `--expected-sha <sha40>`) for reproducible installs. Re-running the same command in an already-adopted repository safely updates runtime assets (with staged atomic rollback on partial failure) and refreshes only the delimited Forge pointer block in `AGENTS.md`/`CLAUDE.md` **without overwriting** project-private `config.json`, `PLAYBOOK.md`, existing `AGENTS.md`/`CLAUDE.md` user content, or active Goal state (`.agents/goals/`, `.agents/coordination.json`, and legacy `.agents/current/` during upgrade migration):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.5.14/templates/install.sh | FORGE_REF=v0.5.14 bash -s -- . --ref v0.5.14 --require-sha --with-ci
+```
+
+**Air-Gapped / Offline Bundle Install** (download `agateon-forge-<version>-offline.tar.gz` and `SHA256SUMS.txt` from GitHub Releases; zero public network fallback; verifies local `bundle-meta.json`, `--expected-sha`, and out-of-band `--expected-manifest-sha256`):
 
 ```bash
 sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/forge-bundle --require-sha --expected-sha <sha40> --expected-manifest-sha256 <sha256> --with-ci
@@ -44,12 +57,17 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 
 *(Pass `--with-auto-pr` to also install `auto-pr.yml`, or omit `--ref` / `FORGE_REF` for online installs from `main`.)*
 
+### Quick Onboarding: `forge guard` & `forge status`
+
+- **Stateless `forge guard` (zero-config, no branch switch required)**: Run `forge guard init`, `forge guard verify`, and `forge guard check` to enforce candidate-bound verification receipts and independent review gates in any repository.
+- **Read-only status dashboards (`--brief`, `--html`, `--json`)**: Run `forge status --brief` or `forge status --html` (or `python3 .agents/scripts/proto.py status --brief`) on any branch—including `main` or detached `HEAD`—with exit code `0` and an informational branch notice, while write/claim/loop commands remain strictly gated to your configured `integration_branch`.
+
 **3-Step First-Run Checklist**:
 1. Run `python3 .agents/scripts/proto.py configure --mode single_goal --json` (or `--mode continuous --github-repo <owner/repo> --enable-github --json`), `python3 .agents/scripts/proto.py probe-capabilities --json`, and `python3 .agents/scripts/proto.py inspect-authority --json` to verify policy defaults, trigger capabilities, and Git hosting authority, then update `.agents/PLAYBOOK.md` (stack, build/test commands, invariants).
 2. Replace the `project-tests` placeholder in `.github/workflows/ci.yml` (or wire `proto.py setup-bare-guard` / Gitea CI hooks) with your real build and test command.
 3. Switch to your integration branch (e.g. `git checkout -b dev/auto-dev`), run `python3 .agents/scripts/proto.py check` and `python3 .agents/scripts/hygiene_check.py`, and follow any actionable config hints (`hygiene.ignore_globs`, `standard_entrypoints`) for existing directories.
 
-Full setup, air-gapped offline bundles, non-GitHub hosting, reusable workflow wiring, and multi-harness rules: [docs/ADOPTION-GUIDE.md](docs/ADOPTION-GUIDE.md).
+Full setup, `agateon-forge` packaging, air-gapped offline bundles, non-GitHub hosting, reusable workflow wiring, and multi-harness rules: [docs/ADOPTION-GUIDE.md](docs/ADOPTION-GUIDE.md).
 
 ## Execution Drivers (Priority Order) and Git Transports
 
@@ -66,19 +84,19 @@ Native Git (across GitHub, self-hosted Gitea, or shared bare Git) and the [Conne
 
 ## Core Capabilities
 
-- **Hosting Neutrality & Unified Bare Git / Gitea Lifecycle**: `forge_lib/hosting.py` and `proto.py` (`inspect-authority`, `setup-bare-guard`, `integrate-bare`, `integrate-gitea`, `discover-inputs`, `execute-writeback`) integrate GitHub, self-hosted Gitea, and shared bare Git repositories directly into the unified Forge lifecycle. `install.sh --offline --source-dir <bundle> --expected-sha <sha40>` installs and upgrades with zero public network fallback and atomic rollback.
+- **Hosting Neutrality & Unified Bare Git / Gitea Lifecycle**: `forge_lib/hosting.py` and `proto.py` (`inspect-authority`, `setup-bare-guard`, `integrate-bare`, `integrate-gitea`, `discover-inputs`, `execute-writeback`) integrate GitHub, self-hosted Gitea, and shared bare Git repositories directly into the unified Forge lifecycle. `install.sh --offline --source-dir <bundle> --expected-sha <sha40> --expected-manifest-sha256 <sha256>` installs and upgrades with zero public network fallback and atomic rollback.
 - **Unified Native Harness & Connector Driver–Worker Contract**: `forge-loop.sh --driver-managed`, `proto.py dispatch --driver-managed`, `proto.py deliver-result`, and Connector `.agents/connector-result.json` enforce the same untrusted-worker vs. authoritative-settlement boundary across `codex`, `claude`, `opencode`, custom harnesses, and Connector nodes; `--harness-timeout` handles hung workers as non-logic `UNKNOWN_TIMEOUT` with safe lock release and tamper restoration.
 - **Split-Privilege Trusted Transaction Boundary (`connector-seal` → `trusted-tx-writeback`)**: `connector_turn.py` (`seal --output-json` / `apply-cas --sealed-payload` / `propose` / `reconcile`) and split `ci.yml` / `auto-pr.yml` workflows isolate read-only candidate validation (using trusted sibling `proto.py`/`hygiene_check.py`) from high-privilege `GITHUB_TOKEN` writeback running strictly on the pinned default-branch controller with zero candidate code, controller, or `verify_cmd` execution.
 - **Intent-Native Self-Discovery & Asset Convergence**: Self-contained `.agents/skills/autodev-protocol/SKILL.md`, install-vs-init separation (`halted` empty ready state), single-source `config_policy.DEFAULT_CONFIG`, unified `AGENTS.md`/`CLAUDE.md` pointer merging, verifiable `proto.py configure`, and honest 4-tier `proto.py probe-capabilities`.
 - **Engineering Cognition & Verifiable Research Evidence**: Risk-adapted research with composite-artifact & network-boundary checks, change-driven evidence freshness (`proto.py record-research`, `check-research-freshness`, honest `DEGRADED_OFFLINE` reporting), and strict evidence-vs-authorization separation (`proto.py validate-external-source`).
-- **Goal-First Contracts & Single `execution_contract`**: Numbered acceptance clauses (`.agents/current/GOAL.md`) bound to language-agnostic project tests and real-environment evidence, plus one canonical `execution_contract` shared across `dispatch`, `forge-loop.sh`, `SKILL.md`, `TEMPLATES.md`, and runtime adapters.
+- **Goal-First Contracts & Single `execution_contract`**: Numbered acceptance clauses (`.agents/goals/<goal_id>/GOAL.md`) bound to language-agnostic project tests and real-environment evidence, plus one canonical `execution_contract` shared across `dispatch`, `forge-loop.sh`, `SKILL.md`, `TEMPLATES.md`, and runtime adapters.
 - **Deterministic State Machine & Observable Cost Metrics (`proto.py`)**: Zero-dependency Python 3.11+ CLI (`status`, `next`, `dispatch`, `deliver-result`, `inspect-authority`, `setup-bare-guard`, `integrate-bare`, `integrate-gitea`, `discover-inputs`, `execute-writeback`, `project-decide`, `run-auto`, `run-verify`, `metrics`, `configure`, `probe-capabilities`, `lock`, `unlock`, `check`, `verify-diff`, `verify-history`, `archive`, `init-goal`) enforcing hard invariants and reporting observable `engineering_cost` metrics without fabricated savings percentages.
 - **Hygiene & Contract Gates (`hygiene_check.py`)**: Repository-wide broken link detection, configurable stale-term scanning, orphan doc checks, tracked `.tmp/` blocking, oversized evidence warnings, and language-agnostic contract coverage checks.
-- **Cross-Session Memory & Recovery**: Append-only `DECISIONS.md` (recommended ~80-line soft cap), single-snapshot `HANDOFF.md`, `PROGRESS.jsonl`, and `archive/` history.
+- **Cross-Session Memory & Recovery**: Append-only `DECISIONS.md` (recommended soft cap for readability), single-snapshot `HANDOFF.md`, `PROGRESS.jsonl`, and `archive/` history.
 
 ## Engineering Method Research
 
-[Research & design index](docs/research/README.md) · [Next-generation Forge engineering method proposal (Chinese)](docs/research/next-generation-engineering-method.md)
+[Research & design index](docs/research/README.md) · [Unified v0.5 product architecture](docs/research/v0.5-unified-product-architecture.md) · [Next-generation Forge engineering method proposal (Chinese)](docs/research/next-generation-engineering-method.md)
 
 ## Repository Layout
 
@@ -88,16 +106,18 @@ Native Git (across GitHub, self-hosted Gitea, or shared bare Git) and the [Conne
 | `.agents/adapters/connector-3d.md` | Connector execution adapter (3D) & hosted MCP boundary |
 | `.agents/RELEASE-ACCEPTANCE.md` | Release acceptance baseline & evidence record rules |
 | `.agents/scripts/` | `proto.py`, `hygiene_check.py`, `connector_turn.py`, `init.sh`, `forge-loop.sh`, `forge_lib/` |
+| `src/agateon_forge/` | Packaged `agateon-forge` Python CLI (`forge` entrypoint) |
 | `.github/workflows/protocol-gate.yml` | Reusable GitHub Actions protocol gate (`workflow_call`) |
 | `.agents/skills/autodev-protocol/` | AAIF `SKILL.md` self-contained progressive-disclosure entrypoint |
 | `templates/` | Starter `.agents/` files, `AGENTS.md`, `CLAUDE.md`, CI/Auto-PR workflows, and `install.sh` |
 | `docs/` | Adoption guide and engineering method research |
-| [`examples/guard-demo/`](examples/guard-demo/README.md) | 5-minute zero-network runnable `forge guard` counterexample demo |
+| [`examples/guard-demo/`](examples/guard-demo/README.md) | Zero-network runnable `forge guard` counterexample demo |
 | `VERSION` & `CHANGELOG.md` | SemVer release version & [Keep a Changelog](CHANGELOG.md) history |
 | `scripts/bump_version.py` | Zero-dependency SemVer bump, consistency check & release-notes CLI |
+| `scripts/build_release_artifacts.py` | Zero-dependency wheel smoke check & air-gapped offline bundle builder |
 | `tests/unit/` | Behavior-level protocol, Connector, hosting-neutrality, offline/recovery & versioning tests |
 
-## 5-Minute Zero-Network Demo
+## Zero-Network `forge guard` Demo
 
 Try stateless `forge guard` (same-session self-review rejection, stale-receipt detection, and independent-review pass) with zero API keys and zero network access:
 

@@ -1,7 +1,7 @@
 {
   "active_goals": {
-    "V513": {
-      "goal_dir": ".agents/goals/V513",
+    "V514": {
+      "goal_dir": ".agents/goals/V514",
       "status": "ACCEPTED",
       "umbrella_ref": null
     }
@@ -10,13 +10,13 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 194,
+  "fencing_token": 209,
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 5,
+  "plan_revision": 8,
   "plan_revisions": [
     {
       "goal_id": "V513",
@@ -45,6 +45,27 @@
       "reason": "Use single quotes around pytest -k expression in verify_cmd so proto.py minimal YAML parser does not preserve escaped double quotes.",
       "recorded_at": "2026-12-25T10:55:22Z",
       "revision": 5
+    },
+    {
+      "goal_id": "V514",
+      "previous_revision": 5,
+      "reason": "Include test_forge_adoption.py in T102 write_scope to align status --json exit code assertion with V514-C2",
+      "recorded_at": "2026-12-26T02:53:21Z",
+      "revision": 6
+    },
+    {
+      "goal_id": "V514",
+      "previous_revision": 6,
+      "reason": "Include CHANGELOG.md in T999 release promotion write_scope",
+      "recorded_at": "2026-12-26T03:35:33Z",
+      "revision": 7
+    },
+    {
+      "goal_id": "V514",
+      "previous_revision": 7,
+      "reason": "Include test_v0514_docs_governance.py in T999 write_scope to fix V514-C5 manifest/config key lookup",
+      "recorded_at": "2026-12-26T03:36:36Z",
+      "revision": 8
     }
   ],
   "resources": {},

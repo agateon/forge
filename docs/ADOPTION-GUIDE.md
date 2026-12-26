@@ -4,7 +4,21 @@ This guide explains how to adopt **Forge (AutoDev Protocol)** in any Git reposit
 
 ## 1. Quick Start (Install -> Ready State -> Init Goal)
 
-Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.5.13`):
+### Option A: Install `agateon-forge` CLI (Wheel / `pipx` / `uvx`)
+
+Every tagged GitHub Release publishes a zero-dependency wheel (`agateon_forge-<version>-py3-none-any.whl`), source archive (`sdist`), offline bundle (`agateon-forge-<version>-offline.tar.gz`), and `SHA256SUMS.txt`:
+
+```bash
+# Install from a pinned release wheel (replace <FORGE_TAG>/<VERSION>, e.g. v0.5.14 / 0.5.13)
+pipx install https://github.com/agateon/forge/releases/download/v0.5.14/agateon_forge-0.5.14-py3-none-any.whl
+
+# Or run directly without global installation
+uvx --from agateon-forge forge status --brief
+```
+
+### Option B: Direct Repository Installer (`install.sh`)
+
+Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.5.14`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/agateon/forge/<FORGE_TAG>/templates/install.sh | FORGE_REF=<FORGE_TAG> sh -s -- . --ref <FORGE_TAG> --require-sha --with-auto-pr
@@ -18,7 +32,7 @@ sh /path/to/forge/templates/install.sh /path/to/your-repo --with-auto-pr
 
 ### Air-Gapped / Offline Bundle Installation (`--offline`)
 
-In network-isolated environments, pass `--offline --source-dir <local-bundle> --require-sha --expected-sha <sha40> --expected-manifest-sha256 <sha256>` (or set `FORGE_OFFLINE=1`). Public network fallback is strictly disabled; `install.sh` verifies Git sources byte-for-byte against `git show <expected_sha>` and verifies offline bundles against the out-of-band `--expected-manifest-sha256` + `bundle-meta.json` `asset_sha256` before staged atomic replacement with automatic rollback on any failure:
+In network-isolated environments, download `agateon-forge-<version>-offline.tar.gz` and `SHA256SUMS.txt` from GitHub Releases, verify the tarball checksum, extract it, and pass `--offline --source-dir <local-bundle> --require-sha --expected-sha <sha40> --expected-manifest-sha256 <sha256>` (or set `FORGE_OFFLINE=1`). Public network fallback is strictly disabled; `install.sh` verifies Git sources byte-for-byte against `git show <expected_sha>` and verifies offline bundles against the out-of-band `--expected-manifest-sha256` + `bundle-meta.json` `asset_sha256` before staged atomic replacement with automatic rollback on any failure:
 
 ```bash
 sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
@@ -33,15 +47,15 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
 ### What `install.sh` Does (and Does Not Do)
 
 - Installs versioned runtime assets strictly from `runtime/manifest.json` (single source of truth) into `.agents/` (including `proto.py`, `hygiene_check.py`, `forge-loop.sh`, `connector_turn.py`, split `forge_lib/*.py` submodules, `skills/autodev-protocol/SKILL.md`, `PROTOCOL.md`, `RELEASE-ACCEPTANCE.md`, `TEMPLATES.md`, and `adapters/`).
-- Generates `.agents/config.json` from the single authoritative `forge_lib/config_policy.py` `DEFAULT_CONFIG`.
-- Initializes a **genuine ready state** (`status: "halted"`, empty `TASKS.yaml`, no fake `G1` Goal, no fake `ACCEPTANCE.json`) that passes `python3 .agents/scripts/proto.py check` immediately.
+- Generates `.agents/config.json` from the single authoritative `forge_lib/config_policy.py` `DEFAULT_CONFIG` (with unified `state_files_prefix: ".agents/goals/"` and `protected_docs` covering `.agents/goals/*/GOAL.md` and `.agents/goals/*/ACCEPTANCE.json`).
+- Initializes a **genuine ready state** (`status: "halted"`, empty `.agents/coordination.json` / `.agents/goals/`, no fake `G1` Goal, no fake `ACCEPTANCE.json`) that passes `python3 .agents/scripts/proto.py check` immediately.
 - Non-destructively merges delimited `<!-- FORGE:BEGIN -->`...`<!-- FORGE:END -->` pointers into `AGENTS.md` and `CLAUDE.md`.
-- On **upgrade** (e.g. `v0.4.8` -> `v0.5.13`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/current/*`, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and `.agents/lock.json`.
+- On **upgrade** (e.g. `v0.4.8` -> `v0.5.14`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and legacy `.agents/current/*` / `.agents/lock.json` during migration.
 
 ## 2. Configure Your Repository
 
 1. **Customize `.agents/PLAYBOOK.md`**: Document your stack's test/lint/build commands, coding conventions, and domain constraints.
-2. **Customize `.agents/config.json`** (only where needed): Adjust `project_name`, `default_branch`, `integration_branch` (default `dev/auto-dev`), optional multi-line `integration_branches` (e.g. `["dev/auto-dev", "design/auto-dev"]`; individual clones may bind a local non-tracked workline via `FORGE_INTEGRATION_BRANCH` or `git config --local forge.integrationBranch <branch>`), and optional `project_policy` settings via `python3 .agents/scripts/proto.py configure`. Inspect your Git authority via `python3 .agents/scripts/proto.py inspect-authority --json`. Existing legacy `.agents/lock.json` repos can migrate idempotently to unified `.agents/coordination.json` state via `python3 .agents/scripts/proto.py migrate-v05`.
+2. **Customize `.agents/config.json`** (only where needed): Adjust `project_name`, `default_branch`, `integration_branch` (default `dev/auto-dev`), optional multi-line `integration_branches` (e.g. `["dev/auto-dev", "design/auto-dev"]`; individual clones may bind a local non-tracked workline via `FORGE_INTEGRATION_BRANCH` or `git config --local forge.integrationBranch <branch>`), and optional `project_policy` settings via `python3 .agents/scripts/proto.py configure`. Inspect your Git authority via `python3 .agents/scripts/proto.py inspect-authority --json`. Existing legacy `.agents/lock.json` repos can migrate idempotently to unified `.agents/coordination.json` + `.agents/goals/<goal_id>/` state via `python3 .agents/scripts/proto.py migrate-v05`.
 3. **Create the integration branch**:
    ```bash
    git add .agents AGENTS.md CLAUDE.md .gitignore .github
@@ -50,9 +64,10 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
    git push -u origin dev/auto-dev
    ```
 
-## 3. Initialize Your First Real Goal
+## 3. Initialize Your First Real Goal (or Try Stateless `forge guard`)
 
-Never author fake placeholder tasks during installation. Start a real Goal via `proto.py init-goal` (or ask your AI agent to initialize one from your natural-language request):
+- **Stateless `forge guard` onboarding (optional zero-branch-switch start)**: If you want candidate-bound verification receipts and independent review checks before adopting full Goal orchestration, run `forge guard init`, `forge guard verify`, and `forge guard check` (or try the offline demo `python3 examples/guard-demo/run_demo.py`).
+- **Full unified Goal initialization (`.agents/goals/<goal_id>/`)**: Never author fake placeholder tasks during installation. Start a real Goal via `proto.py init-goal` (or ask your AI agent to initialize one from your natural-language request), which creates `.agents/goals/<goal_id>/` (`GOAL.md`, `TASKS.yaml`, `ACCEPTANCE.json`, `PROGRESS.jsonl`, `HANDOFF.md`, `DECISIONS.md`):
 
 ```bash
 python3 .agents/scripts/proto.py init-goal --from-json goal_spec.json --acceptance-mode task
@@ -80,7 +95,7 @@ jobs:
 
 Keep your project's own test job (`project-tests`) separate from `protocol-gate` so Auto-PR enforces both protocol integrity and project tests on the exact merged commit SHA. `ci.yml` enforces a two-layer narrow skip policy:
 - **Workflow-level `paths-ignore`**: skips pure lease/archive churn only (`.agents/lock.json`, `.agents/coordination.json`, `.agents/archive/**`).
-- **Job-level `project-tests` skip (`classify-changes`)**: skips `project-tests` ONLY when every changed file in a push matches the explicit coordination/administrative state allowlist (`.agents/coordination.json`, `.agents/lock.json`, `.agents/archive/**`, `.agents/state/**`, `.agents/research/run-handles/**`, and `.agents/{current,goals/*}/{TASKS.yaml,PROGRESS.jsonl,HANDOFF.md,DECISIONS.md,evidence/**}`). Any change to product/test code or `.agents/scripts/**`, `.agents/config.json`, `.agents/controller-version.json`, `.agents/PROTOCOL.md`, `.agents/PLAYBOOK.md`, `.agents/skills/**`, `.agents/adapters/**`, `GOAL.md`, `ACCEPTANCE.json`, or `RELEASE.json` sets `product_changed=true` and runs `project-tests`.
+- **Job-level `project-tests` skip (`classify-changes`)**: skips `project-tests` ONLY when every changed file in a push matches the explicit coordination/administrative state allowlist (`.agents/coordination.json`, `.agents/lock.json`, `.agents/archive/**`, `.agents/state/**`, `.agents/research/run-handles/**`, and `.agents/goals/*/{TASKS.yaml,PROGRESS.jsonl,HANDOFF.md,DECISIONS.md,evidence/**}`—plus legacy `.agents/current/` during migration). Any change to product/test code or `.agents/scripts/**`, `.agents/config.json`, `.agents/controller-version.json`, `.agents/PROTOCOL.md`, `.agents/PLAYBOOK.md`, `.agents/skills/**`, `.agents/adapters/**`, `GOAL.md`, `ACCEPTANCE.json`, or `RELEASE.json` sets `product_changed=true` and runs `project-tests`.
 
 ### Non-GitHub Hosting (Self-Hosted Gitea & Shared Bare Git)
 
@@ -97,13 +112,14 @@ Forge does not require GitHub. Run `python3 .agents/scripts/proto.py inspect-aut
   - *No local shell*: Use Connector Adapter 3D (`connector_turn.py` + `.agents/connector-result.json`).
 - **Scheduled Agent Platforms**: Use the thin wake pointer in `.agents/TEMPLATES.md` and the platform adapter in `.agents/adapters/`.
 - **Verification, Release Closure, Status, Authority & Metrics**:
+  - `forge status --brief` / `forge status --html` / `python3 .agents/scripts/proto.py status [--brief|--html|--json]` (read-only status views exit `0` even on `main` or detached `HEAD` with a non-error branch notice; write/claim/loop commands remain branch-gated)
+  - `forge guard init` / `forge guard verify` / `forge guard check` (stateless verification & independent review guard)
   - `python3 .agents/scripts/proto.py run-verify --task-id <ID> [--no-reuse]` (records candidate-bound `verify_cmd` proof under `.agents/goals/<gid>/evidence/verify-<ID>.json`; fails closed by default and only reuses same-candidate receipts when `verify_deterministic: true` is declared with no disqualifiers, preserving original provenance unless `--no-reuse` is passed)
   - `python3 .agents/scripts/proto.py check --require-release [--allow-pending-release-task]` (use `--allow-pending-release-task` for intra-`T999` checks before `T999` itself flips to `DONE`; strict mode remains unchanged)
   - `python3 .agents/scripts/proto.py plan-update --goal-id <GID> --from-json <FILE>` (Driver-validated dynamic plan amendment with cycle/duplicate checks and `plan_revision` bump)
   - `python3 .agents/scripts/proto.py activate-goal [--goal-id <GID>] [--authorization-ref <REF>]` (audited unlock for halted legacy hosts / unified activation)
   - `python3 .agents/scripts/proto.py complete-release [--goal-id <GID>] [--merge-sha <SHA>] [--no-fetch]` (protected transition to `completed`/`COMPLETED` after `check --require-release` passes AND actual delivery onto the authoritative `default_branch` is verified, prior to `proto.py archive`)
   - `python3 .agents/scripts/proto.py inspect-authority --json`
-  - `python3 .agents/scripts/proto.py status`
   - `python3 .agents/scripts/proto.py check [--stale-receipts] [--json]`
   - `python3 .agents/scripts/hygiene_check.py`
   - `python3 .agents/scripts/proto.py metrics --progress-file .agents/archive/<Goal>/PROGRESS.jsonl --json`
