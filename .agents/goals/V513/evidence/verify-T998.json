@@ -5,14 +5,14 @@
   "task_id": "T998",
   "verify_cmd": "python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync'",
   "exit_code": 0,
-  "head_sha": "e8d71b7f8e89bd348d0ad1d8a1e9972480abd765",
-  "product_tree_digest": "f35ab7f47c529d6fdb2a67a1c12b8f93e69df25d4c4c014db100ef0127df2314",
-  "executed_at": "2026-12-25T14:04:52Z",
-  "owner": "audit-t998-indep",
-  "fencing_token": 192,
-  "output_sha256": "1b5c07f2f25762376288e8149a62d9e133bd2651398a2f6e705209cb672a9b3d",
+  "head_sha": "0917fd7a100f853cdf37390cd82d2909be8f22ae",
+  "product_tree_digest": "14df0944c2ef6cb9d63e3aee0513a6301fef6a4e2f0ebe299399e3b7ea843eb9",
+  "executed_at": "2026-12-26T00:00:13Z",
+  "owner": "chatgpt-v513-t999-accept",
+  "fencing_token": 194,
+  "output_sha256": "5e308d5f441885d1281d7407c5d0591e248ffd36aa1371e3d5d58aedeeb08251",
   "output_truncated": false,
-  "stdout_tail": "[hygiene] Goal contract clauses: 6/6 mapped to contract tests\n[hygiene] OK (152 Markdown files checked, 0 broken links, 0 stale claims).\nbringing up nodes...\nbringing up nodes...\n\n........................................................................ [ 19%]\n...............................................ssssssssssss............. [ 38%]\n..................................s..................................... [ 58%]\n........................................................................ [ 77%]\n........................................................................ [ 97%]\n..........                                                               [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
+  "stdout_tail": "[hygiene] Goal contract clauses: 6/6 mapped to contract tests\n[hygiene] OK (153 Markdown files checked, 0 broken links, 0 stale claims).\nbringing up nodes...\nbringing up nodes...\n\n.sssss.....s.sssss...s.................................................. [ 19%]\n.................s....s................................................. [ 38%]\n........................................................................ [ 58%]\n........................................................................ [ 77%]\n........................................................................ [ 97%]\n..........                                                               [100%]\n=============================== warnings summary ===============================\n../../../../opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14: 10 warnings\n  /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\ntests/unit/test_v052_multigoal_and_convergence.py::test_v048_to_v052_real_upgrade_full_cli_surface_and_clean_rollback\n  /workspace/scratch/e8f69e8e1153/forge/tests/unit/test_v052_multigoal_and_convergence.py:676: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.\n    tf.extractall(src)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
   "stderr_tail": "",
-  "receipt_sha256": "19faad7c6f41559645ccdbe6292818c9f2d0e5b54bc877c2d5137060fe37b7b6"
+  "receipt_sha256": "4d51d815a226cad5193f3f29c4cecee21eb8d019748359149afbcd39be74d5af"
 }

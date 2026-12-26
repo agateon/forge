@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "goal_id": "V513",
+  "candidate": "313cb7f260f402327a0e71c392ade7f5234b0798",
+  "verifier": "chatgpt-v513-t999-accept",
+  "entrypoint": "python3 .agents/scripts/proto.py probe-capabilities --no-remote --json",
+  "observations": {
+    "native": {
+      "environment": "Original PATH; /opt/codex/bin/codex detected",
+      "runtime_resolution": {
+        "control_plane": "external_loop",
+        "trigger": "on_demand",
+        "transport": "native_git",
+        "adapter": "local-cli",
+        "selected_harness": "codex",
+        "driver_command": "sh .agents/scripts/forge-loop.sh --driver-managed --harness codex",
+        "degradation_reasons": [
+          "Scheduler binary present but no Forge cron/systemd/schedule workflow is configured; trigger remains on_demand."
+        ]
+      }
+    },
+    "no-cli": {
+      "environment": "PATH omits only /opt/codex/bin; no codex, claude, or opencode detected",
+      "runtime_resolution": {
+        "control_plane": "host_driver",
+        "trigger": "on_demand",
+        "transport": "native_git",
+        "adapter": "gemini-task-sandbox",
+        "selected_harness": "",
+        "driver_command": "python3 .agents/scripts/proto.py driver-begin --host-driver --owner <WORKER_ID> --json",
+        "degradation_reasons": [
+          "No native CLI harness (codex/claude/opencode) or FORGE_HARNESS_CMD detected; using host_driver control plane (main session acts as lightweight Driver and delegates REVIEW/T001/T998/T999 to fresh independent SubAgents).",
+          "Scheduler binary present but no Forge cron/systemd/schedule workflow is configured; trigger remains on_demand."
+        ]
+      }
+    }
+  }
+}
