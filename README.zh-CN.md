@@ -10,7 +10,7 @@
 
 | 用户意图 | 直接对 Agent 说 |
 | :--- | :--- |
-| **新项目接入** | `用 https://github.com/agateon/forge（稳定版 v0.5.13）接入本项目并验证可用性` |
+| **新项目接入** | `用 https://github.com/agateon/forge（稳定版 v0.5.14）接入本项目并验证可用性` |
 | **启用与配置** | `按 Forge 为 <owner/repo> 配置持续维护并探测实际触发能力` |
 | **调整策略 / 目标** | `调整 Forge 运行策略（如切换模式或补充需求 X），保留既有验收义务` |
 | **看真实进度** | `按 Forge 看下当前进度` |
@@ -36,17 +36,17 @@
 
 ```bash
 # 从固定版本 GitHub Release wheel（或本地 wheel）安装
-pipx install https://github.com/agateon/forge/releases/download/v0.5.13/agateon_forge-0.5.13-py3-none-any.whl
+pipx install https://github.com/agateon/forge/releases/download/v0.5.14/agateon_forge-0.5.14-py3-none-any.whl
 # 或通过 uvx 免安装直接运行
 uvx --from agateon-forge forge status --brief
 ```
 
 ### 方式 B：仓库内脚本安装（`install.sh`，支持在线与气隙离线包）
 
-推荐使用最新稳定版本标签（如 `v0.5.13`）配合 `--ref` / `FORGE_REF` 与 `--require-sha` / `--expected-sha <sha40>` 锁定安装；对已接入的存量项目重复执行同一命令即可安全升级协议与脚本（分阶段原子替换，部分失败时自动回滚），并幂等更新 `AGENTS.md`/`CLAUDE.md` 中的 Forge 指针区块，**不会覆盖**项目私有的 `config.json`、`PLAYBOOK.md`、既有 `AGENTS.md`/`CLAUDE.md` 自定义内容或活动 Goal 状态（`.agents/goals/`、`.agents/coordination.json`，以及存量升级迁移期的旧版 `.agents/current/`）：
+推荐使用最新稳定版本标签（如 `v0.5.14`）配合 `--ref` / `FORGE_REF` 与 `--require-sha` / `--expected-sha <sha40>` 锁定安装；对已接入的存量项目重复执行同一命令即可安全升级协议与脚本（分阶段原子替换，部分失败时自动回滚），并幂等更新 `AGENTS.md`/`CLAUDE.md` 中的 Forge 指针区块，**不会覆盖**项目私有的 `config.json`、`PLAYBOOK.md`、既有 `AGENTS.md`/`CLAUDE.md` 自定义内容或活动 Goal 状态（`.agents/goals/`、`.agents/coordination.json`，以及存量升级迁移期的旧版 `.agents/current/`）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.5.13/templates/install.sh | FORGE_REF=v0.5.13 bash -s -- . --ref v0.5.13 --require-sha --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.5.14/templates/install.sh | FORGE_REF=v0.5.14 bash -s -- . --ref v0.5.14 --require-sha --with-ci
 ```
 
 **气隙 / 离线包安装**（从 GitHub Releases 获取 `agateon-forge-<version>-offline.tar.gz` 与 `SHA256SUMS.txt`；禁用任何公网回退，强制校验本地 `bundle-meta.json`、`--expected-sha` 与带外 `--expected-manifest-sha256`）：
