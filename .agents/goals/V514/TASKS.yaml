@@ -35,7 +35,7 @@ tasks:
   - id: T101
     milestone: V514
     title: Fix unified-layout DEFAULT_CONFIG and templates/.agents/config.json with anti-drift regression tests
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - V514-C1
     write_scope:
