@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -322,3 +323,278 @@ def format_verify_warnings_line(warnings: list[str], *, max_show: int = 3) -> st
     extra = len(cleaned) - max_show
     suffix = f" (+{extra} more)" if extra > 0 else ""
     return f"- Verify warnings observed ({len(cleaned)}): {shown}{suffix}"
+
+
+def collect_changed_paths_for_verify(repo_root: Path, lock_base_sha: str = "") -> list[str]:
+    """Return union of staged/unstaged/untracked paths and lock_base_sha..HEAD diff paths."""
+    paths: set[str] = set()
+
+    st = subprocess.run(
+        ["git", "status", "--porcelain", "-uall", "-z"],
+        cwd=repo_root,
+        capture_output=True,
+        check=False,
+    )
+    if st.returncode == 0 and st.stdout:
+        tokens = st.stdout.split(b"\0")
+        i = 0
+        while i < len(tokens):
+            entry = tokens[i]
+            if len(entry) >= 4:
+                status_xy = entry[:2].decode("utf-8", errors="replace")
+                path_bytes = entry[3:]
+                p1 = path_bytes.decode("utf-8", errors="replace").replace("\\", "/").strip()
+                if p1:
+                    paths.add(p1)
+                if "R" in status_xy or "C" in status_xy:
+                    i += 1
+                    if i < len(tokens) and tokens[i]:
+                        p2 = tokens[i].decode("utf-8", errors="replace").replace("\\", "/").strip()
+                        if p2:
+                            paths.add(p2)
+            i += 1
+
+    base = str(lock_base_sha or "").strip()
+    if base:
+        chk = subprocess.run(
+            ["git", "rev-parse", "--verify", f"{base}^{{commit}}"],
+            cwd=repo_root,
+            capture_output=True,
+            check=False,
+        )
+        if chk.returncode == 0:
+            df = subprocess.run(
+                ["git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--"],
+                cwd=repo_root,
+                capture_output=True,
+                check=False,
+            )
+            if df.returncode == 0 and df.stdout:
+                for raw in df.stdout.split(b"\0"):
+                    if raw:
+                        p = raw.decode("utf-8", errors="replace").replace("\\", "/").strip()
+                        if p:
+                            paths.add(p)
+
+    return sorted(paths)
+
+
+def run_invariant_cmds(
+    repo_root: Path,
+    invariant_cmds: list[str],
+    warning_patterns: list[str],
+    fail_on_patterns: list[str],
+    *,
+    timeout_seconds: int = DEFAULT_INVARIANT_TIMEOUT_SECONDS,
+    env: dict[str, str] | None = None,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Execute host-declared invariant_cmds with timeout and missing-binary handling."""
+    results: list[dict[str, Any]] = []
+    any_failed = False
+    eff_timeout = max(1, int(timeout_seconds or DEFAULT_INVARIANT_TIMEOUT_SECONDS))
+
+    for cmd in invariant_cmds:
+        cmd_str = str(cmd or "").strip()
+        if not cmd_str:
+            continue
+        try:
+            proc = subprocess.run(
+                ["sh", "-c", cmd_str],
+                cwd=repo_root,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=eff_timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            results.append(
+                {
+                    "cmd": cmd_str,
+                    "exit_code": 124,
+                    "warnings_detected": [],
+                    "error": "timeout",
+                }
+            )
+            any_failed = True
+            continue
+        except OSError as exc:
+            results.append(
+                {
+                    "cmd": cmd_str,
+                    "exit_code": 127,
+                    "warnings_detected": [],
+                    "error": str(exc),
+                }
+            )
+            any_failed = True
+            continue
+
+        w_sig = scan_warnings(proc.stdout or "", proc.stderr or "", warning_patterns, fail_on_patterns)
+        eff_code = int(proc.returncode)
+        if eff_code == 0 and w_sig["warning_gate_failed"]:
+            eff_code = 1
+        entry: dict[str, Any] = {
+            "cmd": cmd_str,
+            "exit_code": eff_code,
+            "warnings_detected": w_sig["warnings_detected"],
+        }
+        if eff_code == 127:
+            entry["error"] = "command_not_found"
+        elif w_sig["warning_gate_failed"] and proc.returncode == 0:
+            entry["error"] = "warning_gate_failed"
+        results.append(entry)
+        if eff_code != 0:
+            any_failed = True
+
+    return results, any_failed
+
+
+def resolve_task_blast_radius_files(
+    repo_root: Path,
+    goal_dir: Path,
+    task_id: str,
+    globs: list[str],
+) -> list[str]:
+    """Resolve blast-radius files touched by task implement/review_fix commits in PROGRESS.jsonl."""
+    tid = str(task_id or "").strip()
+    prog_path = goal_dir / "PROGRESS.jsonl"
+    if not tid or not globs or not prog_path.is_file() or prog_path.is_symlink():
+        return []
+
+    commits: list[str] = []
+    try:
+        for line in prog_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            if str(obj.get("task_id") or obj.get("task") or "").strip() != tid:
+                continue
+            act = str(obj.get("action") or obj.get("delivery_type") or obj.get("phase") or "").strip().lower()
+            if act not in {"implement", "review_fix", "done", "deliver"}:
+                continue
+            sha = str(obj.get("commit") or obj.get("commit_sha") or "").strip()
+            if sha and sha not in commits:
+                commits.append(sha)
+    except OSError:
+        return []
+
+    touched: list[str] = []
+    for sha in commits:
+        proc = subprocess.run(
+            ["git", "diff-tree", "--no-commit-id", "--name-only", "-r", sha],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout:
+            for p in proc.stdout.splitlines():
+                p_clean = p.strip()
+                if p_clean:
+                    touched.append(p_clean)
+    return filter_blast_radius_paths(touched, globs)
+
+
+def compute_goal_diff_anchor(
+    repo_root: Path,
+    goal_dir: Path,
+    default_branch: str,
+    globs: list[str],
+) -> dict[str, Any] | None:
+    """Compute whole-goal diff anchor for T998 from earliest PROGRESS.jsonl commit^ (fallback merge-base)."""
+    base_sha = ""
+    prog_path = goal_dir / "PROGRESS.jsonl"
+    if prog_path.is_file() and not prog_path.is_symlink():
+        try:
+            for line in prog_path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                sha = str(obj.get("commit") or obj.get("commit_sha") or "").strip()
+                if not sha:
+                    continue
+                chk = subprocess.run(
+                    ["git", "rev-parse", "--verify", f"{sha}^"],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if chk.returncode == 0 and chk.stdout.strip():
+                    base_sha = chk.stdout.strip()
+                    break
+        except OSError:
+            pass
+
+    if not base_sha:
+        br = str(default_branch or "main").strip() or "main"
+        for candidate in (br, f"origin/{br}"):
+            mb = subprocess.run(
+                ["git", "merge-base", candidate, "HEAD"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if mb.returncode == 0 and mb.stdout.strip():
+                base_sha = mb.stdout.strip()
+                break
+
+    if not base_sha:
+        return None
+
+    df = subprocess.run(
+        ["git", "diff", "--name-only", "--no-renames", "-z", base_sha, "HEAD", "--"],
+        cwd=repo_root,
+        capture_output=True,
+        check=False,
+    )
+    product_paths: list[str] = []
+    if df.returncode == 0 and df.stdout:
+        for raw in df.stdout.split(b"\0"):
+            if not raw:
+                continue
+            p = raw.decode("utf-8", errors="replace").replace("\\", "/").strip()
+            if p and not p.startswith(".agents/"):
+                product_paths.append(p)
+
+    return {
+        "base_sha": base_sha,
+        "changed_files_count": len(product_paths),
+        "blast_radius_files": filter_blast_radius_paths(product_paths, globs),
+    }
+
+
+def format_blast_radius_line(files: list[str], *, max_show: int = 5) -> str:
+    """Format a compact factual line for touched blast-radius files; returns '' when empty."""
+    cleaned = [str(f).strip() for f in files if isinstance(f, str) and f.strip()]
+    if not cleaned:
+        return ""
+    shown = ", ".join(cleaned[:max_show])
+    extra = len(cleaned) - max_show
+    suffix = f" (+{extra} more)" if extra > 0 else ""
+    return f"- Blast-radius files touched: {shown}{suffix}"
+
+
+def format_goal_diff_anchor_line(anchor: dict[str, Any] | None) -> str:
+    """Format a compact factual whole-goal diff command line for T998; returns '' when None."""
+    if not isinstance(anchor, dict):
+        return ""
+    base = str(anchor.get("base_sha") or "").strip()
+    if not base:
+        return ""
+    cnt = int(anchor.get("changed_files_count", 0) or 0)
+    return f"- Whole-goal diff: git diff --stat {base[:12]}..HEAD ({cnt} files)"
