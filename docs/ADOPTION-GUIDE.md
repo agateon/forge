@@ -13,7 +13,7 @@ Every tagged GitHub Release publishes a zero-dependency wheel (`agateon_forge-<v
 pipx install https://github.com/agateon/forge/releases/download/v0.5.14/agateon_forge-0.5.14-py3-none-any.whl
 
 # Or run directly without global installation
-uvx --from agateon-forge forge status --brief
+uvx --from https://github.com/agateon/forge/releases/download/v0.5.14/agateon_forge-0.5.14-py3-none-any.whl forge status --brief
 ```
 
 ### Option B: Direct Repository Installer (`install.sh`)
