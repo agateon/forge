@@ -1,0 +1,11 @@
+Goal V515 (Agateon Forge v0.5.15) Independent Release Acceptance Evidence
+Candidate SHA: a58d105ed18cb55daf8ae9ddbe8d4cf2a97bb4a3
+Verifier: accept-t999-indep (independent SubAgent session c_5283e1c1b48ebe47)
+
+Observed checks:
+1. python3 scripts/bump_version.py check -> exit 0 ([version] OK: VERSION=0.5.15 and CHANGELOG.md are valid and consistent.)
+2. python3 runtime/scripts/hygiene_check.py --strict-contracts -> exit 0 (Goal contract clauses: 4/4 mapped to contract tests; 161 Markdown files checked, 0 broken links, 0 stale claims.)
+3. python3 scripts/build_release_artifacts.py smoke-build -> exit 0 ([release-artifacts] Wheel smoke check OK: agateon_forge-0.5.15-py3-none-any.whl)
+4. Targeted pytest (test_v0515_verify_warnings.py, test_v0515_invariant_and_blast_radius.py, test_v0514_config_and_governance.py, test_v0514_docs_governance.py, test_v04_intent_and_config.py) -> exit 0 (24 passed)
+5. Manifest & invariants -> 40/40 runtime_assets match .agents/ byte-for-byte; SKILL.md=12089 bytes (<=12089) in runtime/ and .agents/; auto_exec.py=1990 lines (<=2000); TRUSTED_CONTROLLER_SHA=4aa54f922da96d774f4c65e5f581c76e5d86774e matches .agents/controller-version.json.
+6. Candidate-bound receipts refreshed on a58d105ed18cb55daf8ae9ddbe8d4cf2a97bb4a3 for T101, T102, T103, T998 (all exit_code=0).
