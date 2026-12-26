@@ -14,21 +14,7 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "V514/T104": {
-      "acquired_at": "2026-12-26T03:23:59Z",
-      "base_sha": "c24ad23d74ade2d38eb1fd1baa1ae968e8df1de6",
-      "expires_at": "2026-12-26T04:08:59Z",
-      "goal_id": "V514",
-      "heartbeat_at": "2026-12-26T03:23:59Z",
-      "lease_epoch": 205,
-      "owner": "rev-t104-indep",
-      "plan_revision": 6,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T104"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
   "plan_revision": 6,
   "plan_revisions": [

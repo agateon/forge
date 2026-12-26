@@ -83,7 +83,7 @@ tasks:
   - id: T104
     milestone: V514
     title: "Align README, README.zh-CN, ADOPTION-GUIDE, and docs/research/README.md to unified layout and forge CLI with zero brittle counts"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V514-C4
     write_scope:
