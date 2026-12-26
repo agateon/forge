@@ -30,7 +30,7 @@
     }
   },
   "max_concurrency": 1,
-  "plan_revision": 5,
+  "plan_revision": 6,
   "plan_revisions": [
     {
       "goal_id": "V513",
@@ -59,6 +59,13 @@
       "reason": "Use single quotes around pytest -k expression in verify_cmd so proto.py minimal YAML parser does not preserve escaped double quotes.",
       "recorded_at": "2026-12-25T10:55:22Z",
       "revision": 5
+    },
+    {
+      "goal_id": "V514",
+      "previous_revision": 5,
+      "reason": "Include test_forge_adoption.py in T102 write_scope to align status --json exit code assertion with V514-C2",
+      "recorded_at": "2026-12-26T02:53:21Z",
+      "revision": 6
     }
   ],
   "resources": {},

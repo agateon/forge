@@ -59,6 +59,7 @@ tasks:
       - tests/unit/test_startup_and_runtime_resolution.py
       - tests/unit/test_u5_contract_baseline.py
       - tests/unit/test_u6_contract_baseline.py
+      - tests/unit/test_forge_adoption.py
       - tests/unit/test_v0514_cli_and_hygiene.py
     depends_on: [T001]
     fail_count: 0
