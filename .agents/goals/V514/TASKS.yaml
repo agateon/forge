@@ -131,6 +131,7 @@ tasks:
       - README.zh-CN.md
       - docs/ADOPTION-GUIDE.md
       - docs/research/README.md
+      - tests/unit/test_v0514_docs_governance.py
     depends_on: [T998]
     fail_count: 0
     review_rounds: 0
