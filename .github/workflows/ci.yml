@@ -212,6 +212,8 @@ jobs:
         run: git checkout --detach HEAD^
       - name: Run candidate unit & adoption tests (parallel worksteal)
         run: pytest -q -n auto --dist worksteal tests/unit
+      - name: Wheel build & isolated install smoke check
+        run: python3 scripts/build_release_artifacts.py smoke-build --repo-root .
 
   connector-seal:
     timeout-minutes: 15

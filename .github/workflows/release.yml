@@ -97,15 +97,25 @@ jobs:
       - name: Run unit & adoption tests (parallel worksteal fallback)
         if: steps.ci-check.outputs.ci_verified != 'true'
         run: pytest -q -n auto --dist worksteal tests/unit
+      - name: Build wheel, sdist, offline bundle & SHA256SUMS
+        run: |
+          pip install --disable-pip-version-check -q build
+          rm -rf /tmp/forge-dist
+          mkdir -p /tmp/forge-dist
+          python3 -m build --outdir /tmp/forge-dist .
+          python3 scripts/build_release_artifacts.py smoke-wheel --dist-dir /tmp/forge-dist
+          python3 scripts/build_release_artifacts.py offline-bundle --repo-root . --dist-dir /tmp/forge-dist --ref "${GITHUB_REF_NAME}"
+          ls -la /tmp/forge-dist
       - name: Extract release notes
         run: python3 scripts/bump_version.py notes "${GITHUB_REF_NAME}" > /tmp/release_notes.md
-      - name: Create GitHub Release
+      - name: Create or update GitHub Release with artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists; skipping."
+            echo "Release $TAG already exists; uploading artifacts with --clobber."
+            gh release upload "$TAG" /tmp/forge-dist/* --clobber
           else
-            gh release create "$TAG" --title "$TAG" --notes-file /tmp/release_notes.md
+            gh release create "$TAG" /tmp/forge-dist/* --title "$TAG" --notes-file /tmp/release_notes.md
           fi

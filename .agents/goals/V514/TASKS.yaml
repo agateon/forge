@@ -68,7 +68,7 @@ tasks:
   - id: T103
     milestone: V514
     title: Complete release.yml wheel/sdist/offline-bundle/SHA256SUMS publishing and ci.yml wheel smoke check
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - V514-C3
     write_scope:
