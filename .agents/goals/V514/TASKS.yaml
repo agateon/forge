@@ -115,7 +115,7 @@ tasks:
   - id: T999
     milestone: V514
     title: "Sync .agents controller & root .agents/config.json, bump VERSION=0.5.14, CHANGELOG.md, TRUSTED_CONTROLLER_SHA, and pass unfiltered release gates"
-    status: TODO
+    status: DONE
     clauses:
       - V514-C1
       - V514-C2
