@@ -10,13 +10,27 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 207,
+  "fencing_token": 208,
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {},
+  "leases": {
+    "V514/T999": {
+      "acquired_at": "2026-12-26T03:35:33Z",
+      "base_sha": "b8e9749cb75a9f7058f4e4c249c643624380afce",
+      "expires_at": "2026-12-26T04:20:33Z",
+      "goal_id": "V514",
+      "heartbeat_at": "2026-12-26T03:35:33Z",
+      "lease_epoch": 208,
+      "owner": "accept-t999-indep",
+      "plan_revision": 7,
+      "resources": [],
+      "state": "ACTIVE",
+      "task_id": "T999"
+    }
+  },
   "max_concurrency": 1,
-  "plan_revision": 6,
+  "plan_revision": 7,
   "plan_revisions": [
     {
       "goal_id": "V513",
@@ -52,6 +66,13 @@
       "reason": "Include test_forge_adoption.py in T102 write_scope to align status --json exit code assertion with V514-C2",
       "recorded_at": "2026-12-26T02:53:21Z",
       "revision": 6
+    },
+    {
+      "goal_id": "V514",
+      "previous_revision": 6,
+      "reason": "Include CHANGELOG.md in T999 release promotion write_scope",
+      "recorded_at": "2026-12-26T03:35:33Z",
+      "revision": 7
     }
   ],
   "resources": {},
