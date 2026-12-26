@@ -99,7 +99,7 @@ tasks:
   - id: T998
     milestone: V514
     title: Convergence audit and strict contract/documentation hygiene check for V514
-    status: TODO
+    status: DONE
     clauses:
       - V514-C1
       - V514-C2
