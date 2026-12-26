@@ -37,7 +37,7 @@ tasks:
   - id: T101
     milestone: V515
     title: "Add verify_signals.py (CSI+CR stripping, warning gate, 2-line auto_exec delegation) and host_driver-safe verify_warnings injection"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V515-C1
     write_scope:
