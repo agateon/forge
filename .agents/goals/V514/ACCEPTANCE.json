@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "goal_id": "V514",
+  "release_sync_test_whitelist": [
+    "test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync",
+    "test_u6m1_c3_legacy_path_convergence_and_controller_sync"
+  ],
+  "obligations": {
+    "V514-C1": {
+      "criterion": "Fix runtime/scripts/forge_lib/config_policy.py DEFAULT_CONFIG and templates/.agents/config.json (plus root .agents/config.json promoted in T999) so protected_docs explicitly protects .agents/goals/*/GOAL.md and .agents/goals/*/ACCEPTANCE.json and state_files_prefix converges to .agents/goals/, with regression unit tests in tests/unit/test_v0514_config_and_governance.py enforcing unified-layout config drift prevention. During T101-T104/T998, only the audited release-sync-only tests in release_sync_test_whitelist may be excluded via pytest -k; T999 must pass 100% unfiltered pytest.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T101", "T998", "T999"],
+      "verify_cmd": "pytest -q tests/unit/test_v0514_config_and_governance.py"
+    },
+    "V514-C2": {
+      "criterion": "Fix read-only status --brief/--html/--json exit code to return 0 on non-integration branches (e.g., main, detached HEAD) with a non-error branch notice while keeping write/claim/loop branch gates strict; isolate CLI probe unit tests in tests/unit/test_startup_and_runtime_resolution.py from ambient host PATH; and eliminate permanent U5/U6 archived-goal pytest.skip noise in tests/unit/test_u5_contract_baseline.py and tests/unit/test_u6_contract_baseline.py, verified by tests/unit/test_v0514_cli_and_hygiene.py.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T102", "T998", "T999"],
+      "verify_cmd": "pytest -q tests/unit/test_v0514_cli_and_hygiene.py tests/unit/test_u5_contract_baseline.py tests/unit/test_u6_contract_baseline.py tests/unit/test_startup_and_runtime_resolution.py"
+    },
+    "V514-C3": {
+      "criterion": "Complete release last-mile in .github/workflows/release.yml and scripts/build_release_artifacts.py (build wheel/sdist, isolated venv zero-dep smoke test, build offline bundle tarball with bundle-meta.json and SHA256SUMS.txt, upload all assets to GitHub Release) and add a lightweight wheel build + install smoke test to .github/workflows/ci.yml, verified by tests/unit/test_v0514_release_artifacts.py and tests/unit/test_v0513_packaging_and_offline.py.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T103", "T998", "T999"],
+      "verify_cmd": "pytest -q tests/unit/test_v0514_release_artifacts.py tests/unit/test_v0513_packaging_and_offline.py"
+    },
+    "V514-C4": {
+      "criterion": "Update README.md, README.zh-CN.md, and docs/ADOPTION-GUIDE.md to the unified .agents/goals/<goal_id>/ layout, agateon-forge wheel/offline install paths, and forge guard / forge status --brief/--html onboarding with zero brittle hardcoded counts; index current vs archived docs in docs/research/README.md; verified by tests/unit/test_v0514_docs_governance.py and hygiene_check.py --strict-contracts.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T104", "T998", "T999"],
+      "verify_cmd": "pytest -q tests/unit/test_v0514_docs_governance.py && python3 runtime/scripts/hygiene_check.py --strict-contracts"
+    },
+    "V514-C5": {
+      "criterion": "Promote v0.5.14 in T999: sync runtime/ into .agents/ byte-for-byte, align root .agents/config.json, bump VERSION=0.5.14, CHANGELOG.md, and TRUSTED_CONTROLLER_SHA, pass 100% unfiltered pytest plus bump_version.py check, hygiene_check.py --strict-contracts, and proto.py check --require-release --allow-pending-release-task, publish GitHub Release with attached assets, and complete-release + archive V514.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T998", "T999"],
+      "verify_cmd": "python3 scripts/bump_version.py check && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ && python3 .agents/scripts/proto.py check --require-release --allow-pending-release-task"
+    }
+  },
+  "test_matrix": {
+    "development_slice_filter": "not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync",
+    "development_slice_cmd": "pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync'",
+    "full_release_cmd": "pytest -n auto -q tests/unit/",
+    "clauses": {
+      "V514-C1": ["tests/unit/test_v0514_config_and_governance.py"],
+      "V514-C2": [
+        "tests/unit/test_v0514_cli_and_hygiene.py",
+        "tests/unit/test_u5_contract_baseline.py",
+        "tests/unit/test_u6_contract_baseline.py",
+        "tests/unit/test_startup_and_runtime_resolution.py"
+      ],
+      "V514-C3": [
+        "tests/unit/test_v0514_release_artifacts.py",
+        "tests/unit/test_v0513_packaging_and_offline.py"
+      ],
+      "V514-C4": ["tests/unit/test_v0514_docs_governance.py"],
+      "V514-C5": ["tests/unit/"]
+    }
+  },
+  "release_checks": [
+    "python3 scripts/bump_version.py check",
+    "python3 runtime/scripts/hygiene_check.py --strict-contracts",
+    "pytest -n auto -q tests/unit/",
+    "python3 .agents/scripts/proto.py check --require-release --allow-pending-release-task"
+  ]
+}
