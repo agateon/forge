@@ -2,7 +2,7 @@
   "active_goals": {
     "V513": {
       "goal_dir": ".agents/goals/V513",
-      "status": "ACTIVE",
+      "status": "ACCEPTED",
       "umbrella_ref": null
     }
   },
@@ -14,21 +14,7 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "V513/T999": {
-      "acquired_at": "2026-12-25T23:53:00Z",
-      "base_sha": "f742bcc5959ae9b2a715f84e7ddd2883c68db20f",
-      "expires_at": "2026-12-26T00:38:00Z",
-      "goal_id": "V513",
-      "heartbeat_at": "2026-12-25T23:53:00Z",
-      "lease_epoch": 194,
-      "owner": "chatgpt-v513-t999-accept",
-      "plan_revision": 5,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T999"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
   "plan_revision": 5,
   "plan_revisions": [

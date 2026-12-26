@@ -180,7 +180,7 @@ tasks:
   - id: T999
     milestone: V513
     title: "Target acceptance, .agents/config.json drift fix, .agents/ controller sync, VERSION=0.5.13, TRUSTED_CONTROLLER_SHA promotion & unfiltered full pytest"
-    status: TODO
+    status: DONE
     clauses:
       - V513-C1
       - V513-C2
