@@ -38,7 +38,7 @@
 # 从固定版本 GitHub Release wheel（或本地 wheel）安装
 pipx install https://github.com/agateon/forge/releases/download/v0.5.14/agateon_forge-0.5.14-py3-none-any.whl
 # 或通过 uvx 免安装直接运行
-uvx --from agateon-forge forge status --brief
+uvx --from https://github.com/agateon/forge/releases/download/v0.5.14/agateon_forge-0.5.14-py3-none-any.whl forge status --brief
 ```
 
 ### 方式 B：仓库内脚本安装（`install.sh`，支持在线与气隙离线包）

@@ -38,7 +38,7 @@ Install the zero-dependency Python package from a GitHub Release wheel (`agateon
 # Install from a pinned GitHub Release wheel (or local wheel)
 pipx install https://github.com/agateon/forge/releases/download/v0.5.14/agateon_forge-0.5.14-py3-none-any.whl
 # Or run ephemerally with uvx
-uvx --from agateon-forge forge status --brief
+uvx --from https://github.com/agateon/forge/releases/download/v0.5.14/agateon_forge-0.5.14-py3-none-any.whl forge status --brief
 ```
 
 ### Option B: Direct Repository Installer (`install.sh`, Online & Air-Gapped)
