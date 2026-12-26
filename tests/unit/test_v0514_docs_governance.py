@@ -127,11 +127,12 @@ def test_v0514_c5_version_consistency_and_promotion_invariants() -> None:
     if tuple(int(p) for p in version.split(".")) >= (0, 5, 14):
         manifest = json.loads((REPO_ROOT / "runtime" / "manifest.json").read_text(encoding="utf-8"))
         for entry in manifest.get("runtime_assets", []):
-            src = REPO_ROOT / entry["source"]
-            dst = REPO_ROOT / entry["target"]
-            assert src.read_bytes() == dst.read_bytes(), f"Runtime asset drift after promotion: {entry['target']}"
+            src = REPO_ROOT / entry["src"]
+            dst = REPO_ROOT / entry["dst"]
+            assert src.read_bytes() == dst.read_bytes(), f"Runtime asset drift after promotion: {entry['dst']}"
 
         root_cfg = json.loads((REPO_ROOT / ".agents" / "config.json").read_text(encoding="utf-8"))
-        assert root_cfg["state_files_prefix"] == ".agents/goals/"
-        assert ".agents/goals/*/GOAL.md" in root_cfg["protected_docs"]
-        assert ".agents/goals/*/ACCEPTANCE.json" in root_cfg["protected_docs"]
+        proto_cfg = root_cfg["protocol"]
+        assert proto_cfg["state_files_prefix"] == ".agents/goals/"
+        assert ".agents/goals/*/GOAL.md" in proto_cfg["protected_docs"]
+        assert ".agents/goals/*/ACCEPTANCE.json" in proto_cfg["protected_docs"]
