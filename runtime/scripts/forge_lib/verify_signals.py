@@ -58,9 +58,35 @@ def _normalize_str_list(val: Any, default: tuple[str, ...] = ()) -> list[str]:
     return list(default)
 
 
-def get_signal_config(repo_root: Path) -> dict[str, Any]:
-    """Load protocol verification-signal and invariant settings from repo config."""
-    cfg = config_policy.load_config(repo_root)
+def _load_config_at_ref(repo_root: Path, ref: str | None = None) -> dict[str, Any]:
+    """Load config from working tree (ref=None/'WORKTREE') or from git show <ref>:.agents/config.json."""
+    if ref is None or not str(ref).strip() or str(ref).strip().upper() == "WORKTREE":
+        return config_policy.load_config(repo_root)
+    rref = str(ref).strip()
+    proc = subprocess.run(
+        ["git", "show", f"{rref}:.agents/config.json"],
+        cwd=repo_root,
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return config_policy.build_default_config()
+    try:
+        loaded = json.loads(proc.stdout.decode("utf-8", errors="replace"))
+    except ValueError:
+        return config_policy.build_default_config()
+    if not isinstance(loaded, dict):
+        return config_policy.build_default_config()
+    base = config_policy.build_default_config()
+    loaded_proto = loaded.get("protocol")
+    if isinstance(loaded_proto, dict):
+        base["protocol"].update(loaded_proto)
+    return base
+
+
+def get_signal_config(repo_root: Path, *, ref: str | None = None) -> dict[str, Any]:
+    """Load protocol verification-signal and invariant settings from repo config (worktree or historical ref)."""
+    cfg = _load_config_at_ref(repo_root, ref=ref)
     proto = cfg.get("protocol") if isinstance(cfg.get("protocol"), dict) else {}
 
     if "verify_warning_patterns" in proto and isinstance(proto.get("verify_warning_patterns"), list):
@@ -122,6 +148,19 @@ def compute_invariant_config_sha256(
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def find_invalid_regex_patterns(patterns: list[str]) -> list[str]:
+    """Return error descriptions for any invalid regular expressions in patterns."""
+    bad: list[str] = []
+    for pat in patterns:
+        if not isinstance(pat, str) or not pat:
+            continue
+        try:
+            re.compile(pat)
+        except re.error as exc:
+            bad.append(f"{pat!r}: {exc}")
+    return bad
+
+
 def _compile_patterns(patterns: list[str]) -> list[re.Pattern[str]]:
     compiled: list[re.Pattern[str]] = []
     for pat in patterns:
@@ -144,12 +183,14 @@ def scan_warnings(
     max_line_len: int = 200,
 ) -> dict[str, Any]:
     """Scan ANSI/CR-cleaned stdout & stderr for warning patterns and fail-on-warning triggers."""
+    invalid_fail = find_invalid_regex_patterns(fail_on_patterns)
     warn_res = _compile_patterns(warning_patterns)
     fail_res = _compile_patterns(fail_on_patterns)
 
     warnings_detected: list[str] = []
+    seen_warnings: set[str] = set()
     warnings_count = 0
-    warning_gate_failed = False
+    warning_gate_failed = bool(invalid_fail)
 
     cleaned_chunks = []
     if stdout:
@@ -167,15 +208,21 @@ def scan_warnings(
                 warning_gate_failed = True
             if matched_warn:
                 warnings_count += 1
-                if len(warnings_detected) < max_lines:
-                    warnings_detected.append(line.strip()[:max_line_len])
+                norm_line = line.strip()[:max_line_len]
+                if norm_line not in seen_warnings:
+                    seen_warnings.add(norm_line)
+                    if len(warnings_detected) < max_lines:
+                        warnings_detected.append(norm_line)
 
-    return {
+    out: dict[str, Any] = {
         "warnings_detected": warnings_detected,
         "warnings_count": warnings_count,
         "warning_gate_failed": warning_gate_failed,
         "warning_config_sha256": compute_warning_config_sha256(warning_patterns, fail_on_patterns),
     }
+    if invalid_fail:
+        out["invalid_fail_on_patterns"] = invalid_fail
+    return out
 
 
 def _glob_to_regex(pattern: str) -> re.Pattern[str]:
@@ -236,13 +283,53 @@ def filter_blast_radius_paths(paths: list[str], globs: list[str]) -> list[str]:
     return sorted(hits)
 
 
+def check_invariant_results_complete(
+    invariant_cmds: list[str],
+    invariant_results: Any,
+    task_id: str,
+) -> list[str]:
+    """Verify every required invariant_cmd is present in invariant_results and exited 0."""
+    tid = str(task_id or "").strip()
+    if not isinstance(invariant_results, list):
+        return [f"verify-proof: missing or invalid invariant_results list in verify-{tid}.json"]
+
+    by_cmd: dict[str, dict[str, Any]] = {}
+    errors: list[str] = []
+    for entry in invariant_results:
+        if not isinstance(entry, dict):
+            errors.append(f"verify-proof: malformed invariant_results entry in verify-{tid}.json")
+            continue
+        c = str(entry.get("cmd") or "").strip()
+        if c:
+            by_cmd[c] = entry
+        if entry.get("exit_code") != 0 or entry.get("error"):
+            errors.append(
+                f"verify-proof: invariant_cmd failed in verify-{tid}.json "
+                f"(cmd={c!r}, exit_code={entry.get('exit_code')}, error={entry.get('error')!r})"
+            )
+
+    for req_cmd in invariant_cmds:
+        rc = str(req_cmd or "").strip()
+        if not rc:
+            continue
+        if rc not in by_cmd:
+            errors.append(
+                f"verify-proof: missing required invariant_cmd result {rc!r} in verify-{tid}.json "
+                f"(re-run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+            )
+    return errors
+
+
 def validate_receipt_signals(
     repo_root: Path,
     receipt: dict[str, Any],
     task_id: str,
+    *,
+    ref: str | None = None,
 ) -> list[str]:
-    """Validate warning_gate_failed, warning_config_sha256, and invariant_config_sha256 in a receipt.
+    """Validate warning_gate_failed, warning_config_sha256, invalid regexes, and invariant_results completeness.
 
+    When ref is a historical git commit, config is read from git show <ref>:.agents/config.json.
     100% backward-compatible with legacy receipts when fail_on_warning_patterns and
     invariant_cmds are both empty.
     """
@@ -255,7 +342,7 @@ def validate_receipt_signals(
             f"(fail_on_warning_patterns triggered)"
         )
 
-    sig_cfg = get_signal_config(repo_root)
+    sig_cfg = get_signal_config(repo_root, ref=ref)
     fail_on_patterns = sig_cfg["fail_on_warning_patterns"]
     warning_patterns = sig_cfg["verify_warning_patterns"]
     invariant_cmds = sig_cfg["invariant_cmds"]
@@ -263,6 +350,11 @@ def validate_receipt_signals(
     timeout_sec = sig_cfg["invariant_timeout_seconds"]
 
     if fail_on_patterns:
+        bad_regexes = find_invalid_regex_patterns(fail_on_patterns)
+        for bad in bad_regexes:
+            errors.append(
+                f"verify-proof: invalid regex in protocol.fail_on_warning_patterns ({bad})"
+            )
         expected_w_sha = compute_warning_config_sha256(warning_patterns, fail_on_patterns)
         recorded_w_sha = str(receipt.get("warning_config_sha256") or "").strip()
         if not recorded_w_sha or recorded_w_sha != expected_w_sha:
@@ -282,7 +374,16 @@ def validate_receipt_signals(
                 f"re-run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
             )
         inv_results = receipt.get("invariant_results")
-        if isinstance(inv_results, list):
+        if not isinstance(inv_results, list):
+            errors.append(f"verify-proof: missing invariant_results list in verify-{tid}.json")
+        blast_hits = receipt.get("blast_radius_hits")
+        if not isinstance(blast_hits, list):
+            errors.append(f"verify-proof: missing blast_radius_hits list in verify-{tid}.json")
+            blast_hits = []
+        triggered = (tid in {"T998", "T999"}) or bool(blast_hits)
+        if triggered:
+            errors.extend(check_invariant_results_complete(invariant_cmds, inv_results, tid))
+        elif isinstance(inv_results, list):
             for entry in inv_results:
                 if isinstance(entry, dict) and entry.get("exit_code") not in (0, None):
                     cmd_str = str(entry.get("cmd") or "").strip()
