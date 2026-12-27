@@ -4,3 +4,4 @@
 - Verified clauses: none yet
 - Unverified clauses: V516-C1, V516-C2, V516-C3, V516-C4
 - Next step: run `T000` baseline check then `T001` holistic kickoff quality review.
+- [T000 | epoch 221 | implement | impl-v516-t000] Verified baseline environment and protocol invariants for Goal V516.
