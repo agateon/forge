@@ -31,7 +31,7 @@ tasks:
   - id: T101
     milestone: V516
     title: Fix historical ref config binding (V516-C1) and hard-gate completeness + invalid regex fail-closed (V516-C2)
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - V516-C1
       - V516-C2
