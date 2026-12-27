@@ -4,15 +4,17 @@
 from __future__ import annotations
 
 import ast
+import io
 import json
 import subprocess
 import sys
+from contextlib import redirect_stdout
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "runtime" / "scripts"))
 
-from forge_lib import auto_exec, config_policy, fsm_ops, verify_signals  # noqa: E402
+from forge_lib import auto_exec, config_policy, driver_ops, fsm_ops, verify_signals  # noqa: E402
 
 
 def _init_repo(
@@ -291,3 +293,183 @@ tasks:
     cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     legacy_receipt = {"schema_version": 1, "goal_id": "V516T", "task_id": "T101", "exit_code": 0}
     assert verify_signals.validate_receipt_signals(repo, legacy_receipt, "T101") == []
+
+
+# contract: V516-C3
+def test_v516_c3_scan_warnings_deduplication_preserves_count_and_distinct_anomalies() -> None:
+    repeated = "\n".join(["WARNING: repeated deprecation noise"] * 20)
+    stdout = f"{repeated}\nWARNING: BUNDLE_TOO_LARGE (612 kB > 500 kB)\n(!) Circular dependency detected\n"
+    sig = verify_signals.scan_warnings(
+        stdout,
+        "",
+        list(verify_signals.DEFAULT_VERIFY_WARNING_PATTERNS),
+        [],
+        max_lines=10,
+    )
+    assert sig["warnings_count"] == 22
+    assert len(sig["warnings_detected"]) == 3
+    assert sig["warnings_detected"][0] == "WARNING: repeated deprecation noise"
+    assert "WARNING: BUNDLE_TOO_LARGE (612 kB > 500 kB)" in sig["warnings_detected"]
+    assert "(!) Circular dependency detected" in sig["warnings_detected"]
+
+
+# contract: V516-C3
+def test_v516_c3_t998_goal_wide_warning_aggregation_and_zero_overhead_when_clean(tmp_path: Path) -> None:
+    tasks_yaml = """goal_id: V516T
+tasks:
+  - id: T101
+    milestone: M1
+    title: Prior task 1
+    status: DONE
+    depends_on: []
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: "python3 -c 'print(1)'"
+  - id: T102
+    milestone: M1
+    title: Prior task 2
+    status: DONE
+    depends_on: [T101]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: "python3 -c 'print(1)'"
+  - id: T998
+    milestone: M9
+    title: Convergence audit
+    status: TODO
+    depends_on: [T101, T102]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "python3 -c 'print(1)'"
+"""
+    repo = _init_repo(tmp_path, tasks_yaml)
+    goal_dir = repo / ".agents" / "goals" / "V516T"
+    ev_dir = goal_dir / "evidence"
+
+    # Case 1: Clean prior receipts -> 0 extra warning chars in T998 worker_prompt_file and no verify_warnings in payload
+    (ev_dir / "verify-T101.json").write_text(json.dumps({"warnings_detected": []}) + "\n", encoding="utf-8")
+    (ev_dir / "verify-T102.json").write_text(json.dumps({"warnings_detected": []}) + "\n", encoding="utf-8")
+    buf_clean = io.StringIO()
+    with redirect_stdout(buf_clean):
+        rc_clean = driver_ops.cmd_driver_begin(repo, owner="audit-clean", as_json=True, no_push=True)
+    assert rc_clean == 0
+    payload_clean = json.loads(buf_clean.getvalue())
+    assert payload_clean["task_id"] == "T998"
+    assert "verify_warnings" not in payload_clean
+    prompt_clean = (repo / payload_clean["worker_prompt_file"]).read_text(encoding="utf-8")
+    assert "Verify warnings observed" not in prompt_clean
+
+    # Reset lock/status for Case 2
+    coord_path = repo / ".agents" / "coordination.json"
+    coord = json.loads(coord_path.read_text(encoding="utf-8"))
+    coord["leases"] = {}
+    coord_path.write_text(json.dumps(coord, indent=2) + "\n", encoding="utf-8")
+    (goal_dir / "TASKS.yaml").write_text(tasks_yaml, encoding="utf-8")
+
+    # Case 2: Prior receipts contain duplicate + distinct warnings -> deduplicated with source task IDs in both prompt file and payload
+    (ev_dir / "verify-T101.json").write_text(
+        json.dumps({"warnings_detected": ["WARNING: BUNDLE_TOO_LARGE", "WARNING: DeprecationWarning: old_api"]}) + "\n",
+        encoding="utf-8",
+    )
+    (ev_dir / "verify-T102.json").write_text(
+        json.dumps({"warnings_detected": ["WARNING: BUNDLE_TOO_LARGE", "(!) Chunk exceeds 500 kB"]}) + "\n",
+        encoding="utf-8",
+    )
+    buf_warn = io.StringIO()
+    with redirect_stdout(buf_warn):
+        rc_warn = driver_ops.cmd_driver_begin(repo, owner="audit-warn", as_json=True, no_push=True)
+    assert rc_warn == 0
+    payload_warn = json.loads(buf_warn.getvalue())
+    assert payload_warn["task_id"] == "T998"
+    assert payload_warn["verify_warnings"] == [
+        "[T101] WARNING: BUNDLE_TOO_LARGE",
+        "[T101] WARNING: DeprecationWarning: old_api",
+        "[T102] (!) Chunk exceeds 500 kB",
+    ]
+    prompt_warn = (repo / payload_warn["worker_prompt_file"]).read_text(encoding="utf-8")
+    assert "[T101] WARNING: BUNDLE_TOO_LARGE" in prompt_warn
+    assert "[T102] (!) Chunk exceeds 500 kB" in prompt_warn
+    assert "Verify warnings observed (3):" in prompt_warn
+
+
+# contract: V516-C3
+def test_v516_c3_e2e_host_bundle_budget_discover_block_fix_pass(tmp_path: Path) -> None:
+    """Real end-to-end host bundle-budget regression: discover -> block -> fix -> pass."""
+    tasks_yaml = """goal_id: V516E2E
+tasks:
+  - id: T101
+    milestone: M1
+    title: Update frontend Vite bundle config
+    status: IN_PROGRESS
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "python3 -c 'print(1)'"
+"""
+    repo = _init_repo(
+        tmp_path,
+        tasks_yaml,
+        goal_id="V516E2E",
+        fail_on_patterns=["BUNDLE_TOO_LARGE"],
+        invariant_cmds=["python3 scripts/check_bundle.py"],
+    )
+    (repo / "scripts").mkdir(exist_ok=True)
+    (repo / "scripts" / "check_bundle.py").write_text(
+        "from pathlib import Path\n"
+        "cfg = Path('frontend/vite.config.ts').read_text(encoding='utf-8')\n"
+        "if 'manualChunks' not in cfg:\n"
+        "    print('WARNING: BUNDLE_TOO_LARGE (612 kB > 500 kB budget)')\n"
+        "else:\n"
+        "    print('Bundle budget OK (210 kB <= 500 kB)')\n",
+        encoding="utf-8",
+    )
+    (repo / "frontend").mkdir(exist_ok=True)
+    (repo / "frontend" / "vite.config.ts").write_text("export default { build: {} };\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "add bundle checker"], cwd=repo, check=True, capture_output=True)
+
+    goal_dir = repo / ".agents" / "goals" / "V516E2E"
+    task_obj = {"id": "T101", "verify_cmd": "python3 -c 'print(1)'"}
+
+    # Step 1 (Discover & Block): touching frontend/vite.config.ts without manualChunks triggers invariant_cmds -> blocked!
+    (repo / "frontend" / "vite.config.ts").write_text("export default { build: { minify: true } };\n", encoding="utf-8")
+    rc_block = fsm_ops.cmd_run_verify(repo, task_id="T101", goal_id="V516E2E", owner="impl-1", fencing_token=1, as_json=False)
+    assert rc_block == 1
+    rec_block = json.loads((goal_dir / "evidence" / "verify-T101.json").read_text(encoding="utf-8"))
+    assert "frontend/vite.config.ts" in rec_block["blast_radius_hits"]
+    assert len(rec_block["invariant_results"]) == 1
+    assert rec_block["invariant_results"][0]["exit_code"] == 1
+    assert rec_block["invariant_results"][0]["error"] == "warning_gate_failed"
+    assert "WARNING: BUNDLE_TOO_LARGE (612 kB > 500 kB budget)" in rec_block["invariant_results"][0]["warnings_detected"]
+    errs_block = auto_exec.validate_verify_receipt(repo, "T101", task_obj, goal_id="V516E2E")
+    assert errs_block, "Blocked bundle-budget receipt must be rejected by validate_verify_receipt"
+
+    # Step 2 (Fix & Pass): add manualChunks chunk splitting -> invariant passes cleanly -> receipt accepted!
+    (repo / "frontend" / "vite.config.ts").write_text(
+        "export default { build: { rollupOptions: { output: { manualChunks: { vendor: ['react'] } } } } };\n",
+        encoding="utf-8",
+    )
+    rc_pass = fsm_ops.cmd_run_verify(repo, task_id="T101", goal_id="V516E2E", owner="impl-1", fencing_token=2, as_json=False)
+    assert rc_pass == 0
+    rec_pass = json.loads((goal_dir / "evidence" / "verify-T101.json").read_text(encoding="utf-8"))
+    assert "frontend/vite.config.ts" in rec_pass["blast_radius_hits"]
+    assert len(rec_pass["invariant_results"]) == 1
+    assert rec_pass["invariant_results"][0]["exit_code"] == 0
+    assert rec_pass["invariant_results"][0]["warnings_detected"] == []
+    assert auto_exec.validate_verify_receipt(repo, "T101", task_obj, goal_id="V516E2E") == []
+
+
+# contract: V516-C4
+def test_v516_c4_runtime_redlines_and_manifest_count() -> None:
+    manifest = json.loads((REPO_ROOT / "runtime" / "manifest.json").read_text(encoding="utf-8"))
+    assert len(manifest["runtime_assets"]) == 40
+    assert (REPO_ROOT / "runtime" / "skills" / "autodev-protocol" / "SKILL.md").stat().st_size <= 12089
+    assert (REPO_ROOT / ".agents" / "skills" / "autodev-protocol" / "SKILL.md").stat().st_size <= 12089
+    assert sum(1 for _ in (REPO_ROOT / "runtime" / "scripts" / "forge_lib" / "auto_exec.py").open(encoding="utf-8")) <= 2000
+    vs_tree = ast.parse((REPO_ROOT / "runtime" / "scripts" / "forge_lib" / "verify_signals.py").read_text(encoding="utf-8"))
+    imported_mods = {
+        n.module.split(".")[0] for n in ast.walk(vs_tree) if isinstance(n, ast.ImportFrom) and n.module and n.level == 0
+    } | {
+        a.name.split(".")[0] for n in ast.walk(vs_tree) if isinstance(n, ast.Import) for a in n.names
+    }
+    assert imported_mods <= sys.stdlib_module_names

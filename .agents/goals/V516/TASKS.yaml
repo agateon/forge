@@ -47,7 +47,7 @@ tasks:
   - id: T102
     milestone: V516
     title: "Add warning deduplication, T998 goal-wide warning aggregation, E2E host bundle-budget regression, and V516-C4 contract test"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - V516-C3
       - V516-C4
