@@ -911,7 +911,10 @@ def cmd_driver_begin(
     goal_rel_db = _PROTO._resolve_goal_rel(repo_root, goal_id=goal_id)
     goal_dir_db = _PROTO._resolve_goal_dir(repo_root, goal_id=goal_id)
     sig_cfg_db = verify_signals.get_signal_config(repo_root)
-    verify_warnings = verify_signals.load_task_verify_warnings(repo_root, goal_rel_db, task_id) if task_id else []
+    if task_id == "T998":
+        verify_warnings = verify_signals.load_goal_verify_warnings(repo_root, goal_dir_db)
+    else:
+        verify_warnings = verify_signals.load_task_verify_warnings(repo_root, goal_rel_db, task_id) if task_id else []
     blast_radius_files: list[str] = []
     goal_diff_anchor: dict[str, Any] | None = None
     if mode == "REVIEW" and task_id:
