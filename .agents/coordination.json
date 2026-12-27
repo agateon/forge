@@ -1,7 +1,7 @@
 {
   "active_goals": {
-    "V515": {
-      "goal_dir": ".agents/goals/V515",
+    "V516": {
+      "goal_dir": ".agents/goals/V516",
       "status": "ACCEPTED",
       "umbrella_ref": null
     }
@@ -10,7 +10,7 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 220,
+  "fencing_token": 229,
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
