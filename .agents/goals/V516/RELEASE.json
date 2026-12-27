@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "goal_id": "V516",
+  "candidate": "e148f74760756da5e68facb39e3c5a0d434817fb",
+  "verdict": "PASS",
+  "results": {
+    "V516-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -n auto -q tests/unit/; auto_exec.py <= 2000 lines & verify_signals.py stdlib-only check",
+      "observation": "Historical ref config binding via git show <ref>:.agents/config.json and live worktree enforcement passed in unfiltered pytest (401 passed, 0 failed); auto_exec.py=1990 lines, verify_signals.py stdlib-only.",
+      "producer": "impl-v516-t101",
+      "verifier": "accept-v516-t999-indep",
+      "artifact": ".agents/goals/V516/evidence/t999-e229-acceptance.txt",
+      "sha256": "5fe77d39597014795bf88555ad271c5659b8a03fb098e5f5e02c49dacb8e5f40",
+      "supporting_artifacts": [
+        ".agents/goals/V516/evidence/verify-T101.json"
+      ]
+    },
+    "V516-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -n auto -q tests/unit/",
+      "observation": "Hard-gate invariant_results completeness (type(exit_code) is int and == 0), tampered receipt rejection, reuse blocking in fsm_ops.cmd_run_verify, and invalid fail_on_warning_patterns regex fail-closed rejection passed (exit 0); unconfigured hosts unaffected.",
+      "producer": "impl-v516-t101",
+      "verifier": "accept-v516-t999-indep",
+      "artifact": ".agents/goals/V516/evidence/t999-e229-acceptance.txt",
+      "sha256": "5fe77d39597014795bf88555ad271c5659b8a03fb098e5f5e02c49dacb8e5f40",
+      "supporting_artifacts": [
+        ".agents/goals/V516/evidence/verify-T101.json"
+      ]
+    },
+    "V516-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -n auto -q tests/unit/; python3 runtime/scripts/hygiene_check.py --strict-contracts",
+      "observation": "Warning deduplication in scan_warnings, T998 goal-wide warning aggregation into worker_prompt_file and payload_out (0 overhead when clean), and real E2E host bundle-budget regression (discover -> block -> fix -> pass) passed; hygiene_check 4/4 clauses mapped.",
+      "producer": "impl-v516-t102",
+      "verifier": "accept-v516-t999-indep",
+      "artifact": ".agents/goals/V516/evidence/t999-e229-acceptance.txt",
+      "sha256": "5fe77d39597014795bf88555ad271c5659b8a03fb098e5f5e02c49dacb8e5f40",
+      "supporting_artifacts": [
+        ".agents/goals/V516/evidence/verify-T102.json"
+      ]
+    },
+    "V516-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "bump_version.py check; hygiene_check.py --strict-contracts; pytest -n auto -q tests/unit/; build_release_artifacts.py smoke-build; proto.py check --require-release --allow-pending-release-task",
+      "observation": "VERSION=0.5.16 and CHANGELOG.md valid, 40/40 runtime_assets synced byte-for-byte, SKILL.md=12089 bytes, auto_exec.py=1990 lines, verify_signals.py stdlib-only, TRUSTED_CONTROLLER_SHA=51042ad2edfbfa21cb5ba65c88b11ff764c72b92 aligned, unfiltered pytest 401 passed / 0 failed, smoke-build OK on agateon_forge-0.5.16-py3-none-any.whl.",
+      "producer": "impl-v516-t102",
+      "verifier": "accept-v516-t999-indep",
+      "artifact": ".agents/goals/V516/evidence/t999-e229-acceptance.txt",
+      "sha256": "5fe77d39597014795bf88555ad271c5659b8a03fb098e5f5e02c49dacb8e5f40",
+      "supporting_artifacts": [
+        ".agents/goals/V516/evidence/convergence-audit-T998.md"
+      ]
+    }
+  }
+}

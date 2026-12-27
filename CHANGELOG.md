@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.16] - 2026-12-27
+### Fixed
+- **Historical Ref Config Binding (`V516-C1`)**: Passed `ref=ref` from `auto_exec.validate_verify_receipt` to stdlib-only `verify_signals.validate_receipt_signals` (`auto_exec.py` remains 1,990 lines `<= 2,000`), loading `.agents/config.json` via `git show <ref>:.agents/config.json` for historical commits so `proto.py verify-history` never breaks after hosts tighten `fail_on_warning_patterns` or `invariant_cmds`, while strictly enforcing live working-tree config on current candidates (`ref=None` / `"WORKTREE"`).
+- **Hard-Gate Completeness & Invalid Regex Fail-Closed Rejection (`V516-C2`)**: Enforced complete passing (`type(exit_code) is int and exit_code == 0`) `invariant_results` for every configured `protocol.invariant_cmds` entry when triggered (`T998`/`T999` or non-empty `blast_radius_hits`), failing closed on missing `invariant_results`/`blast_radius_hits` keys or tampered receipts with recomputed `receipt_sha256`; blocked invalid receipt reuse in `fsm_ops.cmd_run_verify`; and failed closed explicitly on invalid `protocol.fail_on_warning_patterns` regular expressions while keeping unconfigured hosts 100% backward-compatible.
+
+### Added
+- **T998 Goal-Wide Deduplicated Warning Aggregation & E2E Bundle-Budget Regression (`V516-C3`)**: Deduplicated repeated warning lines in `verify_signals.scan_warnings` (preserving total `warnings_count` and distinct anomalies up to 10 lines), added `verify_signals.load_goal_verify_warnings` wired into `driver_ops.cmd_driver_begin` for `T998` to inject deduplicated prior-task warnings with source task IDs into both `worker_prompt_file` and `payload_out["verify_warnings"]` (0 extra characters when clean), and added an end-to-end host bundle-budget regression (`discover -> block -> fix -> pass`) in `tests/unit/test_v0516_deterministic_closure.py`.
+
+### Changed
+- **Release Promotion (`V516-C4`)**: Synced all 40 `.agents/` runtime assets byte-for-byte, bumped `VERSION=0.5.16`, updated active release URLs (`v0.5.16`), and updated `TRUSTED_CONTROLLER_SHA`.
+
 ## [0.5.15] - 2026-12-26
 ### Added
 - **Deterministic Verification Warning Signals & Fail-Closed Warning Gate (`V515-C1`)**: Added stdlib-only `runtime/scripts/forge_lib/verify_signals.py` (40th `runtime_asset` in `runtime/manifest.json`) with full CSI ANSI + `\r` stripping, warning capture (`warnings_detected` capped at 10 lines x 200 chars, `warnings_count`, `warning_gate_failed`, `warning_config_sha256`), fail-closed `exit_code=1` when `protocol.fail_on_warning_patterns` triggers, config-hash reuse checking in `fsm_ops.cmd_run_verify`, and a 2-line delegation in `auto_exec.validate_verify_receipt` (`auto_exec.py` stays at 1,990 lines `<= 2,000`, 100% backward-compatible when unconfigured).
@@ -347,7 +358,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.15...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.16...HEAD
+[0.5.16]: https://github.com/agateon/forge/compare/v0.5.15...v0.5.16
 [0.5.15]: https://github.com/agateon/forge/compare/v0.5.14...v0.5.15
 [0.5.14]: https://github.com/agateon/forge/compare/v0.5.13...v0.5.14
 [0.5.13]: https://github.com/agateon/forge/compare/v0.5.12...v0.5.13

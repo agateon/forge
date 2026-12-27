@@ -1193,10 +1193,20 @@ def cmd_run_verify(
         sig_cfg["high_blast_radius_globs"],
         sig_cfg["invariant_timeout_seconds"],
     )
+    has_invalid_fail_regex = bool(
+        verify_signals.find_invalid_regex_patterns(sig_cfg["fail_on_warning_patterns"])
+    )
+    lock_base_sha = str(lock_data.get("base_sha") or "").strip() if isinstance(lock_data, dict) else ""
+    changed_paths = verify_signals.collect_changed_paths_for_verify(repo_root, lock_base_sha)
+    blast_radius_hits = verify_signals.filter_blast_radius_paths(
+        changed_paths,
+        sig_cfg["high_blast_radius_globs"],
+    )
 
     if (
         allow_reuse
         and explicit_deterministic
+        and not has_invalid_fail_regex
         and not _is_reuse_disqualified(tid, task_obj, verify_cmd)
         and ev_dir.is_dir()
     ):
@@ -1237,8 +1247,17 @@ def cmd_run_verify(
                     continue
                 if sig_cfg["fail_on_warning_patterns"] and str(other_rec.get("warning_config_sha256") or "").strip() != current_w_sha:
                     continue
-                if sig_cfg["invariant_cmds"] and str(other_rec.get("invariant_config_sha256") or "").strip() != current_i_sha:
-                    continue
+                if sig_cfg["invariant_cmds"]:
+                    if str(other_rec.get("invariant_config_sha256") or "").strip() != current_i_sha:
+                        continue
+                    if (
+                        blast_radius_hits
+                        or bool(other_rec.get("blast_radius_hits"))
+                        or tid in {"T998", "T999"}
+                    ) and verify_signals.check_invariant_results_complete(
+                        sig_cfg["invariant_cmds"], other_rec.get("invariant_results"), other_tid
+                    ):
+                        continue
                 now_utc = (now or datetime.now(UTC)).astimezone(UTC)
                 head_sha = _current_head_sha(repo_root)
                 receipt = {
@@ -1263,7 +1282,7 @@ def cmd_run_verify(
                     "warning_config_sha256": str(other_rec.get("warning_config_sha256") or current_w_sha),
                     "invariant_results": list(other_rec.get("invariant_results") or []),
                     "invariant_config_sha256": str(other_rec.get("invariant_config_sha256") or current_i_sha),
-                    "blast_radius_hits": list(other_rec.get("blast_radius_hits") or []),
+                    "blast_radius_hits": list(blast_radius_hits) if blast_radius_hits else list(other_rec.get("blast_radius_hits") or []),
                     "reused_at": _format_iso_utc(now_utc),
                     "reused_by": lock_owner,
                     "reused_fencing_token": eff_fencing_token,
@@ -1313,12 +1332,6 @@ def cmd_run_verify(
     if effective_exit_code == 0 and warn_sig["warning_gate_failed"]:
         effective_exit_code = 1
 
-    lock_base_sha = str(lock_data.get("base_sha") or "").strip() if isinstance(lock_data, dict) else ""
-    changed_paths = verify_signals.collect_changed_paths_for_verify(repo_root, lock_base_sha)
-    blast_radius_hits = verify_signals.filter_blast_radius_paths(
-        changed_paths,
-        sig_cfg["high_blast_radius_globs"],
-    )
     invariant_results: list[dict[str, Any]] = []
     if (
         effective_exit_code == 0
@@ -1360,6 +1373,8 @@ def cmd_run_verify(
         "invariant_config_sha256": current_i_sha,
         "blast_radius_hits": blast_radius_hits,
     }
+    if warn_sig.get("invalid_fail_on_patterns"):
+        receipt["invalid_fail_on_patterns"] = warn_sig["invalid_fail_on_patterns"]
     receipt["receipt_sha256"] = compute_verify_receipt_digest(receipt)
     ev_dir = goal_dir / "evidence"
     ev_dir.mkdir(parents=True, exist_ok=True)
