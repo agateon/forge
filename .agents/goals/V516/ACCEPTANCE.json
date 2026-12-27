@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "goal_id": "V516",
+  "release_sync_test_whitelist": [
+    "test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync",
+    "test_u6m1_c3_legacy_path_convergence_and_controller_sync",
+    "test_v0514_c5_version_consistency_and_promotion_invariants"
+  ],
+  "obligations": {
+    "V516-C1": {
+      "criterion": "Historical ref config binding in validate_verify_receipt: Pass ref from auto_exec.validate_verify_receipt to stdlib-only verify_signals.validate_receipt_signals (keeping auto_exec.py <= 2,000 lines and verify_signals.py strictly Python stdlib-only); read historical .agents/config.json via git show <ref>:.agents/config.json when ref is a historical commit, while strictly enforcing current working-tree config on current candidates, verified by tests/unit/test_v0516_deterministic_closure.py. During T101-T102/T998, only the audited release-sync-only tests in release_sync_test_whitelist may be excluded via pytest -k; T999 must pass 100% unfiltered pytest.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T101", "T998", "T999"],
+      "verify_cmd": "pytest -q tests/unit/test_v0516_deterministic_closure.py tests/unit/test_v0515_verify_warnings.py tests/unit/test_v0515_invariant_and_blast_radius.py && python3 -c \"import ast, sys; from pathlib import Path; assert sum(1 for _ in Path('runtime/scripts/forge_lib/auto_exec.py').open(encoding='utf-8')) <= 2000; tree = ast.parse(Path('runtime/scripts/forge_lib/verify_signals.py').read_text(encoding='utf-8')); mods = {n.module.split('.')[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module and n.level == 0} | {a.name.split('.')[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}; assert mods <= sys.stdlib_module_names, f'Non-stdlib imports: {sorted(mods - sys.stdlib_module_names)}'\""
+    },
+    "V516-C2": {
+      "criterion": "Hard-gate completeness and invalid regex fail-closed rejection: Enforce complete passing invariant_results for every configured protocol.invariant_cmds entry when triggered (T998/T999 or blast_radius_hits), block invalid receipt reuse in fsm_ops.cmd_run_verify when invariant_results are incomplete, and explicitly fail closed on invalid protocol.fail_on_warning_patterns regexes without impacting unconfigured projects, verified by tests/unit/test_v0516_deterministic_closure.py, tests/unit/test_v0515_verify_warnings.py, and tests/unit/test_v0515_invariant_and_blast_radius.py.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T101", "T998", "T999"],
+      "verify_cmd": "pytest -q tests/unit/test_v0516_deterministic_closure.py tests/unit/test_v0515_verify_warnings.py tests/unit/test_v0515_invariant_and_blast_radius.py"
+    },
+    "V516-C3": {
+      "criterion": "T998 goal-wide deduplicated warning aggregation and E2E host bundle-budget regression: Deduplicate repeated warning lines in stdlib-only verify_signals.scan_warnings (preserving warnings_count and distinct anomalies), aggregate prior-task warnings with source task IDs in driver_ops.cmd_driver_begin into T998 worker_prompt_file and payload_out (0 extra chars when clean), and verify a real end-to-end host bundle-budget regression (discover -> block -> fix -> pass) in tests/unit/test_v0516_deterministic_closure.py.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T102", "T998", "T999"],
+      "verify_cmd": "pytest -q tests/unit/test_v0516_deterministic_closure.py tests/unit/test_v0515_verify_warnings.py tests/unit/test_v0515_invariant_and_blast_radius.py && python3 runtime/scripts/hygiene_check.py --strict-contracts"
+    },
+    "V516-C4": {
+      "criterion": "v0.5.16 release promotion, controller sync, and full unfiltered verification: In T999 sync all 40 runtime_assets byte-for-byte from runtime/ to .agents/, bump VERSION=0.5.16, CHANGELOG.md, active docs, and TRUSTED_CONTROLLER_SHA, preserve runtime/skills/autodev-protocol/SKILL.md and .agents/skills/autodev-protocol/SKILL.md <= 12,089 bytes, runtime/scripts/forge_lib/auto_exec.py <= 2,000 lines, and stdlib-only verify_signals.py, pass 100% unfiltered pytest plus bump_version.py check, hygiene_check.py --strict-contracts, scripts/build_release_artifacts.py smoke-build, and proto.py check --require-release --allow-pending-release-task, publish GitHub Release v0.5.16 with 4 assets, and archive V516.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T102", "T998", "T999"],
+      "verify_cmd": "python3 scripts/bump_version.py check && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ && python3 scripts/build_release_artifacts.py smoke-build && python3 .agents/scripts/proto.py check --require-release --allow-pending-release-task"
+    }
+  },
+  "test_matrix": {
+    "development_slice_filter": "not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants",
+    "development_slice_cmd": "pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'",
+    "full_release_cmd": "pytest -n auto -q tests/unit/",
+    "clauses": {
+      "V516-C1": [
+        "tests/unit/test_v0516_deterministic_closure.py",
+        "tests/unit/test_v0515_verify_warnings.py",
+        "tests/unit/test_v0515_invariant_and_blast_radius.py"
+      ],
+      "V516-C2": [
+        "tests/unit/test_v0516_deterministic_closure.py",
+        "tests/unit/test_v0515_verify_warnings.py",
+        "tests/unit/test_v0515_invariant_and_blast_radius.py"
+      ],
+      "V516-C3": [
+        "tests/unit/test_v0516_deterministic_closure.py",
+        "tests/unit/test_v0515_verify_warnings.py",
+        "tests/unit/test_v0515_invariant_and_blast_radius.py"
+      ],
+      "V516-C4": [
+        "tests/unit/test_v0516_deterministic_closure.py",
+        "tests/unit/test_v0514_docs_governance.py",
+        "tests/unit/"
+      ]
+    }
+  },
+  "release_checks": [
+    "python3 scripts/bump_version.py check",
+    "python3 runtime/scripts/hygiene_check.py --strict-contracts",
+    "pytest -n auto -q tests/unit/",
+    "python3 scripts/build_release_artifacts.py smoke-build",
+    "python3 .agents/scripts/proto.py check --require-release --allow-pending-release-task",
+    "python3 -c \"import ast, json, sys; from pathlib import Path; m = json.loads(Path('runtime/manifest.json').read_text(encoding='utf-8')); assert len(m['runtime_assets']) == 40; assert Path('runtime/skills/autodev-protocol/SKILL.md').stat().st_size <= 12089; assert Path('.agents/skills/autodev-protocol/SKILL.md').stat().st_size <= 12089; assert sum(1 for _ in Path('runtime/scripts/forge_lib/auto_exec.py').open(encoding='utf-8')) <= 2000; tree = ast.parse(Path('runtime/scripts/forge_lib/verify_signals.py').read_text(encoding='utf-8')); mods = {n.module.split('.')[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module and n.level == 0} | {a.name.split('.')[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}; assert mods <= sys.stdlib_module_names, f'Non-stdlib imports: {sorted(mods - sys.stdlib_module_names)}'\""
+  ]
+}
