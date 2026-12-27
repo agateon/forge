@@ -302,7 +302,7 @@ def check_invariant_results_complete(
         c = str(entry.get("cmd") or "").strip()
         if c:
             by_cmd[c] = entry
-        if entry.get("exit_code") != 0 or entry.get("error"):
+        if type(entry.get("exit_code")) is not int or entry.get("exit_code") != 0 or entry.get("error"):
             errors.append(
                 f"verify-proof: invariant_cmd failed in verify-{tid}.json "
                 f"(cmd={c!r}, exit_code={entry.get('exit_code')}, error={entry.get('error')!r})"
@@ -413,6 +413,46 @@ def load_task_verify_warnings(repo_root: Path, goal_rel: str, task_id: str) -> l
     if not isinstance(raw, list):
         return []
     return [str(x).strip() for x in raw if isinstance(x, str) and x.strip()]
+
+
+def load_goal_verify_warnings(
+    repo_root: Path,
+    goal_dir: Path,
+    *,
+    max_lines: int = 10,
+) -> list[str]:
+    """Aggregate deduplicated warnings across prior-task verify receipts in a Goal with source task IDs."""
+    ev_dir = goal_dir / "evidence"
+    if not ev_dir.is_dir() or ev_dir.is_symlink():
+        return []
+    aggregated: list[str] = []
+    seen: set[str] = set()
+    for path in sorted(ev_dir.glob("verify-*.json")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        tid = path.stem[len("verify-"):].strip()
+        if not tid or tid in {"T998", "T999"}:
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        raw = data.get("warnings_detected")
+        if not isinstance(raw, list):
+            continue
+        for item in raw:
+            if not isinstance(item, str):
+                continue
+            cleaned = item.strip()
+            if not cleaned or cleaned in seen:
+                continue
+            seen.add(cleaned)
+            aggregated.append(f"[{tid}] {cleaned}")
+            if len(aggregated) >= max_lines:
+                return aggregated
+    return aggregated
 
 
 def format_verify_warnings_line(warnings: list[str], *, max_show: int = 3) -> str:
