@@ -1,0 +1,36 @@
+Agateon Forge Goal V516 (v0.5.16) - Task T999 (epoch=229) Release Acceptance Verification
+Candidate SHA: e148f74760756da5e68facb39e3c5a0d434817fb
+Verified At: 2026-12-27T07:06:59-08:00
+Mode: independent read-only (fresh subagent)
+
+1. Version check: `python3 scripts/bump_version.py check`
+   Exit: 0
+   Output: [version] OK: VERSION=0.5.16 and CHANGELOG.md are valid and consistent.
+
+2. Hygiene & contract check: `python3 runtime/scripts/hygiene_check.py --strict-contracts`
+   Exit: 0
+   Output:
+     [hygiene] Goal contract clauses: 4/4 mapped to contract tests
+     [hygiene] OK (165 Markdown files checked, 0 broken links, 0 stale claims).
+
+3. Full unfiltered unit test suite: `pytest -n auto -q tests/unit/`
+   Exit: 0
+   Result: 401 passed, 1 skipped, 0 failed (100% unfiltered)
+
+4. Release artifact smoke-build: `python3 scripts/build_release_artifacts.py smoke-build`
+   Exit: 0
+   Output: [release-artifacts] Wheel smoke check OK: agateon_forge-0.5.16-py3-none-any.whl
+
+5. Protocol release check: `python3 .agents/scripts/proto.py check --require-release --allow-pending-release-task`
+   Exit: 0
+   Output: [proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.
+
+6. Architectural redlines & 40-asset byte-for-byte sync:
+   - runtime/manifest.json runtime_assets count: 40/40 byte-for-byte identical -> PASS
+   - runtime/skills/autodev-protocol/SKILL.md: 12089 bytes (limit <= 12089) -> PASS
+   - .agents/skills/autodev-protocol/SKILL.md: 12089 bytes (limit <= 12089) -> PASS
+   - runtime/scripts/forge_lib/auto_exec.py: 1990 lines (limit <= 2000) -> PASS
+   - runtime/scripts/forge_lib/verify_signals.py: stdlib-only -> PASS
+   - VERSION: 0.5.16, controller_sha & TRUSTED_CONTROLLER_SHA: 51042ad2edfbfa21cb5ba65c88b11ff764c72b92 -> PASS
+
+VERDICT: PASS

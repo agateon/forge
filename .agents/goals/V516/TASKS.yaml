@@ -77,7 +77,7 @@ tasks:
   - id: T999
     milestone: V516
     title: Validate the release candidate in the target environment
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/V516/GOAL.md
       - .agents/RELEASE-ACCEPTANCE.md
