@@ -14,21 +14,7 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "V516/T998": {
-      "acquired_at": "2026-12-27T14:46:31Z",
-      "base_sha": "b9f62c50bf5ceccf579579b60f9c35979c44a404",
-      "expires_at": "2026-12-27T15:31:31Z",
-      "goal_id": "V516",
-      "heartbeat_at": "2026-12-27T14:46:31Z",
-      "lease_epoch": 228,
-      "owner": "audit-v516-t998-indep",
-      "plan_revision": 9,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T998"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
   "plan_revision": 9,
   "plan_revisions": [
