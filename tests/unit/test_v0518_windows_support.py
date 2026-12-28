@@ -389,3 +389,134 @@ def test_v0518_c2_pid_liveness_and_symlink_copy_fallback(tmp_path: pathlib.Path)
     assert verify_signals.normalize_rel_path(r".\src\app\main.py") == "src/app/main.py"
     assert verify_signals.normalize_rel_path("./a\\b\\c.txt") == "a/b/c.txt"
 
+
+# contract: V518-C3
+def test_v0518_c3_real_repo_has_zero_platform_assumptions() -> None:
+    """hygiene_check.scan_platform_assumptions finds zero R1-R6 issues on the Forge repo."""
+    import hygiene_check
+
+    findings = hygiene_check.scan_platform_assumptions(REPO_ROOT)
+    assert findings == [], "Unexpected platform-assumption findings:\n" + "\n".join(
+        hygiene_check.format_platform_finding(f) for f in findings
+    )
+
+
+def test_v0518_c3_scanner_catches_r1_through_r6_violations(tmp_path: pathlib.Path) -> None:
+    """Each rule R1-R6 catches synthetic platform-assumption regressions."""
+    import hygiene_check
+
+    # R1 (Python + shell)
+    py_r1 = tmp_path / "r1.py"
+    py_r1.write_text('TOOL = "/usr/bin/env"\nALT = "/bin/awk"\n', encoding="utf-8")
+    sh_r1 = tmp_path / "r1.sh"
+    sh_r1.write_text("#!/usr/bin/env bash\n/bin/ls /etc\n", encoding="utf-8")
+
+    # R2 (bare python3 in subprocess argv & command string)
+    py_r2 = tmp_path / "r2.py"
+    py_r2.write_text(
+        'import subprocess\nsubprocess.run(["python3", "-V"])\nsubprocess.check_output("python3 -V", shell=True)\n',
+        encoding="utf-8",
+    )
+
+    # R3 (POSIX-only -L symlink assertion in shell & Python string)
+    sh_r3 = tmp_path / "r3.sh"
+    sh_r3.write_text('#!/bin/sh\nif [ -L "$TARGET" ]; then echo link; fi\n', encoding="utf-8")
+    py_r3 = tmp_path / "r3.py"
+    py_r3.write_text('CHECK = \'[ -L "$TARGET" ]\'\n', encoding="utf-8")
+
+    # R4 (hardcoded /tmp path in Python runtime code)
+    py_r4 = tmp_path / "r4.py"
+    py_r4.write_text('LOG_PATH = "/tmp/forge-debug.log"\n', encoding="utf-8")
+
+    # R5 (bare Unix-only tools bc, seq, timeout)
+    py_r5 = tmp_path / "r5.py"
+    py_r5.write_text(
+        "import subprocess\n"
+        'subprocess.run(["bc", "-l"])\n'
+        'subprocess.run(["seq", "1", "5"])\n'
+        'subprocess.run(["timeout", "5", "ls"])\n',
+        encoding="utf-8",
+    )
+
+    # R6 (text=True / universal_newlines=True without encoding=)
+    py_r6 = tmp_path / "r6.py"
+    py_r6.write_text(
+        "import subprocess\n"
+        'subprocess.run(["git", "status"], text=True)\n'
+        'subprocess.Popen(["git", "status"], universal_newlines=True)\n'
+        'subprocess.check_output(["git", "status"], text=True)\n',
+        encoding="utf-8",
+    )
+
+    files = [p.name for p in (py_r1, sh_r1, py_r2, sh_r3, py_r3, py_r4, py_r5, py_r6)]
+    findings = hygiene_check.scan_platform_assumptions(tmp_path, files=files)
+    rules_found = {f["rule"] for f in findings}
+    assert rules_found == {"R1", "R2", "R3", "R4", "R5", "R6"}
+
+    # Verify per-file accuracy.
+    assert len([f for f in findings if f["file"] == "r1.py" and f["rule"] == "R1"]) == 2
+    assert len([f for f in findings if f["file"] == "r1.sh" and f["rule"] == "R1"]) == 1
+    assert len([f for f in findings if f["file"] == "r2.py" and f["rule"] == "R2"]) == 2
+    assert len([f for f in findings if f["file"] == "r3.sh" and f["rule"] == "R3"]) == 1
+    assert len([f for f in findings if f["file"] == "r3.py" and f["rule"] == "R3"]) == 1
+    assert len([f for f in findings if f["file"] == "r4.py" and f["rule"] == "R4"]) == 1
+    assert len([f for f in findings if f["file"] == "r5.py" and f["rule"] == "R5"]) == 3
+    assert len([f for f in findings if f["file"] == "r6.py" and f["rule"] == "R6"]) == 3
+
+
+def test_v0518_c3_scanner_allows_clean_and_guarded_patterns(tmp_path: pathlib.Path) -> None:
+    """Scanner produces zero false positives on shebangs, venv paths, docstrings, guards, and ignore markers."""
+    import hygiene_check
+
+    clean_py = tmp_path / "clean.py"
+    clean_py.write_text(
+        '"""Docstring mentioning /usr/bin/foo and /tmp/bar safely."""\n'
+        "import os\n"
+        "import subprocess\n"
+        "import sys\n"
+        "import tempfile\n"
+        "\n"
+        'HOOK = "#!/bin/sh\\necho ok\\n"\n'
+        "TMP = tempfile.gettempdir()\n"
+        'subprocess.run([sys.executable, "-V"], text=True, encoding="utf-8", check=True)\n'
+        'subprocess.run(["git", "status"], text=False, check=False)\n'
+        'if os.name != "nt":\n'
+        '    UNIX_TOOL = "/usr/bin/env"\n'
+        '    subprocess.run(["python3", "-V"])\n'
+        'if os.name == "nt":\n'
+        "    pass\n"
+        "else:\n"
+        '    POSIX_TMP = "/tmp/posix-only"\n'
+        'IGNORED = "/usr/local/bin/tool"  # platform-check-ignore\n',
+        encoding="utf-8",
+    )
+    clean_sh = tmp_path / "clean.sh"
+    clean_sh.write_text(
+        "#!/usr/bin/env bash\n"
+        "# comment mentioning /usr/bin/foo and [ -L foo ]\n"
+        'if [ -x "$REPO_ROOT/.venv/bin/python" ]; then\n'
+        '    PYTHON_BIN="$REPO_ROOT/.venv/bin/python"\n'
+        "fi\n"
+        'test -L "$TARGET"  # platform-check-ignore\n',
+        encoding="utf-8",
+    )
+
+    findings = hygiene_check.scan_platform_assumptions(tmp_path, files=["clean.py", "clean.sh"])
+    assert findings == [], f"Unexpected false positives: {findings}"
+
+
+def test_v0518_c3_hygiene_cli_fails_on_platform_violation(tmp_path: pathlib.Path) -> None:
+    """hygiene_check.main exits non-zero when a runtime script introduces an R1-R6 violation."""
+    import hygiene_check
+
+    _git(tmp_path, "init", "-b", "main")
+    _git(tmp_path, "config", "user.email", "test@example.com")
+    _git(tmp_path, "config", "user.name", "Test User")
+    bad_script = tmp_path / "runtime" / "scripts" / "bad.py"
+    bad_script.parent.mkdir(parents=True)
+    bad_script.write_text('import subprocess\nsubprocess.run(["python3", "-V"])\n', encoding="utf-8")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "add bad script")
+
+    rc = hygiene_check.main(["--repo-root", str(tmp_path)])
+    assert rc == 1
