@@ -669,11 +669,8 @@ def verify_diff(
     if _head_msg_p.returncode == 0:
         _tr = branch_ops.parse_projection_trailers(_head_msg_p.stdout.decode("utf-8", errors="replace"))
         if _tr.get("Forge-Archive-Only") == "v1":
-            _d_base = branch_ops.compute_product_tree_digest(repo_root, resolved_ref)
-            _d_head = branch_ops.compute_product_tree_digest(repo_root, _audit_ref)
-            if _d_base != _d_head:
-                return ["ARCHIVE_ONLY_PRODUCT_DRIFT: archive-only commit modified product tree"]
-            return []
+            _ao = branch_ops.verify_archive_only_commit(repo_root, resolved_ref, _audit_ref)
+            return [] if _ao.get("ok") else list(_ao.get("errors") or ["ARCHIVE_ONLY_VERIFICATION_FAILED"])
 
     diff_proc = subprocess.run(
         ["git", "diff", "--name-only", "--no-renames", "-z", resolved_ref, *([target_ref] if target_ref else []), "--"],

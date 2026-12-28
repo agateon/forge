@@ -673,6 +673,22 @@ def _compute_project_decision_core(
 
     if not allow_any_branch:
         br_ok, cur_br, exp_br = _PROTO.check_integration_branch(repo_root)
+        _pd_cfg_br = _PROTO.load_config(repo_root)
+        _def_br = str(_pd_cfg_br.get("default_branch") or "main").strip()
+        _cur_gids_pd = state_store.list_current_goal_ids(state_store.load_coordination(repo_root))
+        if not br_ok and cur_br == _def_br and state_store.is_unified_state(repo_root) and not _cur_gids_pd:
+            return {
+                "project_action": "IDLE",
+                "mode": policy["mode"],
+                "authorization_ref": policy["authorization_ref"],
+                "reason": f"On neutral default branch {_def_br!r} with no active Goal; ready to start an on-demand Goal branch (dev/goal/<goal_id>).",
+                "next": {
+                    "decision": "IDLE",
+                    "current_branch": cur_br,
+                    "expected_branch": cur_br,
+                    "reason": "Idle neutral main; start a Goal branch on demand.",
+                },
+            }
         if not br_ok:
             reason_br = f"Current branch {cur_br!r} != configured integration_branch {exp_br!r}."
             return {

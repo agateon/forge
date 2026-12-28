@@ -15,6 +15,15 @@ from collections import deque
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+if __package__:
+    from . import config_policy
+else:
+    import importlib.util as _iu
+    from pathlib import Path as _P
+    _s = _iu.spec_from_file_location('forge_lib_config_policy', _P(__file__).resolve().with_name('config_policy.py'))
+    config_policy = _iu.module_from_spec(_s)
+    _s.loader.exec_module(config_policy)
 from urllib.parse import unquote, urlparse
 
 if __package__:
@@ -677,6 +686,41 @@ def claim_work_unit(
     norm_remote = str(remote or "").strip()
     norm_branch = str(branch or "").strip()
     if norm_remote and norm_branch:
+        # Enforce caller branch execution domain BEFORE fetching/entering detached CAS worktree (uh2wkj P0-3)
+        _cfg_cas = config_policy.load_config(root)
+        _pats_cas = getattr(config_policy, "get_integration_branch_patterns", lambda _c: ["dev/goal/*"])(_cfg_cas)
+        _ext_fn = getattr(config_policy, "extract_goal_id_from_branch", None)
+        if callable(_ext_fn):
+            _target_br_gid = _ext_fn(norm_branch, _pats_cas)
+            if _target_br_gid and _target_br_gid != str(goal_id or "").strip():
+                return {
+                    "ok": False,
+                    "code": "BRANCH_GOAL_MISMATCH",
+                    "branch": norm_branch,
+                    "goal_id": str(goal_id or "").strip(),
+                    "error": f"Cannot claim Goal {goal_id!r} on branch {norm_branch!r} (bound to {_target_br_gid!r}).",
+                }
+            _caller_br_p = _git_run(root, "symbolic-ref", "--quiet", "--short", "HEAD")
+            _caller_br = _caller_br_p.stdout.strip() if _caller_br_p.returncode == 0 else ""
+            _caller_gid = _ext_fn(_caller_br, _pats_cas) if _caller_br else None
+            if _caller_gid:
+                if _target_br_gid and _target_br_gid != _caller_gid:
+                    return {
+                        "ok": False,
+                        "code": "CROSS_BRANCH_CLAIM_FORBIDDEN",
+                        "caller_branch": _caller_br,
+                        "target_branch": norm_branch,
+                        "goal_id": str(goal_id or "").strip(),
+                        "error": f"Caller on {_caller_br!r} cannot write lease to foreign branch {norm_branch!r}.",
+                    }
+                if str(goal_id or "").strip() != _caller_gid:
+                    return {
+                        "ok": False,
+                        "code": "CROSS_BRANCH_CLAIM_FORBIDDEN",
+                        "caller_branch": _caller_br,
+                        "goal_id": str(goal_id or "").strip(),
+                        "error": f"Caller on {_caller_br!r} cannot claim foreign Goal {goal_id!r}.",
+                    }
         attempts = max(1, int(max_cas_retries or 1))
         last_push_err = ""
         for attempt in range(1, attempts + 1):
@@ -787,7 +831,14 @@ def claim_work_unit(
     # Single-branch & ACTIVE-only hard invariant (wf0ew6 M1.1):
     # PAUSED, ACCEPTED, COMPLETED, HALTED, or non-current goals may NEVER claim work units.
     _active_goals = coord.get("active_goals") or {}
-    if isinstance(_active_goals, dict) and _active_goals:
+    if not isinstance(_active_goals, dict) or not _active_goals:
+        return {
+            "ok": False,
+            "code": "GOAL_NOT_REGISTERED",
+            "goal_id": gid,
+            "error": f"No Goal is registered on this branch; register {gid!r} as ACTIVE before claiming work units.",
+        }
+    if True:
         _current_gids = [
             ogid for ogid, oentry in sorted(_active_goals.items())
             if isinstance(oentry, dict)
