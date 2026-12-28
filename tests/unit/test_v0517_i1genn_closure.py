@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import importlib.util
 import json
 import subprocess
@@ -100,16 +102,18 @@ def test_p2_guard_rejects_self_declared_override_and_enforces_config_policy(tmp_
     assert unauth["ok"] is False
     assert unauth["error"] == "UNAUTHORIZED_VERIFY_CMD_OVERRIDE"
 
-    auth = guard_ops.verify_guard(
-        tmp_path,
-        cmd="true",
-        actor="release-lead",
-        allow_cmd_override=True,
-        override_reason="Approved hotfix check",
-    )
-    assert auth["ok"] is True
-    assert auth["cmd_override"] is True
-    assert guard_ops.check_guard(tmp_path)["ok"] is True
+    from unittest import mock as _mock
+    with _mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "GITHUB_ACTOR": "release-lead"}, clear=False):
+        auth = guard_ops.verify_guard(
+            tmp_path,
+            cmd="true",
+            actor="release-lead",
+            allow_cmd_override=True,
+            override_reason="Approved hotfix check",
+        )
+        assert auth["ok"] is True
+        assert auth["cmd_override"] is True
+        assert guard_ops.check_guard(tmp_path)["ok"] is True
 
     # Tampering receipt actor to ordinary-agent must be rejected by check_guard against live config
     rec_path = tmp_path / guard_ops.GUARD_RECEIPT_REL

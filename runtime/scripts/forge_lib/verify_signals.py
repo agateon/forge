@@ -987,9 +987,43 @@ def validate_structured_evidence_contract(
             if isinstance(val, str) and val.strip().upper() in _NON_PASS_STRUCTURED_STATES:
                 return f"cited artifact {art_rel} declares summary.{key}={val!r}, which contradicts OBSERVED/PASS"
 
+    def _failing_rc_signals(obj: Any, prefix: str = "") -> list[str]:
+        bad: list[str] = []
+        if isinstance(obj, dict):
+            if obj.get("expected_failure") is True or obj.get("negative_test") is True:
+                return bad
+            for k, v in obj.items():
+                ks = str(k)
+                p = f"{prefix}.{ks}" if prefix else ks
+                if isinstance(v, int) and not isinstance(v, bool):
+                    if (ks.endswith("_rc") or ks in {"exit_code", "returncode", "rc"}) and v != 0:
+                        bad.append(f"{p}={v}")
+                    elif ks == "failed" and v > 0:
+                        bad.append(f"{p}={v}")
+                elif isinstance(v, (dict, list)):
+                    bad.extend(_failing_rc_signals(v, p))
+        elif isinstance(obj, list):
+            for idx, item in enumerate(obj):
+                bad.extend(_failing_rc_signals(item, f"{prefix}[{idx}]"))
+        return bad
+
     ev_cand = doc.get("candidate_sha")
+    if req_ev_dict and expected_candidate_sha and (ev_cand is None or not str(ev_cand).strip()):
+        return f"cited artifact {art_rel} missing required candidate_sha (expected {expected_candidate_sha!r})"
     if ev_cand is not None and str(ev_cand).strip() != expected_candidate_sha:
         return f"cited artifact {art_rel} candidate_sha={ev_cand!r} != release candidate {expected_candidate_sha!r}"
+
+    # Reject any structured JSON claiming PASS when nested/top-level required exit codes are non-zero.
+    top_claims_pass = any(
+        isinstance(doc.get(k), str) and doc.get(k).strip().upper() in {"PASS", "PASSED", "OK", "OBSERVED"}
+        for k in _STRUCTURED_STATE_KEYS
+    )
+    top_rc_failures = _failing_rc_signals(doc)
+    if top_rc_failures and (top_claims_pass or req_ev_dict):
+        return (
+            f"cited artifact {art_rel} claims PASS/satisfies contract but contains non-zero exit/failure signals: "
+            f"{', '.join(top_rc_failures[:6])}"
+        )
 
     req_keys = req_ev_dict.get("required_keys")
     if isinstance(req_keys, list):
@@ -1002,14 +1036,22 @@ def validate_structured_evidence_contract(
         runs = doc.get("harness_runs")
         if not isinstance(runs, list):
             return f"cited artifact {art_rel} missing structured harness_runs list (need >= {min_h})"
-        passing_harnesses = {
-            str(r.get("harness") or "").strip().lower()
-            for r in runs
-            if isinstance(r, dict)
-            and str(r.get("harness") or "").strip()
-            and r.get("executed") is True
-            and str(r.get("status") or "").strip().upper() == "PASS"
-        }
+        passing_harnesses: set[str] = set()
+        for r in runs:
+            if not isinstance(r, dict):
+                continue
+            hname = str(r.get("harness") or "").strip().lower()
+            if not hname:
+                continue
+            if r.get("executed") is not True or str(r.get("status") or "").strip().upper() != "PASS":
+                continue
+            run_rc_failures = _failing_rc_signals(r)
+            if run_rc_failures:
+                return (
+                    f"cited artifact {art_rel} harness_run {hname!r} declares PASS with non-zero exit/failure signals: "
+                    f"{', '.join(run_rc_failures)}"
+                )
+            passing_harnesses.add(hname)
         if len(passing_harnesses) < min_h:
             return (
                 f"cited artifact {art_rel} proves only {len(passing_harnesses)} passing harness(es) "

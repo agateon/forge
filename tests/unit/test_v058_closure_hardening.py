@@ -643,13 +643,10 @@ def test_ci_paths_ignore_matches_protocol_and_adoption_guide() -> None:
     # No broad `grep -v '^\.agents/'` left in ci.yml
     assert "grep -v '^\\.agents/'" not in ci_text
 
-    # Workflow-level paths-ignore entries exist in ci.yml (both push and pull_request)
-    expected_ignores = [
-        ".agents/coordination.json",
-        ".agents/archive/**",
-    ]
-    for entry in expected_ignores:
-        assert ci_text.count(f'- "{entry}"') >= 2, f"Expected {entry} in both push & pull_request paths-ignore"
+    # Workflow-level paths-ignore bypasses are intentionally removed (pr9zyb §2 / wf0ew6)
+    # so coordination/archive PRs never skip protocol-gate; classify-changes handles test-only skipping.
+    assert "paths-ignore:" not in ci_text
+    for entry in (".agents/coordination.json", ".agents/archive/**"):
         assert entry in protocol_text, f"Expected {entry} documented in runtime/PROTOCOL.md"
         assert entry in guide_text, f"Expected {entry} documented in docs/ADOPTION-GUIDE.md"
 

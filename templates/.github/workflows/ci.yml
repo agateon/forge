@@ -25,16 +25,10 @@ on:
     #    explicit coordination/administrative state paths; product code, tests,
     #    scripts, config, PROTOCOL/PLAYBOOK, skills, adapters, GOAL.md,
     #    ACCEPTANCE.json, and RELEASE.json ALWAYS set product_changed=true.
-    paths-ignore:
-      - ".agents/coordination.json"
-      - ".agents/archive/**"
   pull_request:
     branches:
       - main
       - "dev/**"
-    paths-ignore:
-      - ".agents/coordination.json"
-      - ".agents/archive/**"
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -156,11 +150,17 @@ jobs:
             if [ -n "$CANDIDATE" ]; then
               test "$(git rev-parse HEAD)" = "$CANDIDATE"
             fi
-            if [ -d .agents/goals ]; then
-              git diff --quiet HEAD^2 HEAD -- .agents/goals/
+            if git show -s --format=%B HEAD^2 | grep -q '^Forge-Delivery-Projection: v1$'; then
+              python3 .agents/scripts/proto.py verify-delivery-projection --projection-ref HEAD^2 --expected-base-ref HEAD^1
+            else
+              if [ -d .agents/goals ]; then
+                git diff --quiet HEAD^2 HEAD -- .agents/goals/
+              fi
+              python3 .agents/scripts/proto.py verify-history --base-ref HEAD^1 --head-ref HEAD^2
+              if python3 -c "import json, pathlib, sys; p=pathlib.Path('.agents/coordination.json'); d=json.loads(p.read_text()) if p.is_file() else {}; gs=[g for g,e in (d.get('active_goals') or d.get('goals') or {}).items() if isinstance(e,dict) and str(e.get('status','')).upper() in {'ACTIVE','ACCEPTED','COMPLETED'}]; sys.exit(0 if gs else 1)"; then
+                python3 .agents/scripts/proto.py check --require-release
+              fi
             fi
-            python3 .agents/scripts/proto.py verify-history --base-ref HEAD^1 --head-ref HEAD^2
-            python3 .agents/scripts/proto.py check --require-release
           elif [ "$EVENT" = pull_request ]; then
             python3 .agents/scripts/proto.py verify-history --base-ref HEAD^1 --head-ref HEAD^2 --allow-pending-review
           elif [ "$EVENT" = push ] && git rev-parse --verify HEAD^1 >/dev/null 2>&1; then

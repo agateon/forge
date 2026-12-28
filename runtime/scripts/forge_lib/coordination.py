@@ -201,3 +201,6 @@ coordination_evidence.bind_facade(_SELF)
 coordination_leases.bind_facade(_SELF)
 coordination_integration.bind_facade(_SELF)
 coordination_goals.bind_facade(_SELF)
+
+pause_goal = coordination_goals.pause_goal
+resume_goal = coordination_goals.resume_goal

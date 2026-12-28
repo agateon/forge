@@ -784,6 +784,60 @@ def claim_work_unit(
     coord = _ensure_coord_defaults(_COORD.load_coordination(root))
     _prune_expired_resources(coord, now_utc)
 
+    # Single-branch & ACTIVE-only hard invariant (wf0ew6 M1.1):
+    # PAUSED, ACCEPTED, COMPLETED, HALTED, or non-current goals may NEVER claim work units.
+    _active_goals = coord.get("active_goals") or {}
+    if isinstance(_active_goals, dict) and _active_goals:
+        _current_gids = [
+            ogid for ogid, oentry in sorted(_active_goals.items())
+            if isinstance(oentry, dict)
+            and str(oentry.get("status", "")).strip().upper() in {"ACTIVE", "ACCEPTED", "COMPLETED"}
+        ]
+        if len(_current_gids) > 1:
+            return {
+                "ok": False,
+                "code": "MULTIPLE_CURRENT_GOALS",
+                "current_goals": _current_gids,
+                "error": f"Branch has multiple concurrent current goals {_current_gids}; fail closed.",
+            }
+        _g_entry = _active_goals.get(gid)
+        if not isinstance(_g_entry, dict):
+            return {
+                "ok": False,
+                "code": "NON_CURRENT_GOAL" if _current_gids else "GOAL_NOT_REGISTERED",
+                "goal_id": gid,
+                "current_goals": _current_gids,
+                "error": f"Goal {gid!r} is not registered as the active Goal on this branch.",
+            }
+        _g_status = str(_g_entry.get("status", "")).strip().upper()
+        if _g_status == "PAUSED":
+            return {
+                "ok": False,
+                "code": "GOAL_PAUSED",
+                "goal_id": gid,
+                "status": _g_status,
+                "error": f"Goal {gid!r} is PAUSED (frozen); explicit resume is required before claiming work units.",
+            }
+        if _g_status != "ACTIVE":
+            return {
+                "ok": False,
+                "code": "GOAL_NOT_ACTIVE",
+                "goal_id": gid,
+                "status": _g_status,
+                "error": f"Goal {gid!r} has status {_g_status!r}; only ACTIVE goals may claim work units.",
+            }
+    _cur_br_claim = norm_branch or _COORD._git_output(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    if _cur_br_claim.startswith("dev/goal/"):
+        _bound_gid = _cur_br_claim[len("dev/goal/"):].strip()
+        if _bound_gid and "/" not in _bound_gid and gid != _bound_gid:
+            return {
+                "ok": False,
+                "code": "CROSS_BRANCH_CLAIM_FORBIDDEN",
+                "branch": _cur_br_claim,
+                "expected_goal_id": _bound_gid,
+                "error": f"Branch {_cur_br_claim!r} is bound to {_bound_gid!r}; cannot claim {gid}/{tid}.",
+            }
+
     cur_token = int(coord.get("fencing_token", 0) or 0)
     if expected_fencing_token is not None and cur_token != int(expected_fencing_token):
         return {
