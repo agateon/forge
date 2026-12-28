@@ -277,6 +277,67 @@ def test_v0518_c2_run_shell_command_exit_code_utf8_and_timeout(tmp_path: pathlib
         )
 
 
+def test_v0518_c2_run_shell_command_windows_uses_shell_true_and_utf8_env(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On Windows, run_shell_command passes raw cmd with shell=True and defaults PYTHONIOENCODING=utf-8."""
+    from forge_lib import verify_signals
+
+    captured: dict[str, object] = {}
+
+    class _FakeProc:
+        returncode = 0
+
+        def communicate(self, timeout: float | None = None) -> tuple[str, str]:
+            return ("win-smoke-✓\n", "")
+
+    def _fake_popen(args: object, **kwargs: object) -> _FakeProc:
+        captured["args"] = args
+        captured["kwargs"] = kwargs
+        return _FakeProc()
+
+    monkeypatch.setattr(subprocess, "Popen", _fake_popen)
+
+    cmd = f'"{sys.executable}" -c "print(\'win-smoke-✓\')"'
+    caller_env = {"CUSTOM_FLAG": "1"}
+    res = verify_signals.run_shell_command(
+        cmd,
+        cwd=tmp_path,
+        env=caller_env,
+        timeout=10,
+        is_windows_fn=lambda: True,
+    )
+    assert res.returncode == 0
+    assert res.args == cmd
+    assert isinstance(captured["args"], str)
+    assert captured["args"] == cmd
+    kwargs = captured["kwargs"]
+    assert isinstance(kwargs, dict)
+    assert kwargs.get("shell") is True
+    assert kwargs.get("creationflags") == getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+    child_env = kwargs.get("env")
+    assert isinstance(child_env, dict)
+    assert child_env.get("PYTHONIOENCODING") == "utf-8"
+    assert child_env.get("CUSTOM_FLAG") == "1"
+    assert "PYTHONIOENCODING" not in caller_env
+
+    # Explicit PYTHONIOENCODING in caller env must be preserved.
+    explicit_env = {"PYTHONIOENCODING": "latin-1"}
+    verify_signals.run_shell_command(
+        cmd,
+        cwd=tmp_path,
+        env=explicit_env,
+        timeout=10,
+        is_windows_fn=lambda: True,
+    )
+    kwargs2 = captured["kwargs"]
+    assert isinstance(kwargs2, dict)
+    child_env2 = kwargs2.get("env")
+    assert isinstance(child_env2, dict)
+    assert child_env2.get("PYTHONIOENCODING") == "latin-1"
+
+
 def test_v0518_c2_terminate_process_tree_windows_taskkill() -> None:
     """On Windows, terminate_process_tree invokes taskkill /T /F /PID."""
     from forge_lib import verify_signals

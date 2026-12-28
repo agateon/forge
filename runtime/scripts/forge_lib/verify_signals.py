@@ -199,22 +199,27 @@ def run_shell_command(
 ) -> subprocess.CompletedProcess[str]:
     """Execute a shell command cross-platform with UTF-8 decoding and process-tree timeout cleanup."""
     eff_win = is_windows() if is_windows_fn is None else bool(is_windows_fn())
-    argv = build_shell_argv(cmd, is_windows_fn=is_windows_fn, env=env)
+    child_env = dict(os.environ if env is None else env)
+    child_env.setdefault("PYTHONIOENCODING", "utf-8")
     popen_kwargs: dict[str, Any] = {
         "cwd": cwd,
-        "env": dict(env) if env is not None else None,
+        "env": child_env,
         "stdout": subprocess.PIPE if capture_output else None,
         "stderr": subprocess.PIPE if capture_output else None,
         "text": True,
         "encoding": "utf-8",
         "errors": "replace",
     }
+    popen_args: str | list[str]
     if eff_win:
+        popen_args = cmd
+        popen_kwargs["shell"] = True
         popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
     else:
+        popen_args = build_shell_argv(cmd, is_windows_fn=is_windows_fn, env=child_env)
         popen_kwargs["start_new_session"] = True
 
-    proc = subprocess.Popen(argv, **popen_kwargs)
+    proc = subprocess.Popen(popen_args, **popen_kwargs)
     try:
         stdout, stderr = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -223,9 +228,9 @@ def run_shell_command(
             stdout, stderr = proc.communicate(timeout=2.0)
         except Exception:
             stdout, stderr = "", ""
-        raise subprocess.TimeoutExpired(argv, timeout, output=stdout, stderr=stderr)
+        raise subprocess.TimeoutExpired(popen_args, timeout, output=stdout, stderr=stderr)
     return subprocess.CompletedProcess(
-        args=argv,
+        args=popen_args,
         returncode=int(proc.returncode if proc.returncode is not None else 1),
         stdout=stdout or "",
         stderr=stderr or "",
