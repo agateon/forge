@@ -303,3 +303,150 @@ def test_v517_c1_architecture_redlines() -> None:
     }
     non_stdlib = sorted(top_mods - sys.stdlib_module_names)
     assert not non_stdlib, f"verify_signals.py imported non-stdlib modules: {non_stdlib}"
+
+
+# ==============================================================================
+# V517-C2: Guard semantic enforcement & standalone Guard CI onboarding
+# ==============================================================================
+
+
+# contract: V517-C2
+def test_v517_c2_guard_config_default_verify_cmd_and_require_independent_review(tmp_path: Path) -> None:
+    """default_verify_cmd and require_independent_review in .forge-guard/config.json must actually take effect."""
+    from forge_lib import guard_ops
+
+    repo = tmp_path / "host_repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.email", "dev@example.com")
+    _git(repo, "config", "user.name", "Dev")
+    (repo / "app.py").write_text("x = 1\n", encoding="utf-8")
+    _git(repo, "add", "app.py")
+    _git(repo, "commit", "-m", "init")
+    head_sha = _git(repo, "rev-parse", "HEAD")
+
+    # 1. Init with --verify-cmd and --require-review
+    init_res = guard_ops.init_guard(
+        repo,
+        with_ci=True,
+        verify_cmd=f"{sys.executable} -c \"print('from-default-cmd')\"",
+        require_independent_review=True,
+    )
+    assert init_res["ok"] is True
+    cfg = json.loads((repo / ".forge-guard/config.json").read_text(encoding="utf-8"))
+    assert cfg["require_independent_review"] is True
+    assert "from-default-cmd" in cfg["default_verify_cmd"]
+
+    # 2. guard verify without --cmd executes default_verify_cmd from config
+    v_res = guard_ops.verify_guard(repo, cmd="", session_id="impl-s1", actor="alice")
+    assert v_res["ok"] is True
+    assert v_res["passed"] is True
+    assert v_res["used_default_verify_cmd"] is True
+    assert "from-default-cmd" in v_res["stdout_tail"]
+
+    # 3. guard check WITHOUT --require-review flag still enforces config require_independent_review=True
+    c_missing = guard_ops.check_guard(repo)
+    assert c_missing["ok"] is False
+    assert c_missing["effective_require_review"] is True
+    assert c_missing["review_independence_status"] == "UNKNOWN"
+    assert "MISSING_REVIEW_FILE" in c_missing["reason_codes"]
+
+    # 4. Review missing candidate_sha is rejected
+    unbound_rev = tmp_path / "unbound_review.json"
+    unbound_rev.write_text(
+        json.dumps({"verdict": "PASS", "reviewer_session_id": "rev-s2", "reviewer": "bob", "findings": []}),
+        encoding="utf-8",
+    )
+    c_unbound = guard_ops.check_guard(repo, review_file=str(unbound_rev))
+    assert c_unbound["ok"] is False
+    assert "MISSING_REVIEW_CANDIDATE_SHA" in c_unbound["reason_codes"]
+
+    # 5. Review with missing reviewer identity -> independence UNKNOWN & rejected
+    anon_rev = tmp_path / "anon_review.json"
+    anon_rev.write_text(
+        json.dumps({"verdict": "PASS", "candidate_sha": head_sha, "findings": []}),
+        encoding="utf-8",
+    )
+    c_unknown = guard_ops.check_guard(repo, review_file=str(anon_rev))
+    assert c_unknown["ok"] is False
+    assert c_unknown["review_independence_status"] == "UNKNOWN"
+    assert "REVIEW_INDEPENDENCE_UNKNOWN" in c_unknown["reason_codes"]
+
+    # 6. Review with matching candidate_sha + distinct reviewer identity -> PROVEN & passes
+    ok_rev = tmp_path / "ok_review.json"
+    ok_rev.write_text(
+        json.dumps({
+            "verdict": "APPROVE",
+            "candidate_sha": head_sha,
+            "reviewer_session_id": "rev-s2",
+            "reviewer": "bob",
+            "findings": [],
+        }),
+        encoding="utf-8",
+    )
+    c_ok = guard_ops.check_guard(repo, review_file=str(ok_rev))
+    assert c_ok["ok"] is True
+    assert c_ok["review_independence_status"] == "PROVEN"
+    assert c_ok["review_verdict"] == "APPROVE"
+
+
+# contract: V517-C2
+def test_v517_c2_standalone_guard_ci_runs_cleanly_on_isolated_host_repo(tmp_path: Path) -> None:
+    """templates/.github/workflows/forge-guard.yml matches guard_ops template and executes cleanly
+    on an isolated host repository that has neither .agents/ nor runtime/.
+    """
+    from forge_lib import guard_ops
+    import os
+
+    tpl_path = REPO_ROOT / "templates/.github/workflows/forge-guard.yml"
+    assert tpl_path.is_file(), "templates/.github/workflows/forge-guard.yml must exist"
+    tpl_text = tpl_path.read_text(encoding="utf-8")
+    assert tpl_text == guard_ops._CI_WORKFLOW_TEMPLATE
+
+    # Isolated host repo: NO .agents/, NO runtime/
+    host = tmp_path / "isolated_host"
+    host.mkdir()
+    _git(host, "init", "-b", "main")
+    _git(host, "config", "user.email", "ci@example.com")
+    _git(host, "config", "user.name", "CI Bot")
+    (host / "main.py").write_text("print('hello')\n", encoding="utf-8")
+    _git(host, "add", "main.py")
+    _git(host, "commit", "-m", "initial host commit")
+
+    # Run guard init --with-ci and guard verify (no --cmd, uses default_verify_cmd)
+    init_res = guard_ops.init_guard(
+        host,
+        with_ci=True,
+        verify_cmd=f"{sys.executable} -c \"print('ci-ok')\"",
+        require_independent_review=False,
+    )
+    assert init_res["ok"] is True
+    assert not (host / ".agents").exists()
+    assert not (host / "runtime").exists()
+    wf_file = host / ".github/workflows/forge-guard.yml"
+    assert wf_file.is_file()
+    assert wf_file.read_text(encoding="utf-8") == tpl_text
+
+    v_res = guard_ops.verify_guard(host)
+    assert v_res["ok"] is True
+
+    # Extract the `run: |` shell snippet from the generated workflow and execute it in the isolated host repo
+    lines = wf_file.read_text(encoding="utf-8").splitlines()
+    run_idx = next(i for i, ln in enumerate(lines) if ln.strip() == "run: |")
+    cmd_lines = [ln[10:] for ln in lines[run_idx + 1:] if ln.startswith("          ")]
+    ci_script = "\n".join(cmd_lines) + "\n"
+
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(REPO_ROOT / "src")
+    proc = subprocess.run(
+        ["sh", "-e", "-c", ci_script],
+        cwd=host,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"Standalone Guard CI script failed:\nSTDOUT: {proc.stdout}\nSTDERR: {proc.stderr}"
+    out = json.loads(proc.stdout)
+    assert out["ok"] is True
+    assert out["mode"] == "guard"

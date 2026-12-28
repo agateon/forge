@@ -47,8 +47,15 @@ jobs:
         run: |
           if [ -f .agents/scripts/proto.py ]; then
             python3 .agents/scripts/proto.py guard check --json
-          else
+          elif [ -f runtime/scripts/proto.py ]; then
             python3 runtime/scripts/proto.py guard check --json
+          elif command -v forge >/dev/null 2>&1; then
+            forge guard check --json
+          elif python3 -c "import agateon_forge" >/dev/null 2>&1; then
+            python3 -m agateon_forge guard check --json
+          else
+            python3 -m pip install --quiet agateon-forge
+            python3 -m agateon_forge guard check --json
           fi
 """
 
@@ -176,11 +183,20 @@ def _load_json_object(path: Path) -> tuple[dict[str, Any] | None, str | None]:
     return data, None
 
 
+def _load_guard_config(repo_root: Path) -> dict[str, Any]:
+    cfg_path = repo_root / GUARD_CONFIG_REL
+    if not cfg_path.is_file():
+        return {}
+    data, err = _load_json_object(cfg_path)
+    return data if (data is not None and err is None) else {}
+
+
 def init_guard(
     repo_root: Path,
     *,
     with_ci: bool = False,
     verify_cmd: str = "",
+    require_independent_review: bool = False,
     force: bool = False,
 ) -> dict[str, Any]:
     """Initialize lightweight `.forge-guard/config.json` without touching `.agents/`."""
@@ -196,7 +212,7 @@ def init_guard(
             "schema_version": GUARD_SCHEMA_VERSION,
             "mode": "guard",
             "default_verify_cmd": verify_cmd,
-            "require_independent_review": True,
+            "require_independent_review": bool(require_independent_review),
             "created_at": _utc_now_iso(),
         }
         _write_json_atomic(config_path, cfg)
@@ -228,21 +244,28 @@ def init_guard(
 def verify_guard(
     repo_root: Path,
     *,
-    cmd: str,
+    cmd: str | None = None,
     receipt_path: str | None = None,
     session_id: str | None = None,
     actor: str | None = None,
     timeout: int | None = None,
 ) -> dict[str, Any]:
-    """Run verification command and emit candidate-bound receipt under `.forge-guard/`."""
+    """Run verification command (or config default_verify_cmd) and emit candidate-bound receipt under `.forge-guard/`."""
     repo_root = Path(repo_root).resolve()
-    if not cmd or not cmd.strip():
+    eff_cmd = str(cmd or "").strip()
+    used_default_verify_cmd = False
+    if not eff_cmd:
+        cfg = _load_guard_config(repo_root)
+        eff_cmd = str(cfg.get("default_verify_cmd") or "").strip()
+        used_default_verify_cmd = bool(eff_cmd)
+    if not eff_cmd:
         return {
             "ok": False,
             "passed": False,
             "error": "EMPTY_VERIFY_CMD",
-            "message": "--cmd must be a non-empty command string",
+            "message": "--cmd must be a non-empty command string (or configure default_verify_cmd in .forge-guard/config.json)",
         }
+    cmd = eff_cmd
 
     target_receipt = _resolve_path(repo_root, receipt_path, GUARD_RECEIPT_REL)
     cand = get_git_candidate(repo_root)
@@ -306,6 +329,7 @@ def verify_guard(
     return {
         "ok": passed,
         "receipt_path": rel_receipt,
+        "used_default_verify_cmd": used_default_verify_cmd,
         **receipt,
     }
 
@@ -332,11 +356,15 @@ def check_guard(
     *,
     receipt_path: str | None = None,
     review_file: str | None = None,
-    require_review: bool = False,
+    require_review: bool | None = None,
     reviewer_session_id: str | None = None,
 ) -> dict[str, Any]:
     """Validate receipt freshness and optional/required independent review (read-only)."""
     repo_root = Path(repo_root).resolve()
+    cfg = _load_guard_config(repo_root)
+    config_require_review = bool(cfg.get("require_independent_review", False))
+    effective_require_review = config_require_review if require_review is None else bool(require_review)
+
     target_receipt = _resolve_path(repo_root, receipt_path, GUARD_RECEIPT_REL)
     cand = get_git_candidate(repo_root)
     current_digest = compute_tree_digest(repo_root)
@@ -380,16 +408,20 @@ def check_guard(
 
     review_checked = False
     review_verdict = ""
-    if review_file or require_review:
+    review_independence_status = "NOT_CHECKED"
+    if review_file or effective_require_review:
         if not review_file:
-            errors.append("Independent review required (--require-review) but no --review-file provided")
+            source_hint = ".forge-guard/config.json (require_independent_review=true)" if config_require_review and require_review is None else "--require-review"
+            errors.append(f"Independent review required ({source_hint}) but no --review-file provided")
             reason_codes.append("MISSING_REVIEW_FILE")
+            review_independence_status = "UNKNOWN"
         else:
             rev_path = _resolve_path(repo_root, review_file, review_file)
             review, r_err = _load_json_object(rev_path)
             if review is None:
                 errors.append(r_err or "Invalid review file")
                 reason_codes.append("INVALID_REVIEW_FILE")
+                review_independence_status = "UNKNOWN"
             else:
                 review_checked = True
                 review_verdict = str(review.get("verdict") or review.get("status") or "").upper().strip()
@@ -398,11 +430,17 @@ def check_guard(
                     reason_codes.append("REVIEW_NOT_PASSED")
 
                 rev_sha = str(review.get("candidate_sha") or review.get("commit") or "").strip()
-                if rev_sha and cand["candidate_sha"] and rev_sha != cand["candidate_sha"]:
-                    errors.append(
-                        f"Stale review: review candidate_sha={rev_sha} != current HEAD={cand['candidate_sha']}"
-                    )
-                    reason_codes.append("STALE_REVIEW_HEAD_MISMATCH")
+                if cand["candidate_sha"]:
+                    if not rev_sha:
+                        errors.append(
+                            f"Unbound review: missing candidate_sha (expected current HEAD={cand['candidate_sha']})"
+                        )
+                        reason_codes.append("MISSING_REVIEW_CANDIDATE_SHA")
+                    elif rev_sha != cand["candidate_sha"]:
+                        errors.append(
+                            f"Stale review: review candidate_sha={rev_sha} != current HEAD={cand['candidate_sha']}"
+                        )
+                        reason_codes.append("STALE_REVIEW_HEAD_MISMATCH")
 
                 blockers = _has_blocking_findings(review.get("findings"))
                 if blockers:
@@ -421,7 +459,9 @@ def check_guard(
                         or os.environ.get("FORGE_REVIEW_SESSION_ID", "")
                     )
                 ).strip()
-                if impl_session and rev_session and impl_session == rev_session:
+                same_session = bool(impl_session and rev_session and impl_session == rev_session)
+                distinct_sessions = bool(impl_session and rev_session and impl_session != rev_session)
+                if same_session:
                     errors.append(
                         f"Same-session self-review rejected: implement_session_id == reviewer_session_id ({impl_session})"
                     )
@@ -429,14 +469,23 @@ def check_guard(
 
                 impl_actor = str(receipt.get("actor") or review.get("implement_actor") or "").strip()
                 rev_actor = str(review.get("reviewer") or review.get("actor") or "").strip()
-                if (
-                    impl_actor
-                    and rev_actor
-                    and impl_actor.lower() == rev_actor.lower()
-                    and not (impl_session and rev_session and impl_session != rev_session)
-                ):
+                same_actor = bool(impl_actor and rev_actor and impl_actor.lower() == rev_actor.lower())
+                distinct_actors = bool(impl_actor and rev_actor and impl_actor.lower() != rev_actor.lower())
+                if same_actor and not distinct_sessions:
                     errors.append(f"Same-actor self-review rejected: actor == reviewer ({impl_actor})")
                     reason_codes.append("SAME_ACTOR_SELF_REVIEW")
+
+                if same_session or (same_actor and not distinct_sessions):
+                    review_independence_status = "SELF_REVIEW"
+                elif distinct_sessions or distinct_actors:
+                    review_independence_status = "PROVEN"
+                else:
+                    review_independence_status = "UNKNOWN"
+                    errors.append(
+                        "Review independence UNKNOWN: cannot prove distinct reviewer identity/session against implementer "
+                        "(provide distinct reviewer_session_id/implement_session_id or distinct reviewer/actor)"
+                    )
+                    reason_codes.append("REVIEW_INDEPENDENCE_UNKNOWN")
 
     return {
         "ok": not errors,
@@ -445,8 +494,10 @@ def check_guard(
         "branch": cand["branch"],
         "tree_digest": current_digest,
         "receipt_path": str(target_receipt),
+        "effective_require_review": effective_require_review,
         "review_checked": review_checked,
         "review_verdict": review_verdict,
+        "review_independence_status": review_independence_status,
         "errors": errors,
         "reason_codes": reason_codes,
     }
@@ -467,11 +518,20 @@ def main(argv: list[str] | None = None) -> int:
     p_init = sub.add_parser("init", help="Initialize lightweight guard config under .forge-guard/")
     p_init.add_argument("--with-ci", action="store_true", help="Also generate .github/workflows/forge-guard.yml")
     p_init.add_argument("--verify-cmd", default="", help="Optional default verify command to record")
+    p_init.add_argument(
+        "--require-review",
+        action="store_true",
+        help="Require independent review by default in .forge-guard/config.json",
+    )
     p_init.add_argument("--force", action="store_true", help="Overwrite existing guard config/workflow")
     p_init.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_verify = sub.add_parser("verify", help="Run verification command and emit candidate-bound receipt")
-    p_verify.add_argument("--cmd", required=True, help="Verification command to execute")
+    p_verify.add_argument(
+        "--cmd",
+        default="",
+        help="Verification command to execute (falls back to default_verify_cmd in .forge-guard/config.json)",
+    )
     p_verify.add_argument("--receipt", default=None, help=f"Receipt output path (default: {GUARD_RECEIPT_REL})")
     p_verify.add_argument("--session-id", default=None, help="Implementer session ID for self-review prevention")
     p_verify.add_argument("--actor", default=None, help="Implementer actor identifier")
@@ -481,7 +541,18 @@ def main(argv: list[str] | None = None) -> int:
     p_check = sub.add_parser("check", help="Validate fresh receipt and independent review status")
     p_check.add_argument("--receipt", default=None, help=f"Receipt path (default: {GUARD_RECEIPT_REL})")
     p_check.add_argument("--review-file", default=None, help="Optional independent review JSON file")
-    p_check.add_argument("--require-review", action="store_true", help="Fail if --review-file is omitted")
+    p_check.add_argument(
+        "--require-review",
+        action="store_true",
+        default=None,
+        help="Fail if --review-file is omitted (defaults to .forge-guard/config.json require_independent_review)",
+    )
+    p_check.add_argument(
+        "--no-require-review",
+        action="store_false",
+        dest="require_review",
+        help="Override config require_independent_review=true for this check",
+    )
     p_check.add_argument("--reviewer-session-id", default=None, help="Override reviewer session ID")
     p_check.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
@@ -489,7 +560,13 @@ def main(argv: list[str] | None = None) -> int:
     repo_root = Path(args.repo_root).resolve()
 
     if args.action == "init":
-        res = init_guard(repo_root, with_ci=args.with_ci, verify_cmd=args.verify_cmd, force=args.force)
+        res = init_guard(
+            repo_root,
+            with_ci=args.with_ci,
+            verify_cmd=args.verify_cmd,
+            require_independent_review=args.require_review,
+            force=args.force,
+        )
         if args.as_json:
             print(json.dumps(res, ensure_ascii=False, indent=2))
         else:
