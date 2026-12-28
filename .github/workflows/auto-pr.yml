@@ -2,7 +2,7 @@ name: Auto PR & Merge
 
 on:
   push:
-    branches: ["dev/goal/**", "feat/**", "fix/**", "chore/**", "refactor/**", "docs/**"]
+    branches: ["feat/**", "fix/**", "chore/**", "refactor/**", "docs/**"]
   workflow_dispatch:
     inputs:
       head_branch:
@@ -38,6 +38,12 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
+          case "$HEAD_BRANCH" in
+            dev/goal/*)
+              echo "ERROR: Raw Goal source branch '$HEAD_BRANCH' cannot be auto-merged directly. Deliver via a verified Forge-Delivery-Projection: v1 commit and guarded cleanup-goal-branch."
+              exit 1
+              ;;
+          esac
           DEFAULT_BRANCH=$(gh api "repos/$REPO/contents/.agents/config.json?ref=$SHA" \
             -H "Accept: application/vnd.github.raw" 2>/dev/null | jq -r '.default_branch // "main"' || echo "main")
           PR_NUM=$(gh pr list --repo "$REPO" --head "$HEAD_BRANCH" --base "$DEFAULT_BRANCH" --state open --json number --jq '.[0].number // empty')
@@ -96,7 +102,11 @@ jobs:
             echo "Default branch moved. Re-run verification for the new candidate."
             exit 1
           fi
-          gh pr merge "$PR_NUM" --repo "$REPO" --match-head-commit "$SHA" --merge --delete-branch
+          DEL_FLAG="--delete-branch"
+          case "${{ inputs.head_branch || github.ref_name }}" in
+            dev/goal/*) DEL_FLAG="" ;;
+          esac
+          gh pr merge "$PR_NUM" --repo "$REPO" --match-head-commit "$SHA" --merge $DEL_FLAG
 
       - name: Verify exact merged commit and required jobs
         run: |

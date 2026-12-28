@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.22] - 2026-12-28
+### Fixed & Hardened (`t8ktkt` Independent Review Closure)
+- **Full Source-History Gate inside Unified Delivery Contract (`t8ktkt` P0-1)**: Added `branch_ops._run_authoritative_history_gate` and wired it directly into `validate_candidate_acceptance_at_ref` (and therefore `build_delivery_projection`, `verify_delivery_projection`, `verify-diff`, and `conditional_land_projection`). Every candidate `C` projected onto `main` base `M` must now pass BOTH the final production release gate (`check_invariants(wt_c, require_release=True, require_verify_proof=True)`) AND the authoritative history gate (`verify_history(base_ref=M, head_ref=C)`). Upgraded the M2 dual-branch E2E fixture so tasks execute real `proto.cmd_run_verify` receipts *before* transitioning to `DONE`.
+- **Strict Archive Exactness & Foreign-Archive Rejection (`t8ktkt` P0-2)**: Hardened `build_delivery_projection` to reject any unauthorized `.agents/archive` mutation introduced on source candidate `C` relative to `M` (`PROJECTION_UNEXPECTED_SOURCE_ARCHIVE`). Hardened `verify_delivery_projection` (and `verify-diff`) to verify that any newly added `.agents/archive/*` files in `P` belong exclusively to `.agents/archive/<goal_id>/` (blocking foreign `UNRELATED` archives with `PROJECTION_FOREIGN_ARCHIVE_ADDED`) and match `C`'s `.agents/goals/<goal_id>/*` blobs byte-for-byte (`PROJECTION_ARCHIVE_CONTENT_MISMATCH`).
+- **Auto-PR Goal-Branch Guardrails (`t8ktkt` P1)**: Removed `"dev/goal/**"` from automatic `on.push.branches` triggers in `.github/workflows/auto-pr.yml` and `templates/.github/workflows/auto-pr.yml` so raw task pushes never prematurely open, merge, or delete active Goal branches. Added explicit `prepare` rejection for raw `dev/goal/*` source branches (directing delivery through verified `Forge-Delivery-Projection: v1`) and stripped `--delete-branch` for `dev/goal/*` so cleanup stays strictly guarded by `cleanup-goal-branch`.
+
 ## [0.5.21] - 2026-12-28
 ### Fixed & Hardened (`h6nzol` Independent Review Closure)
 - **Single Authoritative Production Release Gate (`h6nzol` P0-1)**: Eliminated the divergent lightweight acceptance re-implementation in `branch_ops.validate_candidate_acceptance_at_ref`. Projection build, projection verify, `verify-diff`, `conditional_land_projection`, `archive_goal_to_main`, and CI `protocol-gate` now all execute the exact same authoritative `check_invariants(wt_c, require_release=True, require_verify_proof=True)` gate against an isolated detached worktree checked out at immutable candidate `C` — rejecting unfinished tasks (`T1=TODO`), missing `T999`, missing `results` / `required_evidence`, missing candidate-bound `verify-T998.json`, or non-independent verification identically across every path. Updated M2/uh2wkj E2E positive fixtures to produce real `proto.cmd_run_verify`-backed formal candidates.
@@ -398,7 +404,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.21...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.22...HEAD
+[0.5.22]: https://github.com/agateon/forge/compare/v0.5.21...v0.5.22
 [0.5.21]: https://github.com/agateon/forge/compare/v0.5.20...v0.5.21
 [0.5.20]: https://github.com/agateon/forge/compare/v0.5.19...v0.5.20
 [0.5.19]: https://github.com/agateon/forge/compare/v0.5.18...v0.5.19
