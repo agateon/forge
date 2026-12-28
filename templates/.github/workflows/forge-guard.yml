@@ -1,0 +1,30 @@
+name: Forge Guard Check
+
+on:
+  pull_request:
+  push:
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run stateless Forge Guard check
+        run: |
+          if [ -f .agents/scripts/proto.py ]; then
+            python3 .agents/scripts/proto.py guard check --json
+          elif [ -f runtime/scripts/proto.py ]; then
+            python3 runtime/scripts/proto.py guard check --json
+          elif command -v forge >/dev/null 2>&1; then
+            forge guard check --json
+          elif python3 -c "import agateon_forge" >/dev/null 2>&1; then
+            python3 -m agateon_forge guard check --json
+          else
+            python3 -m pip install --quiet agateon-forge
+            python3 -m agateon_forge guard check --json
+          fi
