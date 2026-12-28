@@ -46,6 +46,7 @@ tasks:
       - runtime/scripts/**
       - src/agateon_forge/**
       - tests/unit/test_v0518_windows_support.py
+      - tests/unit/test_uh2wkj_rework_closures.py
     depends_on: [T001]
     fail_count: 0
     review_rounds: 0
