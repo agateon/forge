@@ -108,7 +108,7 @@ tasks:
   - id: T998
     milestone: V517
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/V517/GOAL.md
       - VERSION
