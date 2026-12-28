@@ -23,21 +23,7 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "V517/T102": {
-      "acquired_at": "2026-12-28T06:56:48Z",
-      "base_sha": "0e65946c422e95810c29d2ef9369cc309348a77b",
-      "expires_at": "2026-12-28T07:41:48Z",
-      "goal_id": "V517",
-      "heartbeat_at": "2026-12-28T06:56:48Z",
-      "lease_epoch": 236,
-      "owner": "rev-v517-t102-indep",
-      "plan_revision": 10,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T102"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
   "plan_revision": 10,
   "plan_revisions": [

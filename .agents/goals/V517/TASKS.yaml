@@ -53,7 +53,7 @@ tasks:
   - id: T102
     milestone: V517
     title: "Fix Guard semantic enforcement (require_independent_review, default_verify_cmd, candidate/identity binding) and standalone Guard CI path (V517-C2)"
-    status: IN_REVIEW
+    status: DONE
     write_scope:
       - runtime/scripts/forge_lib/guard_ops.py
       - runtime/scripts/forge_lib/cli_router.py
