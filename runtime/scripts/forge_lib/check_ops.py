@@ -1628,15 +1628,17 @@ def verify_history(
     return errors
 
 def _is_local_loop_running(repo_root: Path) -> bool:
-    """Check repo-local PID file written by forge-loop.sh (avoids cross-repo pgrep collisions)."""
-    pid_file = repo_root / ".tmp/forge-loop.pid"
+    """Check repo-local PID file written by forge-loop (cross-platform, avoids pgrep collisions)."""
+    # contract: V518-C2
+    pid_file = repo_root / ".tmp" / "forge-loop.pid"
     if not pid_file.is_file():
         return False
     try:
         pid = int(pid_file.read_text(encoding="utf-8").strip())
         if pid <= 0:
             return False
-        os.kill(pid, 0)
-        return True
+        from . import verify_signals
+
+        return verify_signals.is_pid_running(pid)
     except (ValueError, OSError):
         return False

@@ -195,3 +195,197 @@ def test_v0518_c1_structural_invariants() -> None:
     ae_path = FORGE_LIB / "auto_exec.py"
     ae_lines = len(ae_path.read_text(encoding="utf-8").splitlines())
     assert ae_lines <= 2000, f"auto_exec.py exceeded 2000 lines: {ae_lines}"
+
+
+# contract: V518-C2
+def test_v0518_c2_no_hardcoded_sh_c_in_runtime_runners() -> None:
+    """fsm_ops.py, verify_signals.py, and forge-loop.py must not hardcode ['sh', '-c', ...]."""
+    targets = (
+        FORGE_LIB / "fsm_ops.py",
+        FORGE_LIB / "verify_signals.py",
+        RUNTIME_SCRIPTS / "forge-loop.py",
+    )
+    hits: list[str] = []
+    for path in targets:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.List) or len(node.elts) < 2:
+                continue
+            first, second = node.elts[0], node.elts[1]
+            if (
+                isinstance(first, ast.Constant)
+                and first.value == "sh"
+                and isinstance(second, ast.Constant)
+                and second.value == "-c"
+            ):
+                hits.append(f"{path.relative_to(REPO_ROOT)}:{node.lineno}")
+    assert not hits, f"Found hardcoded ['sh', '-c', ...] literals: {hits}"
+
+
+def test_v0518_c2_build_shell_argv_cross_platform() -> None:
+    """build_shell_argv selects COMSPEC/cmd.exe on Windows and sh on POSIX."""
+    from forge_lib import verify_signals
+
+    win_argv = verify_signals.build_shell_argv(
+        "echo hi",
+        is_windows_fn=lambda: True,
+        env={},
+    )
+    assert win_argv == ["cmd.exe", "/d", "/c", "echo hi"]
+
+    custom_win = verify_signals.build_shell_argv(
+        "echo hi",
+        is_windows_fn=lambda: True,
+        env={"COMSPEC": r"C:\Windows\System32\cmd.exe"},
+    )
+    assert custom_win == [r"C:\Windows\System32\cmd.exe", "/d", "/c", "echo hi"]
+
+    posix_argv = verify_signals.build_shell_argv(
+        "echo hi",
+        is_windows_fn=lambda: False,
+        which_fn=lambda name: "/usr/bin/sh" if name == "sh" else None,
+    )
+    assert posix_argv == ["/usr/bin/sh", "-c", "echo hi"]
+
+
+def test_v0518_c2_run_shell_command_exit_code_utf8_and_timeout(tmp_path: pathlib.Path) -> None:
+    """run_shell_command preserves exit codes, UTF-8 output, and cleans up timed-out commands."""
+    import pytest
+    from forge_lib import verify_signals
+
+    ok = verify_signals.run_shell_command(
+        f'"{sys.executable}" -c "print(\'héllo-✓\')"',
+        cwd=tmp_path,
+        timeout=10,
+    )
+    assert ok.returncode == 0
+    assert "héllo-✓" in ok.stdout
+
+    fail = verify_signals.run_shell_command(
+        f'"{sys.executable}" -c "import sys; sys.exit(7)"',
+        cwd=tmp_path,
+        timeout=10,
+    )
+    assert fail.returncode == 7
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        verify_signals.run_shell_command(
+            f'"{sys.executable}" -c "import time; time.sleep(10)"',
+            cwd=tmp_path,
+            timeout=0.3,
+            grace_secs=0.2,
+        )
+
+
+def test_v0518_c2_terminate_process_tree_windows_taskkill() -> None:
+    """On Windows, terminate_process_tree invokes taskkill /T /F /PID."""
+    from forge_lib import verify_signals
+
+    calls: list[list[str]] = []
+
+    class _FakeProc:
+        pid = 43210
+
+        def poll(self) -> int | None:
+            return None
+
+        def kill(self) -> None:
+            raise AssertionError("proc.kill should not be used when taskkill succeeds")
+
+        def wait(self, timeout: float | None = None) -> int:
+            return 0
+
+    def _fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(cmd)
+        assert kwargs.get("encoding") == "utf-8"
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    verify_signals.terminate_process_tree(
+        _FakeProc(),  # type: ignore[arg-type]
+        is_windows_fn=lambda: True,
+        run_fn=_fake_run,
+    )
+    assert calls == [["taskkill", "/T", "/F", "/PID", "43210"]]
+
+
+def test_v0518_c2_python_resolver_skips_windows_store_stubs() -> None:
+    """resolve_python_executable and default_python_cmd skip WindowsApps stubs and honor FORGE_PYTHON."""
+    from forge_lib import verify_signals
+
+    assert verify_signals.is_windows_store_python_stub(
+        r"C:\Users\alice\AppData\Local\Microsoft\WindowsApps\python3.exe"
+    )
+    assert verify_signals.is_windows_store_python_stub(
+        "C:/Users/alice/AppData/Local/Microsoft/WindowsApps/python3.11.exe"
+    )
+    assert not verify_signals.is_windows_store_python_stub(r"C:\Python311\python.exe")
+    assert not verify_signals.is_windows_store_python_stub("/usr/bin/python3")
+
+    # FORGE_PYTHON always wins on both Windows and POSIX.
+    assert verify_signals.resolve_python_executable(
+        env={"FORGE_PYTHON": r"C:\custom\python.exe"},
+        is_windows_fn=lambda: True,
+    ) == r"C:\custom\python.exe"
+    assert verify_signals.default_python_cmd(
+        env={"FORGE_PYTHON": "/opt/py/bin/python3.12"},
+        is_windows_fn=lambda: False,
+    ) == "/opt/py/bin/python3.12"
+
+    # Skip WindowsApps stub in sys.executable and resolve real python from PATH.
+    resolved = verify_signals.resolve_python_executable(
+        env={},
+        is_windows_fn=lambda: True,
+        executable_override=r"C:\Users\alice\AppData\Local\Microsoft\WindowsApps\python3.exe",
+        which_fn=lambda name: r"C:\Python311\python.exe" if name == "python" else None,
+    )
+    assert resolved == r"C:\Python311\python.exe"
+
+    # POSIX default_python_cmd preserves 'python3' when FORGE_PYTHON is unset.
+    assert verify_signals.default_python_cmd(env={}, is_windows_fn=lambda: False) == "python3"
+
+
+def test_v0518_c2_pid_liveness_and_symlink_copy_fallback(tmp_path: pathlib.Path) -> None:
+    """PID liveness check, symlink-to-copy fallback, and POSIX path normalization work cross-platform."""
+    import os
+    from forge_lib import check_ops, verify_signals
+
+    assert verify_signals.is_pid_running(os.getpid()) is True
+    assert verify_signals.is_pid_running(0) is False
+    assert verify_signals.is_pid_running(-5) is False
+    assert verify_signals.is_pid_running(999_999_999) is False
+
+    # check_ops._is_local_loop_running reads repo-local .tmp/forge-loop.pid
+    assert check_ops._is_local_loop_running(tmp_path) is False
+    pid_file = tmp_path / ".tmp" / "forge-loop.pid"
+    pid_file.parent.mkdir(parents=True)
+    pid_file.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    assert check_ops._is_local_loop_running(tmp_path) is True
+    pid_file.write_text("999999999\n", encoding="utf-8")
+    assert check_ops._is_local_loop_running(tmp_path) is False
+
+    # Simulate Windows without Developer Mode (OSError WinError 1314) for file and directory copy fallback.
+    src_file = tmp_path / "src.txt"
+    src_file.write_text("hello windows", encoding="utf-8")
+    dst_file = tmp_path / "nested" / "dst.txt"
+
+    def _deny_symlink(src: pathlib.Path, dst: pathlib.Path) -> None:
+        raise OSError(1314, "A required privilege is not held by the client")
+
+    mode_file = verify_signals.link_or_copy(src_file, dst_file, symlink_fn=_deny_symlink)
+    assert mode_file == "copy"
+    assert not dst_file.is_symlink()
+    assert dst_file.read_text(encoding="utf-8") == "hello windows"
+
+    src_dir = tmp_path / "src_dir"
+    src_dir.mkdir()
+    (src_dir / "item.txt").write_text("payload", encoding="utf-8")
+    dst_dir = tmp_path / "dst_dir"
+    mode_dir = verify_signals.link_or_copy(src_dir, dst_dir, symlink_fn=_deny_symlink)
+    assert mode_dir == "copy"
+    assert not dst_dir.is_symlink()
+    assert (dst_dir / "item.txt").read_text(encoding="utf-8") == "payload"
+
+    # Relative path normalization handles Windows backslashes and leading './'.
+    assert verify_signals.normalize_rel_path(r".\src\app\main.py") == "src/app/main.py"
+    assert verify_signals.normalize_rel_path("./a\\b\\c.txt") == "a/b/c.txt"
+
