@@ -676,7 +676,7 @@ def _compute_project_decision_core(
         _pd_cfg_br = _PROTO.load_config(repo_root)
         _def_br = str(_pd_cfg_br.get("default_branch") or "main").strip()
         _cur_gids_pd = state_store.list_current_goal_ids(state_store.load_coordination(repo_root))
-        if not br_ok and cur_br == _def_br and not _cur_gids_pd:
+        if not br_ok and cur_br == _def_br and state_store.is_unified_state(repo_root) and not _cur_gids_pd:
             return {
                 "project_action": "IDLE",
                 "mode": policy["mode"],

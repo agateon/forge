@@ -635,6 +635,20 @@ def cmd_driver_begin(
                 print(f"[proto] driver-begin FAIL: {payload.get('reason') or payload.get('error') or payload}")
         return code
 
+    if not allow_any_branch:
+        br_ok, cur_br, exp_br = _PROTO.check_integration_branch(repo_root)
+        if not br_ok:
+            return _emit(
+                {
+                    "ok": False,
+                    "action": "WRONG_BRANCH",
+                    "current_branch": cur_br,
+                    "expected_branch": exp_br,
+                    "reason": f"driver-begin refused on non-integration branch {cur_br!r} (expected {exp_br!r} or dev/goal/<goal_id>).",
+                },
+                1,
+            )
+
     has_origin = _git_has_origin(repo_root)
     if not no_sync and has_origin:
         fetch_proc = subprocess.run(
