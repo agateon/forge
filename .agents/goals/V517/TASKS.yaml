@@ -82,7 +82,7 @@ tasks:
   - id: T104
     milestone: V517
     title: "Execute real bundler E2E, dual real Harness validation (compatibility matrix) & adoption cost benchmark vs v0.5.16 and bare Harness baseline (V517-C4)"
-    status: IN_REVIEW
+    status: DONE
     write_scope:
       - docs/research/v0.5.17-harness-and-adoption-evidence.md
       - tests/unit/test_v0517_real_e2e_and_contracts.py
