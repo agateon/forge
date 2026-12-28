@@ -57,6 +57,16 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 
 *(如需同时安装自动 PR 合流模板，追加 `--with-auto-pr`；在线安装默认使用 `main` 时可省略 `--ref` 与 `FORGE_REF`。)*
 
+### 原生 Windows 支持
+
+Forge 支持在 Windows 10/11（PowerShell 或 `cmd.exe`）上配合 Python 3.11+ 与 Git for Windows 原生运行：
+
+- **Python 解释器（`FORGE_PYTHON`）**：Forge 会自动跳过 Microsoft Store 的 `WindowsApps` 占位符可执行文件。如本机存在多个 Python，可设置 `$env:FORGE_PYTHON = "C:\Python311\python.exe"`（PowerShell）或 `set FORGE_PYTHON=C:\Python311\python.exe`（`cmd.exe`）。
+- **安装与运行 CLI**：通过 `python -m pip install agateon_forge-0.5.23-py3-none-any.whl`（或 `pipx` / `uvx`）安装，随后运行 `forge status --brief` 或 `python .agents/scripts/proto.py status --brief`。
+- **UTF-8 与 LF 规范**：`.gitattributes` 对源码与协议文件强制 `eol=lf`，运行时摘要与子进程辅助函数统一执行 CRLF/LF 归一化与 `encoding="utf-8"`；在 PowerShell/CI 中建议设置 `$env:PYTHONIOENCODING = "utf-8"`。
+- **无需开发者模式**：在无符号链接权限的 Windows 环境下，自动回退为安全的文件/目录复制。
+- **冒烟验证**：运行 `python -m pytest -q tests/unit/ -m windows_smoke`（GitHub Actions CI 会在 `windows-latest` 上同步执行）。
+
 ### 快速上手：`forge guard` 与 `forge status`
 
 - **无状态 `forge guard`（零配置、无需切分支）**：使用 `forge guard init [--with-ci] [--verify-cmd CMD] [--require-review]`、`forge guard verify`（支持自动读取配置中的 `default_verify_cmd`）与 `forge guard check`（强制执行配置中的 `require_independent_review`、候选 SHA 绑定及独立性无法证明时的显式 `UNKNOWN` 拒绝）。SQLite、运行时目录迁移与强制 guard-first 仍明确延后。

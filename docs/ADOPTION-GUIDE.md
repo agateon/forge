@@ -52,6 +52,23 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
 - Non-destructively merges delimited `<!-- FORGE:BEGIN -->`...`<!-- FORGE:END -->` pointers into `AGENTS.md` and `CLAUDE.md`.
 - On **upgrade** (e.g. `v0.4.8` -> `v0.5.23`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and legacy `.agents/current/*` / `.agents/lock.json` during migration.
 
+### Native Windows Installation & Usage
+
+Forge supports native Windows 10/11 (PowerShell or `cmd.exe`) with Python 3.11+ and Git for Windows:
+
+1. **Install the CLI wheel** (preferred on Windows) and avoid Microsoft Store `WindowsApps` Python stubs:
+   ```powershell
+   $env:PYTHONIOENCODING = "utf-8"
+   # Optional if multiple Python interpreters are installed:
+   $env:FORGE_PYTHON = "C:\Python311\python.exe"
+   python -m pip install https://github.com/agateon/forge/releases/download/v0.5.23/agateon_forge-0.5.23-py3-none-any.whl
+   forge status --brief
+   ```
+   When running inside a repository without the wheel installed, invoke `python .agents/scripts/proto.py ...` (or `sh templates/install.sh ...` via Git Bash from Git for Windows).
+2. **LF & UTF-8 hygiene**: Both `.gitattributes` and `templates/.gitattributes` enforce `eol=lf` on `*.sh`, `*.py`, `*.yaml`, `*.yml`, `*.jsonl`, `.gitattributes`, and `.gitignore`. All text-mode subprocess calls explicitly pass `encoding="utf-8"`, and digest helpers normalize CRLF/LF before hashing.
+3. **Cross-platform execution**: `verify_signals.run_shell_command` uses `%COMSPEC%` / `cmd.exe /d /c` on Windows with `taskkill /T /F /PID` timeout cleanup, skips Microsoft Store `WindowsApps` stubs during Python probing, and falls back from symlinks to file/directory copy when Developer Mode is disabled.
+4. **Native Windows CI smoke check**: Run `python -m pytest -q tests/unit/ -m windows_smoke` locally or enable the `windows-smoke` (`runs-on: windows-latest`) job shown in `templates/.github/workflows/ci.yml`.
+
 ## 2. Configure Your Repository
 
 1. **Customize `.agents/PLAYBOOK.md`**: Document your stack's test/lint/build commands, coding conventions, and domain constraints.
