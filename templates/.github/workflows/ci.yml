@@ -152,14 +152,13 @@ jobs:
             fi
             if git show -s --format=%B HEAD^2 | grep -q '^Forge-Delivery-Projection: v1$'; then
               python3 .agents/scripts/proto.py verify-delivery-projection --projection-ref HEAD^2 --expected-base-ref HEAD^1
+              python3 .agents/scripts/proto.py check-neutral --ref HEAD
             else
               if [ -d .agents/goals ]; then
                 git diff --quiet HEAD^2 HEAD -- .agents/goals/
               fi
               python3 .agents/scripts/proto.py verify-history --base-ref HEAD^1 --head-ref HEAD^2
-              if python3 -c "import json, pathlib, sys; p=pathlib.Path('.agents/coordination.json'); d=json.loads(p.read_text()) if p.is_file() else {}; gs=[g for g,e in (d.get('active_goals') or d.get('goals') or {}).items() if isinstance(e,dict) and str(e.get('status','')).upper() in {'ACTIVE','ACCEPTED','COMPLETED'}]; sys.exit(0 if gs else 1)"; then
-                python3 .agents/scripts/proto.py check --require-release
-              fi
+              python3 .agents/scripts/proto.py check-neutral --ref HEAD
             fi
           elif [ "$EVENT" = pull_request ]; then
             python3 .agents/scripts/proto.py verify-history --base-ref HEAD^1 --head-ref HEAD^2 --allow-pending-review
@@ -172,6 +171,9 @@ jobs:
               fi
             elif ! git rev-parse --verify HEAD^2 >/dev/null 2>&1; then
               python3 .agents/scripts/proto.py verify-diff --base-ref HEAD^1
+            fi
+            if [ "${GITHUB_REF#refs/heads/}" = "$DEFAULT_BRANCH" ]; then
+              python3 .agents/scripts/proto.py check-neutral --ref HEAD
             fi
           fi
       - name: Repo hygiene & docs link check
