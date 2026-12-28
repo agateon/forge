@@ -418,8 +418,30 @@ def _branch_exists(repo_root: Path, branch: str) -> bool:
 
 def check_integration_branch(repo_root: Path) -> tuple[bool, str | None, str]:
     current = _current_branch(repo_root)
+    full_cfg = load_config(repo_root)
+    patterns = config_policy.get_integration_branch_patterns(full_cfg)
+
+    # On-demand Goal branch pattern match (`dev/goal/<goal_id>`) binds directly to this
+    # worktree's concrete HEAD branch without consulting worktree-shared `git config --local`.
+    env_branch = str(os.environ.get("FORGE_INTEGRATION_BRANCH") or "").strip()
+    if env_branch:
+        if current is None or current == env_branch:
+            return True, current, env_branch
+        if _branch_exists(repo_root, env_branch):
+            return False, current, env_branch
+        return True, current, env_branch
+
+    if current is not None:
+        gid = config_policy.extract_goal_id_from_branch(current, patterns)
+        if gid:
+            return True, current, current
+        # Reject malformed multi-segment `dev/goal/a/b` explicitly
+        for pat in patterns:
+            if pat.endswith("/*") and current.startswith(pat[:-1]):
+                return False, current, pat
+
     local_override, _local_src = config_policy.get_local_integration_branch_override(
-        repo_root, env_branch=str(os.environ.get("FORGE_INTEGRATION_BRANCH") or "")
+        repo_root, env_branch=""
     )
     if local_override:
         if current is None or current == local_override:
@@ -428,7 +450,6 @@ def check_integration_branch(repo_root: Path) -> tuple[bool, str | None, str]:
             return False, current, local_override
         return True, current, local_override
 
-    full_cfg = load_config(repo_root)
     allowed = config_policy.get_allowed_integration_branches(full_cfg)
     primary = allowed[0] if allowed else str(full_cfg.get("integration_branch") or "dev/auto-dev").strip()
     if current is None or not allowed:
@@ -497,6 +518,38 @@ def compute_next(
 
     if not _has_lock_state(repo_root):
         return {"decision": "ERROR", "reason": "Missing .agents/lock.json"}
+    if coordination.is_unified_state(repo_root):
+        _coord_next = coordination.load_coordination(repo_root)
+        _cur_gids = coordination.state_store.list_current_goal_ids(_coord_next)
+        if len(_cur_gids) > 1:
+            return {
+                "decision": "HALT",
+                "reason": f"MULTIPLE_CURRENT_GOALS: branch has concurrent current goals {_cur_gids}; resolve before dispatching.",
+                "current_goals": _cur_gids,
+            }
+        if not _cur_gids:
+            _paused = sorted(
+                g for g, e in (_coord_next.get("active_goals") or {}).items()
+                if isinstance(e, dict) and str(e.get("status", "")).strip().upper() == "PAUSED"
+            )
+            return {
+                "decision": "IDLE",
+                "reason": (
+                    f"No ACTIVE goal on this branch (PAUSED goals {_paused} are frozen and require explicit resume)."
+                    if _paused
+                    else "No ACTIVE goal on this branch."
+                ),
+                "paused_goals": _paused,
+            }
+        _only_gid = _cur_gids[0]
+        _only_status = str(((_coord_next.get("active_goals") or {}).get(_only_gid) or {}).get("status", "")).strip().upper()
+        if _only_status in {"ACCEPTED", "COMPLETED"}:
+            return {
+                "decision": "SKIP",
+                "goal_id": _only_gid,
+                "goal_status": _only_status,
+                "reason": f"Current Goal {_only_gid!r} is {_only_status}; complete delivery/archival before starting new work.",
+            }
     lock, is_unified = _load_lock_state(repo_root, now=now_utc)
     status = str(lock.get("status", ""))
     epoch = int(lock.get("fencing_token", 0))

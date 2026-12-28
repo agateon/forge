@@ -89,15 +89,13 @@ def _seed_multigoal_dag_repo(tmp_path: Path, *, overlapping: bool = False) -> tu
     (repo / "src/b.py").write_text("VAL_B = 0\n", encoding="utf-8")
     (repo / "src/c.py").write_text("VAL_C = 0\n", encoding="utf-8")
 
-    g1_dir = repo / ".agents/goals/G1"
-    g2_dir = repo / ".agents/goals/G2"
+    g1_dir = repo / ".agents" / "goals" / "G1"
     g1_dir.mkdir(parents=True, exist_ok=True)
-    g2_dir.mkdir(parents=True, exist_ok=True)
+    (g1_dir / "GOAL.md").write_text("# Goal G1\n\n## Acceptance Clauses\n- **G1-C1**: Core\n", encoding="utf-8")
 
-    (g1_dir / "GOAL.md").write_text("# Goal G1\n\n## Acceptance Clauses\n- **G1-C1**: Core + consumer\n", encoding="utf-8")
-    (g2_dir / "GOAL.md").write_text("# Goal G2\n\n## Acceptance Clauses\n- **G2-C1**: Parallel independent\n", encoding="utf-8")
-
-    g1_tasks = """goal_id: G1
+    t1b_scope = "src/a.py" if overlapping else "src/b.py"
+    (g1_dir / "TASKS.yaml").write_text(
+        f"""goal_id: G1
 tasks:
   - id: T1
     title: Produce core artifact
@@ -106,31 +104,26 @@ tasks:
     write_scope:
       - src/a.py
     verify_cmd: python3 -c "import os; assert os.path.exists('src/a.py')"
+  - id: T1B
+    title: Independent parallel unit
+    status: TODO
+    depends_on: []
+    write_scope:
+      - {t1b_scope}
+    verify_cmd: python3 -c "import os; assert os.path.exists('{t1b_scope}')"
   - id: T2
     title: Consume core artifact
     status: TODO
     depends_on: []
     artifact_deps:
-      - producer_goal: G1
-        producer_task: T1
+      - producer_task: T1
         artifact_id: art-core
     write_scope:
       - src/c.py
     verify_cmd: python3 -c "import os; assert os.path.exists('src/c.py')"
-"""
-    g2_scope = "src/a.py" if overlapping else "src/b.py"
-    g2_tasks = f"""goal_id: G2
-tasks:
-  - id: T1
-    title: Independent goal task
-    status: TODO
-    depends_on: []
-    write_scope:
-      - {g2_scope}
-    verify_cmd: python3 -c "import os; assert os.path.exists('{g2_scope}')"
-"""
-    (g1_dir / "TASKS.yaml").write_text(g1_tasks, encoding="utf-8")
-    (g2_dir / "TASKS.yaml").write_text(g2_tasks, encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
 
     coord = {
         "schema_version": 1,
@@ -139,7 +132,6 @@ tasks:
         "plan_revision": 1,
         "active_goals": {
             "G1": {"status": "ACTIVE", "umbrella_ref": None, "goal_dir": ".agents/goals/G1"},
-            "G2": {"status": "ACTIVE", "umbrella_ref": None, "goal_dir": ".agents/goals/G2"},
         },
         "leases": {},
         "resources": {},
@@ -222,7 +214,7 @@ if par_batch == "1":
             payload["published_artifacts"] = [
                 {"artifact_id": "art-core", "artifact_path": "src/a.py"}
             ]
-        elif gid == "G2" and tid == "T1":
+        elif gid == "G1" and tid == "T1B":
             (wt_dir / "src/b.py").write_text("VAL_B = 202\n", encoding="utf-8")
         result_file.parent.mkdir(parents=True, exist_ok=True)
         result_file.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
@@ -341,7 +333,7 @@ def test_u6m1_c1_parallel_worktree_multigoal_dag_and_serial_degradation(tmp_path
     assert plan["execution_recommendation"]["advisory_only"] is True
     par_cands = plan["parallel_candidates"]
     assert len(par_cands) == 2
-    assert {c["unit_key"] for c in par_cands} == {"G1/T1", "G2/T1"}
+    assert {c["unit_key"] for c in par_cands} == {"G1/T1", "G1/T1B"}
     assert all(c["unit_key"] != "G1/T2" for c in par_cands)
 
     # 2. Run forge-loop.sh --parallel --max-workers 2 for 2 rounds:

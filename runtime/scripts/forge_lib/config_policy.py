@@ -21,6 +21,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "project_name": "YourProject",
     "default_branch": "main",
     "integration_branch": "dev/auto-dev",
+    "integration_branch_patterns": ["dev/goal/*"],
     "local_tmp_dir": ".tmp",
     "protocol": {
         "lease_minutes": 45,
@@ -139,6 +140,53 @@ def get_allowed_integration_branches(cfg: dict[str, Any]) -> list[str]:
     if primary and primary not in allowed:
         allowed.insert(0, primary)
     return allowed
+
+
+GOAL_BRANCH_SEGMENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def get_integration_branch_patterns(cfg: dict[str, Any]) -> list[str]:
+    """Return normalized list of on-demand integration branch patterns (default: ['dev/goal/*'])."""
+    raw = cfg.get("integration_branch_patterns")
+    patterns: list[str] = []
+    if isinstance(raw, list):
+        for item in raw:
+            pat = str(item or "").strip()
+            if pat and pat not in patterns:
+                patterns.append(pat)
+    if not patterns:
+        patterns.append("dev/goal/*")
+    return patterns
+
+
+def extract_goal_id_from_branch(branch: str, patterns: list[str] | None = None) -> str | None:
+    """Extract a single valid Goal ID segment from an on-demand branch name matching `patterns`."""
+    br = str(branch or "").strip()
+    if not br:
+        return None
+    for pat in (patterns or ["dev/goal/*"]):
+        if pat.endswith("/*"):
+            prefix = pat[:-1]  # keeps trailing '/'
+            if br.startswith(prefix):
+                seg = br[len(prefix):]
+                if "/" not in seg and ".." not in seg and GOAL_BRANCH_SEGMENT_RE.fullmatch(seg):
+                    return seg
+    return None
+
+
+def match_integration_branch(branch: str | None, cfg: dict[str, Any]) -> tuple[bool, str | None]:
+    """Return (matched, goal_id_or_none) for exact allowed branches or single-segment patterns."""
+    br = str(branch or "").strip()
+    if not br:
+        return False, None
+    patterns = get_integration_branch_patterns(cfg)
+    gid = extract_goal_id_from_branch(br, patterns)
+    if gid:
+        return True, gid
+    allowed = get_allowed_integration_branches(cfg)
+    if br in allowed:
+        return True, None
+    return False, None
 
 
 def get_local_integration_branch_override(repo_root: Path, *, env_branch: str = "") -> tuple[str, str]:

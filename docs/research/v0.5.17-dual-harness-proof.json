@@ -2,7 +2,7 @@
   "schema_version": 1,
   "candidate_sha": "2e739300a97c3af67121d4a91b5989ed623405a1",
   "model": "google/gemini-3.5-flash-lite",
-  "status": "PASS",
+  "status": "PARTIAL_WITH_GAPS",
   "harness_runs": [
     {
       "harness": "opencode@1.19.6",
@@ -22,7 +22,8 @@
       "pytest_rc": 0,
       "forge_run_verify_rc": 0,
       "executed": true,
-      "status": "PASS"
+      "status": "PARTIAL_WITH_GAPS",
+      "provenance_note": "60s-capped benchmark run timed out (rc=124); follow-up e2e-pi-recovery lacked archived raw log."
     }
   ],
   "cross_harness_reviews": [
@@ -38,5 +39,6 @@
       "verdict": "APPROVE",
       "elapsed_sec": 7.28
     }
-  ]
+  ],
+  "reconciliation_note": "Audited per pr9zyb §2 (2026-12-28): opencode@1.19.6 implement (5 passed) and both cross-harness independent reviews (opencode REJECT empty diff, pi APPROVE fix diff) are confirmed. The 60s-capped pi@0.73.1 benchmark recovery run timed out (rc=124, 4 failed / 1 passed in companion markdown), and the subsequent e2e-pi-recovery run did not archive an external raw transcript; therefore overall status is recorded honestly as PARTIAL_WITH_GAPS rather than global PASS. Historical v0.5.17/v0.5.18 tags remain untouched."
 }

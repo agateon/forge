@@ -80,26 +80,32 @@ def _seed_parallel_repo(tmp_path: Path, name: str = "u6m2_par") -> tuple[Path, P
     (repo / "src/a.py").write_text("VAL_A = 0\n", encoding="utf-8")
     (repo / "src/b.py").write_text("VAL_B = 0\n", encoding="utf-8")
 
-    for gid, fname in (("G1", "src/a.py"), ("G2", "src/b.py")):
-        gdir = repo / ".agents" / "goals" / gid
-        gdir.mkdir(parents=True, exist_ok=True)
-        (gdir / "GOAL.md").write_text(
-            f"# Goal {gid}\n\n## Acceptance Clauses\n- **{gid}-C1**: Verified unit\n",
-            encoding="utf-8",
-        )
-        (gdir / "TASKS.yaml").write_text(
-            f"""goal_id: {gid}
+    gdir = repo / ".agents" / "goals" / "G1"
+    gdir.mkdir(parents=True, exist_ok=True)
+    (gdir / "GOAL.md").write_text(
+        "# Goal G1\n\n## Acceptance Clauses\n- **G1-C1**: Verified parallel units\n",
+        encoding="utf-8",
+    )
+    (gdir / "TASKS.yaml").write_text(
+        """goal_id: G1
 tasks:
   - id: T1
-    title: Implement {gid} unit
+    title: Implement G1 unit A
     status: TODO
     depends_on: []
     write_scope:
-      - {fname}
-    verify_cmd: python3 -c "import os; assert os.path.exists('{fname}')"
+      - src/a.py
+    verify_cmd: python3 -c "import os; assert os.path.exists('src/a.py')"
+  - id: T2
+    title: Implement G1 unit B
+    status: TODO
+    depends_on: []
+    write_scope:
+      - src/b.py
+    verify_cmd: python3 -c "import os; assert os.path.exists('src/b.py')"
 """,
-            encoding="utf-8",
-        )
+        encoding="utf-8",
+    )
 
     coord = {
         "schema_version": 1,
@@ -108,7 +114,6 @@ tasks:
         "plan_revision": 1,
         "active_goals": {
             "G1": {"status": "ACTIVE", "umbrella_ref": None, "goal_dir": ".agents/goals/G1"},
-            "G2": {"status": "ACTIVE", "umbrella_ref": None, "goal_dir": ".agents/goals/G2"},
         },
         "leases": {},
         "resources": {},
@@ -211,7 +216,7 @@ subprocess.run(["git", "-C", str(wt), "commit", "-m", "rogue direct commit"], ch
     coord_tamp = _read_origin_coord(repo_tamp)
     assert coord_tamp["leases"] == {}, f"Leases not released after tampering: {coord_tamp['leases']}"
     # TASKS.yaml on origin must still be TODO (never bypassed to DONE)
-    for gid in ("G1", "G2"):
+    for gid in ("G1",):
         raw_t = _git(repo_tamp, "show", f"FETCH_HEAD:.agents/goals/{gid}/TASKS.yaml").stdout
         assert "status: TODO" in raw_t
         assert "status: DONE" not in raw_t
@@ -238,7 +243,7 @@ wt = Path(os.environ["FORGE_WORKTREE_DIR"])
 rf = Path(os.environ["FORGE_RESULT_FILE"])
 
 if mode == "IMPLEMENT":
-    if gid == "G1":
+    if tid == "T1":
         (wt / "src/a.py").write_text("VAL_A = 5401\n", encoding="utf-8")
     else:
         (wt / "src/b.py").write_text("VAL_B = 5402\n", encoding="utf-8")
@@ -298,7 +303,7 @@ rf.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     )
     assert p1.returncode == 0, f"Round 1 failed:\nSTDOUT:\n{p1.stdout}\nSTDERR:\n{p1.stderr}"
     assert "PARALLEL_BATCH_DONE ok=2 fail=0" in p1.stdout
-    for gid in ("G1", "G2"):
+    for gid in ("G1",):
         t_txt = (repo / ".agents/goals" / gid / "TASKS.yaml").read_text(encoding="utf-8")
         assert "status: IN_REVIEW" in t_txt
         assert "status: DONE" not in t_txt
@@ -331,7 +336,7 @@ rf.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     )
     assert p2.returncode == 0, f"Round 2 failed:\nSTDOUT:\n{p2.stdout}\nSTDERR:\n{p2.stderr}"
     assert "PARALLEL_BATCH_DONE ok=2 fail=0" in p2.stdout
-    for gid in ("G1", "G2"):
+    for gid in ("G1",):
         t_txt = (repo / ".agents/goals" / gid / "TASKS.yaml").read_text(encoding="utf-8")
         assert "status: DONE" in t_txt
         prog_lines = [
@@ -340,7 +345,7 @@ rf.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
             if line.strip()
         ]
         actions = [e["action"] for e in prog_lines]
-        assert actions == ["implement", "review_pass"], f"Unexpected actions for {gid}: {actions}"
+        assert actions == ["implement", "implement", "review_pass", "review_pass"], f"Unexpected actions for {gid}: {actions}"
         assert prog_lines[0]["node"] != prog_lines[1]["node"]
     assert (repo / "src/a.py").read_text(encoding="utf-8").strip() == "VAL_A = 5401"
     assert (repo / "src/b.py").read_text(encoding="utf-8").strip() == "VAL_B = 5402"

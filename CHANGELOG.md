@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.19] - 2026-12-28
+### Added & Fixed
+- **Single-Branch Execution Domain Hard Invariants (`wf0ew6` / M1.1)**: Enforced at most one current Goal (`ACTIVE`, `ACCEPTED`, or unarchived `COMPLETED`) per branch in `state_store.py`, `coordination_goals.py`, `coordination_leases.py`, and `fsm_ops.py`; removed silent fallback to `PAUSED` or lexicographically first directories (`PAUSED` Goals now return `IDLE` on `compute_next` / `project-decide` and fail closed with `GOAL_PAUSED` on `claim_work_unit`); added explicit `pause-goal` (revoking active leases & bumping `fencing_token`) and `resume-goal`.
+- **All-Goal History Gate Closure (`pr9zyb` §1 / M1.2)**: Hardened `check_ops.py` (`verify-diff` / `verify-history`) to audit every registered Goal in `.agents/coordination.json` — blocking unarchived deletion of non-default Goals, protecting retained Goals' active leases during archive, and blocking illegal task transitions or mutations on `PAUSED` / non-active Goals.
+- **Release Gate & Acceptance Authenticity (`pr9zyb` §2 / M1.3)**: Wired `check_release_piggyback` into `proto.py check --require-release` and root/template CI `protocol-gate`, removed `paths-ignore` and bot-skip bypasses on `protocol-gate`, hardened `verify_signals.py` to fail closed on missing `candidate_sha` or non-zero exit codes / `failed > 0` beneath a `PASS` claim, and honestly reconciled `docs/research/v0.5.17-dual-harness-proof.json` vs `v0.5.17-dual-harness-closure-evidence.md`.
+- **Guard Override Trust Boundary (`pr9zyb` §3 / M1.4)**: Hardened `guard_ops.py` to reject self-asserted CLI `--actor` alone (requiring verifiable CI/environment identity) and reject nonexistent, dirty, or untracked `override_policy_ref` files.
+- **On-Demand Git Integration Branches & Trusted Delivery Projection (`wf0ew6` / M2)**: Added stdlib-only `runtime/scripts/forge_lib/branch_ops.py` supporting `integration_branch_patterns` (`dev/goal/*`) with native Git CAS `start-goal-branch`, guarded `cleanup-goal-branch` (refusing dirty/PAUSED/active-lease/undelivered/drifted branches), programmatic merge-DAG `build-delivery-projection` & `verify-delivery-projection` (exact product tree equality, neutral `main` state, zero archive loss), deterministic `sync-goal-branch` with stale-candidate invalidation and conflict fail-closed reporting, strict CAS `land-delivery-projection` (`STALE_MAIN_BASE`), and idempotent `archive-goal-main`; verified via real bare-remote multi-worktree dual-branch E2E (`tests/unit/test_wf0ew6_m2_dual_branch_e2e.py`).
+
 ## [0.5.18] - 2026-12-28
 ### Fixed & Hardened
 - **Real Continuous Autonomy Closure (`i1genn` / P1-1)**: Wired `evaluate_single_clarification_resume` into `cmd_triage_input` (adding `needs_clarification` to `VALID_SOURCE_DISPOSITIONS`), wired `resolve_host_neutral_backend` and `evaluate_pr_native_closure` into `cmd_execute_writeback` (blocking premature source close before verified merge to authorized target branch), persisted cross-round stall state across restarts in `.tmp/forge-loop-stall-state.json` using product-tree digest (never mutated during `--dry-run`), and verified live GitHub E2E lifecycle (`docs/research/v0.5.17-c3-github-e2e-proof.json`).
@@ -376,7 +384,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.18...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.19...HEAD
+[0.5.19]: https://github.com/agateon/forge/compare/v0.5.18...v0.5.19
 [0.5.18]: https://github.com/agateon/forge/compare/v0.5.17...v0.5.18
 [0.5.17]: https://github.com/agateon/forge/compare/v0.5.16...v0.5.17
 [0.5.16]: https://github.com/agateon/forge/compare/v0.5.15...v0.5.16
