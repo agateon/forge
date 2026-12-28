@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 env:
-  TRUSTED_CONTROLLER_SHA: "fba25e92eed9640a007d36f47880e15da65910f0"
+  TRUSTED_CONTROLLER_SHA: "7989012e61f9df8d340f6dad79acaddd99ed9708"
 
 jobs:
   protocol-gate:
