@@ -265,7 +265,9 @@ def test_h6nzol_p1_normal_entrypoints_resolve_dev_goal_branch_without_manual_bra
     )
     assert rc_rel == 0, "cmd_release_unit with remote='origin' and no --branch must succeed on dev/goal/A"
 
-    # auto-pr workflows support dev/goal/**
+    # auto-pr workflows guard raw dev/goal/* branches (no raw push trigger, refuse direct auto-merge, never --delete-branch)
     for wf_rel in [".github/workflows/auto-pr.yml", "templates/.github/workflows/auto-pr.yml"]:
         wf_text = (REPO_ROOT / wf_rel).read_text(encoding="utf-8")
-        assert '"dev/goal/**"' in wf_text, f"{wf_rel} missing dev/goal/** trigger"
+        assert '"dev/goal/**"' not in wf_text, f"{wf_rel} must not auto-trigger raw dev/goal/** push merges"
+        assert "Forge-Delivery-Projection: v1" in wf_text, f"{wf_rel} missing projection guard"
+        assert 'DEL_FLAG=""' in wf_text, f"{wf_rel} missing --delete-branch guard for dev/goal/*"
