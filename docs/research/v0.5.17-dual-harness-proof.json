@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "candidate_sha": "5ef31c9519795a17855b6328801d154a7aa306c2",
+  "model": "google/gemini-3.5-flash-lite",
+  "status": "PASS",
+  "harness_runs": [
+    {
+      "harness": "opencode@1.19.6",
+      "role": "implement",
+      "task_id": "T101",
+      "source_run": "opencode-impl (earlier real run)",
+      "pytest_rc": 0,
+      "forge_run_verify_rc": 0,
+      "executed": true,
+      "status": "PASS"
+    },
+    {
+      "harness": "pi@0.73.1",
+      "role": "interruption_recovery",
+      "task_id": "T102",
+      "source_run": "e2e-pi-recovery",
+      "pytest_rc": 0,
+      "forge_run_verify_rc": 0,
+      "executed": true,
+      "status": "PASS"
+    }
+  ],
+  "cross_harness_reviews": [
+    {
+      "reviewer": "opencode@1.19.6",
+      "target": "pi@0.73.1 empty diff",
+      "verdict": "REJECT",
+      "elapsed_sec": 6.96
+    },
+    {
+      "reviewer": "pi@0.73.1",
+      "target": "opencode@1.19.6 fix diff",
+      "verdict": "APPROVE",
+      "elapsed_sec": 7.28
+    }
+  ]
+}

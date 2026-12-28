@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "controller_version": "0.5.17",
-  "controller_sha": "0e29061528c696c848b84f566ed8113ccf284cff",
+  "controller_version": "0.5.18",
+  "controller_sha": "5ef31c9519795a17855b6328801d154a7aa306c2",
   "controller_source_prefix": "runtime/",
-  "notes": "Forge v0.5.16 deterministic closure: historical ref config binding, hard-gate invariant_results completeness & invalid regex fail-closed rejection, and T998 goal-wide deduplicated warning aggregation",
+  "notes": "Forge v0.5.18 closure patch: real C3 GitHub autonomy E2E, real dual-Harness proof, structured acceptance evidence contract, fail-closed Guard override auth, and paused-goal hygiene CI fix",
   "assets": {
     ".agents/PROTOCOL.md": "22dec4d64b6ad3bab4f68d9d4d3440a3cb1f9dcd8f2c91c64564497ae90d802c",
     ".agents/RELEASE-ACCEPTANCE.md": "c83000a57631af6e5bff89c6ddfd9eaa4820ccdec1394323d251af08096713e4",
@@ -16,12 +16,12 @@
     ".agents/skills/autodev-protocol/SKILL.md": "fc5a716164f8c70c3aae6ed8945a59bebf641245222b2df7f0a777e0140ee2c4",
     ".agents/scripts/proto.py": "4bcaa61ce7e28d238f196c750b9f06a06c5eead454eb1e30706182eea038c613",
     ".agents/scripts/connector_turn.py": "a6a56f692b6a2fb7dac5de77ad14051e96df2e1ed8b5ad59f5d6b2ca225dafa5",
-    ".agents/scripts/hygiene_check.py": "cb67c7d7aefadb98057c20b44abbbad04c0900b6ceb587cc98ba6dc24bd3c4a3",
+    ".agents/scripts/hygiene_check.py": "9faee8c952641045818d334c20cd4305f855eec16077d77a7c7790edac27d5de",
     ".agents/scripts/init.sh": "cfb1881490a6936de6a034ce2f0dc523900dcdb917a10359fa6667a92fefa6ba",
     ".agents/scripts/forge-loop.sh": "7da8dc9d9d0871607106f909ed40c7f73acc70b113cc4a131be2dc7d5b5a19d7",
-    ".agents/scripts/forge-loop.py": "a7e46539f0c5afdc07be70e82e4fea2373339c83262d911217513779034bec45",
+    ".agents/scripts/forge-loop.py": "fa14e3376840ebcb788542d6fa5678553f156cd8ebf9228eeaabca6520b2c8a9",
     ".agents/scripts/forge_lib/__init__.py": "68137870b1fa1697e4d85e3a2fc56d571a9c47a47913cac7307452d3f9606108",
-    ".agents/scripts/forge_lib/config_policy.py": "276e89024d78477d192789351c9946df020a3af191b6240dc9f5cc474ee5f59e",
+    ".agents/scripts/forge_lib/config_policy.py": "660420cfa34fc32b54c7fcb50f96ec91df2875e1e461cf385706b82978e80486",
     ".agents/scripts/forge_lib/auto_exec.py": "39c06a91e93b1004167f289083e6c9b8cfa746f50dfd43c1c08d2bd476e99b25",
     ".agents/scripts/forge_lib/research_evidence.py": "cdd2f42e3acfe16c5f308a6ef4c267da7eaed227255d078ad0523b40051d2266",
     ".agents/scripts/forge_lib/hosting.py": "a202b9cdd5e190b2e65bdbd037c2bfc6280bdb56ec14e032492ecdbdd19377c0",
@@ -40,13 +40,13 @@
     ".agents/scripts/forge_lib/driver_ops.py": "c122b242c39a444da8e42dc8489d90848cc20e86d0280e1faf3190e6e0a80da1",
     ".agents/scripts/forge_lib/fsm_ops.py": "0a95cfd179362c2e1726039b82f8c1d707c1500bf9ff7930028134eba15984bf",
     ".agents/scripts/forge_lib/init_goal_ops.py": "c0a03f775f6437a8dbfb01da69ee102bb36b5d09f88653f637ee1fd4ede7d672",
-    ".agents/scripts/forge_lib/release_ops.py": "4bfb29795cc27c2b2c3d7671e573127cdc0d3c60fd95d9839cfe60c2a3693804",
-    ".agents/scripts/forge_lib/writeback_ops.py": "b32c8efd02146cbc52121039887dfa4ee2023fbf69a11bb0d24d7c7cf851351f",
-    ".agents/scripts/forge_lib/guard_ops.py": "8920220494ae5b159caa55153e743f5d23972c05a598292a206447272aa3b2fb",
+    ".agents/scripts/forge_lib/release_ops.py": "ad63c85cc90d19a5a52e51548450a775f2661e1820809714e350859478d323e3",
+    ".agents/scripts/forge_lib/writeback_ops.py": "a4f34909f277640ac76e0b5748544483f302c5a64c989c33e01ae63cbe3e31c8",
+    ".agents/scripts/forge_lib/guard_ops.py": "acc034f00112ab937ee66db0cd6ca0919e3edf6f9f58c37c33f00fb7176372d3",
     ".agents/scripts/forge_lib/report_ops.py": "c5aea4beffe12ae5af7c9b2e7524e1916d73238a2102147405f83edf4b4fe11d",
-    ".agents/scripts/forge_lib/verify_signals.py": "0256df12dc6e03a792cac02c3e0f28b5e65aaa0a120688b1f6e13fef5ba63f0e"
+    ".agents/scripts/forge_lib/verify_signals.py": "4ab6c617544ee0a456cda9702c8f402a4bd3fad3d24b16c0be93236adc8d7671"
   },
   "controller_ref": "dev/auto-dev",
-  "promoted_at": "2026-12-27T14:52:00Z",
-  "version": "0.5.16"
+  "promoted_at": "2026-12-28T10:22:44Z",
+  "version": "0.5.18"
 }
