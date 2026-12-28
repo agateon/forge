@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import auto_exec, config_policy, coordination, hosting, research_evidence, state_store
+    from . import auto_exec, config_policy, coordination, hosting, research_evidence, state_store, verify_signals
 else:
     import importlib.util as _importlib_util
     from pathlib import Path as _Path
@@ -37,6 +37,7 @@ else:
         return _mod
 
     auto_exec = _load_sibling('auto_exec')
+    verify_signals = _load_sibling('verify_signals')
     config_policy = _load_sibling('config_policy')
     coordination = _load_sibling('coordination')
     hosting = _load_sibling('hosting')
@@ -399,6 +400,9 @@ def _conservative_incremental_reuse_holds(
             return False
     return True
 
+
+_validate_structured_evidence_contract = verify_signals.validate_structured_evidence_contract
+
 def check_release(
     repo_root: Path,
     goal_id: str,
@@ -449,6 +453,15 @@ def check_release(
     errors: list[str] = []
     applicable: set[str] = set()
     has_target = False
+    shared_non_json_counts: dict[str, int] = {}
+    for _oid, _ob in obligations.items():
+        if not isinstance(_ob, dict) or _ob.get("applicability") != "REQUIRED" or _ob.get("environment") != "TARGET":
+            continue
+        _res = results.get(_oid)
+        if isinstance(_res, dict):
+            _art = str(_res.get("artifact") or "").strip()
+            if _art and Path(_art).suffix.lower() != ".json":
+                shared_non_json_counts[_art] = shared_non_json_counts.get(_art, 0) + 1
     for obligation_id, obligation in obligations.items():
         prefix = f"release: {obligation_id}"
         if not isinstance(obligation, dict) or not _release_text(obligation.get("criterion")):
@@ -487,7 +500,18 @@ def check_release(
                 continue
         if not _release_artifact(repo_root, result, phase="acceptance", expected_candidate_sha=candidate):
             errors.append(f"{prefix}: missing, out-of-scope or changed evidence artifact")
-        elif obligation["environment"] == "TARGET":
+        else:
+            errors.extend(
+                verify_signals.validate_release_result_evidence(
+                    repo_root,
+                    obligation_id,
+                    obligation,
+                    result,
+                    expected_candidate_sha=candidate,
+                    shared_non_json_counts=shared_non_json_counts,
+                )
+            )
+        if _release_artifact(repo_root, result, phase="acceptance", expected_candidate_sha=candidate) and obligation["environment"] == "TARGET":
             art_rel = str(result.get("artifact") or "").strip()
             art_name = Path(art_rel).name
             if art_name.startswith("verify-") and art_name.endswith(".json"):

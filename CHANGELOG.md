@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.18] - 2026-12-28
+### Fixed & Hardened
+- **Real Continuous Autonomy Closure (`i1genn` / P1-1)**: Wired `evaluate_single_clarification_resume` into `cmd_triage_input` (adding `needs_clarification` to `VALID_SOURCE_DISPOSITIONS`), wired `resolve_host_neutral_backend` and `evaluate_pr_native_closure` into `cmd_execute_writeback` (blocking premature source close before verified merge to authorized target branch), persisted cross-round stall state across restarts in `.tmp/forge-loop-stall-state.json` using product-tree digest (never mutated during `--dry-run`), and verified live GitHub E2E lifecycle (`docs/research/v0.5.17-c3-github-e2e-proof.json`).
+- **Real Dual-Harness Proof (`i1genn` / P1-2)**: Executed real authorized `opencode@1.19.6` and `pi@0.73.1` runs under Forge `run-verify` with interruption recovery and cross-Harness independent review (`docs/research/v0.5.17-dual-harness-proof.json`, `docs/research/v0.5.17-dual-harness-closure-evidence.md`).
+- **Structured Obligation-Evidence Contract (`i1genn` / P1-3)**: Added stdlib-only `verify_signals.validate_structured_evidence_contract` & `validate_release_result_evidence` wired into `release_ops.check_release` to enforce structured JSON evidence contracts (`required_evidence`, `candidate_sha`, `min_distinct_harnesses`) and block unattributed shared non-JSON rubber-stamp logs (verified by replaying archived `V517/RELEASE.json`).
+- **Guard Mandatory Verify Command Authorization (`i1genn` / P2)**: Made `.forge-guard/config.json` loading fail-closed (`INVALID_GUARD_CONFIG`), enforced `required_verify_cmd`, and blocked self-declared `--allow-cmd-override` unless repo config explicitly enables `allow_cmd_override=true` with matching `authorized_override_actors` or `override_policy_ref`.
+- **Multi-Goal Archive History Gate (`dsrwgs` / P0-1)**: Fixed `runtime/scripts/forge_lib/check_ops.py` (`verify-diff` / `verify-history`) so single-Goal archival in unified multi-Goal repos (archiving one completed goal while retaining coexisting `PAUSED`/`ACTIVE` goals) is recognized without false-positive `goal_id` swap rejection, while strictly blocking unarchived removal, direct replacement, unfinished archives, archive tampering, and mutations to retained coexisting goals.
+- **Paused-Goal Hygiene CI Compatibility**: Updated `hygiene_check.py` so `--strict-contracts` skips `PAUSED` goals in `.agents/coordination.json` when no goal is `ACTIVE`.
+
 ## [0.5.17] - 2026-12-27
 
 ### Added & Fixed
@@ -367,7 +376,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.17...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.18...HEAD
+[0.5.18]: https://github.com/agateon/forge/compare/v0.5.17...v0.5.18
 [0.5.17]: https://github.com/agateon/forge/compare/v0.5.16...v0.5.17
 [0.5.16]: https://github.com/agateon/forge/compare/v0.5.15...v0.5.16
 [0.5.15]: https://github.com/agateon/forge/compare/v0.5.14...v0.5.15
