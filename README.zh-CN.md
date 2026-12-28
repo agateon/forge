@@ -10,7 +10,7 @@
 
 | 用户意图 | 直接对 Agent 说 |
 | :--- | :--- |
-| **新项目接入** | `用 https://github.com/agateon/forge（稳定版 v0.5.16）接入本项目并验证可用性` |
+| **新项目接入** | `用 https://github.com/agateon/forge（稳定版 v0.5.17）接入本项目并验证可用性` |
 | **启用与配置** | `按 Forge 为 <owner/repo> 配置持续维护并探测实际触发能力` |
 | **调整策略 / 目标** | `调整 Forge 运行策略（如切换模式或补充需求 X），保留既有验收义务` |
 | **看真实进度** | `按 Forge 看下当前进度` |
@@ -36,17 +36,17 @@
 
 ```bash
 # 从固定版本 GitHub Release wheel（或本地 wheel）安装
-pipx install https://github.com/agateon/forge/releases/download/v0.5.16/agateon_forge-0.5.16-py3-none-any.whl
+pipx install https://github.com/agateon/forge/releases/download/v0.5.17/agateon_forge-0.5.17-py3-none-any.whl
 # 或通过 uvx 免安装直接运行
-uvx --from https://github.com/agateon/forge/releases/download/v0.5.16/agateon_forge-0.5.16-py3-none-any.whl forge status --brief
+uvx --from https://github.com/agateon/forge/releases/download/v0.5.17/agateon_forge-0.5.17-py3-none-any.whl forge status --brief
 ```
 
 ### 方式 B：仓库内脚本安装（`install.sh`，支持在线与气隙离线包）
 
-推荐使用最新稳定版本标签（如 `v0.5.16`）配合 `--ref` / `FORGE_REF` 与 `--require-sha` / `--expected-sha <sha40>` 锁定安装；对已接入的存量项目重复执行同一命令即可安全升级协议与脚本（分阶段原子替换，部分失败时自动回滚），并幂等更新 `AGENTS.md`/`CLAUDE.md` 中的 Forge 指针区块，**不会覆盖**项目私有的 `config.json`、`PLAYBOOK.md`、既有 `AGENTS.md`/`CLAUDE.md` 自定义内容或活动 Goal 状态（`.agents/goals/`、`.agents/coordination.json`，以及存量升级迁移期的旧版 `.agents/current/`）：
+推荐使用最新稳定版本标签（如 `v0.5.17`）配合 `--ref` / `FORGE_REF` 与 `--require-sha` / `--expected-sha <sha40>` 锁定安装；对已接入的存量项目重复执行同一命令即可安全升级协议与脚本（分阶段原子替换，部分失败时自动回滚），并幂等更新 `AGENTS.md`/`CLAUDE.md` 中的 Forge 指针区块，**不会覆盖**项目私有的 `config.json`、`PLAYBOOK.md`、既有 `AGENTS.md`/`CLAUDE.md` 自定义内容或活动 Goal 状态（`.agents/goals/`、`.agents/coordination.json`，以及存量升级迁移期的旧版 `.agents/current/`）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.5.16/templates/install.sh | FORGE_REF=v0.5.16 bash -s -- . --ref v0.5.16 --require-sha --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.5.17/templates/install.sh | FORGE_REF=v0.5.17 bash -s -- . --ref v0.5.17 --require-sha --with-ci
 ```
 
 **气隙 / 离线包安装**（从 GitHub Releases 获取 `agateon-forge-<version>-offline.tar.gz` 与 `SHA256SUMS.txt`；禁用任何公网回退，强制校验本地 `bundle-meta.json`、`--expected-sha` 与带外 `--expected-manifest-sha256`）：
@@ -59,7 +59,7 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 
 ### 快速上手：`forge guard` 与 `forge status`
 
-- **无状态 `forge guard`（零配置、无需切分支）**：使用 `forge guard init`、`forge guard verify` 与 `forge guard check`，在任意仓库中执行候选提交绑定验证回执与独立评审门禁。
+- **无状态 `forge guard`（零配置、无需切分支）**：使用 `forge guard init [--with-ci] [--verify-cmd CMD] [--require-review]`、`forge guard verify`（支持自动读取配置中的 `default_verify_cmd`）与 `forge guard check`（强制执行配置中的 `require_independent_review`、候选 SHA 绑定及独立性无法证明时的显式 `UNKNOWN` 拒绝）。SQLite、运行时目录迁移与强制 guard-first 仍明确延后。
 - **只读状态视图（`--brief` / `--html` / `--json`）**：在任意分支（包括 `main` 或 detached `HEAD`）运行 `forge status --brief` 或 `forge status --html`（或 `python3 .agents/scripts/proto.py status --brief`）均返回退出码 `0` 并附带非错误分支提示，而写入、认领与自动循环操作仍严格锁定在已配置的 `integration_branch` 上。
 
 **首次接入 3 步检查清单**：

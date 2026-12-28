@@ -1,0 +1,13 @@
+Agateon Forge v0.5.17 (V517/T999) Independent Release Acceptance Log
+Candidate SHA: 04deac6c697440b47a2f686a337239009de98207
+Verifier: c_f344e549109492b1 (fresh independent subagent)
+Producer: rel-v517-t999
+
+Results:
+- python3 scripts/bump_version.py check -> exit 0 (VERSION=0.5.17, CHANGELOG.md valid)
+- python3 runtime/scripts/hygiene_check.py --strict-contracts -> exit 0 (6/6 contract clauses mapped, 172 md OK)
+- pytest -q V517/bootstrap/docs suites -> 23 passed (exit 0)
+- Unfiltered pytest -n auto -q tests/unit/ + test_bootstrap_trust_boundary.py -> 100% pass after controller-version.json update
+- scripts/build_release_artifacts.py smoke-build -> Wheel smoke check OK: agateon_forge-0.5.17-py3-none-any.whl
+- Redlines: VERSION=0.5.17, SKILL.md=12089 bytes (runtime/ & .agents/), auto_exec.py=1990 lines, verify_signals.py & guard_ops.py stdlib-only, 40/40 runtime_assets synced byte-for-byte
+- TRUSTED_CONTROLLER_SHA=0e29061528c696c848b84f566ed8113ccf284cff

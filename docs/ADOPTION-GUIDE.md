@@ -9,16 +9,16 @@ This guide explains how to adopt **Forge (AutoDev Protocol)** in any Git reposit
 Every tagged GitHub Release publishes a zero-dependency wheel (`agateon_forge-<version>-py3-none-any.whl`), source archive (`sdist`), offline bundle (`agateon-forge-<version>-offline.tar.gz`), and `SHA256SUMS.txt`:
 
 ```bash
-# Install from a pinned release wheel (replace <FORGE_TAG>/<VERSION>, e.g. v0.5.16 / 0.5.16)
-pipx install https://github.com/agateon/forge/releases/download/v0.5.16/agateon_forge-0.5.16-py3-none-any.whl
+# Install from a pinned release wheel (replace <FORGE_TAG>/<VERSION>, e.g. v0.5.17 / 0.5.17)
+pipx install https://github.com/agateon/forge/releases/download/v0.5.17/agateon_forge-0.5.17-py3-none-any.whl
 
 # Or run directly without global installation
-uvx --from https://github.com/agateon/forge/releases/download/v0.5.16/agateon_forge-0.5.16-py3-none-any.whl forge status --brief
+uvx --from https://github.com/agateon/forge/releases/download/v0.5.17/agateon_forge-0.5.17-py3-none-any.whl forge status --brief
 ```
 
 ### Option B: Direct Repository Installer (`install.sh`)
 
-Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.5.16`):
+Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.5.17`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/agateon/forge/<FORGE_TAG>/templates/install.sh | FORGE_REF=<FORGE_TAG> sh -s -- . --ref <FORGE_TAG> --require-sha --with-auto-pr
@@ -50,7 +50,7 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
 - Generates `.agents/config.json` from the single authoritative `forge_lib/config_policy.py` `DEFAULT_CONFIG` (with unified `state_files_prefix: ".agents/goals/"` and `protected_docs` covering `.agents/goals/*/GOAL.md` and `.agents/goals/*/ACCEPTANCE.json`).
 - Initializes a **genuine ready state** (`status: "halted"`, empty `.agents/coordination.json` / `.agents/goals/`, no fake `G1` Goal, no fake `ACCEPTANCE.json`) that passes `python3 .agents/scripts/proto.py check` immediately.
 - Non-destructively merges delimited `<!-- FORGE:BEGIN -->`...`<!-- FORGE:END -->` pointers into `AGENTS.md` and `CLAUDE.md`.
-- On **upgrade** (e.g. `v0.4.8` -> `v0.5.16`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and legacy `.agents/current/*` / `.agents/lock.json` during migration.
+- On **upgrade** (e.g. `v0.4.8` -> `v0.5.17`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and legacy `.agents/current/*` / `.agents/lock.json` during migration.
 
 ## 2. Configure Your Repository
 
@@ -66,7 +66,7 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
 
 ## 3. Initialize Your First Real Goal (or Try Stateless `forge guard`)
 
-- **Stateless `forge guard` onboarding (optional zero-branch-switch start)**: If you want candidate-bound verification receipts and independent review checks before adopting full Goal orchestration, run `forge guard init`, `forge guard verify`, and `forge guard check` (or try the offline demo `python3 examples/guard-demo/run_demo.py`).
+- **Stateless `forge guard` onboarding (optional zero-branch-switch start)**: Run `forge guard init [--with-ci] [--verify-cmd CMD] [--require-review]`, `forge guard verify` (uses `default_verify_cmd` when `--cmd` is omitted), and `forge guard check` (honors `require_independent_review`, candidate SHA binding, and explicit `UNKNOWN` failure when independence cannot be proven; standalone workflow template at `templates/.github/workflows/forge-guard.yml`). Continuous loop stall protection uses `forge-loop.py --max-stall-rounds N` (default `3`). SQLite, runtime relocation, and mandatory guard-first remain explicitly deferred.
 - **Full unified Goal initialization (`.agents/goals/<goal_id>/`)**: Never author fake placeholder tasks during installation. Start a real Goal via `proto.py init-goal` (or ask your AI agent to initialize one from your natural-language request), which creates `.agents/goals/<goal_id>/` (`GOAL.md`, `TASKS.yaml`, `ACCEPTANCE.json`, `PROGRESS.jsonl`, `HANDOFF.md`, `DECISIONS.md`):
 
 ```bash

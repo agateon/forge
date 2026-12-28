@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.17] - 2026-12-27
+
+### Added & Fixed
+- **Trusted Verification Closure & Invariant Warning Aggregation (`V517-C1`)**: Independently recompute blast-radius triggers from trusted candidate/base diffs (or trusted Driver evidence) in `verify_signals.recompute_blast_radius_hits` / `validate_receipt_signals` across both `auto_exec.validate_verify_receipt` and `fsm_ops.validate_verify_receipt` (worktree + historical refs), rejecting tampered `blast_radius_hits` / `invariant_results` receipts even with recomputed `receipt_sha256`. Aggregate non-blocking `invariant_results[].warnings_detected` alongside top-level `warnings_detected` in `load_goal_verify_warnings` / `load_task_verify_warnings` with source task IDs and deduplication (0 extra chars when clean).
+- **Guard Semantic Closure & Standalone CI Template (`V517-C2`)**: `guard_ops.py` now enforces `default_verify_cmd` and `require_independent_review` from `.forge-guard/config.json`, requires `candidate_sha` binding, explicitly fails with `REVIEW_INDEPENDENCE_UNKNOWN` when reviewer independence cannot be proven, and ships canonical `templates/.github/workflows/forge-guard.yml` verified on an isolated host repository without `.agents/` or `runtime/`.
+- **Thin Continuous Autonomy Loop Hardening (`V517-C3`)**: Added cross-round stall/no-progress detection (`evaluate_cross_round_stall` + `--max-stall-rounds`) to `forge-loop.py`, non-blocking `queued_sources` filtering (skipping `awaiting_clarification`/`blocked` items), pure-stdlib PR-native closure/in-place review/auto-merge helpers, single-clarification auto-resume, and host-neutral backend detection (`github`, `gitea`, `bare_git`, `offline`) in `writeback_ops.py` (zero SQLite, zero daemon, zero second state machine).
+- **Real Bundler E2E & Adoption Cost Baseline (`V517-C4`)**: Verified real `esbuild 0.28.2` build-artifact volume gating (`discover -> block` at 3,517 bytes > 2,048-byte budget → `fix -> pass` at 41 bytes), factual Harness availability/compatibility matrix, and identical-condition `v0.5.17` vs `v0.5.16` cost benchmark in `docs/research/v0.5.17-harness-and-adoption-evidence.md`.
+- **Docs & Redlines (`V517-C5`, `V517-C6`)**: Aligned `README.md`, `README.zh-CN.md`, and `docs/ADOPTION-GUIDE.md` while keeping `SKILL.md` at `12,089` bytes, `auto_exec.py` at `1,990` lines (`<= 2,000`), and `verify_signals.py` / `guard_ops.py` strictly Python stdlib-only.
+
 ## [0.5.16] - 2026-12-27
 ### Fixed
 - **Historical Ref Config Binding (`V516-C1`)**: Passed `ref=ref` from `auto_exec.validate_verify_receipt` to stdlib-only `verify_signals.validate_receipt_signals` (`auto_exec.py` remains 1,990 lines `<= 2,000`), loading `.agents/config.json` via `git show <ref>:.agents/config.json` for historical commits so `proto.py verify-history` never breaks after hosts tighten `fail_on_warning_patterns` or `invariant_cmds`, while strictly enforcing live working-tree config on current candidates (`ref=None` / `"WORKTREE"`).
@@ -358,7 +367,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.16...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.17...HEAD
+[0.5.17]: https://github.com/agateon/forge/compare/v0.5.16...v0.5.17
 [0.5.16]: https://github.com/agateon/forge/compare/v0.5.15...v0.5.16
 [0.5.15]: https://github.com/agateon/forge/compare/v0.5.14...v0.5.15
 [0.5.14]: https://github.com/agateon/forge/compare/v0.5.13...v0.5.14

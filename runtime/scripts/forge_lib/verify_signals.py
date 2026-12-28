@@ -320,16 +320,170 @@ def check_invariant_results_complete(
     return errors
 
 
+def _git_diff_names_between(repo_root: Path, base_ref: str, target_ref: str) -> list[str]:
+    """Return paths changed between base_ref and target_ref, or [] if refs are invalid."""
+    b = str(base_ref or "").strip()
+    t = str(target_ref or "").strip()
+    if not b or not t:
+        return []
+    for candidate in (b, t):
+        chk = subprocess.run(
+            ["git", "rev-parse", "--verify", f"{candidate}^{{commit}}"],
+            cwd=repo_root,
+            capture_output=True,
+            check=False,
+        )
+        if chk.returncode != 0:
+            return []
+    df = subprocess.run(
+        ["git", "diff", "--name-only", "--no-renames", "-z", b, t, "--"],
+        cwd=repo_root,
+        capture_output=True,
+        check=False,
+    )
+    if df.returncode != 0 or not df.stdout:
+        return []
+    out: list[str] = []
+    for raw in df.stdout.split(b"\0"):
+        if raw:
+            p = raw.decode("utf-8", errors="replace").replace("\\", "/").strip()
+            if p:
+                out.append(p)
+    return out
+
+
+def _git_commit_touched_paths(repo_root: Path, commit_ref: str, *, include_root: bool = False) -> list[str]:
+    """Return paths modified by a single git commit."""
+    cref = str(commit_ref or "").strip()
+    if not cref:
+        return []
+    chk = subprocess.run(
+        ["git", "rev-parse", "--verify", f"{cref}^{{commit}}"],
+        cwd=repo_root,
+        capture_output=True,
+        check=False,
+    )
+    if chk.returncode != 0:
+        return []
+    if not include_root:
+        parent = subprocess.run(
+            ["git", "rev-parse", "--verify", f"{cref}^"],
+            cwd=repo_root,
+            capture_output=True,
+            check=False,
+        )
+        if parent.returncode != 0:
+            return []
+    cmd = ["git", "diff-tree", "--no-commit-id", "--name-only", "-r", "-z"]
+    if include_root:
+        cmd.append("--root")
+    cmd.append(cref)
+    proc = subprocess.run(cmd, cwd=repo_root, capture_output=True, check=False)
+    if proc.returncode != 0 or not proc.stdout:
+        return []
+    out: list[str] = []
+    for raw in proc.stdout.split(b"\0"):
+        if raw:
+            p = raw.decode("utf-8", errors="replace").replace("\\", "/").strip()
+            if p:
+                out.append(p)
+    return out
+
+
+def _read_lock_base_sha(repo_root: Path, task_id: str, *, ref: str | None = None) -> str:
+    """Read trusted lock base_sha for task_id from coordination.json or legacy lock.json."""
+    tid = str(task_id or "").strip()
+    if not tid:
+        return ""
+    candidates = (".agents/coordination.json", ".agents/lock.json")
+    for rel in candidates:
+        raw_text = ""
+        if ref is not None and str(ref).strip() and str(ref).strip().upper() != "WORKTREE":
+            proc = subprocess.run(
+                ["git", "show", f"{str(ref).strip()}:{rel}"],
+                cwd=repo_root,
+                capture_output=True,
+                check=False,
+            )
+            if proc.returncode != 0 or not proc.stdout:
+                continue
+            raw_text = proc.stdout.decode("utf-8", errors="replace")
+        else:
+            p = repo_root / rel
+            if not p.is_file() or p.is_symlink():
+                continue
+            try:
+                raw_text = p.read_text(encoding="utf-8")
+            except OSError:
+                continue
+        try:
+            data = json.loads(raw_text)
+        except ValueError:
+            continue
+        if not isinstance(data, dict):
+            continue
+        lock_obj = data.get("lock") if isinstance(data.get("lock"), dict) else data
+        if not isinstance(lock_obj, dict):
+            continue
+        if str(lock_obj.get("task_id") or "").strip() != tid:
+            continue
+        base_sha = str(lock_obj.get("base_sha") or "").strip()
+        if base_sha:
+            return base_sha
+    return ""
+
+
+def recompute_blast_radius_hits(
+    repo_root: Path,
+    *,
+    task_id: str,
+    globs: list[str],
+    ref: str | None = None,
+    base_ref: str | None = None,
+    goal_rel: str | None = None,
+    receipt_head_sha: str | None = None,
+) -> list[str]:
+    """Independently recompute blast-radius hits from trusted git/worktree evidence (never trusting receipt fields)."""
+    if not globs:
+        return []
+    tid = str(task_id or "").strip()
+    is_historical = ref is not None and bool(str(ref).strip()) and str(ref).strip().upper() != "WORKTREE"
+    paths: set[str] = set()
+
+    if is_historical:
+        rref = str(ref).strip()
+        if base_ref:
+            paths.update(_git_diff_names_between(repo_root, str(base_ref).strip(), rref))
+        paths.update(_git_commit_touched_paths(repo_root, rref, include_root=True))
+        for lock_ref in (rref, f"{rref}^"):
+            lock_base = _read_lock_base_sha(repo_root, tid, ref=lock_ref)
+            if lock_base:
+                paths.update(_git_diff_names_between(repo_root, lock_base, rref))
+    else:
+        eff_base = str(base_ref or "").strip() or _read_lock_base_sha(repo_root, tid, ref=None)
+        paths.update(collect_changed_paths_for_verify(repo_root, lock_base_sha=eff_base))
+        if goal_rel:
+            goal_dir = repo_root / str(goal_rel).rstrip("/")
+            if goal_dir.is_dir() and not goal_dir.is_symlink():
+                paths.update(resolve_task_blast_radius_files(repo_root, goal_dir, tid, globs))
+        if not paths and receipt_head_sha:
+            paths.update(_git_commit_touched_paths(repo_root, str(receipt_head_sha).strip(), include_root=False))
+
+    return filter_blast_radius_paths(sorted(paths), globs)
+
+
 def validate_receipt_signals(
     repo_root: Path,
     receipt: dict[str, Any],
     task_id: str,
     *,
     ref: str | None = None,
+    base_ref: str | None = None,
+    goal_rel: str | None = None,
 ) -> list[str]:
-    """Validate warning_gate_failed, warning_config_sha256, invalid regexes, and invariant_results completeness.
+    """Validate warning_gate_failed, warning_config_sha256, invalid regexes, independent blast-radius recomputation, and invariant_results completeness.
 
-    When ref is a historical git commit, config is read from git show <ref>:.agents/config.json.
+    When ref is a historical git commit, config and blast-radius diffs are read from git.
     100% backward-compatible with legacy receipts when fail_on_warning_patterns and
     invariant_cmds are both empty.
     """
@@ -380,7 +534,24 @@ def validate_receipt_signals(
         if not isinstance(blast_hits, list):
             errors.append(f"verify-proof: missing blast_radius_hits list in verify-{tid}.json")
             blast_hits = []
-        triggered = (tid in {"T998", "T999"}) or bool(blast_hits)
+        recorded_hits = [str(p).strip() for p in blast_hits if isinstance(p, str) and p.strip()]
+        expected_hits = recompute_blast_radius_hits(
+            repo_root,
+            task_id=tid,
+            globs=blast_globs,
+            ref=ref,
+            base_ref=base_ref,
+            goal_rel=goal_rel,
+            receipt_head_sha=str(receipt.get("head_sha") or "").strip() or None,
+        )
+        missing_hits = sorted(set(expected_hits) - set(recorded_hits))
+        if missing_hits:
+            errors.append(
+                f"verify-proof: tampered or incomplete blast_radius_hits in verify-{tid}.json "
+                f"(missing independently computed hits: {', '.join(missing_hits)}; "
+                f"re-run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+            )
+        triggered = (tid in {"T998", "T999"}) or bool(recorded_hits) or bool(expected_hits)
         if triggered:
             errors.extend(check_invariant_results_complete(invariant_cmds, inv_results, tid))
         elif isinstance(inv_results, list):
@@ -395,8 +566,37 @@ def validate_receipt_signals(
     return errors
 
 
+def _extract_receipt_warnings(data: dict[str, Any]) -> list[str]:
+    """Extract deduplicated warnings from top-level warnings_detected and invariant_results[].warnings_detected."""
+    out: list[str] = []
+    seen: set[str] = set()
+    raw = data.get("warnings_detected")
+    if isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, str):
+                cleaned = item.strip()
+                if cleaned and cleaned not in seen:
+                    seen.add(cleaned)
+                    out.append(cleaned)
+    inv_results = data.get("invariant_results")
+    if isinstance(inv_results, list):
+        for entry in inv_results:
+            if not isinstance(entry, dict):
+                continue
+            inv_warns = entry.get("warnings_detected")
+            if not isinstance(inv_warns, list):
+                continue
+            for item in inv_warns:
+                if isinstance(item, str):
+                    cleaned = item.strip()
+                    if cleaned and cleaned not in seen:
+                        seen.add(cleaned)
+                        out.append(cleaned)
+    return out
+
+
 def load_task_verify_warnings(repo_root: Path, goal_rel: str, task_id: str) -> list[str]:
-    """Load non-empty warnings_detected from a task's verify receipt if present."""
+    """Load non-empty warnings_detected (top-level + invariant_results) from a task's verify receipt."""
     tid = str(task_id or "").strip()
     if not tid or not goal_rel:
         return []
@@ -409,10 +609,7 @@ def load_task_verify_warnings(repo_root: Path, goal_rel: str, task_id: str) -> l
         return []
     if not isinstance(data, dict):
         return []
-    raw = data.get("warnings_detected")
-    if not isinstance(raw, list):
-        return []
-    return [str(x).strip() for x in raw if isinstance(x, str) and x.strip()]
+    return _extract_receipt_warnings(data)
 
 
 def load_goal_verify_warnings(
@@ -421,7 +618,7 @@ def load_goal_verify_warnings(
     *,
     max_lines: int = 10,
 ) -> list[str]:
-    """Aggregate deduplicated warnings across prior-task verify receipts in a Goal with source task IDs."""
+    """Aggregate deduplicated warnings (top-level + invariant_results) across prior-task verify receipts with source task IDs."""
     ev_dir = goal_dir / "evidence"
     if not ev_dir.is_dir() or ev_dir.is_symlink():
         return []
@@ -439,14 +636,8 @@ def load_goal_verify_warnings(
             continue
         if not isinstance(data, dict):
             continue
-        raw = data.get("warnings_detected")
-        if not isinstance(raw, list):
-            continue
-        for item in raw:
-            if not isinstance(item, str):
-                continue
-            cleaned = item.strip()
-            if not cleaned or cleaned in seen:
+        for cleaned in _extract_receipt_warnings(data):
+            if cleaned in seen:
                 continue
             seen.add(cleaned)
             aggregated.append(f"[{tid}] {cleaned}")

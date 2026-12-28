@@ -10,7 +10,7 @@ All discovery, configuration, branch switching, lock checks, trigger capability 
 
 | User Intent | Say to Your Agent |
 | :--- | :--- |
-| **Install / Adopt** | `Set up https://github.com/agateon/forge (pinned release v0.5.16) and verify readiness` |
+| **Install / Adopt** | `Set up https://github.com/agateon/forge (pinned release v0.5.17) and verify readiness` |
 | **Enable & Configure** | `Configure Forge for continuous maintenance on <owner/repo> and probe trigger capabilities` |
 | **Adjust Policy / Goal** | `Adjust Forge policy (e.g. switch mode or add requirement X) without dropping existing obligations` |
 | **Check Real Status** | `Check Forge status` |
@@ -36,17 +36,17 @@ Install the zero-dependency Python package from a GitHub Release wheel (`agateon
 
 ```bash
 # Install from a pinned GitHub Release wheel (or local wheel)
-pipx install https://github.com/agateon/forge/releases/download/v0.5.16/agateon_forge-0.5.16-py3-none-any.whl
+pipx install https://github.com/agateon/forge/releases/download/v0.5.17/agateon_forge-0.5.17-py3-none-any.whl
 # Or run ephemerally with uvx
-uvx --from https://github.com/agateon/forge/releases/download/v0.5.16/agateon_forge-0.5.16-py3-none-any.whl forge status --brief
+uvx --from https://github.com/agateon/forge/releases/download/v0.5.17/agateon_forge-0.5.17-py3-none-any.whl forge status --brief
 ```
 
 ### Option B: Direct Repository Installer (`install.sh`, Online & Air-Gapped)
 
-Pin a stable release tag (e.g. `v0.5.16`) with `--ref` / `FORGE_REF` (and `--require-sha` or `--expected-sha <sha40>`) for reproducible installs. Re-running the same command in an already-adopted repository safely updates runtime assets (with staged atomic rollback on partial failure) and refreshes only the delimited Forge pointer block in `AGENTS.md`/`CLAUDE.md` **without overwriting** project-private `config.json`, `PLAYBOOK.md`, existing `AGENTS.md`/`CLAUDE.md` user content, or active Goal state (`.agents/goals/`, `.agents/coordination.json`, and legacy `.agents/current/` during upgrade migration):
+Pin a stable release tag (e.g. `v0.5.17`) with `--ref` / `FORGE_REF` (and `--require-sha` or `--expected-sha <sha40>`) for reproducible installs. Re-running the same command in an already-adopted repository safely updates runtime assets (with staged atomic rollback on partial failure) and refreshes only the delimited Forge pointer block in `AGENTS.md`/`CLAUDE.md` **without overwriting** project-private `config.json`, `PLAYBOOK.md`, existing `AGENTS.md`/`CLAUDE.md` user content, or active Goal state (`.agents/goals/`, `.agents/coordination.json`, and legacy `.agents/current/` during upgrade migration):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.5.16/templates/install.sh | FORGE_REF=v0.5.16 bash -s -- . --ref v0.5.16 --require-sha --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.5.17/templates/install.sh | FORGE_REF=v0.5.17 bash -s -- . --ref v0.5.17 --require-sha --with-ci
 ```
 
 **Air-Gapped / Offline Bundle Install** (download `agateon-forge-<version>-offline.tar.gz` and `SHA256SUMS.txt` from GitHub Releases; zero public network fallback; verifies local `bundle-meta.json`, `--expected-sha`, and out-of-band `--expected-manifest-sha256`):
@@ -59,7 +59,7 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 
 ### Quick Onboarding: `forge guard` & `forge status`
 
-- **Stateless `forge guard` (zero-config, no branch switch required)**: Run `forge guard init`, `forge guard verify`, and `forge guard check` to enforce candidate-bound verification receipts and independent review gates in any repository.
+- **Stateless `forge guard` (zero-config, no branch switch required)**: Run `forge guard init [--with-ci] [--verify-cmd CMD] [--require-review]`, `forge guard verify` (falls back to `default_verify_cmd`), and `forge guard check` (enforces `require_independent_review`, candidate SHA binding, and explicit `UNKNOWN` rejection when reviewer independence cannot be proven). SQLite, runtime relocation, and mandatory guard-first remain explicitly deferred.
 - **Read-only status dashboards (`--brief`, `--html`, `--json`)**: Run `forge status --brief` or `forge status --html` (or `python3 .agents/scripts/proto.py status --brief`) on any branch—including `main` or detached `HEAD`—with exit code `0` and an informational branch notice, while write/claim/loop commands remain strictly gated to your configured `integration_branch`.
 
 **3-Step First-Run Checklist**:
