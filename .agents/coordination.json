@@ -1,10 +1,5 @@
 {
   "active_goals": {
-    "V517": {
-      "goal_dir": ".agents/goals/V517",
-      "status": "ACCEPTED",
-      "umbrella_ref": null
-    },
     "V518": {
       "goal_dir": ".agents/goals/V518",
       "obligations_accepted": [],
