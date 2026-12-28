@@ -5,11 +5,11 @@
   "task_id": "T001",
   "verify_cmd": "python3 .agents/scripts/proto.py check",
   "exit_code": 0,
-  "head_sha": "d1e70f0d55c44fb2595b4f4f264c96763280ba26",
+  "head_sha": "8c880399c64c7ecec22889508b31b097ab99ec71",
   "product_tree_digest": "70b75a500de5f8f7f1db5305bb6595d754a482b6ab2d95919940e3213eac3e6d",
-  "executed_at": "2026-12-28T21:46:46Z",
-  "owner": "reviewer-v518-t001",
-  "fencing_token": 247,
+  "executed_at": "2026-12-28T21:50:28Z",
+  "owner": "reviewer-v518-t001-rev",
+  "fencing_token": 248,
   "output_sha256": "3977aab68063508f821eaedf34cf2420c8370cee3df55d82ec4f2f59df639374",
   "output_truncated": false,
   "stdout_tail": "[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.\n",
@@ -21,5 +21,5 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "18485542b0df59e88fa65fe9a40a2a15d1b1e0a2f5dcddd709c2f533c8a03141"
+  "receipt_sha256": "b36678b8c3ed29b8d823aa12b6985aec6fcf0fe919833cc7b4d601bbc1ea92d5"
 }
