@@ -1,0 +1,148 @@
+goal_id: V517
+tasks:
+  - id: T000
+    milestone: V517
+    title: Verify baseline environment and test suite
+    status: DONE
+    context_files:
+      - .agents/PLAYBOOK.md
+      - VERSION
+      - runtime/manifest.json
+      - docs/ADOPTION-GUIDE.md
+      - .github/workflows/ci.yml
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: V517
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: DONE
+    context_files:
+      - .agents/goals/V517/GOAL.md
+      - .agents/goals/V517/TASKS.yaml
+      - VERSION
+      - runtime/manifest.json
+      - docs/ADOPTION-GUIDE.md
+      - .github/workflows/ci.yml
+    write_scope:
+      - .agents/goals/V517/GOAL.md
+      - .agents/goals/V517/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T101
+    milestone: V517
+    title: Close trusted blast-radius re-verification and T998 invariant warning aggregation (V517-C1)
+    status: DONE
+    write_scope:
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/verify_signals.py
+      - runtime/scripts/forge_lib/fsm_ops.py
+      - runtime/scripts/forge_lib/driver_ops.py
+      - tests/unit/test_v0517_trusted_verification_and_guard.py
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_v0517_trusted_verification_and_guard.py tests/unit/test_v0516_deterministic_closure.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
+  - id: T102
+    milestone: V517
+    title: "Fix Guard semantic enforcement (require_independent_review, default_verify_cmd, candidate/identity binding) and standalone Guard CI path (V517-C2)"
+    status: DONE
+    write_scope:
+      - runtime/scripts/forge_lib/guard_ops.py
+      - runtime/scripts/forge_lib/cli_router.py
+      - templates/.github/workflows/forge-guard.yml
+      - tests/unit/test_v0517_trusted_verification_and_guard.py
+    depends_on: [T101]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_v0517_trusted_verification_and_guard.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
+  - id: T103
+    milestone: V517
+    title: "Implement re-entrant thin continuous autonomy loop: intake authorization, PR-native delivery/review closure, crash/restart recovery, and host neutrality (V517-C3)"
+    status: DONE
+    write_scope:
+      - runtime/scripts/forge_lib/driver_ops.py
+      - runtime/scripts/forge_lib/dispatch_ops.py
+      - runtime/scripts/forge_lib/writeback_ops.py
+      - runtime/scripts/forge_lib/release_ops.py
+      - runtime/scripts/forge_lib/cli_router.py
+      - runtime/scripts/forge-loop.py
+      - tests/unit/test_v0517_continuous_autonomy.py
+    depends_on: [T102]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_v0517_continuous_autonomy.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
+  - id: T104
+    milestone: V517
+    title: "Execute real bundler E2E, dual real Harness validation (compatibility matrix) & adoption cost benchmark vs v0.5.16 and bare Harness baseline (V517-C4)"
+    status: DONE
+    write_scope:
+      - docs/research/v0.5.17-harness-and-adoption-evidence.md
+      - tests/unit/test_v0517_real_e2e_and_contracts.py
+    depends_on: [T103]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_v0517_real_e2e_and_contracts.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
+  - id: T105
+    milestone: V517
+    title: "Streamline CLI readiness/CI diagnostics, update onboarding docs, and add V517-C5/C6 contract guards (V517-C5, V517-C6)"
+    status: DONE
+    write_scope:
+      - runtime/scripts/forge_lib/report_ops.py
+      - runtime/scripts/forge_lib/cli_router.py
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - tests/unit/test_v0517_real_e2e_and_contracts.py
+    depends_on: [T104]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_v0517_trusted_verification_and_guard.py tests/unit/test_v0517_continuous_autonomy.py tests/unit/test_v0517_real_e2e_and_contracts.py && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
+  - id: T998
+    milestone: V517
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: DONE
+    context_files:
+      - .agents/goals/V517/GOAL.md
+      - VERSION
+      - runtime/manifest.json
+      - docs/ADOPTION-GUIDE.md
+      - .github/workflows/ci.yml
+    write_scope:
+      - .agents/goals/V517/evidence/**
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T105]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
+  - id: T999
+    milestone: V517
+    title: Validate the release candidate in the target environment
+    status: DONE
+    context_files:
+      - .agents/goals/V517/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    write_scope:
+      - .agents/**
+      - .github/workflows/ci.yml
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - docs/research/README.md
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 scripts/bump_version.py check && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ && python3 scripts/build_release_artifacts.py smoke-build && python3 .agents/scripts/proto.py check --require-release --allow-pending-release-task

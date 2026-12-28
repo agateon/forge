@@ -51,8 +51,21 @@ def bind_facade(facade: Any) -> None:
     _PROTO = facade
 
 
-def _f(name: str) -> Any:
+def _ensure_proto_bound() -> Any:
+    global _PROTO
     if _PROTO is None:
+        proto_path = Path(__file__).resolve().parents[1] / "proto.py"
+        if proto_path.is_file():
+            import importlib.util as _iu
+            spec = _iu.spec_from_file_location("forge_proto_autobind", proto_path)
+            if spec is not None and spec.loader is not None:
+                mod = _iu.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+    return _PROTO
+
+
+def _f(name: str) -> Any:
+    if _ensure_proto_bound() is None:
         raise RuntimeError(f"{__name__} facade not bound before accessing {name}")
     return getattr(_PROTO, name)
 
@@ -662,6 +675,7 @@ def cmd_driver_begin(
                         1,
                     )
 
+    _ensure_proto_bound()
     plan = _PROTO.build_dispatch_plan(
         repo_root,
         owner=owner.strip() or "driver",

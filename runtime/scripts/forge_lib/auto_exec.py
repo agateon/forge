@@ -1957,7 +1957,7 @@ def validate_verify_receipt(
                     f"re-run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
                 )
     from . import verify_signals
-    errors.extend(verify_signals.validate_receipt_signals(repo_root, receipt, tid, ref=ref))
+    errors.extend(verify_signals.validate_receipt_signals(repo_root, receipt, tid, ref=ref, base_ref=require_head_descendant_of, goal_rel=coordination.resolve_active_goal_rel(repo_root)))
     return errors
 
 # Re-exports from forge_lib.auto_metrics (backward compatibility)

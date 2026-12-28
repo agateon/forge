@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "goal_id": "V517",
+  "release_sync_test_whitelist": [
+    "test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync",
+    "test_u6m1_c3_legacy_path_convergence_and_controller_sync",
+    "test_v0514_c5_version_consistency_and_promotion_invariants"
+  ],
+  "obligations": {
+    "V517-C1": {
+      "criterion": "Trusted verification closure and invariant warning aggregation: Independently recompute blast-radius triggers from the trusted candidate/base diff (or trusted Driver evidence) inside auto_exec.validate_verify_receipt and stdlib-only verify_signals.validate_receipt_signals for both historical refs and the current worktree, rejecting tampered receipts where blast_radius_hits and/or invariant_results are removed even with a recomputed receipt_sha256; aggregate non-blocking invariant_results[].warnings_detected alongside top-level warnings_detected in T998 load_goal_verify_warnings with source task IDs and deduplication (0 extra chars when clean). Keep runtime/scripts/forge_lib/auto_exec.py <= 2,000 lines and runtime/scripts/forge_lib/verify_signals.py strictly Python stdlib-only. During T101-T105/T998, only the audited release-sync-only tests in release_sync_test_whitelist may be excluded via pytest -k; T999 must pass 100% unfiltered pytest.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T101", "T998", "T999"],
+      "verify_cmd": "pytest -q tests/unit/test_v0517_trusted_verification_and_guard.py tests/unit/test_v0516_deterministic_closure.py tests/unit/test_v0515_verify_warnings.py tests/unit/test_v0515_invariant_and_blast_radius.py && python3 -c \"import ast, sys; from pathlib import Path; assert sum(1 for _ in Path('runtime/scripts/forge_lib/auto_exec.py').open(encoding='utf-8')) <= 2000; tree = ast.parse(Path('runtime/scripts/forge_lib/verify_signals.py').read_text(encoding='utf-8')); mods = {n.module.split('.')[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module and n.level == 0} | {a.name.split('.')[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}; assert mods <= sys.stdlib_module_names, f'Non-stdlib imports: {sorted(mods - sys.stdlib_module_names)}'\""
+    },
+    "V517-C2": {
+      "criterion": "Guard semantic closure and runnable standalone CI onboarding: Fix runtime/scripts/forge_lib/guard_ops.py so require_independent_review and default_verify_cmd from config actually take effect; strictly bind review verdicts to the candidate SHA and a distinct reviewer identity (explicitly failing or reporting UNKNOWN when independence cannot be proven); and verify standalone Guard CI (templates/.github/workflows/forge-guard.yml) runs cleanly on an isolated host repository.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T102", "T998", "T999"],
+      "verify_cmd": "pytest -q tests/unit/test_v0517_trusted_verification_and_guard.py"
+    },
+    "V517-C3": {
+      "criterion": "Re-entrant thin continuous autonomy loop: Reuse existing Forge primitives (bounded_continuous, discover-inputs, triage-input, dispatch, driver-begin, driver-settle, writeback, complete-release, archive) with no second authoritative state machine, no SQLite, no daemon, no heavy scheduler, and no mandatory guard-first. Enforce cross-round stall/no-progress detection, bounded retries, budget/capability-limit stop and resume, and non-blocking scheduling so blocked demands never stall other runnable demands. Preserve natural-language, design-doc, and external-feed inputs (Issue is not the sole entry). Support explicit revocable authorization, unauthorized/duplicate/fixture rejection, single focused clarification with auto-resume, PR-native closing only after verified merge to the authorized target branch, in-place PR review feedback closure, autonomous merge when pre-authorized and branch protection allows (without fixed extra human approval), crash/restart recovery with zero duplicate side effects, and GitHub/Gitea/Bare Git/offline neutrality.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T103", "T998", "T999"],
+      "verify_cmd": "pytest -q tests/unit/test_v0517_continuous_autonomy.py"
+    },
+    "V517-C4": {
+      "criterion": "Real bundler E2E, dual real Harness validation, and adoption-cost baseline: Grounded in the verified T000 environment (Python 3.11.2, pytest 9.2.0, Node v24.22.3, npm/npx 11.19.1, GEMINI_TEMP_TASK_API_KEY=SET), verify real build-artifact bundle-budget gating (discover -> block -> fix -> pass) on a real buildable host project with an explicit artifact and threshold; execute dual real authorized Harness runs (e.g. OpenCode and Pi) covering task completion, failure recovery, and independent review with a factual compatibility matrix distinguishing native resume vs protocol-level recovery; and produce an identical-condition adoption-cost comparison against v0.5.16 and bare Harness baselines in docs/research/v0.5.17-harness-and-adoption-evidence.md. None of these checks may be downgraded to mocks or self-reports; any defects uncovered in T104 must be fixed via plan-update and re-verified on the final candidate.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T104", "T998", "T999"],
+      "verify_cmd": "pytest -q tests/unit/test_v0517_real_e2e_and_contracts.py && test -s docs/research/v0.5.17-harness-and-adoption-evidence.md"
+    },
+    "V517-C5": {
+      "criterion": "Streamlined CLI Ready/CI/capability diagnostics and onboarding docs alignment: Provide concise real Ready/CI/capability diagnostics without unnecessary command-surface rewrites, align README.md, README.zh-CN.md, and docs/ADOPTION-GUIDE.md, preserve wheel/offline install and host-native entrypoints, and keep SQLite, runtime relocation, and mandatory guard-first explicitly deferred per Recteon y8ois0 and phu8lg.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T105", "T998", "T999"],
+      "verify_cmd": "pytest -q tests/unit/test_v0517_real_e2e_and_contracts.py tests/unit/test_v0514_docs_governance.py && python3 runtime/scripts/hygiene_check.py --strict-contracts"
+    },
+    "V517-C6": {
+      "criterion": "v0.5.17 release promotion, controller sync, and full unfiltered verification: In T999 (with expanded legal write_scope covering release promotion artifacts, not only RELEASE.json), sync all runtime_assets byte-for-byte from runtime/ to .agents/, bump VERSION=0.5.17, CHANGELOG.md, active docs, and TRUSTED_CONTROLLER_SHA, preserve runtime/skills/autodev-protocol/SKILL.md and .agents/skills/autodev-protocol/SKILL.md <= 12,089 bytes, runtime/scripts/forge_lib/auto_exec.py <= 2,000 lines, and stdlib-only runtime/scripts/forge_lib/verify_signals.py, pass 100% unfiltered pytest plus bump_version.py check, hygiene_check.py --strict-contracts, scripts/build_release_artifacts.py smoke-build, and proto.py check --require-release --allow-pending-release-task (plus verify-history --base-ref origin/main --head-ref HEAD before PR), publish GitHub Release v0.5.17 with 4 assets, and archive V517.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "tasks": ["T105", "T998", "T999"],
+      "verify_cmd": "python3 scripts/bump_version.py check && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ && python3 scripts/build_release_artifacts.py smoke-build && python3 .agents/scripts/proto.py check --require-release --allow-pending-release-task"
+    }
+  },
+  "test_matrix": {
+    "development_slice_filter": "not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants",
+    "development_slice_cmd": "pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'",
+    "full_release_cmd": "pytest -n auto -q tests/unit/",
+    "clauses": {
+      "V517-C1": [
+        "tests/unit/test_v0517_trusted_verification_and_guard.py",
+        "tests/unit/test_v0516_deterministic_closure.py",
+        "tests/unit/test_v0515_verify_warnings.py",
+        "tests/unit/test_v0515_invariant_and_blast_radius.py"
+      ],
+      "V517-C2": [
+        "tests/unit/test_v0517_trusted_verification_and_guard.py"
+      ],
+      "V517-C3": [
+        "tests/unit/test_v0517_continuous_autonomy.py"
+      ],
+      "V517-C4": [
+        "tests/unit/test_v0517_real_e2e_and_contracts.py"
+      ],
+      "V517-C5": [
+        "tests/unit/test_v0517_real_e2e_and_contracts.py",
+        "tests/unit/test_v0514_docs_governance.py"
+      ],
+      "V517-C6": [
+        "tests/unit/test_v0517_real_e2e_and_contracts.py",
+        "tests/unit/test_v0514_docs_governance.py",
+        "tests/unit/"
+      ]
+    }
+  },
+  "release_checks": [
+    "python3 scripts/bump_version.py check",
+    "python3 runtime/scripts/hygiene_check.py --strict-contracts",
+    "pytest -n auto -q tests/unit/",
+    "python3 scripts/build_release_artifacts.py smoke-build",
+    "python3 .agents/scripts/proto.py check --require-release --allow-pending-release-task",
+    "python3 -c \"import ast, json, sys; from pathlib import Path; m = json.loads(Path('runtime/manifest.json').read_text(encoding='utf-8')); assert len(m['runtime_assets']) >= 40; assert Path('runtime/skills/autodev-protocol/SKILL.md').stat().st_size <= 12089; assert Path('.agents/skills/autodev-protocol/SKILL.md').stat().st_size <= 12089; assert sum(1 for _ in Path('runtime/scripts/forge_lib/auto_exec.py').open(encoding='utf-8')) <= 2000; tree = ast.parse(Path('runtime/scripts/forge_lib/verify_signals.py').read_text(encoding='utf-8')); mods = {n.module.split('.')[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module and n.level == 0} | {a.name.split('.')[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}; assert mods <= sys.stdlib_module_names, f'Non-stdlib imports: {sorted(mods - sys.stdlib_module_names)}'\""
+  ]
+}
