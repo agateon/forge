@@ -66,7 +66,7 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
 
 ## 3. Initialize Your First Real Goal (or Try Stateless `forge guard`)
 
-- **Stateless `forge guard` onboarding (optional zero-branch-switch start)**: If you want candidate-bound verification receipts and independent review checks before adopting full Goal orchestration, run `forge guard init`, `forge guard verify`, and `forge guard check` (or try the offline demo `python3 examples/guard-demo/run_demo.py`).
+- **Stateless `forge guard` onboarding (optional zero-branch-switch start)**: Run `forge guard init [--with-ci] [--verify-cmd CMD] [--require-review]`, `forge guard verify` (uses `default_verify_cmd` when `--cmd` is omitted), and `forge guard check` (honors `require_independent_review`, candidate SHA binding, and explicit `UNKNOWN` failure when independence cannot be proven; standalone workflow template at `templates/.github/workflows/forge-guard.yml`). Continuous loop stall protection uses `forge-loop.py --max-stall-rounds N` (default `3`). SQLite, runtime relocation, and mandatory guard-first remain explicitly deferred.
 - **Full unified Goal initialization (`.agents/goals/<goal_id>/`)**: Never author fake placeholder tasks during installation. Start a real Goal via `proto.py init-goal` (or ask your AI agent to initialize one from your natural-language request), which creates `.agents/goals/<goal_id>/` (`GOAL.md`, `TASKS.yaml`, `ACCEPTANCE.json`, `PROGRESS.jsonl`, `HANDOFF.md`, `DECISIONS.md`):
 
 ```bash
