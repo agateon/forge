@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import config_policy, state_store
+    from . import config_policy, state_store, verify_signals
 else:
     import importlib.util as _importlib_util
     from pathlib import Path as _Path
@@ -38,6 +38,7 @@ else:
         return _mod
 
     config_policy = _load_sibling("config_policy")
+    verify_signals = _load_sibling("verify_signals")
     state_store = _load_sibling("state_store")
 
 
@@ -427,6 +428,306 @@ def _hash_object_blob(repo_root: Path, data: bytes) -> str:
     return p.stdout.decode("utf-8").strip()
 
 
+
+def _has_failing_rc_in_obj(obj: Any) -> list[str]:
+    """Detect non-zero exit codes / failed>0 / status=FAIL beneath a PASS claim (stdlib-only)."""
+    findings: list[str] = []
+    fn = getattr(verify_signals, "_failing_rc_signals", None)
+    if callable(fn):
+        try:
+            res = fn(obj)
+            if isinstance(res, list):
+                findings.extend(str(x) for x in res if x)
+        except Exception:
+            pass
+    # Also explicitly scan nested dicts/lists for status=FAIL/ERROR/PARTIAL or *_rc!=0 / failed>0
+    def _walk(node: Any, path: str) -> None:
+        if isinstance(node, dict):
+            if node.get("expected_failure") is True or node.get("negative_test") is True:
+                return
+            for k, v in node.items():
+                kp = f"{path}.{k}" if path else str(k)
+                kl = str(k).lower()
+                if (kl in {"exit_code", "returncode", "rc"} or kl.endswith("_rc")) and isinstance(v, int) and not isinstance(v, bool) and v != 0:
+                    msg = f"{kp}={v}"
+                    if msg not in findings:
+                        findings.append(msg)
+                elif kl == "failed" and isinstance(v, int) and not isinstance(v, bool) and v > 0:
+                    msg = f"{kp}={v}"
+                    if msg not in findings:
+                        findings.append(msg)
+                elif kl == "status" and isinstance(v, str) and v.strip().upper() in {"FAIL", "FAILED", "ERROR", "BLOCKED", "PARTIAL", "PARTIAL_WITH_GAPS"}:
+                    msg = f"{kp}={v.strip()}"
+                    if msg not in findings:
+                        findings.append(msg)
+                else:
+                    _walk(v, kp)
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                _walk(item, f"{path}[{idx}]")
+    _walk(obj, "")
+    return findings
+
+
+def validate_candidate_acceptance_at_ref(
+    repo_root: Path,
+    goal_id: str,
+    candidate_ref: str,
+    *,
+    base_ref: str = "",
+) -> dict[str, Any]:
+    """Single authoritative source-candidate acceptance gate shared by build, verify, and CI.
+
+    Checks on the source candidate `C` (never trusting a projection trailer or top-level PASS alone):
+    - Goal is ACCEPTED or COMPLETED on `C` with zero other non-archived Goals and zero active leases
+    - `RELEASE.json` exists, has verdict=PASS, valid matching candidate_sha (or ancestor with identical product tree)
+    - Zero non-zero exit codes / failed>0 / status=FAIL anywhere inside `RELEASE.json`
+    - Every required obligation in `ACCEPTANCE.json` & `coordination.json` has an explicit PASS entry in `RELEASE.json`
+    - Structured evidence contracts (when declared in `ACCEPTANCE.json` / `RELEASE.json`) pass `verify_signals`
+    """
+    errors: list[str] = []
+    c_sha = _rev_parse(repo_root, candidate_ref)
+    if not c_sha:
+        return {"ok": False, "code": "SOURCE_REF_NOT_FOUND", "errors": [f"SOURCE_REF_NOT_FOUND: {candidate_ref}"]}
+
+    if base_ref:
+        m_sha = _rev_parse(repo_root, base_ref)
+        if not m_sha:
+            return {"ok": False, "code": "BASE_REF_NOT_FOUND", "errors": [f"BASE_REF_NOT_FOUND: {base_ref}"]}
+        if not _is_ancestor(repo_root, m_sha, c_sha):
+            return {
+                "ok": False,
+                "code": "BASE_NOT_ANCESTOR_OF_CANDIDATE",
+                "errors": ["BASE_NOT_ANCESTOR_OF_CANDIDATE: base M is not an ancestor of candidate C"],
+            }
+
+    c_coord = _read_json_at_ref(repo_root, c_sha, ".agents/coordination.json")
+    if not isinstance(c_coord, dict):
+        return {"ok": False, "code": "MISSING_CANDIDATE_COORDINATION", "errors": ["MISSING_CANDIDATE_COORDINATION"]}
+
+    c_goals = _coord_goals_map(c_coord)
+    g_entry = c_goals.get(goal_id)
+    if not isinstance(g_entry, dict):
+        return {"ok": False, "code": "GOAL_NOT_FOUND_IN_CANDIDATE", "errors": [f"GOAL_NOT_FOUND_IN_CANDIDATE: {goal_id}"]}
+
+    g_status = str(g_entry.get("status") or "").upper()
+    if g_status not in {"ACCEPTED", "COMPLETED"}:
+        return {
+            "ok": False,
+            "code": "GOAL_NOT_ACCEPTED",
+            "goal_status": g_status,
+            "errors": [f"GOAL_NOT_ACCEPTED: {goal_id} status={g_status}"],
+        }
+
+    other_goals = [
+        (og, str(oe.get("status") or "").upper())
+        for og, oe in c_goals.items()
+        if og != goal_id and isinstance(oe, dict) and str(oe.get("status") or "").upper() in {"ACTIVE", "PAUSED", "ACCEPTED", "COMPLETED"}
+    ]
+    if other_goals:
+        return {
+            "ok": False,
+            "code": "UNACCEPTED_GOAL_PIGGYBACK",
+            "other_goals": other_goals,
+            "errors": [f"UNACCEPTED_GOAL_PIGGYBACK: {other_goals}"],
+        }
+
+    active_leases = [lid for lid, le in (c_coord.get("leases") or {}).items() if _is_active_lease(le)]
+    if active_leases:
+        return {
+            "ok": False,
+            "code": "ACTIVE_LEASES_PRESENT",
+            "active_leases": active_leases,
+            "errors": [f"ACTIVE_LEASES_PRESENT: {active_leases}"],
+        }
+
+    rel_raw = _read_blob_at_ref(repo_root, c_sha, f".agents/goals/{goal_id}/RELEASE.json")
+    if rel_raw is None:
+        return {"ok": False, "code": "MISSING_RELEASE_JSON", "errors": [f"MISSING_RELEASE_JSON: .agents/goals/{goal_id}/RELEASE.json"]}
+    try:
+        rel_obj = json.loads(rel_raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return {"ok": False, "code": "INVALID_RELEASE_JSON", "errors": ["INVALID_RELEASE_JSON"]}
+    if not isinstance(rel_obj, dict):
+        return {"ok": False, "code": "INVALID_RELEASE_JSON", "errors": ["INVALID_RELEASE_JSON: not an object"]}
+
+    verdict = str(rel_obj.get("verdict") or "").upper()
+    if verdict != "PASS":
+        return {"ok": False, "code": "CANDIDATE_NOT_PASSED", "verdict": rel_obj.get("verdict"), "errors": [f"CANDIDATE_NOT_PASSED: verdict={rel_obj.get('verdict')}"]}
+
+    # Fail closed on ANY failing rc / failed>0 / status=FAIL anywhere inside RELEASE.json
+    failing_signals = _has_failing_rc_in_obj(rel_obj)
+    if failing_signals:
+        return {
+            "ok": False,
+            "code": "RELEASE_CONTAINS_FAILING_SIGNALS",
+            "errors": [f"RELEASE_CONTAINS_FAILING_SIGNALS: {failing_signals[:10]}"],
+        }
+
+    rel_csha = str(rel_obj.get("candidate_sha") or "").strip()
+    c_product_digest = compute_product_tree_digest(repo_root, c_sha)
+    if not rel_csha:
+        return {"ok": False, "code": "MISSING_CANDIDATE_SHA", "errors": ["MISSING_CANDIDATE_SHA"]}
+    if rel_csha != c_sha:
+        if not (
+            _rev_parse(repo_root, rel_csha)
+            and _is_ancestor(repo_root, rel_csha, c_sha)
+            and compute_product_tree_digest(repo_root, rel_csha) == c_product_digest
+        ):
+            return {
+                "ok": False,
+                "code": "STALE_CANDIDATE_SHA",
+                "errors": [f"STALE_CANDIDATE_SHA: release={rel_csha} candidate={c_sha}"],
+            }
+
+    # Verify every required obligation from ACCEPTANCE.json and coordination.json
+    acc_obj = _read_json_at_ref(repo_root, c_sha, f".agents/goals/{goal_id}/ACCEPTANCE.json")
+    required_ids: list[str] = []
+    ob_defs: dict[str, dict[str, Any]] = {}
+    if isinstance(acc_obj, dict):
+        for ob in acc_obj.get("obligations") or []:
+            if isinstance(ob, dict) and ob.get("id"):
+                oid = str(ob["id"]).strip()
+                ob_defs[oid] = ob
+                if ob.get("required", True) is not False and oid not in required_ids:
+                    required_ids.append(oid)
+    for oid in g_entry.get("obligations_required") or []:
+        s_oid = str(oid).strip()
+        if s_oid and s_oid not in required_ids:
+            required_ids.append(s_oid)
+
+    rel_obs = rel_obj.get("obligations") if isinstance(rel_obj.get("obligations"), dict) else {}
+    rel_results = rel_obj.get("results") if isinstance(rel_obj.get("results"), dict) else {}
+    combined_entries: dict[str, Any] = {**rel_results, **rel_obs}
+
+    for oid in required_ids:
+        entry = combined_entries.get(oid)
+        if not isinstance(entry, dict):
+            errors.append(f"MISSING_OBLIGATION_RESULT: {oid}")
+            continue
+        est = str(entry.get("status") or entry.get("verdict") or "").strip().upper()
+        if est != "PASS":
+            errors.append(f"OBLIGATION_NOT_PASS: {oid} status={est or 'MISSING'}")
+        entry_fails = _has_failing_rc_in_obj(entry)
+        if entry_fails:
+            errors.append(f"OBLIGATION_FAILING_SIGNALS: {oid} {entry_fails[:5]}")
+
+    # Run structured evidence contract check against a temporary materialized snapshot of C's evidence when declared
+    if acc_obj and rel_results:
+        with tempfile.TemporaryDirectory(prefix="forge-acc-check-") as tmpdir:
+            snap = Path(tmpdir)
+            shared_counts: dict[str, int] = {}
+            for oid, res_entry in rel_results.items():
+                if isinstance(res_entry, dict):
+                    art = str(res_entry.get("artifact") or "").strip()
+                    if art:
+                        shared_counts[art] = shared_counts.get(art, 0) + 1
+            for oid in required_ids:
+                ob_def = ob_defs.get(oid) or {}
+                res_entry = rel_results.get(oid)
+                if not isinstance(res_entry, dict):
+                    continue
+                if not ob_def.get("required_evidence") and not res_entry.get("artifact"):
+                    continue
+                # Materialize referenced artifacts from candidate C into temp snapshot
+                art_rels: list[str] = []
+                if isinstance(res_entry.get("artifact"), str) and res_entry["artifact"].strip():
+                    art_rels.append(res_entry["artifact"].strip())
+                for sa in res_entry.get("supporting_artifacts") or []:
+                    if isinstance(sa, str) and sa.strip():
+                        art_rels.append(sa.strip())
+                for arel in art_rels:
+                    blob = _read_blob_at_ref(repo_root, c_sha, arel)
+                    if blob is not None:
+                        dst = snap / arel
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        dst.write_bytes(blob)
+                ev_errs = verify_signals.validate_release_result_evidence(
+                    snap,
+                    oid,
+                    ob_def,
+                    res_entry,
+                    expected_candidate_sha=rel_csha,
+                    shared_non_json_counts=shared_counts,
+                )
+                errors.extend(ev_errs)
+
+    if errors:
+        return {"ok": False, "code": errors[0].split(":", 1)[0], "errors": errors}
+
+    return {
+        "ok": True,
+        "goal_id": goal_id,
+        "candidate_sha": c_sha,
+        "release_candidate_sha": rel_csha,
+        "product_tree_digest": c_product_digest,
+        "evidence_digest": hashlib.sha256(rel_raw).hexdigest(),
+        "release_raw": rel_raw,
+    }
+
+
+def verify_archive_only_commit(
+    repo_root: Path,
+    base_ref: str,
+    head_ref: str,
+) -> dict[str, Any]:
+    """Strictly verify an archive-only commit: append-only target archive, zero deletions, zero product/state changes."""
+    errors: list[str] = []
+    b_sha = _rev_parse(repo_root, base_ref)
+    h_sha = _rev_parse(repo_root, head_ref)
+    if not b_sha or not h_sha:
+        return {"ok": False, "errors": [f"REF_NOT_FOUND: base={base_ref} head={head_ref}"]}
+
+    msg_p = _git_text(repo_root, "show", "-s", "--format=%B", h_sha)
+    trailers = parse_projection_trailers(msg_p.stdout)
+    declared_gid = trailers.get("Forge-Goal-Id", "").strip()
+
+    base_entries = _list_tree_entries(repo_root, b_sha)
+    head_entries = _list_tree_entries(repo_root, h_sha)
+
+    if compute_product_tree_digest(repo_root, b_sha) != compute_product_tree_digest(repo_root, h_sha):
+        errors.append("ARCHIVE_ONLY_PRODUCT_DRIFT: archive-only commit modified product tree")
+
+    # Reject ANY modification or deletion of non-archive files (including coordination.json, goals/, etc.)
+    for rel, b_val in base_entries.items():
+        if not is_archive_path(rel):
+            if head_entries.get(rel) != b_val:
+                errors.append(f"ARCHIVE_ONLY_NON_ARCHIVE_MODIFIED: {rel}")
+
+    for rel in head_entries:
+        if not is_archive_path(rel) and rel not in base_entries:
+            errors.append(f"ARCHIVE_ONLY_NON_ARCHIVE_ADDED: {rel}")
+
+    # Reject ANY deletion or overwrite of pre-existing archive files
+    base_arch = {k: v for k, v in base_entries.items() if is_archive_path(k)}
+    head_arch = {k: v for k, v in head_entries.items() if is_archive_path(k)}
+    for rel, b_val in base_arch.items():
+        if rel not in head_arch:
+            errors.append(f"ARCHIVE_ONLY_DELETED_EXISTING_ARCHIVE: {rel}")
+        elif head_arch[rel] != b_val:
+            errors.append(f"ARCHIVE_ONLY_MODIFIED_EXISTING_ARCHIVE: {rel}")
+
+    # Inspect newly added archive files
+    added_arch = sorted(rel for rel in head_arch if rel not in base_arch)
+    if declared_gid:
+        expected_prefix = f".agents/archive/{declared_gid}/"
+        for rel in added_arch:
+            if not rel.startswith(expected_prefix):
+                errors.append(f"ARCHIVE_ONLY_CROSS_GOAL_WRITE: {rel} outside {expected_prefix}")
+        rel_path = f"{expected_prefix}RELEASE.json"
+        rel_obj = _read_json_at_ref(repo_root, h_sha, rel_path)
+        if added_arch and not isinstance(rel_obj, dict):
+            errors.append(f"ARCHIVE_ONLY_MISSING_RELEASE_PROOF: {rel_path}")
+        elif isinstance(rel_obj, dict):
+            if str(rel_obj.get("verdict") or "").upper() != "PASS":
+                errors.append(f"ARCHIVE_ONLY_RELEASE_NOT_PASS: {rel_obj.get('verdict')}")
+            fails = _has_failing_rc_in_obj(rel_obj)
+            if fails:
+                errors.append(f"ARCHIVE_ONLY_RELEASE_FAILING_SIGNALS: {fails[:5]}")
+
+    return {"ok": len(errors) == 0, "errors": errors, "added_files": added_arch}
+
+
 def build_delivery_projection(
     repo_root: Path,
     goal_id: str,
@@ -465,77 +766,18 @@ def build_delivery_projection(
             "message": "Target main base M is not an ancestor of candidate C; run sync-goal-branch and revalidate first.",
         }
 
-    # Validate candidate C coordination & release acceptance state
-    c_coord = _read_json_at_ref(repo_root, c_sha, ".agents/coordination.json")
-    if not isinstance(c_coord, dict):
-        return {"ok": False, "code": "MISSING_CANDIDATE_COORDINATION", "message": "Candidate C has no .agents/coordination.json"}
-    c_goals = _coord_goals_map(c_coord)
-    g_entry = c_goals.get(gid)
-    if not isinstance(g_entry, dict):
-        return {"ok": False, "code": "GOAL_NOT_FOUND_IN_CANDIDATE", "message": f"Goal {gid!r} not found in candidate C"}
-    g_status = str(g_entry.get("status") or "").upper()
-    if g_status not in {"ACCEPTED", "COMPLETED"}:
+    # Single authoritative source-candidate acceptance gate (uh2wkj P0-1)
+    acc = validate_candidate_acceptance_at_ref(repo_root, gid, c_sha, base_ref=m_sha)
+    if not acc.get("ok"):
         return {
             "ok": False,
-            "code": "GOAL_NOT_ACCEPTED",
-            "goal_status": g_status,
-            "message": f"Goal {gid!r} status is {g_status!r}; must be ACCEPTED or COMPLETED before projection",
+            "code": acc.get("code") or "CANDIDATE_ACCEPTANCE_FAILED",
+            "errors": acc.get("errors") or [],
+            "message": "; ".join(acc.get("errors") or ["Candidate acceptance validation failed"]),
         }
-    # Anti-piggyback: reject if any other goal on C is ACTIVE, PAUSED, or unaccepted
-    other_goals = [
-        (og, str(oe.get("status") or "").upper())
-        for og, oe in c_goals.items()
-        if og != gid and isinstance(oe, dict) and str(oe.get("status") or "").upper() in {"ACTIVE", "PAUSED", "ACCEPTED", "COMPLETED"}
-    ]
-    if other_goals:
-        return {
-            "ok": False,
-            "code": "UNACCEPTED_GOAL_PIGGYBACK",
-            "other_goals": other_goals,
-            "message": f"Candidate C contains other non-archived Goal(s): {other_goals}",
-        }
-    # Active leases must be empty on candidate C
-    active_leases = [
-        lid for lid, le in (c_coord.get("leases") or {}).items()
-        if _is_active_lease(le)
-    ]
-    if active_leases:
-        return {
-            "ok": False,
-            "code": "ACTIVE_LEASES_PRESENT",
-            "active_leases": active_leases,
-            "message": f"Candidate C still holds active lease(s): {active_leases}",
-        }
-
-    rel_raw = _read_blob_at_ref(repo_root, c_sha, f".agents/goals/{gid}/RELEASE.json")
-    if rel_raw is None:
-        return {"ok": False, "code": "MISSING_RELEASE_JSON", "message": f"Candidate C missing .agents/goals/{gid}/RELEASE.json"}
-    try:
-        rel_obj = json.loads(rel_raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return {"ok": False, "code": "INVALID_RELEASE_JSON", "message": "Malformed RELEASE.json in candidate C"}
-    if not isinstance(rel_obj, dict) or str(rel_obj.get("verdict") or "").upper() != "PASS":
-        return {
-            "ok": False,
-            "code": "CANDIDATE_NOT_PASSED",
-            "verdict": rel_obj.get("verdict") if isinstance(rel_obj, dict) else None,
-            "message": f"RELEASE.json verdict must be PASS (got {rel_obj.get('verdict')!r})",
-        }
-    rel_csha = str(rel_obj.get("candidate_sha") or "").strip()
-    c_product_digest = compute_product_tree_digest(repo_root, c_sha)
-    if not rel_csha:
-        return {"ok": False, "code": "MISSING_CANDIDATE_SHA", "message": "RELEASE.json missing candidate_sha"}
-    if rel_csha != c_sha:
-        # Allow deterministic equivalence ONLY if rel_csha is an ancestor of C with identical product tree digest
-        if not (_rev_parse(repo_root, rel_csha) and _is_ancestor(repo_root, rel_csha, c_sha) and compute_product_tree_digest(repo_root, rel_csha) == c_product_digest):
-            return {
-                "ok": False,
-                "code": "STALE_CANDIDATE_SHA",
-                "release_candidate_sha": rel_csha,
-                "candidate_sha": c_sha,
-                "message": "RELEASE.json candidate_sha does not match C or its product tree digest",
-            }
-    evidence_digest = hashlib.sha256(rel_raw).hexdigest()
+    c_coord = _read_json_at_ref(repo_root, c_sha, ".agents/coordination.json") or {}
+    c_product_digest = acc["product_tree_digest"]
+    evidence_digest = acc["evidence_digest"]
 
     # Build projection tree using an isolated temporary GIT_INDEX_FILE (zero worktree mutation)
     m_archives = _list_tree_entries(repo_root, m_sha, ".agents/archive")
@@ -732,20 +974,15 @@ def verify_delivery_projection(
         if p_archives.get(rel) != expected_val:
             errors.append(f"PROJECTION_ARCHIVE_LOST_OR_MODIFIED: {rel}")
 
-    # Verify candidate C release evidence authenticity
-    rel_raw = _read_blob_at_ref(repo_root, c_sha, f".agents/goals/{gid}/RELEASE.json")
-    if rel_raw is None:
-        errors.append(f"PROJECTION_MISSING_CANDIDATE_RELEASE: .agents/goals/{gid}/RELEASE.json")
+    # Full authoritative source-candidate acceptance verification on C (never trust trailer/top-level PASS alone)
+    if not gid:
+        errors.append("PROJECTION_MISSING_GOAL_ID")
     else:
-        actual_ev_digest = hashlib.sha256(rel_raw).hexdigest()
-        if declared_evidence_digest and actual_ev_digest != declared_evidence_digest:
+        acc_v = validate_candidate_acceptance_at_ref(repo_root, gid, c_sha, base_ref=m_sha)
+        if not acc_v.get("ok"):
+            errors.extend(acc_v.get("errors") or ["PROJECTION_CANDIDATE_ACCEPTANCE_FAILED"])
+        elif declared_evidence_digest and acc_v.get("evidence_digest") != declared_evidence_digest:
             errors.append("PROJECTION_EVIDENCE_DIGEST_MISMATCH")
-        try:
-            rel_obj = json.loads(rel_raw.decode("utf-8"))
-            if str(rel_obj.get("verdict") or "").upper() != "PASS":
-                errors.append(f"PROJECTION_CANDIDATE_VERDICT_NOT_PASS: {rel_obj.get('verdict')}")
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            errors.append("PROJECTION_CANDIDATE_RELEASE_MALFORMED")
 
     return {
         "ok": len(errors) == 0,
@@ -933,8 +1170,22 @@ def conditional_land_projection(
                 "actual_remote_sha": actual_remote,
                 "message": f"Remote {target_branch} moved from {expected_base_sha[:12]} to {(actual_remote or 'missing')[:12]}; re-sync and revalidate required.",
             }
-        # Non-force push enforces fast-forward / atomic CAS on the remote
-        push_p = _git_text(repo_root, "push", remote, f"{p_sha}:refs/heads/{target_branch}")
+        # Strict atomic expected-base fast-forward CAS (cannot accept if remote moved to another ancestor of P)
+        if not _is_ancestor(repo_root, expected_base_sha, p_sha):
+            return {
+                "ok": False,
+                "code": "PROJECTION_NOT_FAST_FORWARD",
+                "target_branch": target_branch,
+                "expected_base_sha": expected_base_sha,
+                "message": "Projection commit is not a fast-forward descendant of expected_base_sha",
+            }
+        push_p = _git_text(
+            repo_root,
+            "push",
+            f"--force-with-lease=refs/heads/{target_branch}:{expected_base_sha}",
+            remote,
+            f"{p_sha}:refs/heads/{target_branch}",
+        )
         if push_p.returncode != 0:
             return {
                 "ok": False,
@@ -1005,6 +1256,16 @@ def archive_goal_to_main(
     if not c_goal_entries:
         return {"ok": False, "code": "GOAL_DIR_MISSING", "message": f"No .agents/goals/{gid} in {source_ref}"}
 
+    # Refuse archiving undelivered or failing sources
+    acc_arch = validate_candidate_acceptance_at_ref(repo_root, gid, c_sha)
+    if not acc_arch.get("ok"):
+        return {
+            "ok": False,
+            "code": acc_arch.get("code") or "ARCHIVE_SOURCE_NOT_ACCEPTED",
+            "errors": acc_arch.get("errors") or [],
+            "message": f"Refusing to archive unverified source for Goal {gid!r}",
+        }
+
     goal_prefix = f".agents/goals/{gid}/"
     desired_archive = {
         f".agents/archive/{gid}/{rel[len(goal_prefix):]}": val
@@ -1020,6 +1281,14 @@ def archive_goal_to_main(
             "target_branch": target_branch,
             "main_sha": main_sha,
         }
+    for rel, ex_val in existing_archive.items():
+        if desired_archive.get(rel) != ex_val:
+            return {
+                "ok": False,
+                "code": "ARCHIVE_ALREADY_EXISTS_CONFLICT",
+                "conflicting_file": rel,
+                "message": f"Refusing to overwrite or delete existing read-only archive file {rel!r}",
+            }
 
     # Build archive-only commit on main_sha with ZERO product tree change
     with tempfile.TemporaryDirectory(prefix="forge-arch-") as tmpdir:
