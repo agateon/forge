@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "candidate_sha": "543fb26640e0d715fe4fb3864bef95ecf1df0984",
+  "candidate_sha": "5ef31c9519795a17855b6328801d154a7aa306c2",
   "model": "google/gemini-3.5-flash-lite",
   "status": "PASS",
   "harness_runs": [

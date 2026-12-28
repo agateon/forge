@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "controller_version": "0.5.18",
-  "controller_sha": "0e29061528c696c848b84f566ed8113ccf284cff",
+  "controller_sha": "5ef31c9519795a17855b6328801d154a7aa306c2",
   "controller_source_prefix": "runtime/",
   "notes": "Forge v0.5.18 closure patch: real C3 GitHub autonomy E2E, real dual-Harness proof, structured acceptance evidence contract, fail-closed Guard override auth, and paused-goal hygiene CI fix",
   "assets": {
