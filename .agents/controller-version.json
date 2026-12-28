@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "controller_version": "0.5.17",
-  "controller_sha": "51042ad2edfbfa21cb5ba65c88b11ff764c72b92",
+  "controller_sha": "0e29061528c696c848b84f566ed8113ccf284cff",
   "controller_source_prefix": "runtime/",
   "notes": "Forge v0.5.16 deterministic closure: historical ref config binding, hard-gate invariant_results completeness & invalid regex fail-closed rejection, and T998 goal-wide deduplicated warning aggregation",
   "assets": {
