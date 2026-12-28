@@ -54,7 +54,7 @@ tasks:
   - id: T102
     milestone: V518
     title: "Implement cross-platform shell runner, Windows process-group timeout cleanup, Store python3 placeholder-safe probing, and symlink fallback (V518-C2)"
-    status: IN_REVIEW
+    status: DONE
     write_scope:
       - runtime/scripts/forge_lib/fsm_ops.py
       - runtime/scripts/forge_lib/verify_signals.py
