@@ -26,7 +26,7 @@
     ".agents/scripts/forge_lib/coordination_leases.py": "d423d963f0033fa1444243aa5de97d3a467160dccb9db89a199dcdcd8c9db612",
     ".agents/scripts/forge_lib/delivery_ops.py": "9dd746f3c3aa263ae7fbf28cb2d05872537d624b8778605c6a53ab457120a166",
     ".agents/scripts/forge_lib/dispatch_ops.py": "608c473268aaf8e21fb75820bc8062d78a5a70ce1ba743294f4a127adc680f54",
-    ".agents/scripts/forge_lib/driver_ops.py": "0c82bc4b43bfa86dc303bf9797287fb879e1a41f5842b3d8dad58a081ef0248e",
+    ".agents/scripts/forge_lib/driver_ops.py": "4e490821817ee2b695e40a7fdf030f19cd46272961dcac6ca9a6329b503460b3",
     ".agents/scripts/forge_lib/fsm_ops.py": "cd0c27830c902d9639226d3b732ad4a6024eeddddb46a4b9927a382067ab9b60",
     ".agents/scripts/forge_lib/guard_ops.py": "a63f07eff801b4bccac6abc125bdac0b54f89abf168f58fc2d96ef6008f8a0e8",
     ".agents/scripts/forge_lib/hosting.py": "db0d670affb47c79b90e1ace5e7dd9a1d2dcc11dde3258c770f42907b94f8c3e",
@@ -42,7 +42,7 @@
     ".agents/scripts/proto.py": "b5f09cfb7469d648b2dbec95c34a8ec2cf8882f195fa268efb4c108f852036b8",
     ".agents/skills/autodev-protocol/SKILL.md": "fc5a716164f8c70c3aae6ed8945a59bebf641245222b2df7f0a777e0140ee2c4"
   },
-  "controller_sha": "99dced98f6327bd7ee4d95f3c8cbee30c5f23a13",
+  "controller_sha": "141cc91d626a01bfab1df0f41b865438f958f5bc",
   "controller_version": "0.5.20",
   "schema_version": 1
 }
