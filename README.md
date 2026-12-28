@@ -57,6 +57,16 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 
 *(Pass `--with-auto-pr` to also install `auto-pr.yml`, or omit `--ref` / `FORGE_REF` for online installs from `main`.)*
 
+### Native Windows Support
+
+Forge runs natively on Windows 10/11 (PowerShell or `cmd.exe`) with Python 3.11+ and Git for Windows:
+
+- **Python interpreter (`FORGE_PYTHON`)**: Forge skips Microsoft Store `WindowsApps` stub executables automatically. If multiple Python installations exist, set `$env:FORGE_PYTHON = "C:\Python311\python.exe"` (PowerShell) or `set FORGE_PYTHON=C:\Python311\python.exe` (`cmd.exe`).
+- **Install & run CLI**: Install the release wheel with `python -m pip install agateon_forge-0.5.23-py3-none-any.whl` (or `pipx` / `uvx`), then run `forge status --brief` or `python .agents/scripts/proto.py status --brief`.
+- **UTF-8 & LF hygiene**: `.gitattributes` enforces `eol=lf` on source/protocol files, and runtime digest/subprocess helpers normalize CRLF/LF and use `encoding="utf-8"`. Set `$env:PYTHONIOENCODING = "utf-8"` in PowerShell CI/shells when invoking Python scripts directly.
+- **No Developer Mode required**: Symlink helpers fall back to safe file/directory copy when Windows rejects symlink creation without elevated privileges.
+- **Smoke verification**: Run `python -m pytest -q tests/unit/ -m windows_smoke` (also executed on `windows-latest` in GitHub Actions CI).
+
 ### Quick Onboarding: `forge guard` & `forge status`
 
 - **Stateless `forge guard` (zero-config, no branch switch required)**: Run `forge guard init [--with-ci] [--verify-cmd CMD] [--require-review]`, `forge guard verify` (falls back to `default_verify_cmd`), and `forge guard check` (enforces `require_independent_review`, candidate SHA binding, and explicit `UNKNOWN` rejection when reviewer independence cannot be proven). SQLite, runtime relocation, and mandatory guard-first remain explicitly deferred.

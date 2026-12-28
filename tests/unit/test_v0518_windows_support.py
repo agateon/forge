@@ -520,3 +520,139 @@ def test_v0518_c3_hygiene_cli_fails_on_platform_violation(tmp_path: pathlib.Path
 
     rc = hygiene_check.main(["--repo-root", str(tmp_path)])
     assert rc == 1
+
+
+# contract: V518-C4
+def test_v0518_c4_windows_smoke_marker_ci_and_docs() -> None:
+    """Verify windows_smoke marker, windows-latest CI job, template note, and native Windows docs."""
+    pyproject_text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "windows_smoke:" in pyproject_text
+
+    ci_text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "windows-smoke:" in ci_text
+    assert "runs-on: windows-latest" in ci_text
+    assert 'PYTHONIOENCODING: "utf-8"' in ci_text
+    assert "python -m pytest -q tests/unit/ -m windows_smoke" in ci_text
+
+    tmpl_ci_text = (REPO_ROOT / "templates" / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "windows-smoke:" in tmpl_ci_text
+    assert "windows-latest" in tmpl_ci_text
+
+    for doc_rel in ("README.md", "README.zh-CN.md", "docs/ADOPTION-GUIDE.md"):
+        doc_text = (REPO_ROOT / doc_rel).read_text(encoding="utf-8")
+        assert "FORGE_PYTHON" in doc_text, f"{doc_rel} missing FORGE_PYTHON guidance"
+        assert "WindowsApps" in doc_text, f"{doc_rel} missing Microsoft Store stub guidance"
+        assert "windows_smoke" in doc_text, f"{doc_rel} missing windows_smoke command"
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.windows_smoke
+def test_v0518_c4_smoke_utf8_crlf_and_paths(tmp_path: pathlib.Path) -> None:
+    """Smoke check UTF-8 I/O, CRLF/LF digest invariance, and path separator normalization."""
+    from forge_lib import verify_signals
+
+    sample = tmp_path / "utf8_sample.txt"
+    sample.write_bytes("alpha\r\n日本語-✓\r\n".encode("utf-8"))
+    raw = sample.read_bytes()
+    assert coordination_digest.normalize_lf_bytes(raw) == "alpha\n日本語-✓\n".encode("utf-8")
+    assert verify_signals.normalize_rel_path(r".\docs\ADOPTION-GUIDE.md") == "docs/ADOPTION-GUIDE.md"
+    assert verify_signals.normalize_rel_path(r"tests\unit\test_v0518_windows_support.py") == (
+        "tests/unit/test_v0518_windows_support.py"
+    )
+
+
+@pytest.mark.windows_smoke
+def test_v0518_c4_smoke_subprocess_shell_exit_and_timeout(tmp_path: pathlib.Path) -> None:
+    """Smoke check cross-platform shell execution, UTF-8 stdout, exit codes, and timeout cleanup."""
+    from forge_lib import verify_signals
+
+    ok = verify_signals.run_shell_command(
+        f'"{sys.executable}" -c "print(\'win-smoke-✓\')"',
+        cwd=tmp_path,
+        timeout=15,
+    )
+    assert ok.returncode == 0
+    assert "win-smoke-✓" in ok.stdout
+
+    fail = verify_signals.run_shell_command(
+        f'"{sys.executable}" -c "import sys; sys.exit(9)"',
+        cwd=tmp_path,
+        timeout=15,
+    )
+    assert fail.returncode == 9
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        verify_signals.run_shell_command(
+            f'"{sys.executable}" -c "import time; time.sleep(10)"',
+            cwd=tmp_path,
+            timeout=0.3,
+            grace_secs=0.2,
+        )
+
+
+@pytest.mark.windows_smoke
+def test_v0518_c4_smoke_cli_guard_init_verify_and_status(tmp_path: pathlib.Path) -> None:
+    """Smoke check agateon_forge CLI guard init/verify/check and status flows in an isolated repo."""
+    import os
+
+    _git(tmp_path, "init", "-b", "main")
+    _git(tmp_path, "config", "user.email", "smoke@example.com")
+    _git(tmp_path, "config", "user.name", "Smoke Tester")
+    _git(tmp_path, "config", "core.autocrlf", "false")
+    (tmp_path / "README.md").write_text("# Smoke Repo\n", encoding="utf-8")
+    _git(tmp_path, "add", "README.md")
+    _git(tmp_path, "commit", "-m", "initial")
+
+    env = dict(os.environ)
+    src_path = str(REPO_ROOT / "src")
+    env["PYTHONPATH"] = src_path + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    env["PYTHONIOENCODING"] = "utf-8"
+
+    def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "agateon_forge.cli", *args],
+            cwd=str(tmp_path),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+        )
+
+    verify_cmd = f'"{sys.executable}" -c "print(\'verify-ok\')"'
+    init_res = _run_cli("guard", "init", "--verify-cmd", verify_cmd)
+    assert init_res.returncode == 0, init_res.stdout + init_res.stderr
+
+    verify_res = _run_cli("guard", "verify")
+    assert verify_res.returncode == 0, verify_res.stdout + verify_res.stderr
+
+    status_res = _run_cli("status", "--brief")
+    assert status_res.returncode == 0, status_res.stdout + status_res.stderr
+
+
+# contract: V518-C5
+def test_v0518_c5_v0524_release_contract_guard() -> None:
+    """Guard v0.5.24 release invariants across pre-promotion (0.5.23) and promoted (0.5.24) states."""
+    import json
+    import re
+
+    assert (REPO_ROOT / "RELEASE_POLICY.md").is_file()
+    version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    assert version in {"0.5.23", "0.5.24"}, f"Unexpected VERSION for V518: {version!r}"
+
+    changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    if version == "0.5.23":
+        assert "## [Unreleased]" in changelog
+    else:
+        assert "## [0.5.24]" in changelog
+
+    manifest = json.loads((REPO_ROOT / "runtime" / "manifest.json").read_text(encoding="utf-8"))
+    assert isinstance(manifest.get("runtime_assets"), list) and manifest["runtime_assets"]
+
+    ci_text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    m = re.search(r'TRUSTED_CONTROLLER_SHA:\s*"([0-9a-f]{40})"', ci_text)
+    assert m is not None, "ci.yml must pin TRUSTED_CONTROLLER_SHA to a 40-hex commit SHA"
+
