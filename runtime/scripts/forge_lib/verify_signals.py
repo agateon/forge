@@ -736,6 +736,8 @@ def run_invariant_cmds(
                 env=env,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=eff_timeout,
                 check=False,
             )
@@ -824,6 +826,8 @@ def resolve_task_blast_radius_files(
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if proc.returncode == 0 and proc.stdout:
@@ -863,6 +867,8 @@ def compute_goal_diff_anchor(
                     cwd=repo_root,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     check=False,
                 )
                 if chk.returncode == 0 and chk.stdout.strip():
@@ -879,6 +885,8 @@ def compute_goal_diff_anchor(
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             if mb.returncode == 0 and mb.stdout.strip():

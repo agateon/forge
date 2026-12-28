@@ -1099,6 +1099,8 @@ def detect_pre_claim_anomaly(repo_root: Path) -> dict[str, Any]:
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
     except OSError:
@@ -1272,6 +1274,8 @@ def cmd_recover_preclaim(
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if proc.returncode != 0:

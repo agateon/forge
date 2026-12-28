@@ -1023,6 +1023,8 @@ def _git_is_ancestor(repo_root: Path, ancestor_sha: str, descendant_ref: str) ->
         ["git", "-C", str(repo_root), "merge-base", "--is-ancestor", ancestor_sha, descendant_ref],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     return proc.returncode == 0
@@ -1331,6 +1333,8 @@ def prepare_clean_release_candidate(
             ["git", "-C", str(root), "worktree", "add", "--detach", str(wt_dir), base_ref],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if add_proc.returncode != 0:
@@ -1346,6 +1350,8 @@ def prepare_clean_release_candidate(
                 ["git", "-C", str(wt_dir), "cherry-pick", sha],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             if cp_proc.returncode != 0:
@@ -1353,6 +1359,8 @@ def prepare_clean_release_candidate(
                     ["git", "-C", str(wt_dir), "cherry-pick", "--abort"],
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     check=False,
                 )
                 return {
@@ -1367,6 +1375,8 @@ def prepare_clean_release_candidate(
             ["git", "-C", str(wt_dir), "rev-parse", "HEAD"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         new_sha = rev_proc.stdout.strip()
@@ -1374,6 +1384,8 @@ def prepare_clean_release_candidate(
             ["git", "-C", str(root), "branch", "-f", branch_name, new_sha],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if branch_proc.returncode != 0:
@@ -1399,6 +1411,8 @@ def prepare_clean_release_candidate(
             ["git", "-C", str(root), "worktree", "remove", "--force", str(wt_dir)],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         shutil.rmtree(tmp_dir, ignore_errors=True)

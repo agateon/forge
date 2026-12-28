@@ -86,6 +86,8 @@ def _git_text(repo_root: Path, *args: str, env: dict[str, str] | None = None) ->
         ["git", "-C", str(repo_root), *args],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         env=run_env,
         check=False,
     )
@@ -495,6 +497,8 @@ def _run_authoritative_release_gate(repo_root: Path, c_sha: str) -> list[str]:
                 cwd=wt_c,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             if proc.returncode == 0:
@@ -527,6 +531,8 @@ def _run_authoritative_history_gate(repo_root: Path, base_sha: str, c_sha: str) 
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if proc.returncode == 0:

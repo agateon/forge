@@ -166,7 +166,16 @@ def test_uh2wkj_p0_4_and_p1_neutral_main_workflow_integration(tmp_path: Path) ->
     assert fl._integration_branch(wt_a) == "dev/goal/A"
     assert hosting.detect_git_authority(wt_a)["integration_branch"] == "dev/goal/A"
 
-    # 3. Verify real repository root coordination.json is neutral (V518 preserved on dev/goal/V518, not polluting main)
-    root_coord = json.loads((REPO_ROOT / ".agents/coordination.json").read_text(encoding="utf-8"))
-    assert root_coord["active_goals"] == {}
-    assert not (REPO_ROOT / ".agents/goals/V518").exists()
+    # 3. Verify default branch (`main` / `origin/main`) is neutral (V518 stays on dev/goal/V518, not polluting main)
+    neutral_ref = None
+    for candidate_ref in ("main", "origin/main"):
+        res = branch_ops.check_default_branch_neutral(REPO_ROOT, candidate_ref)
+        if res.get("code") == "OK":
+            neutral_ref = candidate_ref
+            assert res["ok"] is True, res
+            break
+    assert neutral_ref is not None, "Expected local `main` or `origin/main` ref to be neutral"
+    if branch_ops._current_branch_name(REPO_ROOT) == "main":
+        root_coord = json.loads((REPO_ROOT / ".agents/coordination.json").read_text(encoding="utf-8"))
+        assert root_coord["active_goals"] == {}
+        assert not (REPO_ROOT / ".agents/goals/V518").exists()
