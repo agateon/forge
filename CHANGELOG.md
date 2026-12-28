@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed & Hardened (`qpjaa5` Default-Branch Neutrality Closure)
+- **CI `protocol-gate` Default-Branch Neutrality Gate (`qpjaa5`)**: Added `branch_ops.check_default_branch_neutral` and CLI `proto.py check-neutral --ref <ref>` failing closed when a default-branch candidate tree contains `.agents/goals/`, `.agents/current/`, non-neutral `active_goals`/`goals` statuses (`ACTIVE`, `PAUSED`, `ACCEPTED`, `COMPLETED`), or active leases. Wired `check-neutral --ref HEAD` into `.github/workflows/ci.yml` and `templates/.github/workflows/ci.yml` for both projection PRs, ordinary non-projection PRs (removing the permissive raw-Goal `check --require-release` bypass), and `push` events on `DEFAULT_BRANCH`, while keeping ordinary non-Goal PRs (`src/`, `docs/`) and existing `.agents/archive/**` passing cleanly.
 
 ## [0.5.22] - 2026-12-28
 ### Fixed & Hardened (`t8ktkt` Independent Review Closure)
