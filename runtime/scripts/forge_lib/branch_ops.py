@@ -1537,3 +1537,70 @@ def cleanup_goal_branch(
         "deleted_remote": deleted_remote,
         "worktree_removed": wt_removed,
     }
+
+
+def check_default_branch_neutral(
+    repo_root: Path,
+    ref: str = "HEAD",
+) -> dict[str, Any]:
+    """Fail closed if a default-branch candidate tree contains live/active/paused/accepted/completed Goal state.
+
+    Permits ordinary non-Goal changes (`src/`, `docs/`, etc.), existing `.agents/archive/**`,
+    neutral `.agents/coordination.json`, or absent `.agents/coordination.json`.
+    """
+    resolved = _rev_parse(repo_root, ref)
+    if not resolved:
+        return {
+            "ok": False,
+            "code": "REF_NOT_FOUND",
+            "ref": ref,
+            "errors": [f"REF_NOT_FOUND: cannot resolve {ref!r}"],
+        }
+
+    errors: list[str] = []
+    entries = _list_tree_entries(repo_root, resolved)
+
+    live_goals = sorted(p for p in entries if p.startswith(".agents/goals/"))
+    if live_goals:
+        errors.append(
+            f"MAIN_CONTAINS_LIVE_GOALS: {len(live_goals)} file(s) under .agents/goals/ (e.g. {live_goals[:3]})"
+        )
+
+    legacy_current = sorted(p for p in entries if p.startswith(".agents/current/"))
+    if legacy_current:
+        errors.append(
+            f"MAIN_CONTAINS_LEGACY_CURRENT: {len(legacy_current)} file(s) under .agents/current/ (e.g. {legacy_current[:3]})"
+        )
+
+    if ".agents/coordination.json" in entries:
+        raw_coord = _read_blob_at_ref(repo_root, resolved, ".agents/coordination.json")
+        try:
+            coord = json.loads(raw_coord.decode("utf-8")) if raw_coord is not None else None
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            coord = None
+        if not isinstance(coord, dict):
+            errors.append("INVALID_COORDINATION_JSON: .agents/coordination.json is not a valid JSON object")
+        else:
+            goals = _coord_goals_map(coord)
+            non_neutral_goals = sorted(
+                (str(gid), str(entry.get("status") or "").strip().upper())
+                for gid, entry in goals.items()
+                if isinstance(entry, dict)
+                and str(entry.get("status") or "").strip().upper() in {"ACTIVE", "PAUSED", "ACCEPTED", "COMPLETED"}
+            )
+            if non_neutral_goals:
+                errors.append(
+                    f"MAIN_NON_NEUTRAL_COORDINATION_GOALS: {non_neutral_goals}"
+                )
+            leases = coord.get("leases")
+            if isinstance(leases, dict):
+                active_leases = sorted(str(lid) for lid, le in leases.items() if _is_active_lease(le))
+                if active_leases:
+                    errors.append(f"MAIN_NON_NEUTRAL_LEASES: {active_leases}")
+
+    return {
+        "ok": len(errors) == 0,
+        "code": "OK" if not errors else errors[0].split(":", 1)[0],
+        "ref": resolved,
+        "errors": errors,
+    }

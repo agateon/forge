@@ -1007,6 +1007,10 @@ def main(argv: list[str] | None = None) -> int:
     p_vdp.add_argument("--expected-goal", default="")
     p_vdp.add_argument("--json", action="store_true", dest="as_json")
 
+    p_cn = sub.add_parser("check-neutral", help="Verify a default-branch ref tree contains no live Goal state or active leases")
+    p_cn.add_argument("--ref", default="HEAD")
+    p_cn.add_argument("--json", action="store_true", dest="as_json")
+
     p_sync = sub.add_parser("sync-goal-branch", help="Deterministically sync an active Goal branch with latest main")
     p_sync.add_argument("--goal", required=True, dest="goal_id")
     p_sync.add_argument("--main-ref", default="origin/main")
@@ -1833,6 +1837,11 @@ def main(argv: list[str] | None = None) -> int:
         return _emit_res(branch_ops.verify_delivery_projection(
             repo_root, args.projection_ref, expected_base_ref=args.expected_base_ref,
             expected_goal_id=args.expected_goal,
+        ), args.as_json)
+
+    if args.cmd == "check-neutral":
+        return _emit_res(branch_ops.check_default_branch_neutral(
+            repo_root, ref=args.ref,
         ), args.as_json)
 
     if args.cmd == "sync-goal-branch":
