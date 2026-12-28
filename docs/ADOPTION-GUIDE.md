@@ -9,16 +9,16 @@ This guide explains how to adopt **Forge (AutoDev Protocol)** in any Git reposit
 Every tagged GitHub Release publishes a zero-dependency wheel (`agateon_forge-<version>-py3-none-any.whl`), source archive (`sdist`), offline bundle (`agateon-forge-<version>-offline.tar.gz`), and `SHA256SUMS.txt`:
 
 ```bash
-# Install from a pinned release wheel (replace <FORGE_TAG>/<VERSION>, e.g. v0.5.21 / 0.5.20)
-pipx install https://github.com/agateon/forge/releases/download/v0.5.21/agateon_forge-0.5.20-py3-none-any.whl
+# Install from a pinned release wheel (replace <FORGE_TAG>/<VERSION>, e.g. v0.5.22 / 0.5.20)
+pipx install https://github.com/agateon/forge/releases/download/v0.5.22/agateon_forge-0.5.20-py3-none-any.whl
 
 # Or run directly without global installation
-uvx --from https://github.com/agateon/forge/releases/download/v0.5.21/agateon_forge-0.5.20-py3-none-any.whl forge status --brief
+uvx --from https://github.com/agateon/forge/releases/download/v0.5.22/agateon_forge-0.5.20-py3-none-any.whl forge status --brief
 ```
 
 ### Option B: Direct Repository Installer (`install.sh`)
 
-Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.5.21`):
+Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.5.22`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/agateon/forge/<FORGE_TAG>/templates/install.sh | FORGE_REF=<FORGE_TAG> sh -s -- . --ref <FORGE_TAG> --require-sha --with-auto-pr
@@ -50,7 +50,7 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
 - Generates `.agents/config.json` from the single authoritative `forge_lib/config_policy.py` `DEFAULT_CONFIG` (with unified `state_files_prefix: ".agents/goals/"` and `protected_docs` covering `.agents/goals/*/GOAL.md` and `.agents/goals/*/ACCEPTANCE.json`).
 - Initializes a **genuine ready state** (`status: "halted"`, empty `.agents/coordination.json` / `.agents/goals/`, no fake `G1` Goal, no fake `ACCEPTANCE.json`) that passes `python3 .agents/scripts/proto.py check` immediately.
 - Non-destructively merges delimited `<!-- FORGE:BEGIN -->`...`<!-- FORGE:END -->` pointers into `AGENTS.md` and `CLAUDE.md`.
-- On **upgrade** (e.g. `v0.4.8` -> `v0.5.21`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and legacy `.agents/current/*` / `.agents/lock.json` during migration.
+- On **upgrade** (e.g. `v0.4.8` -> `v0.5.22`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and legacy `.agents/current/*` / `.agents/lock.json` during migration.
 
 ## 2. Configure Your Repository
 
@@ -82,7 +82,7 @@ For lightweight non-release-gated maintenance Goals, pass `--acceptance-mode non
 
 `--with-ci` / `--with-auto-pr` installs `.github/workflows/ci.yml` and `auto-pr.yml` using a strict `GITHUB_TOKEN`-only split-privilege boundary (no long-lived PATs required in worker jobs): low-privilege `connector-seal` (`contents: read`) validates candidate refs using trusted sibling `proto.py`/`hygiene_check.py` and emits a sealed JSON artifact (`connector_turn.py seal --output-json`), while high-privilege `trusted-tx-writeback` (`contents: write`) runs exclusively on the pinned default-branch trusted controller (`connector_turn.py apply-cas --sealed-payload`) with expected-head CAS and zero candidate code, candidate controller, or candidate `verify_cmd` execution. `ci.yml` calls Forge's Reusable Workflow pinned to an immutable release tag or commit SHA:
 
-> **Host-Level Merge Protection Note**: `auto-pr.yml` (covering `dev/goal/**` and feature branches) and CI `protocol-gate` enforce Forge invariants whenever PRs or workflows run, but blocking direct pushes to `main` requires enabling **GitHub Branch Protection / Rulesets** on `main` (requiring `protocol-gate` and `unit-tests` status checks) in your repository's host settings.
+> **Host-Level Merge Protection Note**: `auto-pr.yml` intentionally excludes raw `dev/goal/**` push triggers (blocking direct unprojected merges and preventing premature `--delete-branch`); Goal branches deliver strictly via verified `Forge-Delivery-Projection: v1` commits and guarded `cleanup-goal-branch`. Non-Goal branches (`feat/**`, `fix/**`, etc.) remain compatible. CI `protocol-gate` enforce Forge invariants whenever PRs or workflows run, but blocking direct pushes to `main` requires enabling **GitHub Branch Protection / Rulesets** on `main` (requiring `protocol-gate` and `unit-tests` status checks) in your repository's host settings.
 
 ```yaml
 jobs:
