@@ -19,23 +19,9 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "V518/T001": {
-      "acquired_at": "2026-12-28T21:42:19Z",
-      "base_sha": "3c8848d023dd138f5790dce5a5474105fda360ac",
-      "expires_at": "2026-12-28T22:27:19Z",
-      "goal_id": "V518",
-      "heartbeat_at": "2026-12-28T21:42:19Z",
-      "lease_epoch": 247,
-      "owner": "reviewer-v518-t001",
-      "plan_revision": 10,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T001"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 10,
+  "plan_revision": 11,
   "plan_revisions": [
     {
       "goal_id": "V513",
@@ -99,6 +85,13 @@
       "reason": "Apply phu8lg kickoff review adjustments: expand T998 and T999 write_scope and verify_cmd",
       "recorded_at": "2026-12-28T06:28:47Z",
       "revision": 10
+    },
+    {
+      "goal_id": "V518",
+      "previous_revision": 10,
+      "reason": "Align T102 and T104 write_scope with current Forge architecture (branch_ops.py, config_policy.py, dispatch_ops.py, check_ops.py, connector_turn.py, src/agateon_forge/**, templates/.github/workflows/ci.yml) and v0.5.24 planned target per RELEASE_POLICY.md.",
+      "recorded_at": "2026-12-28T21:46:46Z",
+      "revision": 11
     }
   ],
   "resources": {},
