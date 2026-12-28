@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.5.23] - 2026-12-28
 ### Added & Clarified (`40gyrf` Release Policy & Universal Goal Governance)
 - **Project Release Policy (`RELEASE_POLICY.md` & `AGENTS.md`)**: Established root `RELEASE_POLICY.md` as Agateon Forge's single authoritative release policy (separating Goal ID, Git SHA, and Version; iterating within a Goal via commit SHAs and `[Unreleased]`; requiring full acceptance, `main` delivery, and explicit authorization before formal release; keeping published tags immutable; and documenting current 3-part SemVer tooling and host protection boundaries) and linked it from root `AGENTS.md`.
 - **Universal Forge Policy Discovery (`init-goal` & `dispatch` & `SKILL.md` / `RELEASE-ACCEPTANCE.md`)**: Documented project-owned release policy adoption (without forcing Forge's SemVer onto other repos) and separation of Goal acceptance/`main` delivery from public release authorization across `runtime/skills/autodev-protocol/SKILL.md`, `runtime/RELEASE-ACCEPTANCE.md`, and `runtime/TEMPLATES.md`. Added optional `release` (`delivery_intent`, `target_version`, `release_authorization`) rendering in `init_goal_ops.py` (`## Delivery & Release Intent` in `GOAL.md`), propagated `authority_refs` into `T999` `context_files`, and exposed parsed `release_intent` in `dispatch_ops.py` (`proto.py dispatch --json`) for cold-start session recovery.
@@ -409,7 +411,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.22...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.23...HEAD
+[0.5.23]: https://github.com/agateon/forge/compare/v0.5.22...v0.5.23
 [0.5.22]: https://github.com/agateon/forge/compare/v0.5.21...v0.5.22
 [0.5.21]: https://github.com/agateon/forge/compare/v0.5.20...v0.5.21
 [0.5.20]: https://github.com/agateon/forge/compare/v0.5.19...v0.5.20
