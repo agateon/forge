@@ -5,14 +5,14 @@
   "task_id": "T998",
   "verify_cmd": "python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'",
   "exit_code": 0,
-  "head_sha": "749ce1e341d173e2a96212f1fee638450915c519",
-  "product_tree_digest": "9b671b090732dbd4b9dba8ba509c96c9964833ff96111f91cc55c52a2c00f72e",
-  "executed_at": "2026-12-28T07:39:54Z",
-  "owner": "impl-v517-t998",
-  "fencing_token": 243,
-  "output_sha256": "ba881e139810d356a97000e4c3eaf33effdd8225d88f6ec8f547d971bcf013c6",
+  "head_sha": "04deac6c697440b47a2f686a337239009de98207",
+  "product_tree_digest": "90a9418d379e96b44a1d57a6d5bc632b219c26b43502e6495319af7ed5f522fd",
+  "executed_at": "2026-12-28T08:22:39Z",
+  "owner": "rel-v517-t999",
+  "fencing_token": 244,
+  "output_sha256": "a86e6007f7b2b7f2e07dddc31ecb4307fe6d25ce022300f9ca248ffe1666d4be",
   "output_truncated": false,
-  "stdout_tail": "[hygiene] Goal contract clauses: 6/6 mapped to contract tests\n[hygiene] OK (172 Markdown files checked, 0 broken links, 0 stale claims).\nbringing up nodes...\nbringing up nodes...\n\n........................................................................ [ 17%]\n........................................................................ [ 34%]\n.....................................s.................................. [ 52%]\n........................................................................ [ 69%]\n........................................................................ [ 86%]\n......................................................                   [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
+  "stdout_tail": "[hygiene] Goal contract clauses: 6/6 mapped to contract tests\n[hygiene] OK (172 Markdown files checked, 0 broken links, 0 stale claims).\nbringing up nodes...\nbringing up nodes...\n\n........................................................................ [ 17%]\n........................................................................ [ 34%]\n....................................s................................... [ 52%]\n........................................................................ [ 69%]\n........................................................................ [ 86%]\n......................................................                   [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
   "stderr_tail": "",
   "warnings_detected": [],
   "warnings_count": 0,
@@ -20,6 +20,8 @@
   "warning_config_sha256": "86512d0fa6ffad3e6040a2437bb6e0b03164a6a79dad767458b54bc782d8207f",
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
-  "blast_radius_hits": [],
-  "receipt_sha256": "1821cad2fad6febc08e5d52e851857dfda3a1663f98be67e2841c2d0eb4b9559"
+  "blast_radius_hits": [
+    ".github/workflows/ci.yml"
+  ],
+  "receipt_sha256": "b0d9cd533db59f4b67f43db759ee57b467ed3775bd165acdaef0f2f6dc8669ee"
 }
