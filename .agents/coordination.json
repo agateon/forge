@@ -35,7 +35,7 @@
     }
   },
   "max_concurrency": 1,
-  "plan_revision": 11,
+  "plan_revision": 12,
   "plan_revisions": [
     {
       "goal_id": "V513",
@@ -106,6 +106,13 @@
       "reason": "Align T102 and T104 write_scope with current Forge architecture (branch_ops.py, config_policy.py, dispatch_ops.py, check_ops.py, connector_turn.py, src/agateon_forge/**, templates/.github/workflows/ci.yml) and v0.5.24 planned target per RELEASE_POLICY.md.",
       "recorded_at": "2026-12-28T21:46:46Z",
       "revision": 11
+    },
+    {
+      "goal_id": "V518",
+      "previous_revision": 11,
+      "reason": "Allow T101 to fix test_uh2wkj_p0_4_and_p1_neutral_main_workflow_integration so it checks main branch neutrality rather than active dev/goal/* working tree",
+      "recorded_at": "2026-12-28T22:04:43Z",
+      "revision": 12
     }
   ],
   "resources": {},
