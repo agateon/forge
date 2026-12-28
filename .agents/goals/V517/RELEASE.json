@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "goal_id": "V517",
+  "candidate": "04deac6c697440b47a2f686a337239009de98207",
+  "verdict": "PASS",
+  "results": {
+    "V517-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q tests/unit/test_v0517_trusted_verification_and_guard.py tests/unit/test_v0516_deterministic_closure.py tests/unit/test_v0515_verify_warnings.py tests/unit/test_v0515_invariant_and_blast_radius.py",
+      "observation": "Independent blast-radius recomputation wired into auto_exec, fsm_ops, and stdlib-only verify_signals (worktree + historical refs); tampered blast_radius_hits/invariant_results rejected; invariant_results[].warnings_detected aggregated with source task IDs & dedup.",
+      "producer": "impl-v517-t101",
+      "verifier": "c_f344e549109492b1",
+      "artifact": ".agents/goals/V517/evidence/t999-e244-acceptance.txt",
+      "sha256": "8424abd28a9840d86d8fb06c39079983ed299e5b615392ddc28de37f2634292c",
+      "supporting_artifacts": [
+        ".agents/goals/V517/evidence/verify-T101.json"
+      ]
+    },
+    "V517-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q tests/unit/test_v0517_trusted_verification_and_guard.py tests/unit/test_v0513_guard_and_report.py",
+      "observation": "guard_ops.py enforces default_verify_cmd and require_independent_review from config, binds review candidate_sha, rejects unproven independence as UNKNOWN, and templates/.github/workflows/forge-guard.yml runs cleanly on an isolated host repo.",
+      "producer": "impl-v517-t102",
+      "verifier": "c_f344e549109492b1",
+      "artifact": ".agents/goals/V517/evidence/t999-e244-acceptance.txt",
+      "sha256": "8424abd28a9840d86d8fb06c39079983ed299e5b615392ddc28de37f2634292c",
+      "supporting_artifacts": [
+        ".agents/goals/V517/evidence/verify-T102.json"
+      ]
+    },
+    "V517-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q tests/unit/test_v0517_continuous_autonomy.py",
+      "observation": "Thin continuous autonomy loop hardened with cross-round stall detection (--max-stall-rounds), non-blocking queued_sources filtering, revocable authorization (STOP_REVOKED), PR-native merge-gated closure, single-clarification auto-resume, and host neutrality (github/gitea/bare_git/offline).",
+      "producer": "impl-v517-t103",
+      "verifier": "c_f344e549109492b1",
+      "artifact": ".agents/goals/V517/evidence/t999-e244-acceptance.txt",
+      "sha256": "8424abd28a9840d86d8fb06c39079983ed299e5b615392ddc28de37f2634292c",
+      "supporting_artifacts": [
+        ".agents/goals/V517/evidence/verify-T103.json"
+      ]
+    },
+    "V517-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q tests/unit/test_v0517_real_e2e_and_contracts.py",
+      "observation": "Real esbuild 0.28.2 build-artifact volume E2E (discover->block at 3517 bytes > 2048 -> fix->pass at 41 bytes), factual Harness compatibility matrix, and identical-condition v0.5.17 vs v0.5.16 adoption cost benchmark recorded in docs/research/v0.5.17-harness-and-adoption-evidence.md.",
+      "producer": "impl-v517-t104",
+      "verifier": "c_f344e549109492b1",
+      "artifact": ".agents/goals/V517/evidence/t999-e244-acceptance.txt",
+      "sha256": "8424abd28a9840d86d8fb06c39079983ed299e5b615392ddc28de37f2634292c",
+      "supporting_artifacts": [
+        ".agents/goals/V517/evidence/verify-T104.json"
+      ]
+    },
+    "V517-C5": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q tests/unit/test_v0514_docs_governance.py tests/unit/test_v0517_real_e2e_and_contracts.py && python3 runtime/scripts/hygiene_check.py --strict-contracts",
+      "observation": "README.md, README.zh-CN.md, and docs/ADOPTION-GUIDE.md aligned with Guard config enforcement, standalone CI, --max-stall-rounds, and explicitly deferred SQLite/runtime relocation/mandatory guard-first.",
+      "producer": "impl-v517-t105",
+      "verifier": "c_f344e549109492b1",
+      "artifact": ".agents/goals/V517/evidence/t999-e244-acceptance.txt",
+      "sha256": "8424abd28a9840d86d8fb06c39079983ed299e5b615392ddc28de37f2634292c",
+      "supporting_artifacts": [
+        ".agents/goals/V517/evidence/verify-T105.json"
+      ]
+    },
+    "V517-C6": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 scripts/bump_version.py check && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ && python3 scripts/build_release_artifacts.py smoke-build && python3 .agents/scripts/proto.py check --require-release --allow-pending-release-task",
+      "observation": "VERSION=0.5.17, CHANGELOG.md valid, 40/40 runtime_assets synced byte-for-byte, SKILL.md=12089 bytes, auto_exec.py=1990 lines, verify_signals.py and guard_ops.py stdlib-only, TRUSTED_CONTROLLER_SHA=0e29061528c696c848b84f566ed8113ccf284cff, smoke-build OK on agateon_forge-0.5.17-py3-none-any.whl.",
+      "producer": "rel-v517-t999",
+      "verifier": "c_f344e549109492b1",
+      "artifact": ".agents/goals/V517/evidence/t999-e244-acceptance.txt",
+      "sha256": "8424abd28a9840d86d8fb06c39079983ed299e5b615392ddc28de37f2634292c",
+      "supporting_artifacts": [
+        ".agents/goals/V517/evidence/verify-T998.json"
+      ]
+    }
+  }
+}
