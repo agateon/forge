@@ -712,10 +712,47 @@ def verify_diff(
             return ".agents/current/"
         return ""
 
-    old_current = _resolve_goal_prefix_at_ref(resolved_ref)
-    new_current = _resolve_goal_prefix_at_ref(target_ref)
-    old_task_text = read_file(old_current + "TASKS.yaml", resolved_ref) if old_current else ""
-    new_task_text = read_file(new_current + "TASKS.yaml", target_ref) if new_current else ""
+    def _read_coord_goals_at(ref_name: str | None) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+        c_raw = read_file(coordination.COORDINATION_REL, ref_name)
+        if not c_raw:
+            return {}, {}
+        try:
+            c_obj = json.loads(c_raw)
+        except json.JSONDecodeError:
+            return {}, {}
+        if not isinstance(c_obj, dict):
+            return {}, {}
+        ag = c_obj.get("active_goals")
+        goals = {
+            str(k): v for k, v in ag.items() if isinstance(v, dict)
+        } if isinstance(ag, dict) else {}
+        return goals, c_obj
+
+    old_coord_goals, old_coord_obj = _read_coord_goals_at(resolved_ref)
+    new_coord_goals, new_coord_obj = _read_coord_goals_at(target_ref)
+    removed_coord_gids = sorted(set(old_coord_goals) - set(new_coord_goals))
+    added_coord_gids = sorted(set(new_coord_goals) - set(old_coord_goals))
+    retained_coord_gids = sorted(set(old_coord_goals) & set(new_coord_goals))
+
+    is_multigoal_archive = bool(
+        len(removed_coord_gids) == 1
+        and not added_coord_gids
+        and retained_coord_gids
+        and any(f.startswith(".agents/archive/") for f in changed_files)
+    )
+    multigoal_archived_gid = removed_coord_gids[0] if is_multigoal_archive else ""
+
+    if is_multigoal_archive:
+        _arch_entry = old_coord_goals[multigoal_archived_gid]
+        old_current = str(_arch_entry.get("goal_dir") or f"{coordination.GOALS_DIR_REL}/{multigoal_archived_gid}").rstrip("/") + "/"
+        new_current = ""
+        old_task_text = read_file(old_current + "TASKS.yaml", resolved_ref)
+        new_task_text = 'goal_id: ""\ntasks: []\n'
+    else:
+        old_current = _resolve_goal_prefix_at_ref(resolved_ref)
+        new_current = _resolve_goal_prefix_at_ref(target_ref)
+        old_task_text = read_file(old_current + "TASKS.yaml", resolved_ref) if old_current else ""
+        new_task_text = read_file(new_current + "TASKS.yaml", target_ref) if new_current else ""
     if not old_task_text:
         return errors
     if not new_task_text:
@@ -824,8 +861,18 @@ def verify_diff(
         old_baseline_text = read_file(old_current + "ACCEPTANCE.json", resolved_ref)
         old_release_text = read_file(old_current + "RELEASE.json", resolved_ref)
         has_release_gate = ("T999" in old_tasks) or bool(old_baseline_text)
+        archived_goal_status = (
+            str(old_coord_goals.get(multigoal_archived_gid, {}).get("status", "")).upper()
+            if is_multigoal_archive
+            else ""
+        )
+        goal_delivery_completed = (
+            archived_goal_status in {"COMPLETED", "ACCEPTED"}
+            if is_multigoal_archive
+            else (old_lock_obj.get("status") == "completed")
+        )
         release_unfulfilled = has_release_gate and not (
-            old_lock_obj.get("status") == "completed" and bool(old_release_text)
+            goal_delivery_completed and bool(old_release_text)
         )
 
         is_valid_aborted_archive = (
@@ -849,18 +896,37 @@ def verify_diff(
             errors.append(
                 "archive: release-gated Goal must reach lock status 'completed' with RELEASE.json before archival"
             )
-        if new_lock_obj.get("status") != "halted":
-            errors.append(
-                f"archive: lock.json status must be 'halted' after archival (got {new_lock_obj.get('status')!r})"
-            )
+        if is_multigoal_archive:
+            for _leases_src, _when in ((old_coord_obj, "before"), (new_coord_obj, "after")):
+                _leases = _leases_src.get("leases") if isinstance(_leases_src, dict) else {}
+                if isinstance(_leases, dict):
+                    for _uk, _lv in _leases.items():
+                        if isinstance(_lv, dict) and str(_lv.get("state", "ACTIVE")).upper() == "ACTIVE":
+                            _lgid = str(_lv.get("goal_id") or (_uk.split("/", 1)[0] if "/" in _uk else "")).strip()
+                            if _lgid == multigoal_archived_gid:
+                                errors.append(f"archive: cannot archive {multigoal_archived_gid!r} while active lease {_uk!r} exists ({_when})")
+            for _rgid in retained_coord_gids:
+                if old_coord_goals.get(_rgid) != new_coord_goals.get(_rgid):
+                    errors.append(f"archive: cannot modify retained coexisting Goal {_rgid!r} metadata during archival of {multigoal_archived_gid!r}")
+                _rdir = str(old_coord_goals[_rgid].get("goal_dir") or f"{coordination.GOALS_DIR_REL}/{_rgid}").rstrip("/") + "/"
+                _rtouched = [f for f in changed_files if f.startswith(_rdir)]
+                if _rtouched:
+                    errors.append(f"archive: cannot modify retained coexisting Goal {_rgid!r} files during archival: {_rtouched}")
+            if read_file(old_current + "ACCEPTANCE.json", target_ref) or read_file(old_current + "TASKS.yaml", target_ref):
+                errors.append(f"archive: archived goal directory {old_current!r} must be removed after archival")
+        else:
+            if new_lock_obj.get("status") != "halted":
+                errors.append(
+                    f"archive: lock.json status must be 'halted' after archival (got {new_lock_obj.get('status')!r})"
+                )
+            if new_current and read_file(new_current + "ACCEPTANCE.json", target_ref):
+                errors.append("archive: dormant goal directory must not retain ACCEPTANCE.json")
         old_token = int(old_lock_obj.get("fencing_token", 0))
         new_token = int(new_lock_obj.get("fencing_token", -1))
         if new_token < old_token:
             errors.append(
                 f"archive: fencing_token must remain monotonic ({old_token} -> {new_token})"
             )
-        if new_current and read_file(new_current + "ACCEPTANCE.json", target_ref):
-            errors.append("archive: dormant goal directory must not retain ACCEPTANCE.json")
 
         arch_skip_prefixes = tuple(
             pref for pref in (old_current, new_current, ".agents/current/", ".agents/archive/") if pref
