@@ -460,6 +460,8 @@ def _resolve_base_ref(repo_root: Path, base_ref: str) -> str:
                     cwd=repo_root,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     check=False,
                 )
                 if chk.returncode == 0:
@@ -655,6 +657,8 @@ def verify_diff(
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     if ref_check.returncode != 0:
         return [f"Invalid base_ref {resolved_ref!r}: {ref_check.stderr.strip()}"]
@@ -700,11 +704,13 @@ def verify_diff(
         return [os.fsdecode(item) for item in res.stdout.split(b"\0") if item]
 
     def _read_bytes(path: str, ref: str | None) -> bytes | None:
+        from . import coordination_digest
+
         if ref is None:
             fp = repo_root / path
-            return fp.read_bytes() if fp.is_file() else None
+            return coordination_digest.normalize_lf_bytes(fp.read_bytes(), path=fp) if fp.is_file() else None
         res = _PROTO._release_git(repo_root, "show", f"{ref}:{path}")
-        return res.stdout if res.returncode == 0 else None
+        return coordination_digest.normalize_lf_bytes(res.stdout, path=path) if res.returncode == 0 else None
 
     def _resolve_goal_prefix_at_ref(ref: str | None) -> str:
         # 1. Unified layout: check .agents/coordination.json active_goals first
@@ -1622,15 +1628,17 @@ def verify_history(
     return errors
 
 def _is_local_loop_running(repo_root: Path) -> bool:
-    """Check repo-local PID file written by forge-loop.sh (avoids cross-repo pgrep collisions)."""
-    pid_file = repo_root / ".tmp/forge-loop.pid"
+    """Check repo-local PID file written by forge-loop (cross-platform, avoids pgrep collisions)."""
+    # contract: V518-C2
+    pid_file = repo_root / ".tmp" / "forge-loop.pid"
     if not pid_file.is_file():
         return False
     try:
         pid = int(pid_file.read_text(encoding="utf-8").strip())
         if pid <= 0:
             return False
-        os.kill(pid, 0)
-        return True
+        from . import verify_signals
+
+        return verify_signals.is_pid_running(pid)
     except (ValueError, OSError):
         return False
