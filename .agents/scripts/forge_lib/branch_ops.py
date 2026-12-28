@@ -510,6 +510,34 @@ def _run_authoritative_release_gate(repo_root: Path, c_sha: str) -> list[str]:
             _git_text(repo_root, "worktree", "prune")
 
 
+
+def _run_authoritative_history_gate(repo_root: Path, base_sha: str, c_sha: str) -> list[str]:
+    """Execute the single authoritative history gate (`verify_history(base_ref=M, head_ref=C)`)
+    from trusted base `M` to immutable candidate `C`.
+    """
+    proto_mod = sys.modules.get("proto")
+    vh_fn = getattr(proto_mod, "verify_history", None) if proto_mod is not None else None
+    if callable(vh_fn):
+        return list(vh_fn(repo_root, base_ref=base_sha, head_ref=c_sha))
+    proto_py = Path(__file__).resolve().parents[1] / "proto.py"
+    if not proto_py.is_file():
+        return [f"HISTORY_GATE_PROTO_NOT_FOUND: {proto_py}"]
+    proc = subprocess.run(
+        [sys.executable, str(proto_py), "--repo-root", str(repo_root), "verify-history", "--base", base_sha, "--head", c_sha],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode == 0:
+        return []
+    lines = [
+        ln.strip()
+        for ln in (proc.stdout + "\n" + proc.stderr).splitlines()
+        if ln.strip() and not ln.strip().startswith("[proto] WARN:")
+    ]
+    return lines or [f"HISTORY_GATE_FAILED: proto verify-history exited {proc.returncode}"]
+
 def validate_candidate_acceptance_at_ref(
     repo_root: Path,
     goal_id: str,
@@ -616,6 +644,16 @@ def validate_candidate_acceptance_at_ref(
             "code": "RELEASE_GATE_FAILED",
             "errors": gate_errors,
         }
+
+    # Invoke the single authoritative history gate from trusted base M -> candidate C
+    if base_ref:
+        hist_errors = _run_authoritative_history_gate(repo_root, m_sha, c_sha)
+        if hist_errors:
+            return {
+                "ok": False,
+                "code": "HISTORY_GATE_FAILED",
+                "errors": hist_errors,
+            }
 
     rel_csha = str(rel_obj.get("candidate") or rel_obj.get("candidate_sha") or c_sha).strip()
     c_product_digest = compute_product_tree_digest(repo_root, c_sha)
@@ -761,6 +799,18 @@ def build_delivery_projection(
 
     # Build projection tree using an isolated temporary GIT_INDEX_FILE (zero worktree mutation)
     m_archives = _list_tree_entries(repo_root, m_sha, ".agents/archive")
+    c_archives = _list_tree_entries(repo_root, c_sha, ".agents/archive")
+    if c_archives != m_archives:
+        extra_arch = sorted(k for k in c_archives if c_archives[k] != m_archives.get(k))
+        missing_arch = sorted(k for k in m_archives if k not in c_archives)
+        return {
+            "ok": False,
+            "code": "PROJECTION_UNEXPECTED_SOURCE_ARCHIVE",
+            "errors": [
+                f"PROJECTION_UNEXPECTED_SOURCE_ARCHIVE: candidate C mutated .agents/archive relative to base M (changed={extra_arch[:5]}, missing={missing_arch[:5]})"
+            ],
+            "message": "Candidate C contains unauthorized .agents/archive changes relative to base M",
+        }
     c_goal_entries = _list_tree_entries(repo_root, c_sha, f".agents/goals/{gid}")
     c_all_entries = _list_tree_entries(repo_root, c_sha)
 
@@ -947,12 +997,34 @@ def verify_delivery_projection(
         if live_leases:
             errors.append(f"PROJECTION_NON_NEUTRAL_LEASES: {live_leases}")
 
-    # Verify zero archive loss relative to M
+    # Verify zero archive loss relative to M AND strict provenance of any newly added archives
     m_archives = _list_tree_entries(repo_root, m_sha, ".agents/archive")
     p_archives = _list_tree_entries(repo_root, p_sha, ".agents/archive")
     for rel, expected_val in m_archives.items():
         if p_archives.get(rel) != expected_val:
             errors.append(f"PROJECTION_ARCHIVE_LOST_OR_MODIFIED: {rel}")
+    added_arch = sorted(rel for rel in p_archives if rel not in m_archives)
+    if added_arch and gid:
+        expected_prefix = f".agents/archive/{gid}/"
+        for rel in added_arch:
+            if not rel.startswith(expected_prefix):
+                errors.append(f"PROJECTION_FOREIGN_ARCHIVE_ADDED: {rel} outside {expected_prefix}")
+        goal_prefix = f".agents/goals/{gid}/"
+        c_goal_entries = _list_tree_entries(repo_root, c_sha, f".agents/goals/{gid}")
+        expected_goal_arch = {
+            f".agents/archive/{gid}/{rel[len(goal_prefix):]}": val
+            for rel, val in c_goal_entries.items()
+            if rel.startswith(goal_prefix)
+        }
+        actual_added_goal_arch = {rel: p_archives[rel] for rel in added_arch if rel.startswith(expected_prefix)}
+        if actual_added_goal_arch != expected_goal_arch:
+            mismatched = sorted(
+                k for k in set(actual_added_goal_arch) | set(expected_goal_arch)
+                if actual_added_goal_arch.get(k) != expected_goal_arch.get(k)
+            )
+            errors.append(f"PROJECTION_ARCHIVE_CONTENT_MISMATCH: {mismatched[:5]}")
+    elif added_arch and not gid:
+        errors.append("PROJECTION_FOREIGN_ARCHIVE_ADDED: archive files added without Forge-Goal-Id")
 
     # Full authoritative source-candidate acceptance verification on C (never trust trailer/top-level PASS alone)
     if not gid:

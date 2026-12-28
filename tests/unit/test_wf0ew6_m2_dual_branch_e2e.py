@@ -142,19 +142,67 @@ def _seed_goal_in_worktree(wt: Path, goal_id: str, *, product_file: str, product
 
 
 def _accept_goal_in_worktree(wt: Path, goal_id: str) -> str:
-    """Complete T1/T998/T999 and produce a REAL candidate passing `proto.check_invariants(wt, require_release=True)`."""
+    """Execute the REAL legal Forge lifecycle so BOTH `check_invariants(require_release=True)`
+    AND `verify_history(base_ref=M, head_ref=C)` pass cleanly:
+    1. Run `cmd_run_verify(T1)` and commit T1 DONE + receipt (in the same turn).
+    2. Run `cmd_run_verify(T998)` and commit T998 DONE + receipt.
+    3. Write formal `RELEASE.json`, mark `T999` DONE + `ACCEPTED`, and commit.
+    """
     cid = _clause_id(goal_id)
     gdir = wt / ".agents/goals" / goal_id
     tasks_path = gdir / "TASKS.yaml"
+    ev_dir = gdir / "evidence"
+    ev_dir.mkdir(parents=True, exist_ok=True)
+
+    # Check if already completed (e.g., after sync-goal-branch invalidated RELEASE.json)
     tasks_text = tasks_path.read_text(encoding="utf-8")
-    tasks_text = tasks_text.replace("status: TODO", "status: DONE").replace("status: IN_PROGRESS", "status: DONE")
-    tasks_path.write_text(tasks_text, encoding="utf-8")
+    parsed = proto.parse_tasks_yaml(tasks_text)
+    t_map = {t["id"]: t for t in parsed["tasks"]}
 
-    # Extract T998 verify_cmd for real receipt binding
-    parsed_tasks = proto.parse_tasks_yaml(tasks_text)
-    t998_task = next(t for t in parsed_tasks["tasks"] if t["id"] == "T998")
-    t998_cmd = str(t998_task["verify_cmd"])
+    def _set_task_status(tid: str, new_status: str) -> None:
+        txt = tasks_path.read_text(encoding="utf-8")
+        lines = txt.splitlines()
+        out: list[str] = []
+        in_target = False
+        for ln in lines:
+            if ln.strip().startswith("- id:"):
+                in_target = ln.split(":", 1)[1].strip() == tid
+            if in_target and ln.strip().startswith("status:"):
+                indent = ln[: len(ln) - len(ln.lstrip())]
+                out.append(f"{indent}status: {new_status}")
+                in_target = False
+            else:
+                out.append(ln)
+        tasks_path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
+    # Step 1: Verify & complete T1 (when not yet DONE)
+    if t_map["T1"]["status"] != "DONE":
+        assert proto.cmd_run_verify(wt, task_id="T1") == 0
+        _set_task_status("T1", "DONE")
+        _git(wt, "add", str(tasks_path.relative_to(wt)), str((ev_dir / "verify-T1.json").relative_to(wt)))
+        _git(wt, "commit", "-m", f"chore({goal_id}): verify and complete T1")
+
+    # Step 2: Verify T998 on current candidate (always refresh after main sync)
+    t998_cmd = str(t_map["T998"]["verify_cmd"])
+    assert proto.cmd_run_verify(wt, task_id="T998") == 0
+    t998_path = ev_dir / "verify-T998.json"
+    t998_bytes = t998_path.read_bytes()
+    t998_rel = str(t998_path.relative_to(wt)).replace("\\", "/")
+    t998_sha256 = hashlib.sha256(t998_bytes).hexdigest()
+
+    if t_map["T998"]["status"] != "DONE":
+        _set_task_status("T998", "DONE")
+        _git(wt, "add", str(tasks_path.relative_to(wt)), t998_rel)
+        _git(wt, "commit", "-m", f"chore({goal_id}): verify and complete T998")
+    else:
+        _git(wt, "add", t998_rel)
+        if subprocess.run(["git", "-C", str(wt), "diff", "--cached", "--quiet"]).returncode != 0:
+            _git(wt, "commit", "-m", f"chore({goal_id}): refresh T998 verify receipt")
+
+    candidate_sha = _git(wt, "rev-parse", "HEAD").stdout.strip()
+
+    # Step 3: Record formal RELEASE.json, mark T999 DONE and Goal ACCEPTED in one audited turn
+    _set_task_status("T999", "DONE")
     res = coordination.register_goal(
         wt,
         goal_id=goal_id,
@@ -163,22 +211,6 @@ def _accept_goal_in_worktree(wt: Path, goal_id: str) -> str:
         obligations_accepted=[cid],
     )
     assert res["ok"], res
-    _git(wt, "add", ".agents/coordination.json", str(tasks_path.relative_to(wt)))
-    if subprocess.run(["git", "-C", str(wt), "diff", "--cached", "--quiet"]).returncode != 0:
-        _git(wt, "commit", "-m", f"chore({goal_id}): complete tasks and mark ACCEPTED")
-    candidate_sha = _git(wt, "rev-parse", "HEAD").stdout.strip()
-    prod_digest = auto_exec.compute_product_tree_digest(wt, ref=candidate_sha)
-
-    ev_dir = gdir / "evidence"
-    ev_dir.mkdir(parents=True, exist_ok=True)
-
-    # Produce REAL candidate-bound verify-T998.json via production proto.cmd_run_verify
-    rc_v = proto.cmd_run_verify(wt, task_id="T998")
-    assert rc_v == 0, f"cmd_run_verify(T998) failed with rc={rc_v}"
-    t998_path = ev_dir / "verify-T998.json"
-    t998_bytes = t998_path.read_bytes()
-    t998_rel = str(t998_path.relative_to(wt)).replace("\\", "/")
-    t998_sha256 = hashlib.sha256(t998_bytes).hexdigest()
 
     rel_path = gdir / "RELEASE.json"
     rel_path.write_text(
@@ -207,9 +239,10 @@ def _accept_goal_in_worktree(wt: Path, goal_id: str) -> str:
         ) + "\n",
         encoding="utf-8",
     )
-    _git(wt, "add", str(rel_path.relative_to(wt)), t998_rel)
-    _git(wt, "commit", "-m", f"chore({goal_id}): record formal verified RELEASE.json")
+    _git(wt, "add", ".agents/coordination.json", str(tasks_path.relative_to(wt)), str(rel_path.relative_to(wt)))
+    _git(wt, "commit", "-m", f"chore({goal_id}): release gate T999 DONE and formally ACCEPTED")
     final_sha = _git(wt, "rev-parse", "HEAD").stdout.strip()
+
     errs = proto.check_invariants(wt, require_release=True, require_verify_proof=True)
     assert errs == [], f"Formal acceptance fixture failed check_invariants(require_release=True): {errs}"
     return final_sha
