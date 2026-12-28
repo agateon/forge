@@ -861,7 +861,7 @@ def cmd_init_goal(
             "id": "T999",
             "milestone": goal_id,
             "title": "Validate the release candidate in the target environment",
-            "context_files": [f"{target_goal_rel}/GOAL.md", ".agents/RELEASE-ACCEPTANCE.md"],
+            "context_files": [f"{target_goal_rel}/GOAL.md", ".agents/RELEASE-ACCEPTANCE.md", *clean_refs],
             "write_scope": [f"{target_goal_rel}/RELEASE.json"],
             "bdd_criteria": [
                 "All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json"
@@ -924,6 +924,20 @@ def cmd_init_goal(
         goal_lines.append("")
         for ref in clean_refs:
             goal_lines.append(f"- [`{ref}`]({ref_rel_prefix}{ref})")
+        goal_lines.append("")
+    rel_spec = spec.get("release") if isinstance(spec.get("release"), dict) else {}
+    delivery_intent = str(rel_spec.get("delivery_intent") or spec.get("delivery_intent") or "").strip()
+    target_version = str(rel_spec.get("target_version") or spec.get("target_version") or "").strip()
+    release_auth = str(rel_spec.get("release_authorization") or spec.get("release_authorization") or "").strip()
+    if delivery_intent or target_version or release_auth:
+        goal_lines.append("## Delivery & Release Intent")
+        goal_lines.append("")
+        if delivery_intent:
+            goal_lines.append(f"- **Delivery Intent**: `{delivery_intent}`")
+        if target_version:
+            goal_lines.append(f"- **Planned Target Version**: `{target_version}`")
+        if release_auth:
+            goal_lines.append(f"- **Release Authorization**: `{release_auth}`")
         goal_lines.append("")
     goal_lines.append("## Acceptance Clauses")
     goal_lines.append("")

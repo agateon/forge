@@ -88,6 +88,41 @@ def _extract_goal_authority_refs(repo_root: Path) -> list[str]:
             refs.append(candidate)
     return refs
 
+def _extract_goal_release_intent(repo_root: Path, *, goal_id: str | None = None) -> dict[str, str]:
+    """Parse optional `## Delivery & Release Intent` metadata from active `GOAL.md`."""
+    goal_path = _PROTO._resolve_goal_dir(repo_root, goal_id=goal_id) / "GOAL.md"
+    if not goal_path.is_file():
+        return {}
+    try:
+        lines = goal_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    out: dict[str, str] = {}
+    in_section = False
+    key_map = {
+        "delivery intent": "delivery_intent",
+        "planned target version": "target_version",
+        "target version": "target_version",
+        "release authorization": "release_authorization",
+    }
+    for raw in lines:
+        stripped = raw.strip()
+        if re.match(r"^##\s+", stripped):
+            in_section = bool(re.match(r"^##\s+delivery\s*&\s*release\s+intent\b", stripped, flags=re.IGNORECASE))
+            continue
+        if not in_section or not stripped.startswith("-"):
+            continue
+        item = stripped[1:].strip()
+        m = re.match(r"^(?:\*\*)?([^:*]+?)(?:\*\*)?\s*:\s*(.+)$", item)
+        if not m:
+            continue
+        norm_k = key_map.get(m.group(1).strip().lower())
+        if norm_k:
+            val = m.group(2).strip().strip("`").strip()
+            if val:
+                out[norm_k] = val
+    return out
+
 def _extract_goal_context(repo_root: Path, *, goal_id: str | None = None) -> tuple[str, list[str]]:
     """Parse goal title (first `# ...` heading) and `## Anti-Goals` bullets from active `GOAL.md`."""
     goal_path = _PROTO._resolve_goal_dir(repo_root, goal_id=goal_id) / "GOAL.md"
@@ -354,6 +389,7 @@ def build_dispatch_plan(
     verify_cmd = str(task_obj.get("verify_cmd", "") or "") if task_obj else ""
     authority_refs = _extract_goal_authority_refs(repo_root)
     goal_title, anti_goals = _extract_goal_context(repo_root, goal_id=selected_goal_id or None)
+    release_intent = _extract_goal_release_intent(repo_root, goal_id=selected_goal_id or None)
 
     actionable_project_actions = {
         "EXECUTE_SLICE",
@@ -437,6 +473,9 @@ def build_dispatch_plan(
                 scope_lines.append(f"- Adapter: `{adapter_path}`")
             if authority_refs:
                 scope_lines.append(f"- Authority refs: {', '.join(authority_refs)}")
+            if release_intent:
+                ri_str = ", ".join(f"{k}={v}" for k, v in sorted(release_intent.items()))
+                scope_lines.append(f"- Release intent: {ri_str}")
             if queued_sources:
                 scope_lines.append(f"- Queued sources: {', '.join(queued_sources)}")
             if discovered_inputs:
@@ -498,6 +537,9 @@ def build_dispatch_plan(
                 scope_lines.append(f"- Context: {', '.join(context_files)}")
             if authority_refs:
                 scope_lines.append(f"- Authority refs: {', '.join(authority_refs)}")
+            if release_intent:
+                ri_str = ", ".join(f"{k}={v}" for k, v in sorted(release_intent.items()))
+                scope_lines.append(f"- Release intent: {ri_str}")
             disp_goal_rel = _PROTO._resolve_goal_rel(repo_root, goal_id=selected_goal_id or None)
             disp_lock_rel = state_store.resolve_lock_rel(repo_root)
             if clauses:
@@ -737,6 +779,7 @@ def build_dispatch_plan(
         "worker_owner": worker_owner,
         "context_files": context_files,
         "authority_refs": authority_refs,
+        "release_intent": release_intent,
         "bdd_criteria": bdd_criteria,
         "write_scope": write_scope,
         "clauses": clauses,
