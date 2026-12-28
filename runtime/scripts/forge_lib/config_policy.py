@@ -116,6 +116,7 @@ GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 VALID_SOURCE_DISPOSITIONS = {
     "accepted_current",
     "queued_next",
+    "needs_clarification",
     "rejected_duplicate",
     "rejected_invalid",
     "out_of_scope",

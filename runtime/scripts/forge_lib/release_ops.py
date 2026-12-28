@@ -399,6 +399,99 @@ def _conservative_incremental_reuse_holds(
             return False
     return True
 
+
+_NON_EXEC_STATUS_TOKENS = frozenset(
+    {"NOT_RUN", "UNKNOWN", "BLOCKED", "UNAVAILABLE", "NOT_INSTALLED", "SKIPPED", "PARTIAL_WITH_GAPS"}
+)
+_EXPLICIT_NON_EXEC_PHRASES = (
+    "未实际运行",
+    "未实际执行",
+    "尚未运行",
+    "未在实机运行",
+    "not actually run",
+    "was not run",
+    "were not run",
+    "not executed",
+)
+_NON_EXEC_STATUS_KEYS = frozenset({"status", "verdict", "execution", "availability"})
+_NON_EXEC_EXEMPT_MARKERS = ("negative test", "负例", "must reject", "必须阻断", "rejected")
+
+
+def _find_json_non_exec_contradiction(obj: Any, path: str = "$") -> str | None:
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            kl = str(k).lower().strip()
+            if kl in _NON_EXEC_STATUS_KEYS and isinstance(v, str):
+                vu = v.strip().upper()
+                if vu in _NON_EXEC_STATUS_TOKENS:
+                    return f"{path}.{k}={v!r}"
+            found = _find_json_non_exec_contradiction(v, f"{path}.{k}")
+            if found:
+                return found
+    elif isinstance(obj, list):
+        for idx, item in enumerate(obj[:64]):
+            found = _find_json_non_exec_contradiction(item, f"{path}[{idx}]")
+            if found:
+                return found
+    return None
+
+
+def _result_contradicts_pass(repo_root: Path, result: dict[str, Any]) -> str | None:
+    """Detect OBSERVED/PASS claims whose own observation or cited artifact explicitly discloses non-execution."""
+    obs = str(result.get("observation") or "")
+    obs_low = obs.lower()
+    if not any(m in obs_low for m in _NON_EXEC_EXEMPT_MARKERS):
+        for phrase in _EXPLICIT_NON_EXEC_PHRASES:
+            if phrase in obs_low:
+                return f"observation explicitly discloses non-execution ({phrase!r})"
+        if re.search(r"(NOT_RUN|NOT_INSTALLED|BLOCKED|UNKNOWN)", obs):
+            return "observation explicitly contains non-PASS status marker (NOT_RUN/NOT_INSTALLED/BLOCKED/UNKNOWN)"
+
+    art_rel = str(result.get("artifact") or "").strip()
+    if not art_rel:
+        return None
+    art_path = (repo_root / art_rel).resolve()
+    try:
+        art_path.relative_to(repo_root.resolve())
+    except ValueError:
+        return None
+    if not art_path.is_file():
+        return None
+    suffix = art_path.suffix.lower()
+    if suffix not in {".json", ".md", ".txt"}:
+        return None
+    # Skip machine-generated verify-*.json receipts here (they are strictly schema-validated separately).
+    if art_path.name.startswith("verify-") and suffix == ".json":
+        return None
+    try:
+        raw = art_path.read_bytes()
+    except OSError:
+        return None
+    if len(raw) > 131072:
+        raw = raw[:131072]
+    text_body = raw.decode("utf-8", errors="replace")
+    if suffix == ".json":
+        try:
+            doc = json.loads(text_body)
+        except ValueError:
+            return None
+        hit = _find_json_non_exec_contradiction(doc)
+        if hit:
+            return f"cited artifact {art_rel} contains non-PASS status field {hit}"
+        return None
+    for lineno, line in enumerate(text_body.splitlines(), start=1):
+        low = line.lower()
+        stripped = line.lstrip()
+        if stripped.startswith(">") or any(m in low for m in _NON_EXEC_EXEMPT_MARKERS):
+            continue
+        for phrase in _EXPLICIT_NON_EXEC_PHRASES:
+            if phrase in low:
+                return f"cited artifact {art_rel}:{lineno} discloses non-execution ({phrase!r})"
+        if re.search(r"\|\s*(?:NOT_RUN|NOT_INSTALLED|BLOCKED|UNKNOWN|UNAVAILABLE)\s*\|", line):
+            return f"cited artifact {art_rel}:{lineno} contains non-PASS table status"
+    return None
+
+
 def check_release(
     repo_root: Path,
     goal_id: str,
@@ -487,7 +580,11 @@ def check_release(
                 continue
         if not _release_artifact(repo_root, result, phase="acceptance", expected_candidate_sha=candidate):
             errors.append(f"{prefix}: missing, out-of-scope or changed evidence artifact")
-        elif obligation["environment"] == "TARGET":
+        else:
+            contradiction = _result_contradicts_pass(repo_root, result)
+            if contradiction:
+                errors.append(f"{prefix}: OBSERVED/PASS contradicts cited evidence: {contradiction}")
+        if _release_artifact(repo_root, result, phase="acceptance", expected_candidate_sha=candidate) and obligation["environment"] == "TARGET":
             art_rel = str(result.get("artifact") or "").strip()
             art_name = Path(art_rel).name
             if art_name.startswith("verify-") and art_name.endswith(".json"):
