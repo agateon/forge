@@ -63,6 +63,23 @@ def _integration_branch(repo_root: Path) -> str:
     return "dev/auto-dev"
 
 
+def evaluate_cross_round_stall(
+    prev_fingerprint: tuple[str, str, str, str, int] | None,
+    curr_fingerprint: tuple[str, str, str, str, int],
+    consecutive_stalls: int,
+    max_stall_rounds: int = 3,
+) -> tuple[bool, int, str]:
+    """Return (should_stop, updated_stalls, reason_code) for cross-round no-progress detection."""
+    if max_stall_rounds <= 0:
+        return False, 0, "DISABLED"
+    if prev_fingerprint == curr_fingerprint:
+        updated = consecutive_stalls + 1
+        if updated >= max_stall_rounds:
+            return True, updated, "CROSS_ROUND_STALL_STOP"
+        return False, updated, "STALL_COUNTING"
+    return False, 0, "PROGRESS"
+
+
 def _git_head_sha(repo_root: Path) -> str:
     proc = subprocess.run(
         ["git", "rev-parse", "--verify", "HEAD"],
@@ -1125,6 +1142,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--inputs-file", default=os.environ.get("FORGE_INPUTS_FILE", ""))
     p.add_argument("--fetch-github", action="store_true", default=os.environ.get("FORGE_FETCH_GITHUB", "0") in ("1", "true"))
     p.add_argument("--max-rounds", "--max-iterations", dest="max_rounds", type=int, default=int(os.environ.get("FORGE_MAX_ROUNDS", "50") or "50"))
+    p.add_argument("--max-stall-rounds", dest="max_stall_rounds", type=int, default=int(os.environ.get("FORGE_MAX_STALL_ROUNDS", "3") or "3"))
     p.add_argument("--once", action="store_true")
     p.add_argument("--sleep", dest="sleep_secs", type=float, default=float(os.environ.get("FORGE_SLEEP_SECS", "2") or "2"))
     p.add_argument("--timeout", "--harness-timeout", dest="harness_timeout", type=int, default=int(os.environ.get("FORGE_HARNESS_TIMEOUT", "0") or "0"))
@@ -1230,6 +1248,8 @@ def main(argv: list[str] | None = None) -> int:
     active_session: dict[str, str] | None = None
     last_harness_rc = 0
     consecutive_failures = 0
+    consecutive_stalls = 0
+    prev_round_fingerprint: tuple[str, str, str, str, int] | None = None
     round_num = 0
 
     try:
@@ -1282,6 +1302,24 @@ def main(argv: list[str] | None = None) -> int:
             effective_fetch_github = "1" if (args.fetch_github or gh_eff == "1") else "0"
             dispatch_base = str(d_data.get("base_sha") or "")
             dispatch_epoch = int(d_data.get("expected_epoch", 0) or 0)
+            round_fingerprint = (
+                _git_head_sha(REPO_ROOT),
+                project_action,
+                task_id,
+                decision,
+                int(d_data.get("pending_inputs_count", 0) or 0),
+            )
+            if args.max_stall_rounds > 0 and prev_round_fingerprint == round_fingerprint:
+                consecutive_stalls += 1
+                if consecutive_stalls >= args.max_stall_rounds:
+                    print(
+                        f"[forge:driver] CROSS_ROUND_STALL_STOP {project_action} "
+                        f"(unchanged for {consecutive_stalls} rounds; task={task_id or '-'})"
+                    )
+                    return 4
+            else:
+                consecutive_stalls = 0
+            prev_round_fingerprint = round_fingerprint
             worker_owner = str(d_data.get("worker_owner") or args.owner)
             active_goal_id = str(d_data.get("active_goal_id") or d_data.get("goal_id") or "")
             rec = d_data.get("execution_recommendation") if isinstance(d_data.get("execution_recommendation"), dict) else {}
