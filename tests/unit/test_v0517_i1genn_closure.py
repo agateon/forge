@@ -330,3 +330,35 @@ def test_p1_3_structured_evidence_contract_binding(tmp_path: Path) -> None:
         expected_candidate_sha=cand,
     )
     assert err_ok is None
+
+
+def test_p1_3_real_archived_v517_erroneous_receipt_is_blocked(tmp_path: Path) -> None:
+    """Replay the real archived V517 RELEASE.json + t999-e244-acceptance.txt and verify check_release blocks it."""
+    arch_dir = REPO_ROOT / ".agents" / "archive" / "V517"
+    assert (arch_dir / "RELEASE.json").is_file()
+    assert (arch_dir / "ACCEPTANCE.json").is_file()
+    assert (arch_dir / "evidence" / "t999-e244-acceptance.txt").is_file()
+
+    # Copy real V517 archived artifacts into an isolated temp git repo with matching candidate SHA
+    sha = _init_git_repo(tmp_path)
+    goal_dir = tmp_path / ".agents" / "goals" / "V517"
+    ev_dir = goal_dir / "evidence"
+    ev_dir.mkdir(parents=True)
+    (tmp_path / ".agents" / "coordination.json").write_text(
+        json.dumps({"schema_version": 1, "active_goals": {"V517": {"goal_dir": ".agents/goals/V517", "status": "ACTIVE"}}}),
+        encoding="utf-8",
+    )
+    for fname in ("GOAL.md", "ACCEPTANCE.json", "TASKS.yaml"):
+        (goal_dir / fname).write_text((arch_dir / fname).read_text(encoding="utf-8"), encoding="utf-8")
+    (ev_dir / "t999-e244-acceptance.txt").write_bytes((arch_dir / "evidence" / "t999-e244-acceptance.txt").read_bytes())
+
+    subprocess.run(["git", "add", ".agents"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "baseline"], cwd=tmp_path, check=True, capture_output=True)
+    sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True, capture_output=True, text=True).stdout.strip()
+    rel_doc = json.loads((arch_dir / "RELEASE.json").read_text(encoding="utf-8"))
+    rel_doc["candidate"] = sha
+    (goal_dir / "RELEASE.json").write_text(json.dumps(rel_doc, indent=2), encoding="utf-8")
+
+    errs = release_ops.check_release(tmp_path, "V517", require_verify_proof=False)
+    assert any("V517-C3" in e and "shared non-JSON artifact" in e for e in errs), errs
+    assert any("V517-C4" in e and "shared non-JSON artifact" in e for e in errs), errs
