@@ -86,7 +86,7 @@ tasks:
   - id: T104
     milestone: V518
     title: "Add @pytest.mark.windows_smoke suite, windows-latest CI matrix, native Windows docs, and V518-C5 v0.5.24 contract guard (V518-C4, V518-C5)"
-    status: IN_REVIEW
+    status: TODO
     write_scope:
       - pyproject.toml
       - .github/workflows/ci.yml
@@ -97,7 +97,7 @@ tasks:
       - tests/unit/test_v0518_windows_support.py
     depends_on: [T103]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: "pytest -q tests/unit/ -m windows_smoke && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
   - id: T998
     milestone: V518
