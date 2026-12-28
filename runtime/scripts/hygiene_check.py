@@ -339,6 +339,20 @@ def check_goal_contracts(
     marker_patterns: list[re.Pattern[str]] | None = None,
     clause_id_re: re.Pattern[str] = CLAUSE_ID_RE,
 ) -> tuple[list[str], list[str], bool]:
+    coord_path = repo_root / ".agents" / "coordination.json"
+    if coord_path.is_file():
+        try:
+            coord_data = json.loads(coord_path.read_text(encoding="utf-8"))
+            ag = coord_data.get("active_goals") if isinstance(coord_data, dict) else None
+            if isinstance(ag, dict) and ag:
+                has_active = any(
+                    isinstance(meta, dict) and str(meta.get("status") or "").upper() == "ACTIVE"
+                    for meta in ag.values()
+                )
+                if not has_active:
+                    return [], [], False
+        except (OSError, ValueError):
+            pass
     goal_path = coordination.resolve_active_goal_dir(repo_root) / "GOAL.md"
     if not goal_path.is_file():
         return [], [], False

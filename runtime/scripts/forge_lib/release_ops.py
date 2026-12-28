@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import auto_exec, config_policy, coordination, hosting, research_evidence, state_store
+    from . import auto_exec, config_policy, coordination, hosting, research_evidence, state_store, verify_signals
 else:
     import importlib.util as _importlib_util
     from pathlib import Path as _Path
@@ -37,6 +37,7 @@ else:
         return _mod
 
     auto_exec = _load_sibling('auto_exec')
+    verify_signals = _load_sibling('verify_signals')
     config_policy = _load_sibling('config_policy')
     coordination = _load_sibling('coordination')
     hosting = _load_sibling('hosting')
@@ -400,100 +401,7 @@ def _conservative_incremental_reuse_holds(
     return True
 
 
-_NON_PASS_STRUCTURED_STATES = frozenset(
-    {"NOT_RUN", "UNKNOWN", "BLOCKED", "UNAVAILABLE", "NOT_INSTALLED", "SKIPPED", "FAIL", "FAILED", "PARTIAL", "PARTIAL_WITH_GAPS"}
-)
-_STRUCTURED_STATE_KEYS = ("status", "verdict", "execution", "availability")
-
-
-def _validate_structured_evidence_contract(
-    repo_root: Path,
-    obligation: dict[str, Any],
-    result: dict[str, Any],
-    *,
-    expected_candidate_sha: str,
-) -> str | None:
-    """Validate OBSERVED/PASS against structured evidence schema and obligation contract (no prose regex matching)."""
-    req_ev = obligation.get("required_evidence")
-    req_ev_dict = req_ev if isinstance(req_ev, dict) else {}
-
-    art_rel = str(result.get("artifact") or "").strip()
-    if not art_rel:
-        return "missing artifact path for structured evidence validation" if req_ev_dict else None
-
-    art_path = (repo_root / art_rel).resolve()
-    try:
-        art_path.relative_to(repo_root.resolve())
-    except ValueError:
-        return None
-    if not art_path.is_file():
-        return None
-
-    suffix = art_path.suffix.lower()
-    if req_ev_dict.get("require_structured_artifact") is True and suffix != ".json":
-        return f"obligation requires structured JSON evidence artifact, got {art_rel!r}"
-
-    if suffix != ".json":
-        return None
-    # verify-*.json receipts are already strictly validated via validate_verify_receipt.
-    if art_path.name.startswith("verify-"):
-        return None
-
-    try:
-        doc = json.loads(art_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        return f"cited JSON artifact {art_rel} is unreadable/invalid JSON: {exc}"
-    if not isinstance(doc, dict):
-        return f"cited JSON artifact {art_rel} must be a JSON object"
-
-    # 1. Check top-level structured state fields against OBSERVED/PASS claim
-    for key in _STRUCTURED_STATE_KEYS:
-        val = doc.get(key)
-        if isinstance(val, str) and val.strip().upper() in _NON_PASS_STRUCTURED_STATES:
-            return f"cited artifact {art_rel} declares {key}={val!r}, which contradicts OBSERVED/PASS"
-
-    # 2. Check optional nested summary structured state
-    summary = doc.get("summary")
-    if isinstance(summary, dict):
-        for key in _STRUCTURED_STATE_KEYS:
-            val = summary.get(key)
-            if isinstance(val, str) and val.strip().upper() in _NON_PASS_STRUCTURED_STATES:
-                return f"cited artifact {art_rel} declares summary.{key}={val!r}, which contradicts OBSERVED/PASS"
-
-    # 3. Optional candidate_sha binding inside structured evidence
-    ev_cand = doc.get("candidate_sha")
-    if ev_cand is not None and str(ev_cand).strip() != expected_candidate_sha:
-        return f"cited artifact {art_rel} candidate_sha={ev_cand!r} != release candidate {expected_candidate_sha!r}"
-
-    # 4. Obligation-declared required_keys
-    req_keys = req_ev_dict.get("required_keys")
-    if isinstance(req_keys, list):
-        missing = [str(k) for k in req_keys if k not in doc or doc.get(k) in (None, "", [], {})]
-        if missing:
-            return f"cited artifact {art_rel} missing required contract keys: {', '.join(missing)}"
-
-    # 5. Obligation-declared min_distinct_harnesses (e.g. dual-harness obligations)
-    min_h = req_ev_dict.get("min_distinct_harnesses")
-    if isinstance(min_h, int) and min_h > 0:
-        runs = doc.get("harness_runs")
-        if not isinstance(runs, list):
-            return f"cited artifact {art_rel} missing structured harness_runs list (need >= {min_h})"
-        passing_harnesses = {
-            str(r.get("harness") or "").strip().lower()
-            for r in runs
-            if isinstance(r, dict)
-            and str(r.get("harness") or "").strip()
-            and r.get("executed") is True
-            and str(r.get("status") or "").strip().upper() == "PASS"
-        }
-        if len(passing_harnesses) < min_h:
-            return (
-                f"cited artifact {art_rel} proves only {len(passing_harnesses)} passing harness(es) "
-                f"{sorted(passing_harnesses)}, obligation requires >= {min_h}"
-            )
-
-    return None
-
+_validate_structured_evidence_contract = verify_signals.validate_structured_evidence_contract
 
 def check_release(
     repo_root: Path,
@@ -545,6 +453,15 @@ def check_release(
     errors: list[str] = []
     applicable: set[str] = set()
     has_target = False
+    shared_non_json_counts: dict[str, int] = {}
+    for _oid, _ob in obligations.items():
+        if not isinstance(_ob, dict) or _ob.get("applicability") != "REQUIRED" or _ob.get("environment") != "TARGET":
+            continue
+        _res = results.get(_oid)
+        if isinstance(_res, dict):
+            _art = str(_res.get("artifact") or "").strip()
+            if _art and Path(_art).suffix.lower() != ".json":
+                shared_non_json_counts[_art] = shared_non_json_counts.get(_art, 0) + 1
     for obligation_id, obligation in obligations.items():
         prefix = f"release: {obligation_id}"
         if not isinstance(obligation, dict) or not _release_text(obligation.get("criterion")):
@@ -584,14 +501,16 @@ def check_release(
         if not _release_artifact(repo_root, result, phase="acceptance", expected_candidate_sha=candidate):
             errors.append(f"{prefix}: missing, out-of-scope or changed evidence artifact")
         else:
-            contract_err = _validate_structured_evidence_contract(
-                repo_root,
-                obligation,
-                result,
-                expected_candidate_sha=candidate,
+            errors.extend(
+                verify_signals.validate_release_result_evidence(
+                    repo_root,
+                    obligation_id,
+                    obligation,
+                    result,
+                    expected_candidate_sha=candidate,
+                    shared_non_json_counts=shared_non_json_counts,
+                )
             )
-            if contract_err:
-                errors.append(f"{prefix}: evidence contract mismatch: {contract_err}")
         if _release_artifact(repo_root, result, phase="acceptance", expected_candidate_sha=candidate) and obligation["environment"] == "TARGET":
             art_rel = str(result.get("artifact") or "").strip()
             art_name = Path(art_rel).name

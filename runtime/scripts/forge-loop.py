@@ -1359,27 +1359,28 @@ def main(argv: list[str] | None = None) -> int:
             effective_fetch_github = "1" if (args.fetch_github or gh_eff == "1") else "0"
             dispatch_base = str(d_data.get("base_sha") or "")
             dispatch_epoch = int(d_data.get("expected_epoch", 0) or 0)
-            round_fingerprint = _compute_progress_fingerprint(
-                REPO_ROOT,
-                project_action,
-                task_id,
-                decision,
-                int(d_data.get("pending_inputs_count", 0) or 0),
-            )
-            should_stop, consecutive_stalls, stall_reason = evaluate_cross_round_stall(
-                prev_round_fingerprint,
-                round_fingerprint,
-                consecutive_stalls,
-                max_stall_rounds=args.max_stall_rounds,
-            )
-            prev_round_fingerprint = round_fingerprint
-            _save_stall_state(REPO_ROOT, round_fingerprint, consecutive_stalls)
-            if should_stop:
-                print(
-                    f"[forge:driver] {stall_reason} {project_action} "
-                    f"(unchanged for {consecutive_stalls} rounds; task={task_id or '-'})"
+            if not args.dry_run:
+                round_fingerprint = _compute_progress_fingerprint(
+                    REPO_ROOT,
+                    project_action,
+                    task_id,
+                    decision,
+                    int(d_data.get("pending_inputs_count", 0) or 0),
                 )
-                return 4
+                should_stop, consecutive_stalls, stall_reason = evaluate_cross_round_stall(
+                    prev_round_fingerprint,
+                    round_fingerprint,
+                    consecutive_stalls,
+                    max_stall_rounds=args.max_stall_rounds,
+                )
+                prev_round_fingerprint = round_fingerprint
+                _save_stall_state(REPO_ROOT, round_fingerprint, consecutive_stalls)
+                if should_stop:
+                    print(
+                        f"[forge:driver] {stall_reason} {project_action} "
+                        f"(unchanged for {consecutive_stalls} rounds; task={task_id or '-'})"
+                    )
+                    return 4
             worker_owner = str(d_data.get("worker_owner") or args.owner)
             active_goal_id = str(d_data.get("active_goal_id") or d_data.get("goal_id") or "")
             rec = d_data.get("execution_recommendation") if isinstance(d_data.get("execution_recommendation"), dict) else {}
