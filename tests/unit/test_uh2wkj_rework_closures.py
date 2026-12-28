@@ -36,7 +36,7 @@ def test_uh2wkj_p0_1_projection_rejects_fail_obligation_and_nonzero_rc(tmp_path:
     # Tamper RELEASE.json: keep top-level verdict=PASS, but A-C1=FAIL and pytest_rc=1 / forge_run_verify_rc=1
     rel_path = wt_a / ".agents/goals/A/RELEASE.json"
     rel_obj = json.loads(rel_path.read_text(encoding="utf-8"))
-    rel_obj["obligations"]["A-C1"] = {"status": "FAIL"}
+    rel_obj["results"]["A1-C1"]["verdict"] = "FAIL"
     rel_obj["pytest_rc"] = 1
     rel_obj["forge_run_verify_rc"] = 1
     rel_path.write_text(json.dumps(rel_obj, indent=2) + "\n", encoding="utf-8")

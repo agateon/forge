@@ -1234,7 +1234,7 @@ def cmd_claim_unit(
     )
     eff_branch = str(branch or "").strip()
     if str(remote or "").strip() and not eff_branch:
-        eff_branch = str(_PROTO.load_config(repo_root).get("integration_branch") or "dev/auto-dev").strip()
+        eff_branch = config_policy.resolve_effective_integration_branch(repo_root, _PROTO.load_config(repo_root))
     res = coordination.claim_work_unit(
         repo_root,
         goal_id=goal_id,
@@ -1275,7 +1275,7 @@ def cmd_release_unit(
 ) -> int:
     eff_branch = str(branch or "").strip()
     if str(remote or "").strip() and not eff_branch:
-        eff_branch = str(_PROTO.load_config(repo_root).get("integration_branch") or "dev/auto-dev").strip()
+        eff_branch = config_policy.resolve_effective_integration_branch(repo_root, _PROTO.load_config(repo_root))
     res = coordination.release_work_unit(
         repo_root,
         goal_id=goal_id,
@@ -1493,7 +1493,7 @@ def cmd_integrate_unit(
 ) -> int:
     eff_branch = str(branch or "").strip()
     if str(remote or "").strip() and not eff_branch:
-        eff_branch = str(_PROTO.load_config(repo_root).get("integration_branch") or "dev/auto-dev").strip()
+        eff_branch = config_policy.resolve_effective_integration_branch(repo_root, _PROTO.load_config(repo_root))
     use_git_mode = bool(str(remote or "").strip() and eff_branch)
     eff_lease_epoch = lease_epoch
     if eff_lease_epoch is None:
