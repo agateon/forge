@@ -5,16 +5,17 @@
       "obligations_accepted": [],
       "obligations_required": [],
       "registered_at": "2026-12-28T06:01:07Z",
-      "status": "PAUSED",
+      "resumed_at": "2026-12-28T21:39:53Z",
+      "status": "ACTIVE",
       "umbrella_ref": null,
-      "updated_at": "2026-12-28T06:01:07Z"
+      "updated_at": "2026-12-28T21:39:53Z"
     }
   },
   "artifacts": {},
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 244,
+  "fencing_token": 245,
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
