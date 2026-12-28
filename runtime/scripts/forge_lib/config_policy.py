@@ -869,11 +869,27 @@ def probe_capabilities(
     elif cli_harnesses:
         selected_harness = cli_harnesses[0]
 
+    if os.name == "nt":
+        exe = str(sys.executable or "").strip()
+        if exe and "windowsapps" not in exe.lower():
+            py_cmd = exe
+        else:
+            py_cmd = next(
+                (
+                    cand
+                    for name in ("python", "python3", "py")
+                    for cand in [which_fn(name)]
+                    if cand and "windowsapps" not in cand.lower()
+                ),
+                exe or "python",
+            )
+    else:
+        py_cmd = "python3"
     resolution_degradations: list[str] = []
     if resolved_transport == "connector_3d":
         resolved_control_plane = "connector_ci"
         resolved_adapter = "connector-3d"
-        resolved_driver_cmd = "python3 .agents/scripts/connector_turn.py propose --help"
+        resolved_driver_cmd = f"{py_cmd} .agents/scripts/connector_turn.py propose --help"
         resolution_degradations.append("Configured for connector-3d transport; use trusted transaction CI path.")
     elif git_bin and in_repo and py_ok and forge_loop_available and has_cli_harness:
         resolved_control_plane = "external_loop"
@@ -892,7 +908,7 @@ def probe_capabilities(
             resolved_adapter = "dsh"
         else:
             resolved_adapter = "gemini-task-sandbox"
-        resolved_driver_cmd = "python3 .agents/scripts/proto.py driver-begin --host-driver --owner <WORKER_ID> --json"
+        resolved_driver_cmd = f"{py_cmd} .agents/scripts/proto.py driver-begin --host-driver --owner <WORKER_ID> --json"
         if not has_cli_harness:
             resolution_degradations.append("No native CLI harness (codex/claude/opencode) or FORGE_HARNESS_CMD detected; using host_driver control plane (main session acts as lightweight Driver and delegates REVIEW/T001/T998/T999 to fresh independent SubAgents).")
         if not forge_loop_available:
@@ -900,7 +916,7 @@ def probe_capabilities(
     else:
         resolved_control_plane = "interactive_fallback"
         resolved_adapter = default_adapter_cfg or "local-cli"
-        resolved_driver_cmd = "python3 .agents/scripts/proto.py check"
+        resolved_driver_cmd = f"{py_cmd} .agents/scripts/proto.py check"
         resolution_degradations.append("Missing core Forge runtime prerequisites (git/python>=3.11/.agents/scripts/proto.py); cannot start automated driver.")
 
     if tier == "tier_1":

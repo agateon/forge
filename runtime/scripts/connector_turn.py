@@ -27,7 +27,7 @@ _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 import proto
-from forge_lib import coordination
+from forge_lib import coordination, verify_signals
 
 TRUSTED_SCRIPT_DIR = Path(__file__).resolve().parent
 TRUSTED_PROTO = TRUSTED_SCRIPT_DIR / "proto.py"
@@ -226,13 +226,14 @@ def prepare(root: Path, candidate: str, *, require_checkout: bool = True) -> dic
         git(checkout, "check-ref-format", "--branch", branch)
         git(checkout, "checkout", "-B", branch, base)
         run(checkout, "check")
+        py_exe = verify_signals.resolve_python_executable()
         plan = json.loads(subprocess.check_output(
-            [sys.executable, str(TRUSTED_PROTO), "--repo-root", str(checkout),
+            [py_exe, str(TRUSTED_PROTO), "--repo-root", str(checkout),
              "next", "--json", "--capabilities", cap_arg], cwd=checkout, text=True, encoding="utf-8", errors="replace"))
         result.update(plan=plan, decision=plan["decision"], changes=[])
         if plan["decision"] != "CLAIM":
             return result
-        rc = subprocess.run([sys.executable, str(TRUSTED_PROTO), "--repo-root", str(checkout),
+        rc = subprocess.run([py_exe, str(TRUSTED_PROTO), "--repo-root", str(checkout),
                              "lock", "--owner", owner, "--capabilities", cap_arg], cwd=checkout).returncode
         require(rc in (0, 2), "FSM did not grant a claim")
         run(checkout, "check")
