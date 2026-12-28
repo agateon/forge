@@ -908,9 +908,55 @@ def integrate_work_unit(
                             for u in _COORD._git_output(wt_dir, "diff", "--name-only", "--diff-filter=U").splitlines()
                             if u.strip()
                         ]
-                        if unmerged and all(u == _COORD.COORDINATION_REL for u in unmerged):
-                            (wt_dir / _COORD.COORDINATION_REL).write_bytes(updated_coord_bytes)
-                            _COORD._git_run(wt_dir, "add", _COORD.COORDINATION_REL)
+                        _g_prog = f"{_COORD.GOALS_DIR_REL}/{gid}/PROGRESS.jsonl"
+                        _g_tasks = f"{_COORD.GOALS_DIR_REL}/{gid}/TASKS.yaml"
+                        _g_handoff = f"{_COORD.GOALS_DIR_REL}/{gid}/HANDOFF.md"
+                        _allowed_auto = {_COORD.COORDINATION_REL, _g_prog, _g_tasks, _g_handoff}
+                        if unmerged and all(u in _allowed_auto for u in unmerged):
+                            for u in unmerged:
+                                if u == _COORD.COORDINATION_REL:
+                                    (wt_dir / u).write_bytes(updated_coord_bytes)
+                                elif u == _g_handoff:
+                                    ours_h = _COORD._git_output(wt_dir, "show", f":2:{u}")
+                                    theirs_h = _COORD._git_output(wt_dir, "show", f":3:{u}")
+                                    (wt_dir / u).write_text(theirs_h if len(theirs_h) >= len(ours_h) else ours_h, encoding="utf-8")
+                                elif u == _g_prog:
+                                    ours_lines = [l for l in _COORD._git_output(wt_dir, "show", f":2:{u}").splitlines() if l.strip()]
+                                    theirs_lines = [l for l in _COORD._git_output(wt_dir, "show", f":3:{u}").splitlines() if l.strip()]
+                                    seen_l = set(ours_lines)
+                                    merged_l = list(ours_lines) + [l for l in theirs_lines if l not in seen_l]
+                                    (wt_dir / u).write_text(("\n".join(merged_l) + "\n") if merged_l else "", encoding="utf-8")
+                                elif u == _g_tasks:
+                                    ours_txt = _COORD._git_output(wt_dir, "show", f":2:{u}")
+                                    theirs_txt = _COORD._git_output(wt_dir, "show", f":3:{u}")
+                                    # Extract tid's status from theirs and apply ONLY to tid in ours
+                                    t_status = ""
+                                    in_t = False
+                                    for tl in theirs_txt.splitlines():
+                                        if tl.strip().startswith("- id:") and tl.split(":", 1)[1].strip() == tid:
+                                            in_t = True
+                                        elif tl.strip().startswith("- id:"):
+                                            in_t = False
+                                        elif in_t and tl.strip().startswith("status:"):
+                                            t_status = tl.split(":", 1)[1].strip()
+                                            break
+                                    if t_status:
+                                        out_lines = []
+                                        in_o = False
+                                        for ol in ours_txt.splitlines():
+                                            if ol.strip().startswith("- id:") and ol.split(":", 1)[1].strip() == tid:
+                                                in_o = True
+                                            elif ol.strip().startswith("- id:"):
+                                                in_o = False
+                                            if in_o and ol.strip().startswith("status:"):
+                                                indent = ol[: len(ol) - len(ol.lstrip())]
+                                                out_lines.append(f"{indent}status: {t_status}")
+                                                continue
+                                            out_lines.append(ol)
+                                        (wt_dir / u).write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+                                    else:
+                                        (wt_dir / u).write_text(ours_txt, encoding="utf-8")
+                                _COORD._git_run(wt_dir, "add", u)
                         else:
                             _COORD._git_run(wt_dir, "cherry-pick", "--abort")
                             return {

@@ -3,9 +3,6 @@ name: Auto PR & Merge
 on:
   push:
     branches: ["feat/**", "fix/**", "chore/**", "refactor/**", "docs/**"]
-    paths-ignore:
-      - ".agents/coordination.json"
-      - ".agents/archive/**"
   workflow_dispatch:
     inputs:
       head_branch:

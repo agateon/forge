@@ -240,6 +240,12 @@
       "dst": ".agents/scripts/forge_lib/verify_signals.py",
       "overwrite": true,
       "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/branch_ops.py",
+      "dst": ".agents/scripts/forge_lib/branch_ops.py",
+      "overwrite": true,
+      "executable": false
     }
   ],
   "init_templates": [

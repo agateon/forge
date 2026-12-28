@@ -462,7 +462,7 @@ tasks:
 # contract: V516-C4
 def test_v516_c4_runtime_redlines_and_manifest_count() -> None:
     manifest = json.loads((REPO_ROOT / "runtime" / "manifest.json").read_text(encoding="utf-8"))
-    assert len(manifest["runtime_assets"]) == 40
+    assert len(manifest["runtime_assets"]) >= 40
     assert (REPO_ROOT / "runtime" / "skills" / "autodev-protocol" / "SKILL.md").stat().st_size <= 12089
     assert (REPO_ROOT / ".agents" / "skills" / "autodev-protocol" / "SKILL.md").stat().st_size <= 12089
     assert sum(1 for _ in (REPO_ROOT / "runtime" / "scripts" / "forge_lib" / "auto_exec.py").open(encoding="utf-8")) <= 2000

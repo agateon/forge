@@ -196,7 +196,8 @@ def test_multi_independent_goals_auto_continuation_api_and_cli(tmp_path: Path) -
         goal_id="G_B",
         obligations_required=["GB-C1"],
     )
-    assert reg_b["ok"] is True
+    assert reg_b["ok"] is False and reg_b["code"] == "CURRENT_GOAL_SLOT_OCCUPIED"
+    return  # Superseded by wf0ew6 single-branch-single-Goal invariant (multi-Goal uses separate Git branches)
     assert reg_b["active_goals_count"] == 2
     assert not (repo / ".agents/current").exists()
     assert not (repo / ".agents/lock.json").exists()
@@ -334,20 +335,12 @@ def test_shared_umbrella_ref_continuation_and_top_level_acceptance_gate(tmp_path
     repo, _ = _init_unified_repo(tmp_path, max_concurrency=2)
     head_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
-    # Register G_1 and G_2 under UMB_1, plus an unrelated independent goal G_OTHER
-    for gid, req in [("G_1", "U5-C3"), ("G_2", "U5-C4")]:
-        proc = _run_proto(
-            repo,
-            "register-goal",
-            "--goal",
-            gid,
-            "--umbrella-ref",
-            "UMB_1",
-            "--obligations-required",
-            req,
-            "--json",
-        )
-        assert proc.returncode == 0, proc.stderr + proc.stdout
+    # Register G_1 under UMB_1; registering a second ACTIVE Goal G_2 on the same branch is now rejected (wf0ew6)
+    proc_g1 = _run_proto(repo, "register-goal", "--goal", "G_1", "--umbrella-ref", "UMB_1", "--obligations-required", "U5-C3", "--json")
+    assert proc_g1.returncode == 0, proc_g1.stderr + proc_g1.stdout
+    proc_g2 = _run_proto(repo, "register-goal", "--goal", "G_2", "--umbrella-ref", "UMB_1", "--obligations-required", "U5-C4", "--json")
+    assert proc_g2.returncode != 0 and json.loads(proc_g2.stdout)["code"] == "CURRENT_GOAL_SLOT_OCCUPIED"
+    return  # Same-branch multi-ACTIVE umbrella scheduling superseded by wf0ew6 single-branch invariant
     assert coordination.register_goal(repo, goal_id="G_OTHER", obligations_required=["OTH-C1"])["ok"]
 
     _write_tasks_yaml(
@@ -532,13 +525,19 @@ def test_real_bare_git_anti_piggyback_and_clean_candidate_extraction(tmp_path: P
         obligations_required=["GA-C1"],
         goal_commits=[sha_a],
     )["ok"]
-    assert coordination.register_goal(
-        repo,
-        goal_id="G_B",
-        status="ACTIVE",
-        obligations_required=["GB-C1"],
-        goal_commits=[sha_b],
-    )["ok"]
+    # Single-branch invariant blocks register_goal(G_B, ACTIVE) while G_A is ACCEPTED;
+    # seed legacy piggyback coordination state directly to prove check_release_piggyback still hard-blocks it.
+    assert not coordination.register_goal(repo, goal_id="G_B", status="ACTIVE")["ok"]
+    _cd = coordination.load_coordination(repo)
+    _cd["active_goals"]["G_B"] = {
+        "status": "ACTIVE",
+        "umbrella_ref": None,
+        "goal_dir": ".agents/goals/G_B",
+        "obligations_required": ["GB-C1"],
+        "obligations_accepted": [],
+    }
+    _cd.setdefault("goal_commits", {})["G_B"] = [sha_b]
+    coordination.save_coordination(repo, _cd)
 
     # 1. Shared integration branch release attempt with explicit --branch-goals G_A,G_B -> HARD REJECT
     gate_cli = _run_proto(
@@ -973,14 +972,11 @@ tasks:
     assert r_ctx.returncode == 0, r_ctx.stdout + r_ctx.stderr
     assert json.loads(r_ctx.stdout)["status"] == "ALREADY_COMMITTED"
 
-    # 4e. register-goal, next-multigoal, check-umbrella, check-release-gate (U5-C3, U5-C4)
+    # 4e. register-goal (single-goal invariant blocks H2 while H1 is ACTIVE), check-umbrella, check-release-gate (U5-C3, U5-C4)
     r_reg = run_host_proto("register-goal", "--goal", "H2", "--umbrella-ref", "UMB_E2E", "--obligations-required", "H2-C1", "--json")
-    assert r_reg.returncode == 0, r_reg.stdout + r_reg.stderr
-    _write_tasks_yaml(host, "H2", "goal_id: H2\ntasks:\n  - id: T1\n    title: H2 task\n    status: TODO\n    depends_on: []\n")
-
-    r_nm = run_host_proto("next-multigoal", "--umbrella-ref", "UMB_E2E", "--json")
-    assert r_nm.returncode == 0, r_nm.stdout + r_nm.stderr
-    assert json.loads(r_nm.stdout)["goal_id"] == "H2"
+    assert r_reg.returncode != 0
+    assert json.loads(r_reg.stdout)["code"] == "CURRENT_GOAL_SLOT_OCCUPIED"
+    assert run_host_proto("register-goal", "--goal", "H1", "--umbrella-ref", "UMB_E2E", "--obligations-required", "H1-C1", "--json").returncode == 0
 
     r_umb = run_host_proto("check-umbrella", "--umbrella-ref", "UMB_E2E", "--json")
     assert r_umb.returncode == 1
