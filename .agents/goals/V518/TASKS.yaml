@@ -39,7 +39,7 @@ tasks:
   - id: T101
     milestone: V518
     title: "Add .gitattributes LF enforcement, LF-safe digest handling, and explicit UTF-8 encoding across all subprocess calls (V518-C1)"
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - .gitattributes
       - templates/.gitattributes

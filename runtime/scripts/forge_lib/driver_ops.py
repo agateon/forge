@@ -597,6 +597,8 @@ def _git_has_origin(repo_root: Path) -> bool:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     return proc.returncode == 0 and bool(proc.stdout.strip())
@@ -657,6 +659,8 @@ def cmd_driver_begin(
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if fetch_proc.returncode != 0:
@@ -678,6 +682,8 @@ def cmd_driver_begin(
                     cwd=repo_root,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     check=False,
                 )
                 if pull_proc.returncode != 0:
@@ -817,6 +823,8 @@ def cmd_driver_begin(
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if tasks_diff.returncode == 0 and tasks_diff.stdout.strip():
@@ -827,6 +835,8 @@ def cmd_driver_begin(
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if add_proc.returncode != 0:
@@ -844,6 +854,8 @@ def cmd_driver_begin(
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if commit_proc.returncode != 0:
@@ -865,6 +877,8 @@ def cmd_driver_begin(
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if push_proc.returncode != 0:
@@ -1098,6 +1112,8 @@ def cmd_driver_settle(
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     cur_head = head_proc.stdout.strip() if head_proc.returncode == 0 else ""
@@ -1307,6 +1323,8 @@ def cmd_driver_settle(
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         paths_to_stage: list[str] = []
@@ -1336,6 +1354,8 @@ def cmd_driver_settle(
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             if add_proc.returncode != 0:
@@ -1352,6 +1372,8 @@ def cmd_driver_settle(
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if commit_proc.returncode != 0:
@@ -1370,6 +1392,8 @@ def cmd_driver_settle(
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     commit_sha = new_head_proc.stdout.strip() if new_head_proc.returncode == 0 else ""
@@ -1381,6 +1405,8 @@ def cmd_driver_settle(
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if push_proc.returncode != 0:

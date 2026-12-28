@@ -46,6 +46,8 @@ def _has_origin(repo_root: Path) -> bool:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     return proc.returncode == 0 and bool(proc.stdout.strip())
@@ -137,6 +139,8 @@ def _git_head_sha(repo_root: Path) -> str:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     return proc.stdout.strip() if proc.returncode == 0 else ""
@@ -149,6 +153,8 @@ def _sync_integration(repo_root: Path) -> bool:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     active = cur.stdout.strip() if cur.returncode == 0 else ""
@@ -159,6 +165,8 @@ def _sync_integration(repo_root: Path) -> bool:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if f.returncode != 0:
@@ -168,6 +176,8 @@ def _sync_integration(repo_root: Path) -> bool:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if m.returncode != 0:
@@ -178,6 +188,8 @@ def _sync_integration(repo_root: Path) -> bool:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     return bool(h1 and fh.returncode == 0 and h1 == fh.stdout.strip())
@@ -613,6 +625,8 @@ def _run_harness_subprocess(
         stdout=subprocess.PIPE if capture_stdout else None,
         stderr=subprocess.STDOUT if (capture_stdout and merge_stderr) else None,
         text=True if capture_stdout else False,
+        encoding="utf-8",
+        errors="replace",
         start_new_session=True,
     )
     captured_chunks: list[str] = []
@@ -896,6 +910,8 @@ def _run_parallel_batch(
                 ["git", "-C", str(repo_root), "worktree", "add", "--detach", str(wt), dispatch_base],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             if add_wt.returncode != 0:
@@ -1019,6 +1035,8 @@ def _run_parallel_batch(
                         ["git", "-C", str(wt), "status", "--porcelain"],
                         capture_output=True,
                         text=True,
+                        encoding="utf-8",
+                        errors="replace",
                         check=False,
                     )
                     if not had_result and not (st.stdout or "").strip() and _git_head_sha(wt) == before_sha:
@@ -1044,6 +1062,8 @@ def _run_parallel_batch(
                     ["git", "-C", str(wt), "status", "--porcelain", "-uall"],
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     check=False,
                 )
                 stage_paths: list[str] = []

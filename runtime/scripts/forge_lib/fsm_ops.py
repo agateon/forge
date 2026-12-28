@@ -380,6 +380,8 @@ def _current_branch(repo_root: Path) -> str | None:
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if proc.returncode == 0:
@@ -396,6 +398,8 @@ def _current_head_sha(repo_root: Path) -> str:
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if proc.returncode == 0:
@@ -1375,6 +1379,8 @@ def cmd_run_verify(
         env=verify_env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     now_utc = (now or datetime.now(UTC)).astimezone(UTC)

@@ -129,7 +129,7 @@ PROTECTED_FILES = {REQUEST, ".agents/config.json", ".agents/PROTOCOL.md",
 
 
 def git(root: Path, *args: str) -> str:
-    return subprocess.check_output(["git", "-C", str(root), *args], text=True).rstrip("\n")
+    return subprocess.check_output(["git", "-C", str(root), *args], text=True, encoding="utf-8", errors="replace").rstrip("\n")
 
 
 def at(root: Path, sha: str, path: str) -> str:
@@ -228,7 +228,7 @@ def prepare(root: Path, candidate: str, *, require_checkout: bool = True) -> dic
         run(checkout, "check")
         plan = json.loads(subprocess.check_output(
             [sys.executable, str(TRUSTED_PROTO), "--repo-root", str(checkout),
-             "next", "--json", "--capabilities", cap_arg], cwd=checkout, text=True))
+             "next", "--json", "--capabilities", cap_arg], cwd=checkout, text=True, encoding="utf-8", errors="replace"))
         result.update(plan=plan, decision=plan["decision"], changes=[])
         if plan["decision"] != "CLAIM":
             return result
@@ -559,7 +559,7 @@ def _verify_sealed_payload(root: Path, candidate: str, payload: dict) -> tuple[s
 
 
 def _ref_sha(root: Path, ref: str) -> str:
-    p = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", ref], capture_output=True, text=True)
+    p = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", ref], capture_output=True, text=True, encoding="utf-8", errors="replace")
     return p.stdout.strip() if p.returncode == 0 else ""
 
 
@@ -775,6 +775,8 @@ def apply_cas(
             ["git", "-C", str(root), "config", "--local", "--get-regexp", r"^http\..*\.extraheader$"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if extra_headers.returncode == 0 and extra_headers.stdout:

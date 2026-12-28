@@ -128,6 +128,8 @@ def _git_tracked_files(repo_root: Path) -> list[str]:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=True,
     )
     return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
