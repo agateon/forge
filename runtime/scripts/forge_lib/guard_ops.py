@@ -248,6 +248,31 @@ def init_guard(
     }
 
 
+
+def _evaluate_cmd_override_authorization(
+    cfg: dict[str, Any],
+    *,
+    allow_cmd_override: bool,
+    override_reason: str,
+    actor: str,
+) -> tuple[bool, str]:
+    """Authorize overriding required_verify_cmd strictly from repo config policy, never self-declared CLI flags alone."""
+    if not allow_cmd_override:
+        return False, "override not requested"
+    if not str(override_reason or "").strip():
+        return False, "override_reason must be non-empty"
+    if cfg.get("allow_cmd_override") is not True:
+        return False, f"{GUARD_CONFIG_REL} does not set allow_cmd_override=true"
+    auth_actors = cfg.get("authorized_override_actors")
+    if isinstance(auth_actors, list) and auth_actors:
+        allowed_norm = {str(a).strip().lower() for a in auth_actors if str(a).strip()}
+        if not str(actor or "").strip() or str(actor).strip().lower() not in allowed_norm:
+            return False, f"actor {actor!r} is not listed in authorized_override_actors"
+    elif not str(cfg.get("override_policy_ref") or "").strip():
+        return False, f"{GUARD_CONFIG_REL} requires authorized_override_actors or override_policy_ref to permit overrides"
+    return True, "authorized"
+
+
 def verify_guard(
     repo_root: Path,
     *,
@@ -282,14 +307,21 @@ def verify_guard(
         eff_cmd = required_cfg_cmd or default_cfg_cmd
         used_default_verify_cmd = bool(eff_cmd)
     elif required_cfg_cmd and eff_cmd != required_cfg_cmd:
-        if not (allow_cmd_override and clean_override_reason):
+        caller_actor = (actor if actor is not None else os.environ.get("FORGE_ACTOR", "")).strip()
+        auth_ok, auth_why = _evaluate_cmd_override_authorization(
+            cfg,
+            allow_cmd_override=allow_cmd_override,
+            override_reason=clean_override_reason,
+            actor=caller_actor,
+        )
+        if not auth_ok:
             return {
                 "ok": False,
                 "passed": False,
-                "error": "MANDATORY_VERIFY_CMD_BYPASS",
+                "error": "UNAUTHORIZED_VERIFY_CMD_OVERRIDE",
                 "message": (
                     f"--cmd {eff_cmd!r} differs from required verify command {required_cfg_cmd!r} "
-                    f"in {GUARD_CONFIG_REL}; pass --allow-cmd-override with --override-reason for authorized override"
+                    f"in {GUARD_CONFIG_REL}: {auth_why}"
                 ),
             }
         cmd_override_used = True
@@ -451,12 +483,18 @@ def check_guard(
 
     if required_cfg_cmd:
         rec_cmd = str(receipt.get("cmd") or "").strip()
-        rec_override = bool(receipt.get("cmd_override")) and bool(str(receipt.get("override_reason") or "").strip())
-        if rec_cmd != required_cfg_cmd and not rec_override:
-            errors.append(
-                f"Mandatory verify command mismatch: receipt cmd={rec_cmd!r} != required_verify_cmd={required_cfg_cmd!r}"
+        if rec_cmd != required_cfg_cmd:
+            auth_ok, auth_why = _evaluate_cmd_override_authorization(
+                cfg,
+                allow_cmd_override=bool(receipt.get("cmd_override")),
+                override_reason=str(receipt.get("override_reason") or ""),
+                actor=str(receipt.get("actor") or ""),
             )
-            reason_codes.append("MANDATORY_VERIFY_CMD_BYPASS")
+            if not auth_ok:
+                errors.append(
+                    f"Mandatory verify command mismatch: receipt cmd={rec_cmd!r} != required_verify_cmd={required_cfg_cmd!r} ({auth_why})"
+                )
+                reason_codes.append("UNAUTHORIZED_VERIFY_CMD_OVERRIDE")
 
     review_checked = False
     review_verdict = ""
