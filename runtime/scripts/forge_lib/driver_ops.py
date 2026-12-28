@@ -642,6 +642,7 @@ def cmd_driver_begin(
                 {
                     "ok": False,
                     "action": "WRONG_BRANCH",
+                    "decision": "WRONG_BRANCH",
                     "current_branch": cur_br,
                     "expected_branch": exp_br,
                     "reason": f"driver-begin refused on non-integration branch {cur_br!r} (expected {exp_br!r} or dev/goal/<goal_id>).",
