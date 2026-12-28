@@ -217,6 +217,54 @@ def get_local_integration_branch_override(repo_root: Path, *, env_branch: str = 
     return "", ""
 
 
+def resolve_effective_integration_branch(
+    repo_root: Path,
+    cfg: dict[str, Any] | None = None,
+    *,
+    explicit_branch: str = "",
+    env_branch: str = "",
+) -> str:
+    """Resolve the concrete active integration branch for `repo_root`.
+
+    Priority:
+      1. Caller-supplied `explicit_branch`
+      2. Current checked-out Git branch if it matches `integration_branch_patterns` (e.g. `dev/goal/<id>`)
+      3. Non-tracked local override (`FORGE_INTEGRATION_BRANCH` or `git config --local forge.integrationBranch`)
+      4. Current checked-out Git branch if it is in `allowed_integration_branches` (legacy compatibility)
+      5. Configured `integration_branch` fallback (default `dev/auto-dev`)
+    """
+    exp = str(explicit_branch or "").strip()
+    if exp:
+        return exp
+    loaded = cfg if isinstance(cfg, dict) else load_config(repo_root)
+    cur_branch = ""
+    try:
+        proc = subprocess.run(
+            ["git", "symbolic-ref", "--short", "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0:
+            cur_branch = proc.stdout.strip()
+    except OSError:
+        cur_branch = ""
+    patterns = get_integration_branch_patterns(loaded)
+    if cur_branch and extract_goal_id_from_branch(cur_branch, patterns):
+        return cur_branch
+    ov_branch, _ov_src = get_local_integration_branch_override(
+        repo_root,
+        env_branch=env_branch,
+    )
+    if ov_branch:
+        return ov_branch
+    allowed = get_allowed_integration_branches(loaded)
+    if cur_branch and cur_branch in allowed:
+        return cur_branch
+    return str(loaded.get("integration_branch") or "dev/auto-dev").strip()
+
+
 def load_config(repo_root: Path) -> dict[str, Any]:
     """Load `.agents/config.json` merged with safe `DEFAULT_CONFIG` defaults."""
     cfg_path = repo_root / ".agents/config.json"

@@ -2,7 +2,7 @@ name: Auto PR & Merge
 
 on:
   push:
-    branches: ["feat/**", "fix/**", "chore/**", "refactor/**", "docs/**"]
+    branches: ["dev/goal/**", "feat/**", "fix/**", "chore/**", "refactor/**", "docs/**"]
   workflow_dispatch:
     inputs:
       head_branch:

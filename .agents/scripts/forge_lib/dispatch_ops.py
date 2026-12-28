@@ -188,7 +188,7 @@ def build_dispatch_plan(
                     project_action="ERROR",
                     execution_mode="STOP",
                     reason=f"Unknown runtime adapter {resolved_adapter!r}; available: {avail}",
-                    expected_branch=str(cfg_pre.get("integration_branch", "dev/auto-dev")),
+                    expected_branch=config_policy.resolve_effective_integration_branch(repo_root, cfg_pre),
                     owner=base_owner,
                     pre_claim_anomaly=anomaly,
                     driver_managed=driver_managed,
@@ -208,7 +208,7 @@ def build_dispatch_plan(
         adapter_path = f".agents/adapters/{resolved_adapter}.md"
 
     cfg = _PROTO.load_config(repo_root)
-    exp_branch = str(cfg.get("integration_branch", "dev/auto-dev"))
+    exp_branch = config_policy.resolve_effective_integration_branch(repo_root, cfg)
     proj = _PROTO.compute_project_decision(
         repo_root,
         capabilities=capabilities,

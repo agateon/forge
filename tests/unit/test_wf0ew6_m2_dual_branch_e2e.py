@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -11,7 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "runtime" / "scripts"))
 
 import proto  # noqa: E402
-from forge_lib import branch_ops, coordination, fsm_ops  # noqa: E402
+from forge_lib import auto_exec, branch_ops, coordination, fsm_ops  # noqa: E402
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -46,6 +47,7 @@ def _init_main_only_repo_with_bare_remote(tmp_path: Path) -> tuple[Path, Path, s
     (repo / "src").mkdir()
     (repo / "src/shared.py").write_text("VALUE = 1\n", encoding="utf-8")
     (repo / "README.md").write_text("# Main Only Repo\n", encoding="utf-8")
+    (repo / ".gitignore").write_text("__pycache__/\n*.pyc\n", encoding="utf-8")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "chore: initial main-only repo")
     _git(repo, "push", "-u", "origin", "main")
@@ -53,27 +55,81 @@ def _init_main_only_repo_with_bare_remote(tmp_path: Path) -> tuple[Path, Path, s
     return bare, repo, m0
 
 
+def _clause_id(goal_id: str) -> str:
+    return f"{goal_id}1-C1"
+
+
 def _seed_goal_in_worktree(wt: Path, goal_id: str, *, product_file: str, product_content: str) -> str:
+    cid = _clause_id(goal_id)
+    verify_cmd = f"python3 -m py_compile {product_file}"
     res = coordination.register_goal(
         wt,
         goal_id=goal_id,
         status="ACTIVE",
-        obligations_required=[f"{goal_id}-C1"],
+        obligations_required=[cid],
     )
     assert res["ok"], res
     gdir = wt / ".agents/goals" / goal_id
     gdir.mkdir(parents=True, exist_ok=True)
-    (gdir / "GOAL.md").write_text(f"# Goal {goal_id}\n\n- `{goal_id}-C1`: Deliver {product_file}\n", encoding="utf-8")
+    (gdir / "GOAL.md").write_text(
+        f"# Goal {goal_id}\n\n- `{cid}`: Deliver and verify `{product_file}`\n",
+        encoding="utf-8",
+    )
     (gdir / "TASKS.yaml").write_text(
-        f"goal_id: {goal_id}\ntasks:\n  - id: T1\n    title: Build {product_file}\n    status: TODO\n    depends_on: []\n    verify_cmd: \"true\"\n",
+        f"goal_id: {goal_id}\n"
+        f"tasks:\n"
+        f"  - id: T1\n"
+        f"    title: Build {product_file}\n"
+        f"    status: TODO\n"
+        f"    depends_on: []\n"
+        f"    clauses: [{cid}]\n"
+        f"    write_scope: [{product_file}]\n"
+        f"    verify_cmd: {json.dumps(verify_cmd)}\n"
+        f"  - id: T998\n"
+        f"    title: Converge product verification\n"
+        f"    status: TODO\n"
+        f"    depends_on: [T1]\n"
+        f"    clauses: [{cid}]\n"
+        f"    verify_cmd: {json.dumps(verify_cmd)}\n"
+        f"  - id: T999\n"
+        f"    title: Release gate\n"
+        f"    status: TODO\n"
+        f"    depends_on: [T998]\n"
+        f"    verify_cmd: \"python3 runtime/scripts/proto.py check --require-release\"\n",
         encoding="utf-8",
     )
     (gdir / "ACCEPTANCE.json").write_text(
-        json.dumps({"schema_version": 1, "goal_id": goal_id, "obligations": [{"id": f"{goal_id}-C1", "required": True}]}, indent=2) + "\n",
+        json.dumps(
+            {
+                "schema_version": 1,
+                "goal_id": goal_id,
+                "obligations": {
+                    cid: {
+                        "criterion": f"Deliver and verify {product_file}",
+                        "applicability": "REQUIRED",
+                        "environment": "TARGET",
+                        "independent": True,
+                    }
+                },
+            },
+            indent=2,
+            sort_keys=True,
+        ) + "\n",
         encoding="utf-8",
     )
     (gdir / "PROGRESS.jsonl").write_text(
-        json.dumps({"ts": "2026-12-28T00:00:00Z", "node": "wt", "epoch": 1, "task_id": "T000", "action": "bootstrap", "commit": "none", "verify_exit": 0, "summary": f"init {goal_id}"}) + "\n",
+        json.dumps(
+            {
+                "ts": "2026-12-28T00:00:00Z",
+                "node": "wt",
+                "epoch": 1,
+                "task_id": "T000",
+                "action": "bootstrap",
+                "commit": "none",
+                "verify_exit": 0,
+                "summary": f"init {goal_id}",
+            }
+        ) + "\n",
         encoding="utf-8",
     )
     (gdir / "HANDOFF.md").write_text(f"# Handoff {goal_id}\n", encoding="utf-8")
@@ -86,38 +142,77 @@ def _seed_goal_in_worktree(wt: Path, goal_id: str, *, product_file: str, product
 
 
 def _accept_goal_in_worktree(wt: Path, goal_id: str) -> str:
-    # First mark goal ACCEPTED and commit, then stamp RELEASE.json with candidate_sha
+    """Complete T1/T998/T999 and produce a REAL candidate passing `proto.check_invariants(wt, require_release=True)`."""
+    cid = _clause_id(goal_id)
+    gdir = wt / ".agents/goals" / goal_id
+    tasks_path = gdir / "TASKS.yaml"
+    tasks_text = tasks_path.read_text(encoding="utf-8")
+    tasks_text = tasks_text.replace("status: TODO", "status: DONE").replace("status: IN_PROGRESS", "status: DONE")
+    tasks_path.write_text(tasks_text, encoding="utf-8")
+
+    # Extract T998 verify_cmd for real receipt binding
+    parsed_tasks = proto.parse_tasks_yaml(tasks_text)
+    t998_task = next(t for t in parsed_tasks["tasks"] if t["id"] == "T998")
+    t998_cmd = str(t998_task["verify_cmd"])
+
     res = coordination.register_goal(
         wt,
         goal_id=goal_id,
         status="ACCEPTED",
-        obligations_required=[f"{goal_id}-C1"],
-        obligations_accepted=[f"{goal_id}-C1"],
+        obligations_required=[cid],
+        obligations_accepted=[cid],
     )
     assert res["ok"], res
-    _git(wt, "add", ".agents/coordination.json")
+    _git(wt, "add", ".agents/coordination.json", str(tasks_path.relative_to(wt)))
     if subprocess.run(["git", "-C", str(wt), "diff", "--cached", "--quiet"]).returncode != 0:
-        _git(wt, "commit", "-m", f"chore({goal_id}): mark ACCEPTED")
-    pre_sha = _git(wt, "rev-parse", "HEAD").stdout.strip()
+        _git(wt, "commit", "-m", f"chore({goal_id}): complete tasks and mark ACCEPTED")
+    candidate_sha = _git(wt, "rev-parse", "HEAD").stdout.strip()
+    prod_digest = auto_exec.compute_product_tree_digest(wt, ref=candidate_sha)
 
-    rel_path = wt / ".agents/goals" / goal_id / "RELEASE.json"
+    ev_dir = gdir / "evidence"
+    ev_dir.mkdir(parents=True, exist_ok=True)
+
+    # Produce REAL candidate-bound verify-T998.json via production proto.cmd_run_verify
+    rc_v = proto.cmd_run_verify(wt, task_id="T998")
+    assert rc_v == 0, f"cmd_run_verify(T998) failed with rc={rc_v}"
+    t998_path = ev_dir / "verify-T998.json"
+    t998_bytes = t998_path.read_bytes()
+    t998_rel = str(t998_path.relative_to(wt)).replace("\\", "/")
+    t998_sha256 = hashlib.sha256(t998_bytes).hexdigest()
+
+    rel_path = gdir / "RELEASE.json"
     rel_path.write_text(
         json.dumps(
             {
                 "schema_version": 1,
                 "goal_id": goal_id,
-                "candidate_sha": pre_sha,
+                "candidate": candidate_sha,
                 "verdict": "PASS",
-                "obligations": {f"{goal_id}-C1": {"status": "PASS"}},
+                "results": {
+                    cid: {
+                        "execution": "OBSERVED",
+                        "verdict": "PASS",
+                        "environment": "TARGET",
+                        "entrypoint": t998_cmd,
+                        "observation": f"Verified {goal_id} product file in target environment",
+                        "producer": "worker-impl",
+                        "verifier": "independent-qa",
+                        "artifact": t998_rel,
+                        "sha256": t998_sha256,
+                    }
+                },
             },
             indent=2,
             sort_keys=True,
         ) + "\n",
         encoding="utf-8",
     )
-    _git(wt, "add", str(rel_path.relative_to(wt)))
-    _git(wt, "commit", "-m", f"chore({goal_id}): record verified RELEASE.json")
-    return _git(wt, "rev-parse", "HEAD").stdout.strip()
+    _git(wt, "add", str(rel_path.relative_to(wt)), t998_rel)
+    _git(wt, "commit", "-m", f"chore({goal_id}): record formal verified RELEASE.json")
+    final_sha = _git(wt, "rev-parse", "HEAD").stdout.strip()
+    errs = proto.check_invariants(wt, require_release=True, require_verify_proof=True)
+    assert errs == [], f"Formal acceptance fixture failed check_invariants(require_release=True): {errs}"
+    return final_sha
 
 
 def test_wf0ew6_m2_full_dual_branch_lifecycle_from_main_only_repo(tmp_path: Path) -> None:

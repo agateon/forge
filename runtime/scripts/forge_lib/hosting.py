@@ -54,11 +54,7 @@ def detect_git_authority(repo_root: Path, *, remote: str = "origin", config: dic
     authority_cfg = cfg.get("authority") if isinstance(cfg.get("authority"), dict) else {}
     target_remote = str(authority_cfg.get("remote") or remote or "origin").strip()
     default_branch = str(cfg.get("default_branch") or "main").strip()
-    integration_branch = str(cfg.get("integration_branch") or "dev/auto-dev").strip()
-    _cur_hp = subprocess.run(["git", "symbolic-ref", "--quiet", "--short", "HEAD"], cwd=repo_root, capture_output=True, text=True, check=False)
-    _cur_hbr = _cur_hp.stdout.strip() if _cur_hp.returncode == 0 else ""
-    if _cur_hbr and config_policy.extract_goal_id_from_branch(_cur_hbr, config_policy.get_integration_branch_patterns(cfg)):
-        integration_branch = _cur_hbr
+    integration_branch = config_policy.resolve_effective_integration_branch(repo_root, cfg)
 
     p = _run_git(repo_root, "remote", "get-url", target_remote, check=False)
     raw_url = p.stdout.strip() if p.returncode == 0 else ""
