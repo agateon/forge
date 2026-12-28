@@ -1049,6 +1049,16 @@ def validate_verify_receipt(
                 f"verify-proof: stale product_tree_digest in verify-{tid}.json "
                 f"(receipt={rec_tree[:12]}, current={actual_tree[:12]})"
             )
+    errors.extend(
+        verify_signals.validate_receipt_signals(
+            repo_root,
+            receipt,
+            tid,
+            ref=ref,
+            base_ref=require_head_descendant_of,
+            goal_rel=effective_goal_rel,
+        )
+    )
     return errors
 
 def cmd_run_verify(
