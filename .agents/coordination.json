@@ -21,7 +21,7 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 12,
+  "plan_revision": 13,
   "plan_revisions": [
     {
       "goal_id": "V513",
@@ -99,6 +99,13 @@
       "reason": "Allow T101 to fix test_uh2wkj_p0_4_and_p1_neutral_main_workflow_integration so it checks main branch neutrality rather than active dev/goal/* working tree",
       "recorded_at": "2026-12-28T22:04:43Z",
       "revision": 12
+    },
+    {
+      "goal_id": "V518",
+      "previous_revision": 12,
+      "reason": "Run hygiene_check.py without --strict-contracts on T103 since V518-C4/C5 are implemented in T104 (keep --strict-contracts on T104 and T998)",
+      "recorded_at": "2026-12-28T22:47:02Z",
+      "revision": 13
     }
   ],
   "resources": {},
