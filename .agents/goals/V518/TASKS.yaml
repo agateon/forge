@@ -95,6 +95,7 @@ tasks:
       - README.zh-CN.md
       - docs/ADOPTION-GUIDE.md
       - tests/unit/test_v0518_windows_support.py
+      - runtime/scripts/forge_lib/verify_signals.py
     depends_on: [T103]
     fail_count: 0
     review_rounds: 1
@@ -125,6 +126,7 @@ tasks:
       - .agents/RELEASE-ACCEPTANCE.md
     write_scope:
       - .agents/goals/V518/RELEASE.json
+      - .agents/goals/V518/evidence
     bdd_criteria:
       - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
     depends_on: [T998]

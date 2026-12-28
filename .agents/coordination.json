@@ -21,7 +21,7 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 13,
+  "plan_revision": 14,
   "plan_revisions": [
     {
       "goal_id": "V513",
@@ -106,6 +106,13 @@
       "reason": "Run hygiene_check.py without --strict-contracts on T103 since V518-C4/C5 are implemented in T104 (keep --strict-contracts on T104 and T998)",
       "recorded_at": "2026-12-28T22:47:02Z",
       "revision": 13
+    },
+    {
+      "goal_id": "V518",
+      "previous_revision": 13,
+      "reason": "T104 review P1: allow fixing verify_signals.run_shell_command Windows cmd.exe quoting and default UTF-8 child env; include evidence dir in T999 scope",
+      "recorded_at": "2026-12-28T23:25:00Z",
+      "revision": 14
     }
   ],
   "resources": {},
