@@ -4,3 +4,4 @@
 - Verified clauses: none yet
 - Unverified clauses: V517-C1, V517-C2, V517-C3, V517-C4, V517-C5, V517-C6
 - Next step: run `T000` baseline check then `T001` holistic kickoff quality review.
+- [T000 | epoch 230 | implement | impl-v517-t000] Verified V517 baseline environment: Python 3.11.2, pytest 9.2.0, git 2.39.5, Node v24.22.3, npm/npx 11.19.1, GEMINI_TEMP_TASK_API_KEY=SET (available for real dual-Harness validation via npm-installed OpenCode & Pi and real bundler E2E); proto.py check baseline clean.
