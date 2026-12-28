@@ -43,6 +43,6 @@
     ".agents/skills/autodev-protocol/SKILL.md": "a279138e7ad9187a5e5d746bbaf7fa7ba20dbcbf3045d2b3cd2b0163eb6bc73a"
   },
   "controller_sha": "6706369f06895571645cd98ad33cee8653966d80",
-  "controller_version": "0.5.22",
+  "controller_version": "0.5.23",
   "schema_version": 1
 }

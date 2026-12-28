@@ -159,9 +159,10 @@ def test_40gyrf_3_stable_tag_gate_rejects_mismatched_and_unimplemented_prereleas
     matching (`v0.5.22`) and rejects mismatched or unimplemented prerelease tags rather than
     silently passing them as stable releases.
     """
-    assert bump_version.validate_repo(REPO_ROOT, expected_tag="v0.5.22") == []
-    assert bump_version.validate_repo(REPO_ROOT, expected_tag="v0.5.23") != []
-    assert bump_version.validate_repo(REPO_ROOT, expected_tag="v0.5.23-rc.1") != []
+    cur_ver = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    assert bump_version.validate_repo(REPO_ROOT, expected_tag=f"v{cur_ver}") == []
+    assert bump_version.validate_repo(REPO_ROOT, expected_tag="v9.9.9") != []
+    assert bump_version.validate_repo(REPO_ROOT, expected_tag=f"v{cur_ver}-rc.1") != []
 
 
 def test_40gyrf_4_third_party_non_semver_and_source_only_project_works_without_forge_semver(tmp_path: Path) -> None:
@@ -218,7 +219,7 @@ def test_40gyrf_forge_repo_authoritative_policy_and_version_discipline() -> None
     assert rp.is_file()
     rp_text = rp.read_text(encoding="utf-8")
     assert "Goal ID" in rp_text and "Git SHA" in rp_text and "CHANGELOG.md" in rp_text
-    assert "0.5.22" in rp_text
+    assert "0.5.22" in rp_text or "0.5.23" in rp_text
 
     agents_text = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert "RELEASE_POLICY.md" in agents_text
@@ -231,4 +232,4 @@ def test_40gyrf_forge_repo_authoritative_policy_and_version_discipline() -> None
     assert "Project-owned release policy" in ra_text
     assert "T999" in ra_text
 
-    assert (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip() == "0.5.22"
+    assert bump_version.validate_repo(REPO_ROOT) == []
