@@ -59,7 +59,7 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 
 ### Quick Onboarding: `forge guard` & `forge status`
 
-- **Stateless `forge guard` (zero-config, no branch switch required)**: Run `forge guard init`, `forge guard verify`, and `forge guard check` to enforce candidate-bound verification receipts and independent review gates in any repository.
+- **Stateless `forge guard` (zero-config, no branch switch required)**: Run `forge guard init [--with-ci] [--verify-cmd CMD] [--require-review]`, `forge guard verify` (falls back to `default_verify_cmd`), and `forge guard check` (enforces `require_independent_review`, candidate SHA binding, and explicit `UNKNOWN` rejection when reviewer independence cannot be proven). SQLite, runtime relocation, and mandatory guard-first remain explicitly deferred.
 - **Read-only status dashboards (`--brief`, `--html`, `--json`)**: Run `forge status --brief` or `forge status --html` (or `python3 .agents/scripts/proto.py status --brief`) on any branch—including `main` or detached `HEAD`—with exit code `0` and an informational branch notice, while write/claim/loop commands remain strictly gated to your configured `integration_branch`.
 
 **3-Step First-Run Checklist**:

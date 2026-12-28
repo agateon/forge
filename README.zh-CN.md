@@ -59,7 +59,7 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 
 ### 快速上手：`forge guard` 与 `forge status`
 
-- **无状态 `forge guard`（零配置、无需切分支）**：使用 `forge guard init`、`forge guard verify` 与 `forge guard check`，在任意仓库中执行候选提交绑定验证回执与独立评审门禁。
+- **无状态 `forge guard`（零配置、无需切分支）**：使用 `forge guard init [--with-ci] [--verify-cmd CMD] [--require-review]`、`forge guard verify`（支持自动读取配置中的 `default_verify_cmd`）与 `forge guard check`（强制执行配置中的 `require_independent_review`、候选 SHA 绑定及独立性无法证明时的显式 `UNKNOWN` 拒绝）。SQLite、运行时目录迁移与强制 guard-first 仍明确延后。
 - **只读状态视图（`--brief` / `--html` / `--json`）**：在任意分支（包括 `main` 或 detached `HEAD`）运行 `forge status --brief` 或 `forge status --html`（或 `python3 .agents/scripts/proto.py status --brief`）均返回退出码 `0` 并附带非错误分支提示，而写入、认领与自动循环操作仍严格锁定在已配置的 `integration_branch` 上。
 
 **首次接入 3 步检查清单**：

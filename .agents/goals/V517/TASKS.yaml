@@ -93,7 +93,7 @@ tasks:
   - id: T105
     milestone: V517
     title: "Streamline CLI readiness/CI diagnostics, update onboarding docs, and add V517-C5/C6 contract guards (V517-C5, V517-C6)"
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - runtime/scripts/forge_lib/report_ops.py
       - runtime/scripts/forge_lib/cli_router.py
