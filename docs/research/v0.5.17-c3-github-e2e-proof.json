@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "candidate_sha": "2e739300a97c3af67121d4a91b5989ed623405a1",
+  "host_backend": "github",
+  "temp_repo": "randomgitsrc/forge-c3-e2e-tmp",
+  "temp_repo_archived": true,
+  "status": "PASS",
+  "events": [
+    {
+      "step": "triage_multi_input_clarification_resume",
+      "ok": true,
+      "issue1": "accepted_current",
+      "issue2_first": "ASK_SINGLE_CLARIFICATION",
+      "issue2_repeat": "WAIT_WITHOUT_REASK",
+      "issue2_rev2": "AUTO_RESUME",
+      "issue3_nonblocking": "rejected_invalid"
+    },
+    {
+      "step": "premature_close_blocked_and_in_place_pr_feedback",
+      "ok": true,
+      "pr": 4,
+      "action": "UPDATE_EXISTING_PR_IN_PLACE"
+    },
+    {
+      "step": "merge_pr_to_main",
+      "ok": true,
+      "pr": 4,
+      "merge_sha": "9f5ffa93ca3b1c619bfe5a708489ef9324aeb623"
+    },
+    {
+      "step": "post_merge_close_and_idempotent_retry",
+      "ok": true,
+      "issue_state": "closed",
+      "skipped_duplicate": true
+    },
+    {
+      "step": "authorization_revoked_blocks_writeback",
+      "ok": true,
+      "blocked": true
+    }
+  ]
+}

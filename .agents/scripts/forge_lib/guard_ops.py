@@ -183,12 +183,19 @@ def _load_json_object(path: Path) -> tuple[dict[str, Any] | None, str | None]:
     return data, None
 
 
-def _load_guard_config(repo_root: Path) -> dict[str, Any]:
+def _load_guard_config_strict(repo_root: Path) -> tuple[dict[str, Any], str | None]:
     cfg_path = repo_root / GUARD_CONFIG_REL
     if not cfg_path.is_file():
-        return {}
+        return {}, None
     data, err = _load_json_object(cfg_path)
-    return data if (data is not None and err is None) else {}
+    if err is not None or data is None:
+        return {}, err or f"Invalid JSON in {cfg_path}"
+    return data, None
+
+
+def _load_guard_config(repo_root: Path) -> dict[str, Any]:
+    data, _err = _load_guard_config_strict(repo_root)
+    return data
 
 
 def init_guard(
@@ -241,6 +248,31 @@ def init_guard(
     }
 
 
+
+def _evaluate_cmd_override_authorization(
+    cfg: dict[str, Any],
+    *,
+    allow_cmd_override: bool,
+    override_reason: str,
+    actor: str,
+) -> tuple[bool, str]:
+    """Authorize overriding required_verify_cmd strictly from repo config policy, never self-declared CLI flags alone."""
+    if not allow_cmd_override:
+        return False, "override not requested"
+    if not str(override_reason or "").strip():
+        return False, "override_reason must be non-empty"
+    if cfg.get("allow_cmd_override") is not True:
+        return False, f"{GUARD_CONFIG_REL} does not set allow_cmd_override=true"
+    auth_actors = cfg.get("authorized_override_actors")
+    if isinstance(auth_actors, list) and auth_actors:
+        allowed_norm = {str(a).strip().lower() for a in auth_actors if str(a).strip()}
+        if not str(actor or "").strip() or str(actor).strip().lower() not in allowed_norm:
+            return False, f"actor {actor!r} is not listed in authorized_override_actors"
+    elif not str(cfg.get("override_policy_ref") or "").strip():
+        return False, f"{GUARD_CONFIG_REL} requires authorized_override_actors or override_policy_ref to permit overrides"
+    return True, "authorized"
+
+
 def verify_guard(
     repo_root: Path,
     *,
@@ -249,21 +281,56 @@ def verify_guard(
     session_id: str | None = None,
     actor: str | None = None,
     timeout: int | None = None,
+    allow_cmd_override: bool = False,
+    override_reason: str = "",
 ) -> dict[str, Any]:
-    """Run verification command (or config default_verify_cmd) and emit candidate-bound receipt under `.forge-guard/`."""
+    """Run verification command (or config default/required verify cmd) and emit candidate-bound receipt under `.forge-guard/`."""
     repo_root = Path(repo_root).resolve()
+    cfg, cfg_err = _load_guard_config_strict(repo_root)
+    if cfg_err is not None:
+        return {
+            "ok": False,
+            "passed": False,
+            "error": "INVALID_GUARD_CONFIG",
+            "message": f"Malformed {GUARD_CONFIG_REL}: {cfg_err}",
+        }
+    default_cfg_cmd = str(cfg.get("default_verify_cmd") or "").strip()
+    required_cfg_cmd = str(cfg.get("required_verify_cmd") or "").strip()
+    if not required_cfg_cmd and default_cfg_cmd and cfg.get("allow_cmd_override") is False:
+        required_cfg_cmd = default_cfg_cmd
+
     eff_cmd = str(cmd or "").strip()
     used_default_verify_cmd = False
+    cmd_override_used = False
+    clean_override_reason = str(override_reason or "").strip()
     if not eff_cmd:
-        cfg = _load_guard_config(repo_root)
-        eff_cmd = str(cfg.get("default_verify_cmd") or "").strip()
+        eff_cmd = required_cfg_cmd or default_cfg_cmd
         used_default_verify_cmd = bool(eff_cmd)
+    elif required_cfg_cmd and eff_cmd != required_cfg_cmd:
+        caller_actor = (actor if actor is not None else os.environ.get("FORGE_ACTOR", "")).strip()
+        auth_ok, auth_why = _evaluate_cmd_override_authorization(
+            cfg,
+            allow_cmd_override=allow_cmd_override,
+            override_reason=clean_override_reason,
+            actor=caller_actor,
+        )
+        if not auth_ok:
+            return {
+                "ok": False,
+                "passed": False,
+                "error": "UNAUTHORIZED_VERIFY_CMD_OVERRIDE",
+                "message": (
+                    f"--cmd {eff_cmd!r} differs from required verify command {required_cfg_cmd!r} "
+                    f"in {GUARD_CONFIG_REL}: {auth_why}"
+                ),
+            }
+        cmd_override_used = True
     if not eff_cmd:
         return {
             "ok": False,
             "passed": False,
             "error": "EMPTY_VERIFY_CMD",
-            "message": "--cmd must be a non-empty command string (or configure default_verify_cmd in .forge-guard/config.json)",
+            "message": "--cmd must be a non-empty command string (or configure default_verify_cmd/required_verify_cmd in .forge-guard/config.json)",
         }
     cmd = eff_cmd
 
@@ -317,6 +384,9 @@ def verify_guard(
         "stderr_sha256": _sha256_text(stderr),
         "stdout_tail": stdout[-2000:],
         "stderr_tail": stderr[-2000:],
+        "required_verify_cmd": required_cfg_cmd,
+        "cmd_override": cmd_override_used,
+        "override_reason": clean_override_reason if cmd_override_used else "",
         "created_at": _utc_now_iso(),
     }
     _write_json_atomic(target_receipt, receipt)
@@ -361,16 +431,21 @@ def check_guard(
 ) -> dict[str, Any]:
     """Validate receipt freshness and optional/required independent review (read-only)."""
     repo_root = Path(repo_root).resolve()
-    cfg = _load_guard_config(repo_root)
+    errors: list[str] = []
+    reason_codes: list[str] = []
+    cfg, cfg_err = _load_guard_config_strict(repo_root)
+    if cfg_err is not None:
+        errors.append(f"Malformed {GUARD_CONFIG_REL}: {cfg_err}")
+        reason_codes.append("INVALID_GUARD_CONFIG")
     config_require_review = bool(cfg.get("require_independent_review", False))
     effective_require_review = config_require_review if require_review is None else bool(require_review)
+    required_cfg_cmd = str(cfg.get("required_verify_cmd") or "").strip()
+    if not required_cfg_cmd and str(cfg.get("default_verify_cmd") or "").strip() and cfg.get("allow_cmd_override") is False:
+        required_cfg_cmd = str(cfg.get("default_verify_cmd") or "").strip()
 
     target_receipt = _resolve_path(repo_root, receipt_path, GUARD_RECEIPT_REL)
     cand = get_git_candidate(repo_root)
     current_digest = compute_tree_digest(repo_root)
-
-    errors: list[str] = []
-    reason_codes: list[str] = []
 
     receipt, err = _load_json_object(target_receipt)
     if receipt is None:
@@ -405,6 +480,21 @@ def check_guard(
     if not rec_digest or rec_digest != current_digest:
         errors.append("Stale receipt: working tree digest changed since verification ran")
         reason_codes.append("STALE_RECEIPT_TREE_DIRTY")
+
+    if required_cfg_cmd:
+        rec_cmd = str(receipt.get("cmd") or "").strip()
+        if rec_cmd != required_cfg_cmd:
+            auth_ok, auth_why = _evaluate_cmd_override_authorization(
+                cfg,
+                allow_cmd_override=bool(receipt.get("cmd_override")),
+                override_reason=str(receipt.get("override_reason") or ""),
+                actor=str(receipt.get("actor") or ""),
+            )
+            if not auth_ok:
+                errors.append(
+                    f"Mandatory verify command mismatch: receipt cmd={rec_cmd!r} != required_verify_cmd={required_cfg_cmd!r} ({auth_why})"
+                )
+                reason_codes.append("UNAUTHORIZED_VERIFY_CMD_OVERRIDE")
 
     review_checked = False
     review_verdict = ""
@@ -536,6 +626,8 @@ def main(argv: list[str] | None = None) -> int:
     p_verify.add_argument("--session-id", default=None, help="Implementer session ID for self-review prevention")
     p_verify.add_argument("--actor", default=None, help="Implementer actor identifier")
     p_verify.add_argument("--timeout", type=int, default=None, help="Optional timeout in seconds")
+    p_verify.add_argument("--allow-cmd-override", action="store_true", help="Allow authorized override of required_verify_cmd")
+    p_verify.add_argument("--override-reason", default="", help="Reason recorded when --allow-cmd-override is used")
     p_verify.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_check = sub.add_parser("check", help="Validate fresh receipt and independent review status")
@@ -584,6 +676,8 @@ def main(argv: list[str] | None = None) -> int:
             session_id=args.session_id,
             actor=args.actor,
             timeout=args.timeout,
+            allow_cmd_override=args.allow_cmd_override,
+            override_reason=args.override_reason,
         )
         if args.as_json:
             print(json.dumps(res, ensure_ascii=False, indent=2))

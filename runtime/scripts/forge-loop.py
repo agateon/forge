@@ -80,6 +80,64 @@ def evaluate_cross_round_stall(
     return False, 0, "PROGRESS"
 
 
+def _stall_state_path(repo_root: Path) -> Path:
+    return repo_root / ".tmp" / "forge-loop-stall-state.json"
+
+
+def _load_stall_state(repo_root: Path) -> tuple[tuple[str, str, str, str, int] | None, int]:
+    path = _stall_state_path(repo_root)
+    if not path.is_file():
+        return None, 0
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None, 0
+        raw_fp = data.get("prev_round_fingerprint")
+        fp: tuple[str, str, str, str, int] | None = None
+        if isinstance(raw_fp, list) and len(raw_fp) == 5:
+            fp = (str(raw_fp[0]), str(raw_fp[1]), str(raw_fp[2]), str(raw_fp[3]), int(raw_fp[4]))
+        stalls = max(0, int(data.get("consecutive_stalls", 0) or 0))
+        return fp, stalls
+    except (OSError, ValueError, TypeError):
+        return None, 0
+
+
+def _save_stall_state(
+    repo_root: Path,
+    fingerprint: tuple[str, str, str, str, int],
+    consecutive_stalls: int,
+) -> None:
+    path = _stall_state_path(repo_root)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "prev_round_fingerprint": list(fingerprint),
+            "consecutive_stalls": int(consecutive_stalls),
+            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        pass
+
+
+def _compute_progress_fingerprint(
+    repo_root: Path,
+    project_action: str,
+    task_id: str,
+    decision: str,
+    pending_inputs_count: int,
+) -> tuple[str, str, str, str, int]:
+    """Compute stall fingerprint from effective product state rather than bare administrative HEAD."""
+    try:
+        from forge_lib import auto_exec as _ae
+        progress_token = str(_ae.compute_product_tree_digest(repo_root) or "")
+    except Exception:
+        progress_token = _git_head_sha(repo_root)
+    return (progress_token, project_action, task_id, decision, int(pending_inputs_count))
+
+
 def _git_head_sha(repo_root: Path) -> str:
     proc = subprocess.run(
         ["git", "rev-parse", "--verify", "HEAD"],
@@ -1248,8 +1306,7 @@ def main(argv: list[str] | None = None) -> int:
     active_session: dict[str, str] | None = None
     last_harness_rc = 0
     consecutive_failures = 0
-    consecutive_stalls = 0
-    prev_round_fingerprint: tuple[str, str, str, str, int] | None = None
+    prev_round_fingerprint, consecutive_stalls = _load_stall_state(REPO_ROOT)
     round_num = 0
 
     try:
@@ -1302,24 +1359,28 @@ def main(argv: list[str] | None = None) -> int:
             effective_fetch_github = "1" if (args.fetch_github or gh_eff == "1") else "0"
             dispatch_base = str(d_data.get("base_sha") or "")
             dispatch_epoch = int(d_data.get("expected_epoch", 0) or 0)
-            round_fingerprint = (
-                _git_head_sha(REPO_ROOT),
-                project_action,
-                task_id,
-                decision,
-                int(d_data.get("pending_inputs_count", 0) or 0),
-            )
-            if args.max_stall_rounds > 0 and prev_round_fingerprint == round_fingerprint:
-                consecutive_stalls += 1
-                if consecutive_stalls >= args.max_stall_rounds:
+            if not args.dry_run:
+                round_fingerprint = _compute_progress_fingerprint(
+                    REPO_ROOT,
+                    project_action,
+                    task_id,
+                    decision,
+                    int(d_data.get("pending_inputs_count", 0) or 0),
+                )
+                should_stop, consecutive_stalls, stall_reason = evaluate_cross_round_stall(
+                    prev_round_fingerprint,
+                    round_fingerprint,
+                    consecutive_stalls,
+                    max_stall_rounds=args.max_stall_rounds,
+                )
+                prev_round_fingerprint = round_fingerprint
+                _save_stall_state(REPO_ROOT, round_fingerprint, consecutive_stalls)
+                if should_stop:
                     print(
-                        f"[forge:driver] CROSS_ROUND_STALL_STOP {project_action} "
+                        f"[forge:driver] {stall_reason} {project_action} "
                         f"(unchanged for {consecutive_stalls} rounds; task={task_id or '-'})"
                     )
                     return 4
-            else:
-                consecutive_stalls = 0
-            prev_round_fingerprint = round_fingerprint
             worker_owner = str(d_data.get("worker_owner") or args.owner)
             active_goal_id = str(d_data.get("active_goal_id") or d_data.get("goal_id") or "")
             rec = d_data.get("execution_recommendation") if isinstance(d_data.get("execution_recommendation"), dict) else {}

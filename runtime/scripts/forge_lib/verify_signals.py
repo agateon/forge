@@ -930,3 +930,142 @@ def format_goal_diff_anchor_line(anchor: dict[str, Any] | None) -> str:
         return ""
     cnt = int(anchor.get("changed_files_count", 0) or 0)
     return f"- Whole-goal diff: git diff --stat {base[:12]}..HEAD ({cnt} files)"
+
+
+_NON_PASS_STRUCTURED_STATES = frozenset(
+    {"NOT_RUN", "UNKNOWN", "BLOCKED", "UNAVAILABLE", "NOT_INSTALLED", "SKIPPED", "FAIL", "FAILED", "PARTIAL", "PARTIAL_WITH_GAPS"}
+)
+_STRUCTURED_STATE_KEYS = ("status", "verdict", "execution", "availability")
+
+
+def validate_structured_evidence_contract(
+    repo_root: Path,
+    obligation: dict[str, Any],
+    result: dict[str, Any],
+    *,
+    expected_candidate_sha: str,
+) -> str | None:
+    """Validate OBSERVED/PASS against structured evidence schema and obligation contract (no prose regex matching)."""
+    req_ev = obligation.get("required_evidence")
+    req_ev_dict = req_ev if isinstance(req_ev, dict) else {}
+
+    art_rel = str(result.get("artifact") or "").strip()
+    if not art_rel:
+        return "missing artifact path for structured evidence validation" if req_ev_dict else None
+
+    art_path = (repo_root / art_rel).resolve()
+    try:
+        art_path.relative_to(repo_root.resolve())
+    except ValueError:
+        return None
+    if not art_path.is_file():
+        return None
+
+    suffix = art_path.suffix.lower()
+    if req_ev_dict.get("require_structured_artifact") is True and suffix != ".json":
+        return f"obligation requires structured JSON evidence artifact, got {art_rel!r}"
+
+    if suffix != ".json" or art_path.name.startswith("verify-"):
+        return None
+
+    try:
+        doc = json.loads(art_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return f"cited JSON artifact {art_rel} is unreadable/invalid JSON: {exc}"
+    if not isinstance(doc, dict):
+        return f"cited JSON artifact {art_rel} must be a JSON object"
+
+    for key in _STRUCTURED_STATE_KEYS:
+        val = doc.get(key)
+        if isinstance(val, str) and val.strip().upper() in _NON_PASS_STRUCTURED_STATES:
+            return f"cited artifact {art_rel} declares {key}={val!r}, which contradicts OBSERVED/PASS"
+
+    summary = doc.get("summary")
+    if isinstance(summary, dict):
+        for key in _STRUCTURED_STATE_KEYS:
+            val = summary.get(key)
+            if isinstance(val, str) and val.strip().upper() in _NON_PASS_STRUCTURED_STATES:
+                return f"cited artifact {art_rel} declares summary.{key}={val!r}, which contradicts OBSERVED/PASS"
+
+    ev_cand = doc.get("candidate_sha")
+    if ev_cand is not None and str(ev_cand).strip() != expected_candidate_sha:
+        return f"cited artifact {art_rel} candidate_sha={ev_cand!r} != release candidate {expected_candidate_sha!r}"
+
+    req_keys = req_ev_dict.get("required_keys")
+    if isinstance(req_keys, list):
+        missing = [str(k) for k in req_keys if k not in doc or doc.get(k) in (None, "", [], {})]
+        if missing:
+            return f"cited artifact {art_rel} missing required contract keys: {', '.join(missing)}"
+
+    min_h = req_ev_dict.get("min_distinct_harnesses")
+    if isinstance(min_h, int) and min_h > 0:
+        runs = doc.get("harness_runs")
+        if not isinstance(runs, list):
+            return f"cited artifact {art_rel} missing structured harness_runs list (need >= {min_h})"
+        passing_harnesses = {
+            str(r.get("harness") or "").strip().lower()
+            for r in runs
+            if isinstance(r, dict)
+            and str(r.get("harness") or "").strip()
+            and r.get("executed") is True
+            and str(r.get("status") or "").strip().upper() == "PASS"
+        }
+        if len(passing_harnesses) < min_h:
+            return (
+                f"cited artifact {art_rel} proves only {len(passing_harnesses)} passing harness(es) "
+                f"{sorted(passing_harnesses)}, obligation requires >= {min_h}"
+            )
+
+    return None
+
+
+def validate_release_result_evidence(
+    repo_root: Path,
+    obligation_id: str,
+    obligation: dict[str, Any],
+    result: dict[str, Any],
+    *,
+    expected_candidate_sha: str,
+    shared_non_json_counts: dict[str, int],
+) -> list[str]:
+    """Check structured evidence contracts and reject unattributed shared non-JSON rubber-stamp logs."""
+    prefix = f"release: {obligation_id}"
+    errs: list[str] = []
+    contract_err = validate_structured_evidence_contract(
+        repo_root, obligation, result, expected_candidate_sha=expected_candidate_sha
+    )
+    if contract_err:
+        errs.append(f"{prefix}: evidence contract mismatch: {contract_err}")
+
+    supp = result.get("supporting_artifacts")
+    has_structured_supporting = False
+    if isinstance(supp, list):
+        for srel in supp:
+            if not isinstance(srel, str) or not srel.strip():
+                continue
+            sp = Path(srel.strip())
+            if sp.suffix.lower() == ".json" and not sp.name.startswith("verify-"):
+                has_structured_supporting = True
+                s_err = validate_structured_evidence_contract(
+                    repo_root,
+                    obligation,
+                    {**result, "artifact": srel.strip()},
+                    expected_candidate_sha=expected_candidate_sha,
+                )
+                if s_err:
+                    errs.append(f"{prefix}: supporting evidence contract mismatch: {s_err}")
+
+    art_rel = str(result.get("artifact") or "").strip()
+    if (
+        obligation.get("environment") == "TARGET"
+        and shared_non_json_counts.get(art_rel, 0) >= 2
+        and not has_structured_supporting
+    ):
+        art_p = (repo_root / art_rel).resolve()
+        art_txt = art_p.read_text(encoding="utf-8", errors="ignore") if art_p.is_file() else ""
+        if obligation_id not in art_txt:
+            errs.append(
+                f"{prefix}: shared non-JSON artifact {art_rel!r} (reused across {shared_non_json_counts[art_rel]} obligations) "
+                f"does not record an explicit entry for {obligation_id} and no dedicated structured JSON proof is attached"
+            )
+    return errs

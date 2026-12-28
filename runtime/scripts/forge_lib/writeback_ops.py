@@ -892,13 +892,24 @@ def cmd_triage_input(
     deduplicated = False
     reopened = False
 
+    clarification_eval = evaluate_single_clarification_resume(
+        existing if isinstance(existing, dict) else ({"revision": revision, "disposition": disposition} if disposition == "needs_clarification" else None),
+        incoming_revision=revision,
+        clarification_resolved=(disposition != "needs_clarification"),
+    )
+    clarification_action = str(clarification_eval.get("action") or "PROCEED_NEW")
+
     if isinstance(existing, dict):
-        if existing.get("revision") == revision and existing.get("disposition") == disposition:
+        if clarification_action == "WAIT_WITHOUT_REASK" and disposition == "needs_clarification":
+            deduplicated = True
+        elif existing.get("revision") == revision and existing.get("disposition") == disposition:
             deduplicated = True
         elif existing.get("revision") != revision:
             reopened = True
 
     if not deduplicated:
+        is_needs_clarification = disposition == "needs_clarification"
+        prev_asked = bool(isinstance(existing, dict) and existing.get("clarification_asked"))
         pstate["sources"][source_id] = {
             "source_type": source_type,
             "revision": revision,
@@ -907,6 +918,8 @@ def cmd_triage_input(
             "disposition": disposition,
             "goal_id": goal_id,
             "rationale": rationale,
+            "awaiting_clarification": is_needs_clarification,
+            "clarification_asked": True if (is_needs_clarification and (clarification_eval.get("ask_clarification") or prev_asked)) else (False if clarification_eval.get("auto_resume") else prev_asked),
             "updated_at": _PROTO._format_iso_utc(now_utc),
         }
         save_project_state(repo_root, pstate)
@@ -917,6 +930,9 @@ def cmd_triage_input(
         "disposition": disposition,
         "deduplicated": deduplicated,
         "reopened_by_new_revision": reopened,
+        "clarification_action": clarification_action,
+        "ask_clarification": bool(clarification_eval.get("ask_clarification")),
+        "auto_resume": bool(clarification_eval.get("auto_resume")),
     }
     if as_json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -1284,6 +1300,35 @@ def cmd_execute_writeback(
         if delivery_state:
             record["delivery_state"] = delivery_state
 
+    host_backend = resolve_host_neutral_backend(
+        repo_root,
+        offline=(not raw_sink or raw_sink.lower() in {"offline", "none"}),
+    )
+    pr_closure_eval: dict[str, Any] | None = None
+    src_meta = pstate["sources"].get(record["source_id"]) if isinstance(pstate.get("sources"), dict) else None
+    if isinstance(src_meta, dict) and ("merged_to_branch" in src_meta or "authorized_target_branch" in src_meta):
+        pr_closure_eval = evaluate_pr_native_closure(
+            pr_merged=bool(src_meta.get("pr_merged", False)),
+            merged_to_branch=str(src_meta.get("merged_to_branch") or ""),
+            authorized_target_branch=str(src_meta.get("authorized_target_branch") or policy.get("integration_branch") or ""),
+            checks_passed=bool(src_meta.get("checks_passed", False)),
+            pre_authorized_merge=bool(src_meta.get("pre_authorized_merge", False)),
+            branch_protection_allows_auto_merge=bool(src_meta.get("branch_protection_allows_auto_merge", False)),
+            has_existing_pr=bool(src_meta.get("has_existing_pr", False)),
+            is_review_feedback=bool(src_meta.get("is_review_feedback", False)),
+        )
+        if record["delivery_state"] in {"merged", "completed"} and not pr_closure_eval["can_close_source"]:
+            msg = f"PREMATURE_SOURCE_CLOSE_BLOCKED: {pr_closure_eval['reason']}"
+            payload = {
+                "wb_id": wb_id,
+                "status": "blocked",
+                "host_backend": host_backend,
+                "pr_closure_eval": pr_closure_eval,
+                "error": msg,
+            }
+            print(json.dumps(payload, ensure_ascii=False, indent=2) if as_json else f"[proto] FAIL: {msg}")
+            return 1
+
     delivery_record = {
         "wb_id": wb_id,
         "source_id": record["source_id"],
@@ -1291,9 +1336,12 @@ def cmd_execute_writeback(
         "goal_id": record["goal_id"],
         "candidate": record["candidate"],
         "delivery_state": record["delivery_state"],
+        "host_backend": host_backend,
         "body": body,
         "written_at": written_at,
     }
+    if pr_closure_eval is not None:
+        delivery_record["pr_closure_eval"] = pr_closure_eval
 
     if dry_run:
         preview = {
@@ -1301,6 +1349,7 @@ def cmd_execute_writeback(
             "dry_run": True,
             "skipped_already_completed": False,
             "sink": raw_sink,
+            "host_backend": host_backend,
             "record": delivery_record,
         }
         if as_json:
