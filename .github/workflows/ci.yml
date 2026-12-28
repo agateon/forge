@@ -3,14 +3,8 @@ name: CI
 on:
   push:
     branches: [main, "dev/**", "forge/connector/claim/**", "forge/connector/work/**"]
-    paths-ignore:
-      - ".agents/coordination.json"
-      - ".agents/archive/**"
   pull_request:
     branches: [main, "dev/**"]
-    paths-ignore:
-      - ".agents/coordination.json"
-      - ".agents/archive/**"
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -34,13 +28,6 @@ env:
 jobs:
   protocol-gate:
     timeout-minutes: 10
-    if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.user.login != 'github-actions[bot]' ||
-      github.base_ref != github.event.repository.default_branch ||
-      !(startsWith(github.head_ref, 'feat/') || startsWith(github.head_ref, 'fix/') ||
-        startsWith(github.head_ref, 'chore/') || startsWith(github.head_ref, 'refactor/') ||
-        startsWith(github.head_ref, 'docs/'))
     runs-on: ubuntu-latest
     outputs:
       product_changed: ${{ steps.classify-changes.outputs.product_changed }}
@@ -164,8 +151,15 @@ jobs:
             if [ -n "$CANDIDATE" ]; then
               test "$(git rev-parse HEAD)" = "$CANDIDATE"
             fi
-            git diff --quiet HEAD^2 HEAD -- .agents/current/ .agents/goals/
-            python3 "$PROTO" --repo-root . verify-history --base-ref HEAD^1 --head-ref HEAD^2
+            if git show -s --format=%B HEAD^2 | grep -q '^Forge-Delivery-Projection: v1$'; then
+              python3 "$PROTO" --repo-root . verify-delivery-projection --projection-ref HEAD^2 --expected-base-ref HEAD^1
+            else
+              git diff --quiet HEAD^2 HEAD -- .agents/current/ .agents/goals/
+              python3 "$PROTO" --repo-root . verify-history --base-ref HEAD^1 --head-ref HEAD^2
+              if python3 -c "import json, pathlib, sys; p=pathlib.Path('.agents/coordination.json'); d=json.loads(p.read_text()) if p.is_file() else {}; gs=[g for g,e in (d.get('active_goals') or d.get('goals') or {}).items() if isinstance(e,dict) and str(e.get('status','')).upper() in {'ACTIVE','ACCEPTED','COMPLETED'}]; sys.exit(0 if gs else 1)"; then
+                python3 "$PROTO" --repo-root . check --require-release
+              fi
+            fi
           elif [ "$EVENT" = pull_request ]; then
             python3 "$PROTO" --repo-root . verify-history --base-ref HEAD^1 --head-ref HEAD^2 --allow-pending-review
           elif [ "$EVENT" = push ] && git rev-parse --verify HEAD^1 >/dev/null 2>&1; then

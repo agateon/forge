@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import auto_exec, config_policy, coordination, hosting, research_evidence, state_store
+    from . import auto_exec, branch_ops, config_policy, coordination, hosting, research_evidence, state_store
 else:
     import importlib.util as _importlib_util
     from pathlib import Path as _Path
@@ -37,6 +37,8 @@ else:
         return _mod
 
     auto_exec = _load_sibling('auto_exec')
+    branch_ops = _load_sibling('branch_ops')
+    branch_ops = _load_sibling('branch_ops')
     config_policy = _load_sibling('config_policy')
     coordination = _load_sibling('coordination')
     hosting = _load_sibling('hosting')
@@ -419,6 +421,30 @@ def check_invariants(
                         f"(action={last_rev.get('action')!r}, epoch={last_rev.get('epoch')})"
                     )
 
+    # 5. Mandatory release-gate anti-piggyback enforcement when require_release=True (wf0ew6 M1.3)
+    if require_release and coordination.is_unified_state(repo_root):
+        _coord_rel = coordination.load_coordination(repo_root)
+        _cur_gids_rel = coordination.state_store.list_current_goal_ids(_coord_rel)
+        if len(_cur_gids_rel) > 1:
+            errors.append(
+                f"release-gate: MULTIPLE_CURRENT_GOALS {_cur_gids_rel} on single branch; cannot pass require_release"
+            )
+        elif not _cur_gids_rel:
+            errors.append(
+                "release-gate: NO_CURRENT_GOAL in coordination.json; empty/PAUSED-only state cannot satisfy require_release"
+            )
+        else:
+            _rgid_cur = _cur_gids_rel[0]
+            _pb = coordination.check_release_piggyback(
+                repo_root,
+                target_goals=[_rgid_cur],
+            )
+            if isinstance(_pb, dict) and not _pb.get("ok"):
+                _pb_code = str(_pb.get("code") or "RELEASE_GATE_FAILED")
+                _pb_err = str(_pb.get("error") or _pb.get("reason") or _pb_code)
+                if _pb_code in {"UNACCEPTED_GOAL_PIGGYBACK", "CANDIDATE_NOT_REVERIFIED"}:
+                    errors.append(f"release-gate ({_pb_code}): {_pb_err}")
+
     return errors
 
 def _resolve_base_ref(repo_root: Path, base_ref: str) -> str:
@@ -632,6 +658,22 @@ def verify_diff(
     )
     if ref_check.returncode != 0:
         return [f"Invalid base_ref {resolved_ref!r}: {ref_check.stderr.strip()}"]
+
+    # Recognize and strictly verify trusted delivery projection commits (`Forge-Delivery-Projection: v1`)
+    # and idempotent archive-only follow-up commits (`Forge-Archive-Only: v1`) on `main`.
+    _audit_ref = target_ref or "HEAD"
+    if branch_ops.is_delivery_projection_commit(repo_root, _audit_ref):
+        _pv = branch_ops.verify_delivery_projection(repo_root, _audit_ref, expected_base_ref=resolved_ref)
+        return [] if _pv.get("ok") else list(_pv.get("errors") or ["PROJECTION_VERIFICATION_FAILED"])
+    _head_msg_p = _PROTO._release_git(repo_root, "show", "-s", "--format=%B", _audit_ref)
+    if _head_msg_p.returncode == 0:
+        _tr = branch_ops.parse_projection_trailers(_head_msg_p.stdout.decode("utf-8", errors="replace"))
+        if _tr.get("Forge-Archive-Only") == "v1":
+            _d_base = branch_ops.compute_product_tree_digest(repo_root, resolved_ref)
+            _d_head = branch_ops.compute_product_tree_digest(repo_root, _audit_ref)
+            if _d_base != _d_head:
+                return ["ARCHIVE_ONLY_PRODUCT_DRIFT: archive-only commit modified product tree"]
+            return []
 
     diff_proc = subprocess.run(
         ["git", "diff", "--name-only", "--no-renames", "-z", resolved_ref, *([target_ref] if target_ref else []), "--"],
@@ -905,6 +947,8 @@ def verify_diff(
                             _lgid = str(_lv.get("goal_id") or (_uk.split("/", 1)[0] if "/" in _uk else "")).strip()
                             if _lgid == multigoal_archived_gid:
                                 errors.append(f"archive: cannot archive {multigoal_archived_gid!r} while active lease {_uk!r} exists ({_when})")
+            _old_all_leases = (old_coord_obj.get("leases") if isinstance(old_coord_obj, dict) else {}) or {}
+            _new_all_leases = (new_coord_obj.get("leases") if isinstance(new_coord_obj, dict) else {}) or {}
             for _rgid in retained_coord_gids:
                 if old_coord_goals.get(_rgid) != new_coord_goals.get(_rgid):
                     errors.append(f"archive: cannot modify retained coexisting Goal {_rgid!r} metadata during archival of {multigoal_archived_gid!r}")
@@ -912,6 +956,14 @@ def verify_diff(
                 _rtouched = [f for f in changed_files if f.startswith(_rdir)]
                 if _rtouched:
                     errors.append(f"archive: cannot modify retained coexisting Goal {_rgid!r} files during archival: {_rtouched}")
+                for _luk, _llv in _old_all_leases.items():
+                    if not isinstance(_llv, dict):
+                        continue
+                    _llgid = str(_llv.get("goal_id") or (_luk.split("/", 1)[0] if "/" in _luk else "")).strip()
+                    if _llgid == _rgid and _new_all_leases.get(_luk) != _llv:
+                        errors.append(
+                            f"archive: cannot modify or delete retained coexisting Goal {_rgid!r} lease {_luk!r} during archival of {multigoal_archived_gid!r}"
+                        )
             if read_file(old_current + "ACCEPTANCE.json", target_ref) or read_file(old_current + "TASKS.yaml", target_ref):
                 errors.append(f"archive: archived goal directory {old_current!r} must be removed after archival")
         else:
@@ -1242,6 +1294,96 @@ def verify_diff(
                     errors.append(
                         f"write_scope violation on {task_id}: modified protected path {f!r} without explicit write_scope"
                     )
+
+    # All-Goal coordination & non-default Goal audit (pr9zyb §1 / wf0ew6 M1.2):
+    # Audit EVERY registered Goal in coordination.json (not just the default Goal).
+    if old_coord_goals or new_coord_goals:
+        # (a) Unarchived removal of any registered Goal is strictly forbidden
+        # (exempting explicit unified -> legacy layout rollback where the same Goal moves intact to .agents/current/).
+        _is_legacy_rollback = (
+            not new_coord_goals
+            and bool(read_file(".agents/lock.json", target_ref))
+            and bool(new_goal_id)
+        )
+        for _rm_gid in sorted(removed_coord_gids):
+            if _is_legacy_rollback and _rm_gid == new_goal_id:
+                continue
+            errors.append(
+                f"UNARCHIVED_GOAL_REMOVAL: Goal {_rm_gid!r} was removed from {coordination.COORDINATION_REL} without valid archival"
+            )
+        # (b) Single-branch slot invariant: cannot introduce >1 concurrent current Goal (ACTIVE/ACCEPTED/COMPLETED).
+        _old_cur_gids = sorted(
+            g for g, e in old_coord_goals.items()
+            if isinstance(e, dict) and str(e.get("status", "")).strip().upper() in {"ACTIVE", "ACCEPTED", "COMPLETED"}
+        )
+        _new_cur_gids = sorted(
+            g for g, e in new_coord_goals.items()
+            if isinstance(e, dict) and str(e.get("status", "")).strip().upper() in {"ACTIVE", "ACCEPTED", "COMPLETED"}
+        )
+        if len(_new_cur_gids) > 1 and _new_cur_gids != _old_cur_gids:
+            errors.append(
+                f"MULTIPLE_CURRENT_GOALS_VIOLATION: branch cannot hold multiple concurrent current Goals {_new_cur_gids}"
+            )
+        # (c) Audit EVERY non-default Goal's files, task transitions, PAUSED immutability, and leases.
+        _old_c_leases = (old_coord_obj.get("leases") if isinstance(old_coord_obj, dict) else {}) or {}
+        _new_c_leases = (new_coord_obj.get("leases") if isinstance(new_coord_obj, dict) else {}) or {}
+        for _agid in sorted(set(old_coord_goals) | set(new_coord_goals)):
+            _old_ge = old_coord_goals.get(_agid) if isinstance(old_coord_goals.get(_agid), dict) else {}
+            _new_ge = new_coord_goals.get(_agid) if isinstance(new_coord_goals.get(_agid), dict) else {}
+            _old_gst = str(_old_ge.get("status", "")).strip().upper()
+            _new_gst = str(_new_ge.get("status", "")).strip().upper()
+            _gdir_rel = str(_new_ge.get("goal_dir") or _old_ge.get("goal_dir") or f"{coordination.GOALS_DIR_REL}/{_agid}").rstrip("/") + "/"
+
+            # PAUSED immutability: while PAUSED before & after, authoritative Goal files and leases cannot be mutated.
+            if _old_gst == "PAUSED" and _new_gst == "PAUSED":
+                _paused_mutated = [
+                    f for f in changed_files
+                    if f.startswith(_gdir_rel)
+                    and Path(f).name in {"TASKS.yaml", "PROGRESS.jsonl", "ACCEPTANCE.json", "RELEASE.json", "GOAL.md"}
+                ]
+                if _paused_mutated:
+                    errors.append(
+                        f"PAUSED_GOAL_MUTATION_FORBIDDEN: PAUSED Goal {_agid!r} cannot be mutated: {_paused_mutated}"
+                    )
+                for _luk, _llv in _new_c_leases.items():
+                    if not isinstance(_llv, dict):
+                        continue
+                    _llgid = str(_llv.get("goal_id") or (_luk.split("/", 1)[0] if "/" in _luk else "")).strip()
+                    if _llgid == _agid and str(_llv.get("state", "ACTIVE")).strip().upper() == "ACTIVE" and _old_c_leases.get(_luk) != _llv:
+                        errors.append(
+                            f"PAUSED_GOAL_LEASE_FORBIDDEN: cannot acquire or modify ACTIVE lease {_luk!r} on PAUSED Goal {_agid!r}"
+                        )
+                for _luk, _llv in _old_c_leases.items():
+                    if not isinstance(_llv, dict):
+                        continue
+                    _llgid = str(_llv.get("goal_id") or (_luk.split("/", 1)[0] if "/" in _luk else "")).strip()
+                    if _llgid == _agid and str(_llv.get("state", "ACTIVE")).strip().upper() == "ACTIVE" and _luk not in _new_c_leases:
+                        errors.append(
+                            f"PAUSED_GOAL_LEASE_DELETE_FORBIDDEN: cannot delete ACTIVE lease {_luk!r} on PAUSED Goal {_agid!r}"
+                        )
+
+            # Non-default Goal task-transition & progress audit (prevents silently flipping TODO->DONE on non-default Goal).
+            if _agid != new_goal_id and _agid != old_goal_id:
+                _ot_txt = read_file(_gdir_rel + "TASKS.yaml", resolved_ref)
+                _nt_txt = read_file(_gdir_rel + "TASKS.yaml", target_ref)
+                if _ot_txt != _nt_txt and _ot_txt and _nt_txt:
+                    _ot_map = {t["id"]: t for t in _PROTO.parse_tasks_yaml(_ot_txt).get("tasks", []) if "id" in t}
+                    _nt_map = {t["id"]: t for t in _PROTO.parse_tasks_yaml(_nt_txt).get("tasks", []) if "id" in t}
+                    for _ntid, _nt_obj in _nt_map.items():
+                        _ot_obj = _ot_map.get(_ntid)
+                        if not _ot_obj:
+                            continue
+                        _ost = str(_ot_obj.get("status", "")).strip()
+                        _nst = str(_nt_obj.get("status", "")).strip()
+                        if _ost != _nst:
+                            if _new_gst != "ACTIVE":
+                                errors.append(
+                                    f"NON_ACTIVE_GOAL_TRANSITION: Goal {_agid!r} (status={_new_gst!r}) cannot transition {_ntid} {_ost} -> {_nst}"
+                                )
+                            elif _ost in {"TODO", "IN_PROGRESS"} and _nst == "DONE":
+                                errors.append(
+                                    f"NON_DEFAULT_GOAL_TRANSITION_VIOLATION: Goal {_agid!r} task {_ntid} jumped {_ost} -> DONE without review"
+                                )
 
     return errors
 

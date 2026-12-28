@@ -106,7 +106,7 @@ def test_state_store_unified_layout_and_lock_transitions(tmp_path: Path) -> None
         "max_concurrency": 1,
         "fencing_token": 10,
         "active_goals": {
-            "G1": {"status": "COMPLETED", "umbrella_ref": None, "goal_dir": ".agents/goals/G1"},
+            "G1": {"status": "PAUSED", "umbrella_ref": None, "goal_dir": ".agents/goals/G1"},
             "G2": {"status": "ACTIVE", "umbrella_ref": None, "goal_dir": ".agents/goals/G2"},
         },
         "leases": {},
