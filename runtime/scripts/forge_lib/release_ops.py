@@ -400,56 +400,27 @@ def _conservative_incremental_reuse_holds(
     return True
 
 
-_NON_EXEC_STATUS_TOKENS = frozenset(
-    {"NOT_RUN", "UNKNOWN", "BLOCKED", "UNAVAILABLE", "NOT_INSTALLED", "SKIPPED", "PARTIAL_WITH_GAPS"}
+_NON_PASS_STRUCTURED_STATES = frozenset(
+    {"NOT_RUN", "UNKNOWN", "BLOCKED", "UNAVAILABLE", "NOT_INSTALLED", "SKIPPED", "FAIL", "FAILED", "PARTIAL", "PARTIAL_WITH_GAPS"}
 )
-_EXPLICIT_NON_EXEC_PHRASES = (
-    "未实际运行",
-    "未实际执行",
-    "尚未运行",
-    "未在实机运行",
-    "not actually run",
-    "was not run",
-    "were not run",
-    "not executed",
-)
-_NON_EXEC_STATUS_KEYS = frozenset({"status", "verdict", "execution", "availability"})
-_NON_EXEC_EXEMPT_MARKERS = ("negative test", "负例", "must reject", "必须阻断", "rejected")
+_STRUCTURED_STATE_KEYS = ("status", "verdict", "execution", "availability")
 
 
-def _find_json_non_exec_contradiction(obj: Any, path: str = "$") -> str | None:
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            kl = str(k).lower().strip()
-            if kl in _NON_EXEC_STATUS_KEYS and isinstance(v, str):
-                vu = v.strip().upper()
-                if vu in _NON_EXEC_STATUS_TOKENS:
-                    return f"{path}.{k}={v!r}"
-            found = _find_json_non_exec_contradiction(v, f"{path}.{k}")
-            if found:
-                return found
-    elif isinstance(obj, list):
-        for idx, item in enumerate(obj[:64]):
-            found = _find_json_non_exec_contradiction(item, f"{path}[{idx}]")
-            if found:
-                return found
-    return None
-
-
-def _result_contradicts_pass(repo_root: Path, result: dict[str, Any]) -> str | None:
-    """Detect OBSERVED/PASS claims whose own observation or cited artifact explicitly discloses non-execution."""
-    obs = str(result.get("observation") or "")
-    obs_low = obs.lower()
-    if not any(m in obs_low for m in _NON_EXEC_EXEMPT_MARKERS):
-        for phrase in _EXPLICIT_NON_EXEC_PHRASES:
-            if phrase in obs_low:
-                return f"observation explicitly discloses non-execution ({phrase!r})"
-        if re.search(r"(NOT_RUN|NOT_INSTALLED|BLOCKED|UNKNOWN)", obs):
-            return "observation explicitly contains non-PASS status marker (NOT_RUN/NOT_INSTALLED/BLOCKED/UNKNOWN)"
+def _validate_structured_evidence_contract(
+    repo_root: Path,
+    obligation: dict[str, Any],
+    result: dict[str, Any],
+    *,
+    expected_candidate_sha: str,
+) -> str | None:
+    """Validate OBSERVED/PASS against structured evidence schema and obligation contract (no prose regex matching)."""
+    req_ev = obligation.get("required_evidence")
+    req_ev_dict = req_ev if isinstance(req_ev, dict) else {}
 
     art_rel = str(result.get("artifact") or "").strip()
     if not art_rel:
-        return None
+        return "missing artifact path for structured evidence validation" if req_ev_dict else None
+
     art_path = (repo_root / art_rel).resolve()
     try:
         art_path.relative_to(repo_root.resolve())
@@ -457,38 +428,70 @@ def _result_contradicts_pass(repo_root: Path, result: dict[str, Any]) -> str | N
         return None
     if not art_path.is_file():
         return None
+
     suffix = art_path.suffix.lower()
-    if suffix not in {".json", ".md", ".txt"}:
+    if req_ev_dict.get("require_structured_artifact") is True and suffix != ".json":
+        return f"obligation requires structured JSON evidence artifact, got {art_rel!r}"
+
+    if suffix != ".json":
         return None
-    # Skip machine-generated verify-*.json receipts here (they are strictly schema-validated separately).
-    if art_path.name.startswith("verify-") and suffix == ".json":
+    # verify-*.json receipts are already strictly validated via validate_verify_receipt.
+    if art_path.name.startswith("verify-"):
         return None
+
     try:
-        raw = art_path.read_bytes()
-    except OSError:
-        return None
-    if len(raw) > 131072:
-        raw = raw[:131072]
-    text_body = raw.decode("utf-8", errors="replace")
-    if suffix == ".json":
-        try:
-            doc = json.loads(text_body)
-        except ValueError:
-            return None
-        hit = _find_json_non_exec_contradiction(doc)
-        if hit:
-            return f"cited artifact {art_rel} contains non-PASS status field {hit}"
-        return None
-    for lineno, line in enumerate(text_body.splitlines(), start=1):
-        low = line.lower()
-        stripped = line.lstrip()
-        if stripped.startswith(">") or any(m in low for m in _NON_EXEC_EXEMPT_MARKERS):
-            continue
-        for phrase in _EXPLICIT_NON_EXEC_PHRASES:
-            if phrase in low:
-                return f"cited artifact {art_rel}:{lineno} discloses non-execution ({phrase!r})"
-        if re.search(r"\|\s*(?:NOT_RUN|NOT_INSTALLED|BLOCKED|UNKNOWN|UNAVAILABLE)\s*\|", line):
-            return f"cited artifact {art_rel}:{lineno} contains non-PASS table status"
+        doc = json.loads(art_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return f"cited JSON artifact {art_rel} is unreadable/invalid JSON: {exc}"
+    if not isinstance(doc, dict):
+        return f"cited JSON artifact {art_rel} must be a JSON object"
+
+    # 1. Check top-level structured state fields against OBSERVED/PASS claim
+    for key in _STRUCTURED_STATE_KEYS:
+        val = doc.get(key)
+        if isinstance(val, str) and val.strip().upper() in _NON_PASS_STRUCTURED_STATES:
+            return f"cited artifact {art_rel} declares {key}={val!r}, which contradicts OBSERVED/PASS"
+
+    # 2. Check optional nested summary structured state
+    summary = doc.get("summary")
+    if isinstance(summary, dict):
+        for key in _STRUCTURED_STATE_KEYS:
+            val = summary.get(key)
+            if isinstance(val, str) and val.strip().upper() in _NON_PASS_STRUCTURED_STATES:
+                return f"cited artifact {art_rel} declares summary.{key}={val!r}, which contradicts OBSERVED/PASS"
+
+    # 3. Optional candidate_sha binding inside structured evidence
+    ev_cand = doc.get("candidate_sha")
+    if ev_cand is not None and str(ev_cand).strip() != expected_candidate_sha:
+        return f"cited artifact {art_rel} candidate_sha={ev_cand!r} != release candidate {expected_candidate_sha!r}"
+
+    # 4. Obligation-declared required_keys
+    req_keys = req_ev_dict.get("required_keys")
+    if isinstance(req_keys, list):
+        missing = [str(k) for k in req_keys if k not in doc or doc.get(k) in (None, "", [], {})]
+        if missing:
+            return f"cited artifact {art_rel} missing required contract keys: {', '.join(missing)}"
+
+    # 5. Obligation-declared min_distinct_harnesses (e.g. dual-harness obligations)
+    min_h = req_ev_dict.get("min_distinct_harnesses")
+    if isinstance(min_h, int) and min_h > 0:
+        runs = doc.get("harness_runs")
+        if not isinstance(runs, list):
+            return f"cited artifact {art_rel} missing structured harness_runs list (need >= {min_h})"
+        passing_harnesses = {
+            str(r.get("harness") or "").strip().lower()
+            for r in runs
+            if isinstance(r, dict)
+            and str(r.get("harness") or "").strip()
+            and r.get("executed") is True
+            and str(r.get("status") or "").strip().upper() == "PASS"
+        }
+        if len(passing_harnesses) < min_h:
+            return (
+                f"cited artifact {art_rel} proves only {len(passing_harnesses)} passing harness(es) "
+                f"{sorted(passing_harnesses)}, obligation requires >= {min_h}"
+            )
+
     return None
 
 
@@ -581,9 +584,14 @@ def check_release(
         if not _release_artifact(repo_root, result, phase="acceptance", expected_candidate_sha=candidate):
             errors.append(f"{prefix}: missing, out-of-scope or changed evidence artifact")
         else:
-            contradiction = _result_contradicts_pass(repo_root, result)
-            if contradiction:
-                errors.append(f"{prefix}: OBSERVED/PASS contradicts cited evidence: {contradiction}")
+            contract_err = _validate_structured_evidence_contract(
+                repo_root,
+                obligation,
+                result,
+                expected_candidate_sha=candidate,
+            )
+            if contract_err:
+                errors.append(f"{prefix}: evidence contract mismatch: {contract_err}")
         if _release_artifact(repo_root, result, phase="acceptance", expected_candidate_sha=candidate) and obligation["environment"] == "TARGET":
             art_rel = str(result.get("artifact") or "").strip()
             art_name = Path(art_rel).name
