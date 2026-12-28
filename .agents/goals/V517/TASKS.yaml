@@ -66,7 +66,7 @@ tasks:
   - id: T103
     milestone: V517
     title: "Implement re-entrant thin continuous autonomy loop: intake authorization, PR-native delivery/review closure, crash/restart recovery, and host neutrality (V517-C3)"
-    status: IN_REVIEW
+    status: DONE
     write_scope:
       - runtime/scripts/forge_lib/driver_ops.py
       - runtime/scripts/forge_lib/dispatch_ops.py
