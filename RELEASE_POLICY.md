@@ -32,8 +32,8 @@ Forge strictly separates three distinct identities:
 5. **Non-Release Goals**:
    - Documentation updates, internal refactors, review/rework closures, policy updates, and source-only Goals do **not** require a version bump or release.
 6. **Immutability of Published Releases**:
-   - Never delete, overwrite, move, or reuse any published Git tag or GitHub Release artifact (including historical tags `v0.5.17`–`v0.5.22`).
-   - Current baseline: `v0.5.22` is published and untouched. Remaining `wf0ew6` work and policy-adoption commits stay under `CHANGELOG.md` `## [Unreleased]` without bumping `VERSION`.
+   - Never delete, overwrite, move, or reuse any published Git tag or GitHub Release artifact (including historical tags `v0.5.17`–`v0.5.23`).
+   - Current baseline: `v0.5.23` is the published stable baseline (`v0.5.17`–`v0.5.22` remain untouched). Ongoing Goal iterations stay under `CHANGELOG.md` `## [Unreleased]` without bumping `VERSION` until full acceptance and release authorization.
 
 ## 3. Verification & Host Enforcement Boundaries
 
