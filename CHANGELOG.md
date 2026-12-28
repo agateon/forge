@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.21] - 2026-12-28
+### Fixed & Hardened (`h6nzol` Independent Review Closure)
+- **Single Authoritative Production Release Gate (`h6nzol` P0-1)**: Eliminated the divergent lightweight acceptance re-implementation in `branch_ops.validate_candidate_acceptance_at_ref`. Projection build, projection verify, `verify-diff`, `conditional_land_projection`, `archive_goal_to_main`, and CI `protocol-gate` now all execute the exact same authoritative `check_invariants(wt_c, require_release=True, require_verify_proof=True)` gate against an isolated detached worktree checked out at immutable candidate `C` — rejecting unfinished tasks (`T1=TODO`), missing `T999`, missing `results` / `required_evidence`, missing candidate-bound `verify-T998.json`, or non-independent verification identically across every path. Updated M2/uh2wkj E2E positive fixtures to produce real `proto.cmd_run_verify`-backed formal candidates.
+- **Archive-Only Delivery Provenance Binding (`h6nzol` P0-2)**: Hardened `branch_ops.archive_goal_to_main` to require `c_sha` be an ancestor of `main` (`ARCHIVE_SOURCE_NOT_DELIVERED`) and emit a `Forge-Source-Candidate: <C>` trailer. Hardened `branch_ops.verify_archive_only_commit` (and `verify-diff`) to require `Forge-Goal-Id` + `Forge-Source-Candidate`, verify `C` is an ancestor of `base_ref`, verify `C` passes the full authoritative `validate_candidate_acceptance_at_ref` gate, and verify every added `.agents/archive/<gid>/*` blob matches `C`'s `.agents/goals/<gid>/*` byte-for-byte.
+- **Unified Concrete Branch Resolution & `auto-pr.yml` (`h6nzol` P1)**: Added `config_policy.resolve_effective_integration_branch` and wired it across all production entrypoints (`release_ops.py` `cmd_claim_unit`/`cmd_release_unit`/`cmd_integrate_unit`, `forge-loop.py`, `hosting.py`, `dispatch_ops.py`, `writeback_ops.py`) so normal entrypoints on `dev/goal/<id>` with `remote="origin"` and no manual `--branch` succeed without requiring `dev/auto-dev`. Added `"dev/goal/**"` trigger support to `.github/workflows/auto-pr.yml` and `templates/.github/workflows/auto-pr.yml`, and documented GitHub host-level Branch Protection / Rulesets requirements explicitly in `docs/ADOPTION-GUIDE.md`.
+
 ## [0.5.20] - 2026-12-28
 ### Fixed & Hardened (`uh2wkj` Independent Review Closure)
 - **Single Trusted Source-Candidate Acceptance Gate (`uh2wkj` P0-1)**: Added `branch_ops.validate_candidate_acceptance_at_ref` wired into both `build_delivery_projection` and `verify_delivery_projection` (and therefore `verify-diff` and CI `protocol-gate`). Rejects `FAIL` obligations, non-zero exit codes (`*_rc != 0`, `failed > 0`), missing obligations, or forged trailers even when top-level `RELEASE.json` claims `verdict=PASS`.
@@ -392,7 +398,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.20...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.21...HEAD
+[0.5.21]: https://github.com/agateon/forge/compare/v0.5.20...v0.5.21
 [0.5.20]: https://github.com/agateon/forge/compare/v0.5.19...v0.5.20
 [0.5.19]: https://github.com/agateon/forge/compare/v0.5.18...v0.5.19
 [0.5.18]: https://github.com/agateon/forge/compare/v0.5.17...v0.5.18

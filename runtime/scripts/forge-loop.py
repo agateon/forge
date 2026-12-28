@@ -52,20 +52,8 @@ def _has_origin(repo_root: Path) -> bool:
 
 
 def _integration_branch(repo_root: Path) -> str:
-    cfg = config_policy.load_config(repo_root)
-    cur_p = subprocess.run(
-        ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    cur_br = cur_p.stdout.strip() if cur_p.returncode == 0 else ""
-    if cur_br:
-        patterns = config_policy.get_integration_branch_patterns(cfg)
-        if config_policy.extract_goal_id_from_branch(cur_br, patterns):
-            return cur_br
-    return str(cfg.get("integration_branch") or "dev/auto-dev").strip()
+    """Resolve concrete active integration branch via shared config_policy helper."""
+    return config_policy.resolve_effective_integration_branch(repo_root)
 
 
 def evaluate_cross_round_stall(
