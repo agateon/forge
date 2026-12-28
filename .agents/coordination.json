@@ -25,7 +25,7 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 9,
+  "plan_revision": 10,
   "plan_revisions": [
     {
       "goal_id": "V513",
@@ -82,6 +82,13 @@
       "reason": "Add V514 release-sync-only test_v0514_c5_version_consistency_and_promotion_invariants to T101-T103/T998 dev-slice filter (keeping T999 100% unfiltered)",
       "recorded_at": "2026-12-26T13:27:14Z",
       "revision": 9
+    },
+    {
+      "goal_id": "V517",
+      "previous_revision": 9,
+      "reason": "Apply phu8lg kickoff review adjustments: expand T998 and T999 write_scope and verify_cmd",
+      "recorded_at": "2026-12-28T06:28:47Z",
+      "revision": 10
     }
   ],
   "resources": {},
