@@ -1,15 +1,5 @@
 {
-  "active_goals": {
-    "V518": {
-      "goal_dir": ".agents/goals/V518",
-      "obligations_accepted": [],
-      "obligations_required": [],
-      "registered_at": "2026-12-28T06:01:07Z",
-      "status": "PAUSED",
-      "umbrella_ref": null,
-      "updated_at": "2026-12-28T06:01:07Z"
-    }
-  },
+  "active_goals": {},
   "artifacts": {},
   "committed_tx_ids": [],
   "committed_tx_meta": {},

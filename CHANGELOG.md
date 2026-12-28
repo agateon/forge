@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.20] - 2026-12-28
+### Fixed & Hardened (`uh2wkj` Independent Review Closure)
+- **Single Trusted Source-Candidate Acceptance Gate (`uh2wkj` P0-1)**: Added `branch_ops.validate_candidate_acceptance_at_ref` wired into both `build_delivery_projection` and `verify_delivery_projection` (and therefore `verify-diff` and CI `protocol-gate`). Rejects `FAIL` obligations, non-zero exit codes (`*_rc != 0`, `failed > 0`), missing obligations, or forged trailers even when top-level `RELEASE.json` claims `verdict=PASS`.
+- **Strict Append-Only Archive Verification (`uh2wkj` P0-2)**: Added `branch_ops.verify_archive_only_commit` wired into `check_ops.verify_diff` to reject deletions, overwrites, cross-Goal writes, product/state changes, and missing/failing `RELEASE.json` on `Forge-Archive-Only: v1` commits. Hardened `archive_goal_to_main` to require verified source acceptance and refuse overwriting existing archives.
+- **Dynamic Branch Write Boundary Closure (`uh2wkj` P0-3)**: Hardened `coordination_leases.claim_work_unit` to fail closed with `GOAL_NOT_REGISTERED` when `active_goals` is empty (half-initialized branch), and to reject cross-branch remote CAS writes (`CROSS_BRANCH_CLAIM_FORBIDDEN` / `BRANCH_GOAL_MISMATCH`) from `dev/goal/<A>` targeting `dev/goal/<B>` BEFORE entering the detached CAS worktree.
+- **Neutral `main` State (`uh2wkj` P0-4)**: Safely cleared residual `V518` `PAUSED` active state from `main` while keeping `dev/goal/V518` (`b979c5108baa97764d1c5073a51ac00b4fb4bb60`) 100% preserved and untouched (never activated or mis-archived).
+- **Normal Workflow Integration & Atomic Expected-Base CAS (`uh2wkj` P1)**: Updated `forge-loop.py::_integration_branch` and `hosting.detect_git_authority` to resolve concrete `dev/goal/<goal_id>` HEAD branches; updated `writeback_ops.compute_project_decision` so neutral `main` returns `IDLE` instead of `WRONG_BRANCH`; upgraded `branch_ops.conditional_land_projection` to strict atomic expected-base fast-forward CAS (`--force-with-lease=<ref>:<expected_base_sha>` after verifying ancestry).
+
 ## [0.5.19] - 2026-12-28
 ### Added & Fixed
 - **Single-Branch Execution Domain Hard Invariants (`wf0ew6` / M1.1)**: Enforced at most one current Goal (`ACTIVE`, `ACCEPTED`, or unarchived `COMPLETED`) per branch in `state_store.py`, `coordination_goals.py`, `coordination_leases.py`, and `fsm_ops.py`; removed silent fallback to `PAUSED` or lexicographically first directories (`PAUSED` Goals now return `IDLE` on `compute_next` / `project-decide` and fail closed with `GOAL_PAUSED` on `claim_work_unit`); added explicit `pause-goal` (revoking active leases & bumping `fencing_token`) and `resume-goal`.
@@ -384,7 +392,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.19...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.20...HEAD
+[0.5.20]: https://github.com/agateon/forge/compare/v0.5.19...v0.5.20
 [0.5.19]: https://github.com/agateon/forge/compare/v0.5.18...v0.5.19
 [0.5.18]: https://github.com/agateon/forge/compare/v0.5.17...v0.5.18
 [0.5.17]: https://github.com/agateon/forge/compare/v0.5.16...v0.5.17
