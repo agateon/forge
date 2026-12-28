@@ -619,6 +619,8 @@ def _git_run(repo_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
         ["git", "-C", str(repo_root), *args],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
 
