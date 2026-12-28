@@ -75,7 +75,7 @@ tasks:
   - id: T103
     milestone: V518
     title: Integrate stdlib-only R1-R6 platform-assumption static checks into hygiene_check.py (V518-C3)
-    status: IN_REVIEW
+    status: DONE
     write_scope:
       - runtime/scripts/hygiene_check.py
       - tests/unit/test_v0518_windows_support.py
