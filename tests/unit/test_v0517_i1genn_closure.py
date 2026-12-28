@@ -333,14 +333,22 @@ def test_p1_3_structured_evidence_contract_binding(tmp_path: Path) -> None:
 
 
 def test_p1_3_real_archived_v517_erroneous_receipt_is_blocked(tmp_path: Path) -> None:
-    """Replay the real archived V517 RELEASE.json + t999-e244-acceptance.txt and verify check_release blocks it."""
-    arch_dir = REPO_ROOT / ".agents" / "archive" / "V517"
-    assert (arch_dir / "RELEASE.json").is_file()
-    assert (arch_dir / "ACCEPTANCE.json").is_file()
-    assert (arch_dir / "evidence" / "t999-e244-acceptance.txt").is_file()
+    """Replay the real published v0.5.17 RELEASE.json + t999-e244-acceptance.txt and verify check_release blocks it."""
+    def _load_v517_file(rel: str) -> bytes:
+        arch = REPO_ROOT / ".agents" / "archive" / "V517" / rel
+        if arch.is_file():
+            return arch.read_bytes()
+        proc = subprocess.run(
+            ["git", "show", f"v0.5.17:.agents/goals/V517/{rel}"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout:
+            return proc.stdout
+        raise AssertionError(f"Unable to load v0.5.17 fixture .agents/goals/V517/{rel}")
 
-    # Copy real V517 archived artifacts into an isolated temp git repo with matching candidate SHA
-    sha = _init_git_repo(tmp_path)
+    _init_git_repo(tmp_path)
     goal_dir = tmp_path / ".agents" / "goals" / "V517"
     ev_dir = goal_dir / "evidence"
     ev_dir.mkdir(parents=True)
@@ -349,13 +357,14 @@ def test_p1_3_real_archived_v517_erroneous_receipt_is_blocked(tmp_path: Path) ->
         encoding="utf-8",
     )
     for fname in ("GOAL.md", "ACCEPTANCE.json", "TASKS.yaml"):
-        (goal_dir / fname).write_text((arch_dir / fname).read_text(encoding="utf-8"), encoding="utf-8")
-    (ev_dir / "t999-e244-acceptance.txt").write_bytes((arch_dir / "evidence" / "t999-e244-acceptance.txt").read_bytes())
+        (goal_dir / fname).write_bytes(_load_v517_file(fname))
+    (ev_dir / "t999-e244-acceptance.txt").write_bytes(_load_v517_file("evidence/t999-e244-acceptance.txt"))
 
     subprocess.run(["git", "add", ".agents"], cwd=tmp_path, check=True, capture_output=True)
     subprocess.run(["git", "commit", "-m", "baseline"], cwd=tmp_path, check=True, capture_output=True)
     sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True, capture_output=True, text=True).stdout.strip()
-    rel_doc = json.loads((arch_dir / "RELEASE.json").read_text(encoding="utf-8"))
+
+    rel_doc = json.loads(_load_v517_file("RELEASE.json").decode("utf-8"))
     rel_doc["candidate"] = sha
     (goal_dir / "RELEASE.json").write_text(json.dumps(rel_doc, indent=2), encoding="utf-8")
 
