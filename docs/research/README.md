@@ -49,3 +49,4 @@ The historical design texts and review decisions remain intact. The unified v0.5
 ## Archived On-Demand Engineering Research
 
 See [consolidated research and evidence index](on-demand-research-index.md), [consolidation provenance](consolidation-provenance.md), and [experiment archive](experiments/README.md). These are research references, not runtime instructions. Exact provenance commits are recorded in [consolidation-provenance.md](consolidation-provenance.md); experimental workflows are intentionally excluded from active `.github/workflows/`.
+- [`v0.5.17-harness-and-adoption-evidence.md`](v0.5.17-harness-and-adoption-evidence.md) — Real `esbuild` bundler E2E, factual Harness compatibility matrix, and `v0.5.17` vs `v0.5.16` adoption cost benchmark (`V517-C4`).

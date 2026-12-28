@@ -793,7 +793,10 @@ def _compute_project_decision_core(
         )
         queued_sources = [
             sid for sid, rec in pstate.get("sources", {}).items()
-            if isinstance(rec, dict) and rec.get("disposition") == "queued_next"
+            if isinstance(rec, dict)
+            and rec.get("disposition") == "queued_next"
+            and not rec.get("awaiting_clarification")
+            and not rec.get("blocked")
         ]
         discovery = discover_inputs(
             repo_root,
@@ -1549,3 +1552,120 @@ def cmd_execute_writeback(
             f"(attempts={record['attempts']}, sink={sink_label})"
         )
     return 0
+
+# ==============================================================================
+# V517-C3: PR-native closure, autonomous merge, clarification, and host neutrality
+# ==============================================================================
+
+_HOST_ADAPTER_MODES = ("github", "gitea", "bare_git", "offline")
+
+
+def evaluate_pr_native_closure(
+    *,
+    pr_merged: bool,
+    merged_to_branch: str,
+    authorized_target_branch: str,
+    checks_passed: bool = False,
+    pre_authorized_merge: bool = False,
+    branch_protection_allows_auto_merge: bool = False,
+    has_existing_pr: bool = False,
+    is_review_feedback: bool = False,
+) -> dict[str, Any]:
+    """Evaluate PR-native delivery, in-place review feedback, autonomous merge, and closing eligibility.
+
+    Strictly forbids emitting closing keywords/state until verified merge into the authorized target branch.
+    Allows autonomous merge without extra fixed human approval when pre-authorized, checks pass,
+    and branch protection allows it.
+    """
+    target = str(authorized_target_branch or "").strip()
+    merged_br = str(merged_to_branch or "").strip()
+    verified_target_merge = bool(pr_merged and target and merged_br == target)
+
+    if verified_target_merge:
+        return {
+            "can_close_source": True,
+            "can_auto_merge": False,
+            "delivery_action": "CLOSE_AFTER_VERIFIED_MERGE",
+            "in_place_pr_update": False,
+            "reason": f"PR verified merged to authorized target branch {target!r}.",
+        }
+
+    if is_review_feedback and has_existing_pr:
+        return {
+            "can_close_source": False,
+            "can_auto_merge": False,
+            "delivery_action": "UPDATE_EXISTING_PR_IN_PLACE",
+            "in_place_pr_update": True,
+            "reason": "Address PR review feedback in-place on the existing PR branch/thread without opening a duplicate PR.",
+        }
+
+    if pre_authorized_merge and checks_passed and branch_protection_allows_auto_merge and not pr_merged:
+        return {
+            "can_close_source": False,
+            "can_auto_merge": True,
+            "delivery_action": "AUTO_MERGE_AUTHORIZED_PR",
+            "in_place_pr_update": has_existing_pr,
+            "reason": "Pre-authorized autonomous merge allowed: checks passed and branch protection permits merge.",
+        }
+
+    return {
+        "can_close_source": False,
+        "can_auto_merge": False,
+        "delivery_action": "AWAIT_MERGE_OR_AUTHORIZATION",
+        "in_place_pr_update": has_existing_pr,
+        "reason": "Source must remain open until PR is verified merged into the authorized target branch.",
+    }
+
+
+def evaluate_single_clarification_resume(
+    source_record: dict[str, Any] | None,
+    *,
+    incoming_revision: str,
+    clarification_resolved: bool = False,
+) -> dict[str, Any]:
+    """Ensure blocked demands ask at most one focused clarification and auto-resume on new revision."""
+    if not isinstance(source_record, dict):
+        return {"action": "PROCEED_NEW", "ask_clarification": False, "auto_resume": False}
+    prev_rev = str(source_record.get("revision") or "").strip()
+    new_rev = str(incoming_revision or "").strip()
+    awaiting = bool(source_record.get("awaiting_clarification") or source_record.get("disposition") == "needs_clarification")
+    already_asked = bool(source_record.get("clarification_asked"))
+
+    if awaiting:
+        if clarification_resolved or (new_rev and new_rev != prev_rev):
+            return {"action": "AUTO_RESUME", "ask_clarification": False, "auto_resume": True}
+        if already_asked:
+            return {"action": "WAIT_WITHOUT_REASK", "ask_clarification": False, "auto_resume": False}
+        return {"action": "ASK_SINGLE_CLARIFICATION", "ask_clarification": True, "auto_resume": False}
+
+    if prev_rev and new_rev == prev_rev:
+        return {"action": "DEDUPLICATE", "ask_clarification": False, "auto_resume": False}
+    return {"action": "PROCEED_UPDATED", "ask_clarification": False, "auto_resume": False}
+
+
+def resolve_host_neutral_backend(repo_root: Path, *, offline: bool = False) -> str:
+    """Detect hosting backend neutrally across github, gitea, bare_git, and offline."""
+    if offline:
+        return "offline"
+    policy = _load_project_policy(repo_root)
+    input_sources = policy.get("input_sources") or {}
+    if isinstance(input_sources, dict):
+        if input_sources.get("github_enabled") or _parse_github_origin_slug(repo_root):
+            return "github"
+        if input_sources.get("gitea_enabled") or input_sources.get("gitea_repo"):
+            return "gitea"
+    orig_proc = subprocess.run(
+        ["git", "config", "--get", "remote.origin.url"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    orig_url = (orig_proc.stdout or "").strip() if orig_proc.returncode == 0 else ""
+    if not orig_url:
+        return "offline"
+    if "github.com" in orig_url.lower():
+        return "github"
+    if "gitea" in orig_url.lower():
+        return "gitea"
+    return "bare_git"
