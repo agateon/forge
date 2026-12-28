@@ -17,6 +17,15 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from . import config_policy
+else:
+    import importlib.util as _iu
+    from pathlib import Path as _P
+    _s = _iu.spec_from_file_location('forge_lib_config_policy', _P(__file__).resolve().with_name('config_policy.py'))
+    config_policy = _iu.module_from_spec(_s)
+    _s.loader.exec_module(config_policy)
+
 _GITEA_SOURCE_ID_RE = re.compile(r"^gitea:([^/\s]+)/([^#\s]+)#(\d+)$")
 
 
@@ -45,7 +54,7 @@ def detect_git_authority(repo_root: Path, *, remote: str = "origin", config: dic
     authority_cfg = cfg.get("authority") if isinstance(cfg.get("authority"), dict) else {}
     target_remote = str(authority_cfg.get("remote") or remote or "origin").strip()
     default_branch = str(cfg.get("default_branch") or "main").strip()
-    integration_branch = str(cfg.get("integration_branch") or "dev/auto-dev").strip()
+    integration_branch = config_policy.resolve_effective_integration_branch(repo_root, cfg)
 
     p = _run_git(repo_root, "remote", "get-url", target_remote, check=False)
     raw_url = p.stdout.strip() if p.returncode == 0 else ""

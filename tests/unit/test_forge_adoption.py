@@ -60,7 +60,7 @@ def test_install_sh_with_ci_idempotent_and_non_python_repo(tmp_path: Path) -> No
     assert "protocol-gate:" in ci_text
     assert "project-tests:" in ci_text
     auto_pr_text = (target / ".github" / "workflows" / "auto-pr.yml").read_text(encoding="utf-8")
-    assert "paths-ignore:" in auto_pr_text
+    assert "paths-ignore:" not in auto_pr_text
     assert '["protocol-gate","project-tests"]' in auto_pr_text
     assert "jobs.project-tests.result" in ci_text
 

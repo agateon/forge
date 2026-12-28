@@ -21,6 +21,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "project_name": "YourProject",
     "default_branch": "main",
     "integration_branch": "dev/auto-dev",
+    "integration_branch_patterns": ["dev/goal/*"],
     "local_tmp_dir": ".tmp",
     "protocol": {
         "lease_minutes": 45,
@@ -141,6 +142,53 @@ def get_allowed_integration_branches(cfg: dict[str, Any]) -> list[str]:
     return allowed
 
 
+GOAL_BRANCH_SEGMENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def get_integration_branch_patterns(cfg: dict[str, Any]) -> list[str]:
+    """Return normalized list of on-demand integration branch patterns (default: ['dev/goal/*'])."""
+    raw = cfg.get("integration_branch_patterns")
+    patterns: list[str] = []
+    if isinstance(raw, list):
+        for item in raw:
+            pat = str(item or "").strip()
+            if pat and pat not in patterns:
+                patterns.append(pat)
+    if not patterns:
+        patterns.append("dev/goal/*")
+    return patterns
+
+
+def extract_goal_id_from_branch(branch: str, patterns: list[str] | None = None) -> str | None:
+    """Extract a single valid Goal ID segment from an on-demand branch name matching `patterns`."""
+    br = str(branch or "").strip()
+    if not br:
+        return None
+    for pat in (patterns or ["dev/goal/*"]):
+        if pat.endswith("/*"):
+            prefix = pat[:-1]  # keeps trailing '/'
+            if br.startswith(prefix):
+                seg = br[len(prefix):]
+                if "/" not in seg and ".." not in seg and GOAL_BRANCH_SEGMENT_RE.fullmatch(seg):
+                    return seg
+    return None
+
+
+def match_integration_branch(branch: str | None, cfg: dict[str, Any]) -> tuple[bool, str | None]:
+    """Return (matched, goal_id_or_none) for exact allowed branches or single-segment patterns."""
+    br = str(branch or "").strip()
+    if not br:
+        return False, None
+    patterns = get_integration_branch_patterns(cfg)
+    gid = extract_goal_id_from_branch(br, patterns)
+    if gid:
+        return True, gid
+    allowed = get_allowed_integration_branches(cfg)
+    if br in allowed:
+        return True, None
+    return False, None
+
+
 def get_local_integration_branch_override(repo_root: Path, *, env_branch: str = "") -> tuple[str, str]:
     """Return (branch, source) for non-tracked local workline binding.
 
@@ -167,6 +215,54 @@ def get_local_integration_branch_override(repo_root: Path, *, env_branch: str = 
     except OSError:
         pass
     return "", ""
+
+
+def resolve_effective_integration_branch(
+    repo_root: Path,
+    cfg: dict[str, Any] | None = None,
+    *,
+    explicit_branch: str = "",
+    env_branch: str = "",
+) -> str:
+    """Resolve the concrete active integration branch for `repo_root`.
+
+    Priority:
+      1. Caller-supplied `explicit_branch`
+      2. Current checked-out Git branch if it matches `integration_branch_patterns` (e.g. `dev/goal/<id>`)
+      3. Non-tracked local override (`FORGE_INTEGRATION_BRANCH` or `git config --local forge.integrationBranch`)
+      4. Current checked-out Git branch if it is in `allowed_integration_branches` (legacy compatibility)
+      5. Configured `integration_branch` fallback (default `dev/auto-dev`)
+    """
+    exp = str(explicit_branch or "").strip()
+    if exp:
+        return exp
+    loaded = cfg if isinstance(cfg, dict) else load_config(repo_root)
+    cur_branch = ""
+    try:
+        proc = subprocess.run(
+            ["git", "symbolic-ref", "--short", "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0:
+            cur_branch = proc.stdout.strip()
+    except OSError:
+        cur_branch = ""
+    patterns = get_integration_branch_patterns(loaded)
+    if cur_branch and extract_goal_id_from_branch(cur_branch, patterns):
+        return cur_branch
+    ov_branch, _ov_src = get_local_integration_branch_override(
+        repo_root,
+        env_branch=env_branch,
+    )
+    if ov_branch:
+        return ov_branch
+    allowed = get_allowed_integration_branches(loaded)
+    if cur_branch and cur_branch in allowed:
+        return cur_branch
+    return str(loaded.get("integration_branch") or "dev/auto-dev").strip()
 
 
 def load_config(repo_root: Path) -> dict[str, Any]:

@@ -6,7 +6,7 @@ These templates are thin cold-start entry pointers only. Do **not** duplicate lo
 
 ```text
 Install or verify Forge in `<REPO_URL>` (fresh `templates/install.sh` leaves unified `.agents/coordination.json` halted with no placeholder Goal — legacy v0.4.8 layouts remain backward-compatible via `proto.py migrate-v05`; use `--offline --source-dir <bundle> --require-sha` in air-gapped environments).
-Read `.agents/skills/autodev-protocol/SKILL.md` and `.agents/PLAYBOOK.md`, inspect Git authority via `proto.py inspect-authority --json`, then initialize a real Goal via `python3 .agents/scripts/proto.py init-goal` (binding Authority Refs, Acceptance Clauses, `ACCEPTANCE.json`, and `T998` -> `T999` ordering when release-gated) and push to `<INTEGRATION_BRANCH>`.
+Read `.agents/skills/autodev-protocol/SKILL.md` and `.agents/PLAYBOOK.md`, inspect Git authority via `proto.py inspect-authority --json`, then initialize a real Goal via `python3 .agents/scripts/proto.py init-goal` (binding Authority Refs (including the project release policy when release-oriented), optional Delivery & Release Intent, Acceptance Clauses, `ACCEPTANCE.json`, and `T998` -> `T999` ordering when release-gated) and push to `<INTEGRATION_BRANCH>`.
 ```
 
 ## Template B: Recurring Autonomous Execution Wake

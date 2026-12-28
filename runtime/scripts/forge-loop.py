@@ -52,15 +52,8 @@ def _has_origin(repo_root: Path) -> bool:
 
 
 def _integration_branch(repo_root: Path) -> str:
-    cfg_path = repo_root / ".agents/config.json"
-    if cfg_path.is_file():
-        try:
-            data = json.loads(cfg_path.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and data.get("integration_branch"):
-                return str(data["integration_branch"]).strip()
-        except Exception:
-            pass
-    return "dev/auto-dev"
+    """Resolve concrete active integration branch via shared config_policy helper."""
+    return config_policy.resolve_effective_integration_branch(repo_root)
 
 
 def evaluate_cross_round_stall(

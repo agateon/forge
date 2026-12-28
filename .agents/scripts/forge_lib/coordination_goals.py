@@ -135,6 +135,39 @@ def register_goal(
     existing = coord["active_goals"].get(gid)
     existing_dict = existing if isinstance(existing, dict) else {}
 
+    # Single-branch hard invariant (wf0ew6 M1.1): at most one ACTIVE/ACCEPTED/COMPLETED goal per branch.
+    # On a dedicated dev/goal/<id> branch, the branch is permanently bound to <id> even while PAUSED.
+    _cur_br = _COORD._git_output(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    if _cur_br.startswith("dev/goal/"):
+        _bound_gid = _cur_br[len("dev/goal/"):].strip()
+        if _bound_gid and "/" not in _bound_gid and gid != _bound_gid:
+            return {
+                "ok": False,
+                "code": "BRANCH_GOAL_MISMATCH",
+                "error_code": "BRANCH_GOAL_MISMATCH",
+                "branch": _cur_br,
+                "expected_goal_id": _bound_gid,
+                "error": f"Dedicated branch {_cur_br!r} is bound exclusively to Goal {_bound_gid!r}; cannot register {gid!r}.",
+            }
+    if norm_status in {"ACTIVE", "ACCEPTED", "COMPLETED"}:
+        other_current = [
+            ogid for ogid, oentry in sorted(coord["active_goals"].items())
+            if ogid != gid
+            and isinstance(oentry, dict)
+            and str(oentry.get("status", "")).strip().upper() in {"ACTIVE", "ACCEPTED", "COMPLETED"}
+        ]
+        if other_current:
+            return {
+                "ok": False,
+                "code": "CURRENT_GOAL_SLOT_OCCUPIED",
+                "error_code": "CURRENT_GOAL_SLOT_OCCUPIED",
+                "occupying_goals": other_current,
+                "error": (
+                    f"Single-branch invariant violation: cannot set Goal {gid!r} to {norm_status!r} "
+                    f"while {other_current} already occupies the branch slot. Complete and archive it first."
+                ),
+            }
+
     if umbrella_ref is None:
         norm_umbrella = existing_dict.get("umbrella_ref")
         if norm_umbrella is not None:
@@ -211,6 +244,116 @@ def register_goal(
         "active_goals_count": len(coord["active_goals"]),
         "goal": entry,
     }
+
+def pause_goal(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    reason: str = "",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Explicitly pause an ACTIVE Goal, revoking its active leases and bumping fencing_token."""
+    root = Path(repo_root)
+    if not _COORD.is_unified_state(root):
+        return {"ok": False, "code": "UNIFIED_STATE_REQUIRED", "error": "Unified state required."}
+    gid = str(goal_id or "").strip()
+    coord = _COORD._ensure_coord_defaults(_COORD.load_coordination(root))
+    entry = coord["active_goals"].get(gid)
+    if not isinstance(entry, dict):
+        return {"ok": False, "code": "GOAL_NOT_FOUND", "error": f"Goal {gid!r} not registered."}
+    cur_st = str(entry.get("status", "")).strip().upper()
+    if cur_st != "ACTIVE":
+        return {
+            "ok": False,
+            "code": "INVALID_PAUSE_TRANSITION",
+            "error": f"Only an ACTIVE Goal can be paused (Goal {gid!r} is {cur_st!r}).",
+        }
+    now_iso = _COORD._format_iso_utc(now or datetime.now(UTC))
+    revoked: list[str] = []
+    for uk, lv in list((coord.get("leases") or {}).items()):
+        if not isinstance(lv, dict):
+            continue
+        lgid = str(lv.get("goal_id") or (uk.split("/", 1)[0] if "/" in uk else "")).strip()
+        if lgid == gid and str(lv.get("state", "ACTIVE")).strip().upper() in {"ACTIVE", "LOCKED", "RELEASING"}:
+            lv["state"] = "REVOKED"
+            lv["revoked_at"] = now_iso
+            lv["revoke_reason"] = reason or "goal_paused"
+            revoked.append(uk)
+    coord["fencing_token"] = int(coord.get("fencing_token", 0) or 0) + 1
+    entry["status"] = "PAUSED"
+    entry["paused_at"] = now_iso
+    if reason:
+        entry["pause_reason"] = str(reason).strip()
+    entry["updated_at"] = now_iso
+    _COORD.save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "PAUSED",
+        "goal_id": gid,
+        "status": "PAUSED",
+        "fencing_token": coord["fencing_token"],
+        "revoked_leases": revoked,
+    }
+
+
+def resume_goal(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Explicitly resume a PAUSED Goal after verifying the single-branch slot is vacant."""
+    root = Path(repo_root)
+    if not _COORD.is_unified_state(root):
+        return {"ok": False, "code": "UNIFIED_STATE_REQUIRED", "error": "Unified state required."}
+    gid = str(goal_id or "").strip()
+    coord = _COORD._ensure_coord_defaults(_COORD.load_coordination(root))
+    entry = coord["active_goals"].get(gid)
+    if not isinstance(entry, dict):
+        return {"ok": False, "code": "GOAL_NOT_FOUND", "error": f"Goal {gid!r} not registered."}
+    cur_st = str(entry.get("status", "")).strip().upper()
+    if cur_st != "PAUSED":
+        return {
+            "ok": False,
+            "code": "INVALID_RESUME_TRANSITION",
+            "error": f"Only a PAUSED Goal can be resumed (Goal {gid!r} is {cur_st!r}).",
+        }
+    other_current = [
+        ogid for ogid, oentry in sorted(coord["active_goals"].items())
+        if ogid != gid
+        and isinstance(oentry, dict)
+        and str(oentry.get("status", "")).strip().upper() in {"ACTIVE", "ACCEPTED", "COMPLETED"}
+    ]
+    if other_current:
+        return {
+            "ok": False,
+            "code": "CURRENT_GOAL_SLOT_OCCUPIED",
+            "occupying_goals": other_current,
+            "error": f"Cannot resume Goal {gid!r} while {other_current} occupies the branch slot.",
+        }
+    _cur_br = _COORD._git_output(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    if _cur_br.startswith("dev/goal/"):
+        _bound_gid = _cur_br[len("dev/goal/"):].strip()
+        if _bound_gid and "/" not in _bound_gid and gid != _bound_gid:
+            return {
+                "ok": False,
+                "code": "BRANCH_GOAL_MISMATCH",
+                "error": f"Dedicated branch {_cur_br!r} is bound to {_bound_gid!r}, cannot resume {gid!r}.",
+            }
+    now_iso = _COORD._format_iso_utc(now or datetime.now(UTC))
+    coord["fencing_token"] = int(coord.get("fencing_token", 0) or 0) + 1
+    entry["status"] = "ACTIVE"
+    entry["resumed_at"] = now_iso
+    entry["updated_at"] = now_iso
+    _COORD.save_coordination(root, coord)
+    return {
+        "ok": True,
+        "code": "RESUMED",
+        "goal_id": gid,
+        "status": "ACTIVE",
+        "fencing_token": coord["fencing_token"],
+    }
+
 
 def record_umbrella_acceptance(
     repo_root: Path,

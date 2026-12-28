@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import auto_exec, config_policy, coordination, hosting, research_evidence, state_store
+    from . import auto_exec, branch_ops, config_policy, coordination, hosting, research_evidence, state_store
 else:
     import importlib.util as _importlib_util
     from pathlib import Path as _Path
@@ -37,6 +37,7 @@ else:
         return _mod
 
     auto_exec = _load_sibling('auto_exec')
+    branch_ops = _load_sibling('branch_ops')
     config_policy = _load_sibling('config_policy')
     coordination = _load_sibling('coordination')
     hosting = _load_sibling('hosting')
@@ -967,6 +968,70 @@ def main(argv: list[str] | None = None) -> int:
     p_crg.add_argument("--base-ref", default="main", help="Base ref for --extract-clean-branch (default: main)")
     p_crg.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
+    p_sgb = sub.add_parser("start-goal-branch", help="Create or recover an on-demand dev/goal/<goal_id> branch from main")
+    p_sgb.add_argument("--goal", required=True, dest="goal_id")
+    p_sgb.add_argument("--base-branch", default="main")
+    p_sgb.add_argument("--remote", default="origin")
+    p_sgb.add_argument("--worktree", default="")
+    p_sgb.add_argument("--json", action="store_true", dest="as_json")
+
+    p_cgb = sub.add_parser("cleanup-goal-branch", help="Guarded cleanup of a delivered and archived dev/goal/<goal_id> branch")
+    p_cgb.add_argument("--goal", required=True, dest="goal_id")
+    p_cgb.add_argument("--base-branch", default="main")
+    p_cgb.add_argument("--remote", default="origin")
+    p_cgb.add_argument("--expected-remote-sha", default="")
+    p_cgb.add_argument("--worktree", default="")
+    p_cgb.add_argument("--json", action="store_true", dest="as_json")
+
+    p_pg = sub.add_parser("pause-goal", help="Explicitly pause an ACTIVE Goal and revoke active leases")
+    p_pg.add_argument("--goal", required=True, dest="goal_id")
+    p_pg.add_argument("--reason", default="")
+    p_pg.add_argument("--json", action="store_true", dest="as_json")
+
+    p_rg = sub.add_parser("resume-goal", help="Explicitly resume a PAUSED Goal when current slot is free")
+    p_rg.add_argument("--goal", required=True, dest="goal_id")
+    p_rg.add_argument("--json", action="store_true", dest="as_json")
+
+    p_bdp = sub.add_parser("build-delivery-projection", help="Build programmatic trusted delivery projection commit P from (M, C)")
+    p_bdp.add_argument("--goal", required=True, dest="goal_id")
+    p_bdp.add_argument("--base-ref", default="main")
+    p_bdp.add_argument("--source-ref", default="HEAD")
+    p_bdp.add_argument("--source-branch", default="")
+    p_bdp.add_argument("--projection-branch", default="")
+    p_bdp.add_argument("--no-archive", action="store_true")
+    p_bdp.add_argument("--json", action="store_true", dest="as_json")
+
+    p_vdp = sub.add_parser("verify-delivery-projection", help="Verify a Forge trusted delivery projection commit P")
+    p_vdp.add_argument("--projection-ref", required=True)
+    p_vdp.add_argument("--expected-base-ref", default="")
+    p_vdp.add_argument("--expected-goal", default="")
+    p_vdp.add_argument("--json", action="store_true", dest="as_json")
+
+    p_cn = sub.add_parser("check-neutral", help="Verify a default-branch ref tree contains no live Goal state or active leases")
+    p_cn.add_argument("--ref", default="HEAD")
+    p_cn.add_argument("--json", action="store_true", dest="as_json")
+
+    p_sync = sub.add_parser("sync-goal-branch", help="Deterministically sync an active Goal branch with latest main")
+    p_sync.add_argument("--goal", required=True, dest="goal_id")
+    p_sync.add_argument("--main-ref", default="origin/main")
+    p_sync.add_argument("--remote", default="origin")
+    p_sync.add_argument("--json", action="store_true", dest="as_json")
+
+    p_ldp = sub.add_parser("land-delivery-projection", help="Conditionally land verified projection P onto main via strict CAS")
+    p_ldp.add_argument("--projection-ref", required=True)
+    p_ldp.add_argument("--target-branch", default="main")
+    p_ldp.add_argument("--expected-base-sha", required=True)
+    p_ldp.add_argument("--remote", default="origin")
+    p_ldp.add_argument("--json", action="store_true", dest="as_json")
+
+    p_agm = sub.add_parser("archive-goal-main", help="Idempotent archive-only follow-up sync onto main")
+    p_agm.add_argument("--goal", required=True, dest="goal_id")
+    p_agm.add_argument("--source-ref", default="HEAD")
+    p_agm.add_argument("--target-branch", default="main")
+    p_agm.add_argument("--expected-base-sha", default="")
+    p_agm.add_argument("--remote", default="origin")
+    p_agm.add_argument("--json", action="store_true", dest="as_json")
+
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
 
@@ -1733,5 +1798,67 @@ def main(argv: list[str] | None = None) -> int:
             base_ref=args.base_ref,
             as_json=args.as_json,
         )
+
+    def _emit_res(res: dict[str, Any], as_json: bool) -> int:
+        if as_json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+        else:
+            status = "OK" if res.get("ok") else f"FAIL ({res.get('code') or res.get('errors') or 'error'})"
+            print(f"[proto] {status}: {res.get('message') or res.get('branch') or res.get('goal_id') or ''}")
+        return 0 if res.get("ok") else 1
+
+    if args.cmd == "start-goal-branch":
+        return _emit_res(branch_ops.start_goal_branch(
+            repo_root, args.goal_id, base_branch=args.base_branch, remote=args.remote,
+            worktree_path=Path(args.worktree) if args.worktree else None,
+        ), args.as_json)
+
+    if args.cmd == "cleanup-goal-branch":
+        return _emit_res(branch_ops.cleanup_goal_branch(
+            repo_root, args.goal_id, base_branch=args.base_branch, remote=args.remote,
+            expected_remote_sha=args.expected_remote_sha,
+            worktree_path=Path(args.worktree) if args.worktree else None,
+        ), args.as_json)
+
+    if args.cmd == "pause-goal":
+        return _emit_res(coordination.pause_goal(repo_root, goal_id=args.goal_id, reason=args.reason), args.as_json)
+
+    if args.cmd == "resume-goal":
+        return _emit_res(coordination.resume_goal(repo_root, goal_id=args.goal_id), args.as_json)
+
+    if args.cmd == "build-delivery-projection":
+        return _emit_res(branch_ops.build_delivery_projection(
+            repo_root, args.goal_id, base_ref=args.base_ref, source_ref=args.source_ref,
+            source_branch=args.source_branch, projection_branch=args.projection_branch,
+            archive_on_projection=not args.no_archive,
+        ), args.as_json)
+
+    if args.cmd == "verify-delivery-projection":
+        return _emit_res(branch_ops.verify_delivery_projection(
+            repo_root, args.projection_ref, expected_base_ref=args.expected_base_ref,
+            expected_goal_id=args.expected_goal,
+        ), args.as_json)
+
+    if args.cmd == "check-neutral":
+        return _emit_res(branch_ops.check_default_branch_neutral(
+            repo_root, ref=args.ref,
+        ), args.as_json)
+
+    if args.cmd == "sync-goal-branch":
+        return _emit_res(branch_ops.sync_goal_branch_with_main(
+            repo_root, args.goal_id, main_ref=args.main_ref, remote=args.remote,
+        ), args.as_json)
+
+    if args.cmd == "land-delivery-projection":
+        return _emit_res(branch_ops.conditional_land_projection(
+            repo_root, args.projection_ref, target_branch=args.target_branch,
+            expected_base_sha=args.expected_base_sha, remote=args.remote,
+        ), args.as_json)
+
+    if args.cmd == "archive-goal-main":
+        return _emit_res(branch_ops.archive_goal_to_main(
+            repo_root, args.goal_id, source_ref=args.source_ref, target_branch=args.target_branch,
+            expected_base_sha=args.expected_base_sha, remote=args.remote,
+        ), args.as_json)
 
     return 1
