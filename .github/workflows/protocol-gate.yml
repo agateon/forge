@@ -98,8 +98,9 @@ jobs:
               BASE="HEAD^1"
             fi
             if [ "$ALLOW_PENDING" != "true" ]; then
-              git diff --quiet HEAD^2 HEAD -- .agents/current/TASKS.yaml .agents/current/GOAL.md \
-                .agents/current/ACCEPTANCE.json .agents/current/PROGRESS.jsonl
+              if ! git show -s --format=%B HEAD^2 | grep -q '^Forge-Delivery-Projection: v1$'; then
+                git diff --quiet HEAD^2 HEAD -- .agents/current/ .agents/goals/
+              fi
             fi
           else
             HEAD_TARGET="${HEAD_TARGET:-HEAD}"

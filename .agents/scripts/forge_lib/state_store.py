@@ -203,10 +203,41 @@ def save_control_state(repo_root: Path, payload: dict[str, Any]) -> Path:
     return lock_path
 
 
+CURRENT_GOAL_STATUSES = frozenset({"ACTIVE", "ACCEPTED", "COMPLETED"})
+
+
+def list_current_goal_ids(coord: dict[str, Any]) -> list[str]:
+    """Return sorted goal IDs currently occupying the single-branch slot (ACTIVE/ACCEPTED/COMPLETED)."""
+    active_goals = coord.get("active_goals") or {}
+    if not isinstance(active_goals, dict):
+        return []
+    out: list[str] = []
+    for gid in sorted(active_goals):
+        entry = active_goals.get(gid)
+        if isinstance(entry, dict) and str(entry.get("status", "")).strip().upper() in CURRENT_GOAL_STATUSES:
+            out.append(str(gid).strip())
+    return out
+
+
+def resolve_single_current_goal(coord: dict[str, Any]) -> tuple[str | None, str | None]:
+    """Resolve the single current Goal on this branch, failing closed if >1 occupy the slot.
+
+    PAUSED and HALTED goals are frozen and never returned as the implicit current Goal.
+    """
+    current = list_current_goal_ids(coord)
+    if len(current) == 1:
+        return current[0], None
+    if len(current) > 1:
+        return None, f"MULTIPLE_CURRENT_GOALS: branch has {len(current)} concurrent current goals {current}"
+    return None, None
+
+
 def resolve_goal_dir(repo_root: Path, goal_id: str | None = None) -> Path:
     """Resolve the active goal directory across unified v0.5+ and legacy v0.4.8 layouts.
 
-    - Post-migration (`.agents/coordination.json` present): returns `.agents/goals/<goal_id>/`.
+    - Post-migration (`.agents/coordination.json` present): returns `.agents/goals/<goal_id>/`
+      for an explicit `goal_id` or the unique current Goal (ACTIVE/ACCEPTED/COMPLETED).
+      Never silently falls back to a PAUSED goal or scans `.agents/goals/` subdirs.
     - Pre-migration (legacy v0.4.8): returns `.agents/current/`.
     """
     root = Path(repo_root)
@@ -215,34 +246,22 @@ def resolve_goal_dir(repo_root: Path, goal_id: str | None = None) -> Path:
 
     coord = load_coordination(root)
     active_goals = coord.get("active_goals")
-    if isinstance(active_goals, dict) and active_goals:
-        if goal_id:
-            entry = active_goals.get(goal_id)
+    if goal_id and str(goal_id).strip():
+        gid = str(goal_id).strip()
+        if isinstance(active_goals, dict):
+            entry = active_goals.get(gid)
             if isinstance(entry, dict) and entry.get("goal_dir"):
                 return root / _normalize_rel_path(str(entry["goal_dir"]))
-            return root / GOALS_DIR_REL / goal_id
+        return root / GOALS_DIR_REL / gid
 
-        # Prefer first ACTIVE goal (deterministic sorted order), else first registered goal.
-        for gid in sorted(active_goals):
-            entry = active_goals.get(gid)
-            if isinstance(entry, dict) and str(entry.get("status", "")).upper() == "ACTIVE":
-                goal_dir = entry.get("goal_dir") or f"{GOALS_DIR_REL}/{gid}"
-                return root / _normalize_rel_path(str(goal_dir))
-        first_gid = sorted(active_goals)[0]
-        first_entry = active_goals.get(first_gid)
-        if isinstance(first_entry, dict) and first_entry.get("goal_dir"):
-            return root / _normalize_rel_path(str(first_entry["goal_dir"]))
-        return root / GOALS_DIR_REL / first_gid
+    cur_gid, cur_err = resolve_single_current_goal(coord)
+    if cur_gid and cur_err is None and isinstance(active_goals, dict):
+        entry = active_goals.get(cur_gid)
+        if isinstance(entry, dict) and entry.get("goal_dir"):
+            return root / _normalize_rel_path(str(entry["goal_dir"]))
+        return root / GOALS_DIR_REL / cur_gid
 
-    if goal_id:
-        return root / GOALS_DIR_REL / goal_id
-
-    goals_root = root / GOALS_DIR_REL
-    if goals_root.is_dir():
-        subdirs = sorted(p for p in goals_root.iterdir() if p.is_dir())
-        if len(subdirs) == 1:
-            return subdirs[0]
-    return goals_root
+    return root / GOALS_DIR_REL
 
 
 def resolve_goal_rel(repo_root: Path, goal_id: str | None = None) -> str:
@@ -315,16 +334,12 @@ def prune_expired_resources(coord: dict[str, Any], now_utc: datetime) -> None:
 
 
 def resolve_default_goal_id(coord: dict[str, Any], goal_id: str | None = None) -> str:
-    """Resolve explicit `goal_id` or pick the first ACTIVE (else first sorted) registered goal."""
+    """Resolve explicit `goal_id` or the unique current Goal (never falls back to PAUSED or >1 ambiguous goals)."""
     if goal_id and str(goal_id).strip():
         return str(goal_id).strip()
-    active_goals = coord.get("active_goals") or {}
-    if isinstance(active_goals, dict) and active_goals:
-        for gid in sorted(active_goals):
-            entry = active_goals.get(gid)
-            if isinstance(entry, dict) and str(entry.get("status", "")).upper() == "ACTIVE":
-                return gid
-        return sorted(active_goals)[0]
+    cur_gid, cur_err = resolve_single_current_goal(coord)
+    if cur_gid and cur_err is None:
+        return cur_gid
     return ""
 
 

@@ -249,27 +249,98 @@ def init_guard(
 
 
 
+def _resolve_trusted_override_actor() -> str:
+    """Resolve a verifiable actor identity strictly from trusted CI environment variables (never self-asserted CLI args)."""
+    if os.environ.get("GITHUB_ACTIONS", "").strip().lower() == "true":
+        return os.environ.get("GITHUB_ACTOR", "").strip()
+    if os.environ.get("CI", "").strip().lower() in {"true", "1"}:
+        for env_key in ("GITLAB_USER_LOGIN", "CI_ACTOR", "BUILDKITE_BUILD_CREATOR", "CIRCLE_USERNAME"):
+            val = os.environ.get(env_key, "").strip()
+            if val:
+                return val
+    return ""
+
+
+def _verify_tracked_policy_ref(repo_root: Path | None, policy_ref: str) -> tuple[bool, str]:
+    """Verify override_policy_ref points to an existing, Git-tracked repo file explicitly authorizing override."""
+    ref = str(policy_ref or "").strip()
+    if not ref:
+        return False, "override_policy_ref is empty"
+    if repo_root is None:
+        return False, "repo_root required to verify override_policy_ref"
+    root = Path(repo_root).resolve()
+    p = (root / ref).resolve()
+    try:
+        rel_posix = p.relative_to(root).as_posix()
+    except ValueError:
+        return False, f"override_policy_ref {ref!r} escapes repository root"
+    if not p.is_file():
+        return False, f"override_policy_ref {ref!r} does not exist"
+    cand = get_git_candidate(root)
+    if cand.get("is_git"):
+        ls = _run_git(root, "ls-files", "--error-unmatch", rel_posix)
+        if ls.returncode != 0:
+            return False, f"override_policy_ref {ref!r} is not tracked in Git"
+        diff = _run_git(root, "diff", "--name-only", "HEAD", "--", rel_posix)
+        if diff.returncode == 0 and diff.stdout.strip():
+            return False, f"override_policy_ref {ref!r} has uncommitted local modifications"
+    try:
+        raw = p.read_text(encoding="utf-8")
+    except OSError as exc:
+        return False, f"override_policy_ref {ref!r} is unreadable: {exc}"
+    if p.suffix.lower() == ".json":
+        try:
+            obj = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            return False, f"override_policy_ref {ref!r} is invalid JSON: {exc}"
+        if not isinstance(obj, dict) or obj.get("allow_cmd_override") is not True:
+            return False, f"override_policy_ref {ref!r} does not explicitly set allow_cmd_override=true"
+    else:
+        if "allow_cmd_override: true" not in raw.lower() and "allow_cmd_override=true" not in raw.lower():
+            return False, f"override_policy_ref {ref!r} does not contain explicit allow_cmd_override authorization"
+    return True, "policy_ref_verified"
+
+
 def _evaluate_cmd_override_authorization(
     cfg: dict[str, Any],
     *,
     allow_cmd_override: bool,
     override_reason: str,
     actor: str,
+    repo_root: Path | None = None,
 ) -> tuple[bool, str]:
-    """Authorize overriding required_verify_cmd strictly from repo config policy, never self-declared CLI flags alone."""
+    """Authorize overriding required_verify_cmd strictly from verifiable trusted sources (never self-asserted CLI flags)."""
     if not allow_cmd_override:
         return False, "override not requested"
     if not str(override_reason or "").strip():
         return False, "override_reason must be non-empty"
     if cfg.get("allow_cmd_override") is not True:
         return False, f"{GUARD_CONFIG_REL} does not set allow_cmd_override=true"
+
     auth_actors = cfg.get("authorized_override_actors")
-    if isinstance(auth_actors, list) and auth_actors:
-        allowed_norm = {str(a).strip().lower() for a in auth_actors if str(a).strip()}
-        if not str(actor or "").strip() or str(actor).strip().lower() not in allowed_norm:
-            return False, f"actor {actor!r} is not listed in authorized_override_actors"
-    elif not str(cfg.get("override_policy_ref") or "").strip():
+    policy_ref = str(cfg.get("override_policy_ref") or "").strip()
+    has_actor_policy = isinstance(auth_actors, list) and bool(auth_actors)
+    if not has_actor_policy and not policy_ref:
         return False, f"{GUARD_CONFIG_REL} requires authorized_override_actors or override_policy_ref to permit overrides"
+
+    if has_actor_policy:
+        allowed_norm = {str(a).strip().lower() for a in auth_actors if str(a).strip()}
+        trusted_actor = _resolve_trusted_override_actor()
+        if not trusted_actor:
+            return (
+                False,
+                f"self-asserted actor {actor!r} cannot authorize required_verify_cmd override without verifiable trusted CI actor identity",
+            )
+        if trusted_actor.lower() not in allowed_norm:
+            return False, f"trusted actor {trusted_actor!r} is not listed in authorized_override_actors"
+        if str(actor or "").strip() and str(actor).strip().lower() != trusted_actor.lower():
+            return False, f"claimed actor {actor!r} does not match trusted actor {trusted_actor!r}"
+
+    if policy_ref:
+        pol_ok, pol_why = _verify_tracked_policy_ref(repo_root, policy_ref)
+        if not pol_ok:
+            return False, pol_why
+
     return True, "authorized"
 
 
@@ -313,6 +384,7 @@ def verify_guard(
             allow_cmd_override=allow_cmd_override,
             override_reason=clean_override_reason,
             actor=caller_actor,
+            repo_root=repo_root,
         )
         if not auth_ok:
             return {

@@ -615,7 +615,7 @@ def compute_project_decision(
     res["github_discovery_effective"] = effective_fetch_github
     res["configured_github_repo"] = configured_github_repo
     pd_cfg = _PROTO.load_config(repo_root)
-    pd_exp_branch = str(pd_cfg.get("integration_branch") or "dev/auto-dev").strip()
+    pd_exp_branch = config_policy.resolve_effective_integration_branch(repo_root, pd_cfg)
     pd_tasks_path = _PROTO._resolve_goal_dir(repo_root) / "TASKS.yaml"
     pd_goal_id = str(lock_view_pd.get("goal_id") or "") if isinstance(lock_view_pd, dict) else ""
     if not pd_goal_id and pd_tasks_path.is_file():
@@ -673,6 +673,22 @@ def _compute_project_decision_core(
 
     if not allow_any_branch:
         br_ok, cur_br, exp_br = _PROTO.check_integration_branch(repo_root)
+        _pd_cfg_br = _PROTO.load_config(repo_root)
+        _def_br = str(_pd_cfg_br.get("default_branch") or "main").strip()
+        _cur_gids_pd = state_store.list_current_goal_ids(state_store.load_coordination(repo_root))
+        if not br_ok and cur_br == _def_br and state_store.is_unified_state(repo_root) and not _cur_gids_pd:
+            return {
+                "project_action": "IDLE",
+                "mode": policy["mode"],
+                "authorization_ref": policy["authorization_ref"],
+                "reason": f"On neutral default branch {_def_br!r} with no active Goal; ready to start an on-demand Goal branch (dev/goal/<goal_id>).",
+                "next": {
+                    "decision": "IDLE",
+                    "current_branch": cur_br,
+                    "expected_branch": cur_br,
+                    "reason": "Idle neutral main; start a Goal branch on demand.",
+                },
+            }
         if not br_ok:
             reason_br = f"Current branch {cur_br!r} != configured integration_branch {exp_br!r}."
             return {
@@ -1053,7 +1069,7 @@ def cmd_check_harness_context(repo_root: Path) -> int:
 def _github_writeback_head(repo_root: Path, expected: str = "") -> str:
     """Require the integration checkout to match the live, named authority."""
     branch = auto_exec._git_current_branch(repo_root)
-    configured_branch = str(config_policy.load_config(repo_root).get("integration_branch") or "")
+    configured_branch = config_policy.resolve_effective_integration_branch(repo_root)
     head = auto_exec._git_head_sha(repo_root)
     if not head or not branch or branch != configured_branch or (expected and head != expected):
         raise WritebackPrecheckError("WRITEBACK_AUTHORITY_CONFLICT: expected the current integration HEAD.")
@@ -1310,7 +1326,7 @@ def cmd_execute_writeback(
         pr_closure_eval = evaluate_pr_native_closure(
             pr_merged=bool(src_meta.get("pr_merged", False)),
             merged_to_branch=str(src_meta.get("merged_to_branch") or ""),
-            authorized_target_branch=str(src_meta.get("authorized_target_branch") or policy.get("integration_branch") or ""),
+            authorized_target_branch=str(src_meta.get("authorized_target_branch") or config_policy.resolve_effective_integration_branch(repo_root, policy) or ""),
             checks_passed=bool(src_meta.get("checks_passed", False)),
             pre_authorized_merge=bool(src_meta.get("pre_authorized_merge", False)),
             branch_protection_allows_auto_merge=bool(src_meta.get("branch_protection_allows_auto_merge", False)),

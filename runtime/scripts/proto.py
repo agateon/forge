@@ -34,6 +34,7 @@ if _SCRIPT_DIR not in sys.path:
 
 from forge_lib import (  # noqa: E402
     auto_exec,
+    branch_ops,
     check_ops,
     cli_router,
     config_policy,

@@ -3,6 +3,9 @@
   "project_name": "YourProject",
   "default_branch": "main",
   "integration_branch": "dev/auto-dev",
+  "integration_branch_patterns": [
+    "dev/goal/*"
+  ],
   "local_tmp_dir": ".tmp",
   "protocol": {
     "lease_minutes": 45,
