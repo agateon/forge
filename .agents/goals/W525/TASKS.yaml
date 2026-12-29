@@ -97,7 +97,7 @@ tasks:
   - id: T998
     milestone: W525
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/W525/GOAL.md
       - RELEASE_POLICY.md
