@@ -93,7 +93,7 @@ tasks:
   - id: T104
     milestone: W527
     title: Consolidate duplicate line-budget and controller-sync tests and prevent duplicate main/dev/auto-dev push CI runs
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - W527-C4
     write_scope:

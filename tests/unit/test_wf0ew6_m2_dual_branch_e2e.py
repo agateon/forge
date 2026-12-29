@@ -292,7 +292,14 @@ def test_wf0ew6_m2_full_dual_branch_lifecycle_from_main_only_repo(tmp_path: Path
     _git(wt_b, "push", "origin", "dev/goal/B")
     # Claim while PAUSED rejected; cleanup while PAUSED refused
     assert coordination.claim_work_unit(wt_b, goal_id="B", task_id="T1", owner="worker-b")["code"] == "GOAL_PAUSED"
-    clean_paused = branch_ops.cleanup_goal_branch(repo, "B", base_branch="main", remote="origin", worktree_path=wt_b)
+    clean_paused = branch_ops.cleanup_goal_branch(
+        repo,
+        "B",
+        base_branch="main",
+        remote="origin",
+        worktree_path=wt_b,
+        allow_legacy_non_projection=True,
+    )
     assert clean_paused["ok"] is False and clean_paused["code"] == "GOAL_PAUSED"
     # Resume B cleanly
     assert coordination.resume_goal(wt_b, goal_id="B")["ok"] is True
@@ -381,14 +388,14 @@ def test_wf0ew6_m2_full_dual_branch_lifecycle_from_main_only_repo(tmp_path: Path
 
     # 6. Guarded cleanup negative checks (dirty worktree & remote ref drift) then clean teardown back to idle main
     (wt_a / "dirty.tmp").write_text("uncommitted\n", encoding="utf-8")
-    assert branch_ops.cleanup_goal_branch(repo, "A", base_branch="main", remote="origin", worktree_path=wt_a)["code"] == "WORKTREE_DIRTY"
+    assert branch_ops.cleanup_goal_branch(repo, "A", base_branch="main", remote="origin", worktree_path=wt_a, allow_legacy_non_projection=True)["code"] == "WORKTREE_DIRTY"
     (wt_a / "dirty.tmp").unlink()
 
-    assert branch_ops.cleanup_goal_branch(repo, "A", base_branch="main", remote="origin", expected_remote_sha="0" * 40, worktree_path=wt_a)["code"] == "REMOTE_REF_DRIFTED"
+    assert branch_ops.cleanup_goal_branch(repo, "A", base_branch="main", remote="origin", expected_remote_sha="0" * 40, worktree_path=wt_a, allow_legacy_non_projection=True)["code"] == "REMOTE_REF_DRIFTED"
 
-    cl_a = branch_ops.cleanup_goal_branch(repo, "A", base_branch="main", remote="origin", worktree_path=wt_a)
+    cl_a = branch_ops.cleanup_goal_branch(repo, "A", base_branch="main", remote="origin", worktree_path=wt_a, allow_legacy_non_projection=True)
     assert cl_a["ok"] is True and cl_a["deleted_local"] is True and cl_a["deleted_remote"] is True and cl_a["worktree_removed"] is True
-    cl_b = branch_ops.cleanup_goal_branch(repo, "B", base_branch="main", remote="origin", worktree_path=wt_b)
+    cl_b = branch_ops.cleanup_goal_branch(repo, "B", base_branch="main", remote="origin", worktree_path=wt_b, allow_legacy_non_projection=True)
     assert cl_b["ok"] is True and cl_b["deleted_local"] is True and cl_b["deleted_remote"] is True and cl_b["worktree_removed"] is True
 
     # Verify remote is back to pure idle `main` only
