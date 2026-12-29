@@ -32,7 +32,7 @@ Run `python3 .agents/scripts/proto.py probe-capabilities --json` (reads no secre
 | Tier | Capability | Trigger & Execution | Idle Model Cost | Rule |
 | :--- | :--- | :--- | :--- | :--- |
 | **Tier 1** | Program event-driven | Native CI / webhook runs `proto.py project-decide` / `run-auto`, waking a Harness only on real work | Zero when idle | Require verified end-to-end trigger |
-| **Tier 2** | Program scheduled | Native `cron` / `systemd` / CI `schedule:` runs `forge-loop.sh` before waking any Harness | Zero when idle | Report missing pieces if unavailable |
+| **Tier 2** | Program scheduled | `cron`/`systemd`/CI `schedule:` runs `forge-loop.py`/`.sh` first | Zero when idle | Report missing pieces |
 | **Tier 3** | Agent scheduled | Platform timer wakes minimal Agent that delegates to `project-decide` / `run-auto` | >= 1 wake | Disclose non-zero wake cost |
 | **Tier 4** | Interactive | User or active session starts each round; no verified background trigger | N/A | Never promise unattended execution |
 
@@ -58,7 +58,7 @@ Always sync to `integration_branch` (from `.agents/config.json`) first — never
 - **Check status / progress**: Run `proto.py status` and `proto.py project-decide --json` on `integration_branch`.
 - **Start autonomous development**: Run `proto.py project-decide --json` and follow its `runtime_resolution` and `next_action`:
   - `execution_mode == "AUTO"`: run `proto.py run-auto --apply --json` without waking an LLM.
-  - `external_loop`: run `sh .agents/scripts/forge-loop.sh --driver-managed [--harness <codex|claude|opencode|custom>] --owner <SLOT_ID>`. Driver owns pre-claim CAS, timeout, `$FORGE_RESULT_FILE`, and `proto.py deliver-result`.
+  - `external_loop`: run `sh .agents/scripts/forge-loop.sh` (or `python .agents/scripts/forge-loop.py` on Windows) `--driver-managed [--harness <codex|claude|opencode|custom>] --owner <SLOT_ID>`. Driver owns CAS, timeout, `$FORGE_RESULT_FILE`, `proto.py deliver-result`.
   - `host_driver`: run `proto.py driver-begin --host-driver --owner <WORKER_ID> --json` -> spawn/reuse SubAgent pointing to `worker_prompt_file` -> run `proto.py driver-settle --json`. Authoritative `execution_contract` fields (`context_scope`, `context_expansion_triggers`, `quality_obligations`, `stage_obligations`, `anti_exemption_rule`, `session_policy`; also written to `FORGE_EXECUTION_CONTRACT_FILE` in `forge-loop.sh`) govern execution. Route sessions strictly by `execution_contract.session_policy`: when `session_policy.session_reuse_allowed == true` (routine `IMPLEMENT`/`REWORK`), reuse an active same-role session when budget permits; when `session_policy.requires_fresh_independent_session == true` (`T001`/`REVIEW`/`T998`/`T999`), spawn a fresh independent SubAgent with a distinct `worker_owner` and unique `worker_session_id`. On `pre_claim_anomaly`, run `proto.py recover-preclaim` and retry at most once before escalating.
   - `connector_ci`: use `connector_turn.py propose/apply-cas/reconcile`.
   - `interactive_fallback`: last resort only when neither `external_loop` nor SubAgent delegation exists; never self-review `IN_REVIEW`.
