@@ -287,3 +287,182 @@ def test_proto_cli_verify_landed_delivery_json_exit_codes(tmp_path: Path) -> Non
     payload_bad = json.loads(proc_bad.stdout)
     assert payload_bad["ok"] is False
     assert payload_bad["code"] == "PROJECTION_NOT_ANCESTOR"
+
+
+# contract: W526-C2
+def test_w526_c2_real_shell_side_effect_order_counterexample(tmp_path: Path) -> None:
+    from forge_lib import auto_exec  # noqa: E402
+
+    d1 = tmp_path / "run_touch_then_test"
+    d1.mkdir()
+    p1 = subprocess.run("touch readiness.txt && test -f readiness.txt", shell=True, cwd=d1, check=False)
+    assert p1.returncode == 0
+
+    d2 = tmp_path / "run_test_then_touch"
+    d2.mkdir()
+    p2 = subprocess.run("test -f readiness.txt && touch readiness.txt", shell=True, cwd=d2, check=False)
+    assert p2.returncode != 0
+
+    assert auto_exec.verify_cmd_subsumes(
+        "touch readiness.txt && test -f readiness.txt",
+        "test -f readiness.txt && touch readiness.txt",
+    ) is False
+    assert auto_exec.verify_cmd_subsumes(
+        "touch readiness.txt && test -f readiness.txt",
+        "test -f readiness.txt",
+    ) is False
+
+
+# contract: W526-C2
+def test_w526_c2_verify_cmd_subsumes_counterexamples_and_positives() -> None:
+    from forge_lib import auto_exec  # noqa: E402
+
+    # Rejected counterexamples (cwd, order, gapped, repeat, env, arbitrary script)
+    assert auto_exec.verify_cmd_subsumes("cd alpha && python3 -m unittest", "python3 -m unittest") is False
+    assert auto_exec.verify_cmd_subsumes("pytest a && pytest b && pytest c", "pytest a && pytest c") is False
+    assert auto_exec.verify_cmd_subsumes("pytest a && pytest b", "pytest b && pytest a") is False
+    assert auto_exec.verify_cmd_subsumes("pytest a && pytest a", "pytest a && pytest a && pytest a") is False
+    assert auto_exec.verify_cmd_subsumes("FOO=1 && pytest", "pytest") is False
+    assert auto_exec.verify_cmd_subsumes("python3 setup_fixture.py && pytest", "pytest") is False
+
+    # Accepted sound contiguous cases
+    assert auto_exec.verify_cmd_subsumes("pytest a && pytest b && pytest c", "pytest a && pytest b") is True
+    assert auto_exec.verify_cmd_subsumes("pytest a && pytest b && pytest c", "pytest b") is True
+
+
+# contract: W526-C2
+def test_w526_c2_deduplicate_verify_cmds_preserves_stateful_cwd_commands() -> None:
+    from forge_lib import init_goal_ops  # noqa: E402
+
+    merged = init_goal_ops.deduplicate_verify_cmds(
+        ["cd alpha && python3 -m unittest", "cd beta && python3 -m unittest"]
+    )
+    assert "cd alpha && python3 -m unittest" in merged
+    assert "cd beta && python3 -m unittest" in merged
+
+
+# contract: W526-C2
+def test_w526_c2_release_gate_rejects_stale_task_with_non_equivalent_t998_receipt(tmp_path: Path) -> None:
+    import hashlib  # noqa: E402
+    import proto as proto_mod  # noqa: E402
+
+    repo = tmp_path / "rel_gate_repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.com")
+
+    goal_id = "G1"
+    goal_dir = repo / ".agents" / "goals" / goal_id
+    ev_dir = goal_dir / "evidence"
+    ev_dir.mkdir(parents=True)
+
+    coord = {
+        "schema_version": 1,
+        "fencing_token": 1,
+        "active_goals": {goal_id: {"status": "ACTIVE"}},
+        "leases": {},
+    }
+    (repo / ".agents" / "coordination.json").write_text(json.dumps(coord, indent=2) + "\n", encoding="utf-8")
+    (repo / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+
+    # Stale task T101 expects reversed side-effect order; T998 runs touch-then-test.
+    tasks_yaml = (
+        f"goal_id: {goal_id}\n"
+        "tasks:\n"
+        "  - id: T101\n"
+        "    title: Stale side-effect task\n"
+        "    status: DONE\n"
+        "    clauses: [G1-C1]\n"
+        "    write_scope: [app.py]\n"
+        "    verify_cmd: \"test -f readiness.txt && touch readiness.txt\"\n"
+        "  - id: T998\n"
+        "    title: Full verification\n"
+        "    status: DONE\n"
+        "    clauses: [G1-C1]\n"
+        "    write_scope: []\n"
+        "    verify_cmd: \"touch readiness.txt && test -f readiness.txt\"\n"
+    )
+    (goal_dir / "TASKS.yaml").write_text(tasks_yaml, encoding="utf-8")
+    acceptance = {
+        "schema_version": 1,
+        "goal_id": goal_id,
+        "obligations": {
+            "G1-C1": {
+                "criterion": "Readiness order holds",
+                "applicability": "REQUIRED",
+                "environment": "TARGET",
+                "independent": False,
+            }
+        },
+    }
+    (goal_dir / "ACCEPTANCE.json").write_text(json.dumps(acceptance, indent=2) + "\n", encoding="utf-8")
+    (goal_dir / "GOAL.md").write_text(f"# Goal {goal_id}\n\n- **G1-C1**: Readiness order holds.\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "v1 baseline")
+    stale_sha = _git(repo, "rev-parse", "HEAD")
+
+    # Modify product file so T101's digest is STALE relative to candidate.
+    (repo / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
+    _git(repo, "add", "app.py")
+    _git(repo, "commit", "-m", "v2 product change")
+    candidate_sha = _git(repo, "rev-parse", "HEAD")
+
+    stale_digest = proto_mod.branch_ops.compute_product_tree_digest(repo, stale_sha)
+    cand_digest = proto_mod.branch_ops.compute_product_tree_digest(repo, candidate_sha)
+    assert stale_digest != cand_digest
+
+    def _write_receipt(tid: str, cmd: str, head_sha: str, digest: str) -> None:
+        out_sha = hashlib.sha256(b"ok\n").hexdigest()
+        rec = {
+            "schema_version": 1,
+            "goal_id": goal_id,
+            "task_id": tid,
+            "verify_cmd": cmd,
+            "exit_code": 0,
+            "execution_source": "proto.run-verify",
+            "head_sha": head_sha,
+            "product_tree_digest": digest,
+            "output_sha256": out_sha,
+            "output_truncated": False,
+            "fencing_token": 1,
+            "owner": "worker-1",
+        }
+        canonical = json.dumps({k: v for k, v in rec.items() if k != "receipt_sha256"}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        rec["receipt_sha256"] = hashlib.sha256(canonical).hexdigest()
+        (ev_dir / f"verify-{tid}.json").write_text(json.dumps(rec, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    _write_receipt("T101", "test -f readiness.txt && touch readiness.txt", stale_sha, stale_digest)
+    _write_receipt("T998", "touch readiness.txt && test -f readiness.txt", candidate_sha, cand_digest)
+
+    obs_path = ev_dir / "obs.txt"
+    obs_path.write_text("observed\n", encoding="utf-8")
+    rel_obj = {
+        "schema_version": 1,
+        "goal_id": goal_id,
+        "verdict": "PASS",
+        "candidate": candidate_sha,
+        "results": {
+            "G1-C1": {
+                "execution": "OBSERVED",
+                "verdict": "PASS",
+                "environment": "TARGET",
+                "entrypoint": "test",
+                "observation": "checked",
+                "verifier": "verifier-1",
+                "artifact": f".agents/goals/{goal_id}/evidence/obs.txt",
+                "sha256": hashlib.sha256(obs_path.read_bytes()).hexdigest(),
+            }
+        },
+    }
+    (goal_dir / "RELEASE.json").write_text(json.dumps(rel_obj, indent=2) + "\n", encoding="utf-8")
+
+    errors = proto_mod.check_release(repo, goal_id, require_verify_proof=True)
+    assert any("T101" in e for e in errors), f"Expected stale T101 rejection, got: {errors}"
+
+
+# contract: W526-C2
+def test_w526_c2_auto_exec_line_budget() -> None:
+    line_count = len((RUNTIME_SCRIPTS / "forge_lib" / "auto_exec.py").read_text(encoding="utf-8").splitlines())
+    assert line_count <= 2000, f"auto_exec.py exceeded 2000 lines: {line_count}"
+
