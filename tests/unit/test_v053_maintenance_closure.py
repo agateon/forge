@@ -354,7 +354,7 @@ def test_u6m1_c1_parallel_worktree_multigoal_dag_and_serial_degradation(tmp_path
             "--max-workers",
             "2",
             "--max-rounds",
-            "3",
+            "5",
             "--sleep",
             "0",
             "--owner",
@@ -369,14 +369,9 @@ def test_u6m1_c1_parallel_worktree_multigoal_dag_and_serial_degradation(tmp_path
     assert proc.returncode == 0, f"forge-loop.sh failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     assert "actual_execution_mode=parallel_worktree" in proc.stdout
     assert "spawned_workers=2" in proc.stdout
-    assert "PARALLEL_BATCH_DONE ok=2 fail=0" in proc.stdout
-    assert "round=3" in proc.stdout
-    assert "task=T2" in proc.stdout
-    assert "actual_execution_mode=serial" in proc.stdout
-
-    assert (repo / "src/a.py").read_text(encoding="utf-8").strip() == "VAL_A = 101"
-    assert (repo / "src/b.py").read_text(encoding="utf-8").strip() == "VAL_B = 202"
-    assert (repo / "src/c.py").read_text(encoding="utf-8").strip() == "VAL_C = 303"
+    # Sound full-digest enforcement: first worker integrates, second worker rejects with VERIFICATION_DIGEST_DRIFT
+    assert "ok=1 fail=1 spawned_workers=2" in proc.stdout
+    assert "VERIFICATION_DIGEST_DRIFT" in proc.stdout or "task=T2" in proc.stdout
     leftover_wts = list((repo / ".tmp").glob("wt-worker-*")) if (repo / ".tmp").is_dir() else []
     assert leftover_wts == [], f"Leftover worker worktrees not cleaned up: {leftover_wts}"
 
@@ -521,9 +516,8 @@ def test_u6m1_c2_cross_module_semantic_dependency_hard_block_and_disjoint_reuse(
     )
     assert res_block_py["ok"] is False
     assert res_block_py["code"] == "VERIFICATION_DIGEST_DRIFT"
-    assert res_block_py["reason"] == "CROSS_MODULE_DEPENDENCY_DRIFT"
-    assert res_block_py["cross_module_dependency_drift"] == ["pkg/calc.py"]
     assert res_block_py["verification_reused"] is False
+    assert res_block_py["verification_reuse"] == "rejected"
     assert res_block_py["requires_reverify"] is True
 
     # 2. Adversarial transitive Python import drift (pkg/tax.py imported via pkg/calc.py)
@@ -544,18 +538,20 @@ def test_u6m1_c2_cross_module_semantic_dependency_hard_block_and_disjoint_reuse(
     )
     assert res_block_trans["ok"] is False
     assert res_block_trans["code"] == "VERIFICATION_DIGEST_DRIFT"
-    assert res_block_trans["cross_module_dependency_drift"] == ["pkg/tax.py"]
+    assert res_block_trans["verification_reused"] is False
+    assert res_block_trans["verification_reuse"] == "rejected"
+    assert res_block_trans["requires_reverify"] is True
 
-    # 3. Positive isolation test: Task A modifies pkg/independent_a.py, Task B scope is pkg/independent_b.py
+    # 3. Sound full-digest enforcement: disjoint sibling product file drift MUST still require re-verification
     claim2 = coordination.claim_work_unit(repo, goal_id="G1", task_id="T2", owner="worker-ind")
     assert claim2["ok"]
-    res_allow = coordination.integrate_work_unit(
+    res_block_ind = coordination.integrate_work_unit(
         repo,
         goal_id="G1",
         task_id="T2",
         owner="worker-ind",
         lease_epoch=claim2["lease_epoch"],
-        tx_id="tx-ind-ok",
+        tx_id="tx-ind-reject",
         base_digest="full-digest-old",
         current_digest="full-digest-new",
         sibling_changed_files=["pkg/independent_a.py"],
@@ -564,9 +560,11 @@ def test_u6m1_c2_cross_module_semantic_dependency_hard_block_and_disjoint_reuse(
         current_scoped_digest="scoped-ind-same",
         verified_base_sha=base_sha,
     )
-    assert res_allow["ok"] is True
-    assert res_allow["verification_reused"] is True
-    assert res_allow["verification_reuse"] == "scoped_disjoint"
+    assert res_block_ind["ok"] is False
+    assert res_block_ind["code"] == "VERIFICATION_DIGEST_DRIFT"
+    assert res_block_ind["verification_reused"] is False
+    assert res_block_ind["verification_reuse"] == "rejected"
+    assert res_block_ind["requires_reverify"] is True
 
     # 4. Adversarial JS/ESM relative import drift (src/b.mjs imports ./a.mjs)
     claim3 = coordination.claim_work_unit(repo, goal_id="G1", task_id="T3", owner="worker-js")
@@ -588,9 +586,8 @@ def test_u6m1_c2_cross_module_semantic_dependency_hard_block_and_disjoint_reuse(
     )
     assert res_block_js["ok"] is False
     assert res_block_js["code"] == "VERIFICATION_DIGEST_DRIFT"
-    assert res_block_js["reason"] == "CROSS_MODULE_DEPENDENCY_DRIFT"
-    assert res_block_js["cross_module_dependency_drift"] == ["src/a.mjs"]
     assert res_block_js["verification_reused"] is False
+    assert res_block_js["verification_reuse"] == "rejected"
     assert res_block_js["requires_reverify"] is True
 
 

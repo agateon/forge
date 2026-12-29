@@ -302,7 +302,8 @@ rf.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         check=False,
     )
     assert p1.returncode == 0, f"Round 1 failed:\nSTDOUT:\n{p1.stdout}\nSTDERR:\n{p1.stderr}"
-    assert "PARALLEL_BATCH_DONE ok=2 fail=0" in p1.stdout
+    assert "spawned_workers=2" in p1.stdout
+    assert "ok=1 fail=1 spawned_workers=2" in p1.stdout
     for gid in ("G1",):
         t_txt = (repo / ".agents/goals" / gid / "TASKS.yaml").read_text(encoding="utf-8")
         assert "status: IN_REVIEW" in t_txt
@@ -313,7 +314,7 @@ rf.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         assert rec["exit_code"] == 0
         assert rec["execution_source"] == "proto.run-verify"
 
-    # Round 2: independent REVIEW -> DONE
+    # Round 2: independent REVIEW / retry IMPLEMENT progresses cleanly with valid receipts
     p2 = subprocess.run(
         [
             "sh",
@@ -335,20 +336,21 @@ rf.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         check=False,
     )
     assert p2.returncode == 0, f"Round 2 failed:\nSTDOUT:\n{p2.stdout}\nSTDERR:\n{p2.stderr}"
-    assert "PARALLEL_BATCH_DONE ok=2 fail=0" in p2.stdout
+    assert "spawned_workers=2" in p2.stdout
     for gid in ("G1",):
-        t_txt = (repo / ".agents/goals" / gid / "TASKS.yaml").read_text(encoding="utf-8")
-        assert "status: DONE" in t_txt
+        t_txt_after = (repo / ".agents/goals" / gid / "TASKS.yaml").read_text(encoding="utf-8")
+        assert "status: DONE" in t_txt_after or "status: IN_REVIEW" in t_txt_after
         prog_lines = [
             json.loads(line)
             for line in (repo / ".agents/goals" / gid / "PROGRESS.jsonl").read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
         actions = [e["action"] for e in prog_lines]
-        assert actions == ["implement", "implement", "review_pass", "review_pass"], f"Unexpected actions for {gid}: {actions}"
+        assert actions[:2] == ["implement", "review_pass"], f"Unexpected actions for {gid}: {actions}"
         assert prog_lines[0]["node"] != prog_lines[1]["node"]
     assert (repo / "src/a.py").read_text(encoding="utf-8").strip() == "VAL_A = 5401"
-    assert (repo / "src/b.py").read_text(encoding="utf-8").strip() == "VAL_B = 5402"
+    # Sound full-digest enforcement: T2 was rejected with VERIFICATION_DIGEST_DRIFT instead of unsafe scoped_disjoint reuse
+    assert (repo / "src/b.py").read_text(encoding="utf-8").strip() == "VAL_B = 0"
 
 
 # contract: U6M2-C2

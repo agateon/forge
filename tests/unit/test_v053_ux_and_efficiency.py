@@ -269,7 +269,7 @@ def test_u6_c4_scoped_verification_digest_disjoint_reuse_and_hard_rejections(tmp
     assert not res_no_scope["ok"]
     assert res_no_scope["code"] == "VERIFICATION_DIGEST_DRIFT"
 
-    # 2b. With disjoint scope_paths -> MUST succeed with verification_reuse == "scoped_disjoint"
+    # 2b. Even with disjoint scope_paths, sibling product drift MUST reject with VERIFICATION_DIGEST_DRIFT
     res_scoped = coordination.integrate_work_unit(
         repo,
         goal_id="G1",
@@ -283,9 +283,11 @@ def test_u6_c4_scoped_verification_digest_disjoint_reuse_and_hard_rejections(tmp
         branch="dev/auto-dev",
         scope_paths=["src/mod_a.py"],
     )
-    assert res_scoped["ok"], res_scoped
-    assert res_scoped["verification_reused"] is True
-    assert res_scoped["verification_reuse"] == "scoped_disjoint"
+    assert res_scoped["ok"] is False
+    assert res_scoped["code"] == "VERIFICATION_DIGEST_DRIFT"
+    assert res_scoped["verification_reused"] is False
+    assert res_scoped["verification_reuse"] == "rejected"
+    assert res_scoped["requires_reverify"] is True
 
     # 3. Direct state-machine checks: shared contract change or overlapping scope -> MUST hard-block
     repo2, _ = _init_unified_repo(tmp_path / "r2", goal_id="G2", max_concurrency=2, with_remote=False)

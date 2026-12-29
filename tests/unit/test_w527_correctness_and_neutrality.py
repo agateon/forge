@@ -869,3 +869,126 @@ def test_w527_c4_ci_skips_duplicate_dev_auto_dev_push_matching_main() -> None:
     assert ci_text.count("needs.protocol-gate.outputs.duplicate_main_sha != 'true'") >= 2
 
 
+# contract: W527-C1
+def test_w527_c1_parallel_c_cross_file_drift_rejects_verification_reuse(tmp_path: Path) -> None:
+    """Reproduce xzz6ai §3: C cross-file change in src/lib.c must reject stale T1 reuse on src/main.c."""
+    bare = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True, text=True)
+
+    repo = tmp_path / "controller"
+    repo.mkdir()
+    _git(repo, "init", "-b", "dev/auto-dev")
+    _git(repo, "config", "user.name", "Controller")
+    _git(repo, "config", "user.email", "controller@example.com")
+    _git(repo, "remote", "add", "origin", str(bare))
+
+    (repo / "src").mkdir()
+    (repo / "src" / "lib.c").write_text("int value(void) { return 1; }\n", encoding="utf-8")
+    (repo / "src" / "main.c").write_text(
+        "int value(void);\n"
+        "int main(void) { return value() == 1 ? 0 : 1; }\n",
+        encoding="utf-8",
+    )
+    gdir = repo / ".agents" / "goals" / "G1"
+    gdir.mkdir(parents=True)
+    (gdir / "GOAL.md").write_text("# Goal G1\n- **G1-C1**: Verify C integration\n", encoding="utf-8")
+    (gdir / "TASKS.yaml").write_text(
+        "goal_id: G1\n"
+        "tasks:\n"
+        "  - id: T1\n"
+        "    title: Touch main.c\n"
+        "    status: TODO\n"
+        "    write_scope: [src/main.c]\n"
+        "    verify_cmd: \"cc src/main.c src/lib.c -o app && ./app\"\n"
+        "  - id: T2\n"
+        "    title: Change lib.c return value\n"
+        "    status: TODO\n"
+        "    write_scope: [src/lib.c]\n"
+        "    verify_cmd: \"true\"\n",
+        encoding="utf-8",
+    )
+    (gdir / "PROGRESS.jsonl").write_text("", encoding="utf-8")
+    coord_doc = branch_ops.build_neutral_coordination_payload(fencing_token=1, max_concurrency=2)
+    coord_doc["active_goals"] = {"G1": {"goal_dir": ".agents/goals/G1", "status": "ACTIVE", "umbrella_ref": None}}
+    (repo / ".agents" / "coordination.json").write_text(
+        json.dumps(coord_doc, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init C repo")
+    _git(repo, "push", "-u", "origin", "dev/auto-dev")
+
+    c1 = coordination.claim_work_unit(repo, goal_id="G1", task_id="T1", owner="w1", remote="origin", branch="dev/auto-dev")
+    c2 = coordination.claim_work_unit(repo, goal_id="G1", task_id="T2", owner="w2", remote="origin", branch="dev/auto-dev")
+    assert c1["ok"] and c2["ok"]
+
+    # Worker 1 clones old base, touches src/main.c, verifies with cc (exits 0 on old lib.c)
+    wt1 = tmp_path / "wt1"
+    subprocess.run(["git", "clone", "-q", "--branch", "dev/auto-dev", str(bare), str(wt1)], check=True)
+    _git(wt1, "checkout", "-q", c1["base_sha"])
+    _git(wt1, "config", "user.name", "W1")
+    _git(wt1, "config", "user.email", "w1@example.com")
+    (wt1 / "src" / "main.c").write_text(
+        "/* touched by T1 */\n"
+        "int value(void);\n"
+        "int main(void) { return value() == 1 ? 0 : 1; }\n",
+        encoding="utf-8",
+    )
+    verify_w1 = subprocess.run(
+        "cc src/main.c src/lib.c -o app && ./app",
+        cwd=wt1,
+        shell=True,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert verify_w1.returncode == 0, verify_w1.stderr
+    (wt1 / "app").unlink()
+    _git(wt1, "add", "src/main.c")
+    _git(wt1, "commit", "-m", "w1 touch main.c")
+    w1_sha = _git(wt1, "rev-parse", "HEAD")
+
+    # Worker 2 changes src/lib.c return 1 -> return 2 and integrates first
+    wt2 = tmp_path / "wt2"
+    subprocess.run(["git", "clone", "-q", "--branch", "dev/auto-dev", str(bare), str(wt2)], check=True)
+    _git(wt2, "config", "user.name", "W2")
+    _git(wt2, "config", "user.email", "w2@example.com")
+    (wt2 / "src" / "lib.c").write_text("int value(void) { return 2; }\n", encoding="utf-8")
+    _git(wt2, "add", "src/lib.c")
+    _git(wt2, "commit", "-m", "w2 change lib.c to return 2")
+    w2_sha = _git(wt2, "rev-parse", "HEAD")
+
+    res_w2 = coordination.integrate_work_unit(
+        repo,
+        goal_id="G1",
+        task_id="T2",
+        owner="w2",
+        lease_epoch=c2["lease_epoch"],
+        tx_id="tx-w2-c",
+        worktree=wt2,
+        worker_commit=w2_sha,
+        remote="origin",
+        branch="dev/auto-dev",
+        scope_paths=["src/lib.c"],
+    )
+    assert res_w2["ok"] is True, res_w2
+
+    # Worker 1 attempts to integrate from old base with disjoint scope src/main.c -> MUST reject
+    res_w1 = coordination.integrate_work_unit(
+        repo,
+        goal_id="G1",
+        task_id="T1",
+        owner="w1",
+        lease_epoch=c1["lease_epoch"],
+        tx_id="tx-w1-c",
+        worktree=wt1,
+        worker_commit=w1_sha,
+        remote="origin",
+        branch="dev/auto-dev",
+        scope_paths=["src/main.c"],
+    )
+    assert res_w1["ok"] is False
+    assert res_w1["code"] == "VERIFICATION_DIGEST_DRIFT"
+    assert res_w1["verification_reused"] is False
+    assert res_w1["verification_reuse"] == "rejected"
+    assert res_w1["requires_reverify"] is True
