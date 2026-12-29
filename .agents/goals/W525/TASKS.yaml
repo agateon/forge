@@ -112,7 +112,7 @@ tasks:
   - id: T106
     milestone: W525
     title: Disable core.autocrlf in _run_authoritative_release_gate detached worktree checkout on Windows
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - W525-C4
     write_scope:
