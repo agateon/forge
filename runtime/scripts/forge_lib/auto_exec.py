@@ -1709,7 +1709,7 @@ def validate_verify_receipt(
     if not expected_cmd:
         return []
 
-    goal_rel = f".agents/goals/{str(goal_id).strip()}" if str(goal_id or "").strip() else coordination.resolve_active_goal_rel(repo_root)
+    goal_rel = f".agents/goals/{str(goal_id).strip()}" if (str(goal_id or "").strip() and coordination.is_unified_state(repo_root)) else coordination.resolve_active_goal_rel(repo_root)
     rel_receipt = f"{goal_rel}/evidence/verify-{tid}.json"
     effective_receipt_ref = ref if receipt_ref is None else receipt_ref
     if effective_receipt_ref is not None and str(effective_receipt_ref).strip().upper() != "WORKTREE":
