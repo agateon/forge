@@ -1217,7 +1217,7 @@ def integrate_work_unit(
             "error": classification.get("error") or f"Integration conflict: {classification['category']}",
         }
 
-    # 5. Verification digest & product/contract drift check (with U6-C4 scoped disjoint reuse)
+    # 5. Verification digest & product/contract drift check (sound full-digest reuse only)
     b_dig = str(base_digest or "").strip()
     c_dig = str(current_digest or "").strip()
     prod_drift = [p for p in _normalize_str_list(product_changed_files, as_paths=True) if not _is_coordination_churn_path(p)]
@@ -1240,72 +1240,27 @@ def integrate_work_unit(
         drift_files = sorted(set(sib_prod_drift) | set(prod_drift))
         overlapping_scope = [p for p in drift_files if _COORD._path_matches_any_scope(p, norm_scope)]
         overlapping_shared = [p for p in drift_files if _COORD._path_matches_any_scope(p, eff_shared)]
-        cross_module_overlap: list[str] = []
-        if norm_scope and drift_files:
-            current_base_sha = _COORD._git_output(root, "rev-parse", "HEAD").strip()
-            semantic_deps = _COORD.extract_static_import_dependencies(root, current_base_sha, norm_scope)
-            if verified_base_sha and verified_base_sha != current_base_sha:
-                semantic_deps |= _COORD.extract_static_import_dependencies(root, verified_base_sha, norm_scope)
-            cross_module_overlap = sorted(set(drift_files) & semantic_deps)
-            if cross_module_overlap:
-                return {
-                    "ok": False,
-                    "code": "VERIFICATION_DIGEST_DRIFT",
-                    "reason": "CROSS_MODULE_DEPENDENCY_DRIFT",
-                    "unit_key": unit_key,
-                    "base_digest": b_dig,
-                    "current_digest": c_dig,
-                    "base_scoped_digest": b_scoped,
-                    "current_scoped_digest": c_scoped,
-                    "product_changed_files": prod_drift,
-                    "contract_changed_files": contract_drift,
-                    "sibling_changed_files": sib_prod_drift,
-                    "overlapping_scope_files": overlapping_scope,
-                    "overlapping_shared_contract_files": overlapping_shared,
-                    "cross_module_dependency_drift": cross_module_overlap,
-                    "verification_reused": False,
-                    "verification_reuse": "rejected",
-                    "requires_reverify": True,
-                    "error": (
-                        f"Verification reuse rejected due to cross-module static dependency drift "
-                        f"({', '.join(cross_module_overlap)}); fresh re-verification required."
-                    ),
-                }
-        scoped_disjoint_ok = bool(
-            norm_scope
-            and not contract_drift
-            and b_scoped
-            and c_scoped
-            and b_scoped == c_scoped
-            and not overlapping_scope
-            and not overlapping_shared
-            and not cross_module_overlap
-        )
-        if scoped_disjoint_ok:
-            verification_reuse_mode = "scoped_disjoint"
-        else:
-            return {
-                "ok": False,
-                "code": "VERIFICATION_DIGEST_DRIFT",
-                "unit_key": unit_key,
-                "base_digest": b_dig,
-                "current_digest": c_dig,
-                "base_scoped_digest": b_scoped,
-                "current_scoped_digest": c_scoped,
-                "product_changed_files": prod_drift,
-                "contract_changed_files": contract_drift,
-                "sibling_changed_files": sib_prod_drift,
-                "overlapping_scope_files": overlapping_scope,
-                "overlapping_shared_contract_files": overlapping_shared,
-                "cross_module_dependency_drift": cross_module_overlap,
-                "verification_reused": False,
-                "verification_reuse": "rejected",
-                "requires_reverify": True,
-                "error": (
-                    "Verification reuse rejected due to digest or product/contract drift; "
-                    "fresh re-verification required."
-                ),
-            }
+        return {
+            "ok": False,
+            "code": "VERIFICATION_DIGEST_DRIFT",
+            "unit_key": unit_key,
+            "base_digest": b_dig,
+            "current_digest": c_dig,
+            "base_scoped_digest": b_scoped,
+            "current_scoped_digest": c_scoped,
+            "product_changed_files": prod_drift,
+            "contract_changed_files": contract_drift,
+            "sibling_changed_files": sib_prod_drift,
+            "overlapping_scope_files": overlapping_scope,
+            "overlapping_shared_contract_files": overlapping_shared,
+            "verification_reused": False,
+            "verification_reuse": "rejected",
+            "requires_reverify": True,
+            "error": (
+                "Verification reuse rejected due to digest or product/contract drift; "
+                "fresh re-verification required."
+            ),
+        }
 
     # 6. Deterministic verification reuse & commit (preserving all sibling leases/state)
     released_resources = list(lease.get("resources") or [])

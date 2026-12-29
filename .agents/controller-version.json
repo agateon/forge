@@ -1,7 +1,7 @@
 {
   "assets": {
-    ".agents/PROTOCOL.md": "22dec4d64b6ad3bab4f68d9d4d3440a3cb1f9dcd8f2c91c64564497ae90d802c",
-    ".agents/RELEASE-ACCEPTANCE.md": "70f9928672b2a062a89c907f6f722a659cae03722e58ec5c9c8a83e78ca622dc",
+    ".agents/PROTOCOL.md": "602b0ea9ad40ba6fbd4a8195b1c5bb4c553a527956ee94799fd0ab515f7e63e6",
+    ".agents/RELEASE-ACCEPTANCE.md": "a876c4f9bc59346834fd93220796a92b9874e8956e7ea8a0accf2443853d78f5",
     ".agents/TEMPLATES.md": "db64d8b3f2b2050394cba8710621be46499cf23cbd5f1305f88026167036646a",
     ".agents/adapters/README.md": "f62390c28e9c2a43d1c1696dc5314669c7b97a754107631bf7c62a2b7a4b38b8",
     ".agents/adapters/connector-3d.md": "045673c2c7955d39b7776995a4c7b06ebcabdffd6f907c9e78a3641987cf24cf",
@@ -22,10 +22,10 @@
     ".agents/scripts/forge_lib/coordination_digest.py": "6d9fca7cd8d7dc167be00333a06a3d6e84de883ec6c5be6627f6049243bba0f7",
     ".agents/scripts/forge_lib/coordination_evidence.py": "fff2f1354d9ece805ccd9af1d00574bb2c7e1d0010d89bd652ce0f61978cccb4",
     ".agents/scripts/forge_lib/coordination_goals.py": "e768ff8a8efd0b7df7ccfb40d293cc1a0531abbe48099ee6d706e61abad27438",
-    ".agents/scripts/forge_lib/coordination_integration.py": "42ac80fcebd9e237a99a66cdadf20beb88f42295b80adf87f46d27a966b90c3d",
+    ".agents/scripts/forge_lib/coordination_integration.py": "c7769bba288d418f625666d32afc3af8f12253834dd9dc0ef05fad9e612401bb",
     ".agents/scripts/forge_lib/coordination_leases.py": "59611a32fbf4f3d9fa8e4490f5da286b38c0b04f2d17f7579a2fa804b751f714",
     ".agents/scripts/forge_lib/delivery_ops.py": "7e9f761043bcca5fbb3b2d77f17e6eab8cab478a992004d8b73e61506dba7b03",
-    ".agents/scripts/forge_lib/dispatch_ops.py": "feaf51699f10dd8ca41c355112804d3470b37e6d30ad8e12c3d77b1801a6919c",
+    ".agents/scripts/forge_lib/dispatch_ops.py": "f85bc2f15bb8363426f49bbf3477f0732ae226aec35bfdbd51791b66152924b9",
     ".agents/scripts/forge_lib/driver_ops.py": "4dfff9a9a6a653f207544a6cd279a849e1f8a04e18d6fc3dd9e1aca9d8f04cd1",
     ".agents/scripts/forge_lib/fsm_ops.py": "8bcd148423873945c7614c562c20d6cb7d21fad3a15db9aa9dd1f84c04da26fc",
     ".agents/scripts/forge_lib/guard_ops.py": "e8a0396a59980956c7d88bafaac7fe914cee704df8bc9b2c065a4f05d1978cd8",
@@ -42,7 +42,7 @@
     ".agents/scripts/proto.py": "7fbc447c495d929221cfa9f3d24654fa26b37e1e5a3dd4667e261efb9833be04",
     ".agents/skills/autodev-protocol/SKILL.md": "fb120e06053d13cdf4a0b12c5ff905043318688b0e27bb72832cacf2b40b8311"
   },
-  "controller_sha": "6680c26f670a24e9a29044bdfb88afa8460327c2",
+  "controller_sha": "da0c735abb9701ef05c599ac1756315d18c017e9",
   "controller_version": "0.5.24",
   "schema_version": 1
 }

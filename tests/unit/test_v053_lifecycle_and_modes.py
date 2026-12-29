@@ -552,24 +552,28 @@ Path(os.environ["FORGE_RESULT_FILE"]).write_text(json.dumps(res), encoding="utf-
 
 
 def test_multigoal_artifact_deps_and_orchestration_context_in_dispatch(tmp_path: Path) -> None:
-    """U6-C2: build_dispatch_plan consults select_next_multigoal_work for multi-goal + artifact_deps and surfaces orchestration_context."""
+    """Single-branch dispatch runs the single ACTIVE Goal without multi-ACTIVE-goal override and exposes orchestration_context."""
     repo = _init_git_repo(tmp_path, unified=True)
 
-    # Create two active goals: G1 (blocked on artifact_deps from G2/T201) and G2 (ready T201)
     g1_dir = repo / ".agents/goals/G1"
-    g2_dir = repo / ".agents/goals/G2"
     g1_dir.mkdir(parents=True)
-    g2_dir.mkdir(parents=True)
-
-    (g1_dir / "GOAL.md").write_text("# Goal G1\n- **G1-C1**: Consume G2 artifact\n", encoding="utf-8")
+    (g1_dir / "GOAL.md").write_text("# Goal G1\n- **G1-C1**: Consume artifact\n", encoding="utf-8")
     (g1_dir / "TASKS.yaml").write_text(
         """goal_id: G1
 tasks:
-  - id: T101
+  - id: T100
     milestone: G1
-    title: "Consume schema artifact from G2"
+    title: "Produce api-schema artifact"
     status: TODO
     depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "python3 -c 'import sys; sys.exit(0)'"
+  - id: T101
+    milestone: G1
+    title: "Consume schema artifact"
+    status: TODO
+    depends_on: [T100]
     artifact_deps: ["T100:api-schema"]
     fail_count: 0
     review_rounds: 0
@@ -579,40 +583,21 @@ tasks:
     )
     (g1_dir / "PROGRESS.jsonl").write_text("", encoding="utf-8")
 
-    (g2_dir / "GOAL.md").write_text("# Goal G2\n- **G2-C1**: Produce api-schema\n", encoding="utf-8")
-    (g2_dir / "TASKS.yaml").write_text(
-        """goal_id: G2
-tasks:
-  - id: T201
-    milestone: G2
-    title: "Produce api-schema artifact"
-    status: TODO
-    depends_on: []
-    fail_count: 0
-    review_rounds: 0
-    verify_cmd: "python3 -c 'import sys; sys.exit(0)'"
-""",
-        encoding="utf-8",
-    )
-    (g2_dir / "PROGRESS.jsonl").write_text("", encoding="utf-8")
-
     cdoc = json.loads((repo / ".agents/coordination.json").read_text(encoding="utf-8"))
     cdoc["active_goals"] = {
-        "G1": {"goal_dir": ".agents/goals/G1", "status": "ACTIVE", "umbrella_ref": "U-TEST"},
-        "G2": {"goal_dir": ".agents/goals/G2", "status": "ACTIVE", "umbrella_ref": "U-TEST"},
+        "G1": {"goal_dir": ".agents/goals/G1", "status": "ACTIVE", "umbrella_ref": None},
     }
     (repo / ".agents/coordination.json").write_text(json.dumps(cdoc, indent=2) + "\n", encoding="utf-8")
     _git(repo, "add", "-A")
-    _git(repo, "commit", "-m", "chore: register G1 and G2")
+    _git(repo, "commit", "-m", "chore: register single active goal G1")
 
-    # Before publishing G2/T201:api-schema, dispatch MUST skip G1/T101 and select G2/T201!
     plan1 = proto.build_dispatch_plan(repo, owner="worker", capabilities=set())
     assert plan1["action"] == "DISPATCH"
-    assert plan1["goal_id"] == "G2"
-    assert plan1["task_id"] == "T201"
+    assert plan1["goal_id"] == "G1"
+    assert plan1["task_id"] == "T100"
     ctx1 = plan1["orchestration_context"]
     assert ctx1["state_layout"] == "unified"
-    assert ctx1["active_goals_count"] == 2
+    assert ctx1["active_goals_count"] == 1
     assert ctx1["runnable_units_count"] == 1
     assert ctx1["supported_modes"] == [
         "external_loop",
@@ -622,7 +607,7 @@ tasks:
         "restricted_handoff",
     ]
 
-    # Now publish G1/T100:api-schema (VERIFIED) and mark G2/T201 DONE -> dispatch MUST now select G1/T101!
+    # Mark T100 DONE and publish VERIFIED artifact -> dispatch selects T101 in G1
     cdoc = json.loads((repo / ".agents/coordination.json").read_text(encoding="utf-8"))
     art_key = coord.artifact_registry_key("G1", "T100", "api-schema")
     cdoc.setdefault("artifacts", {})[art_key] = {
@@ -633,11 +618,11 @@ tasks:
         "artifact_digest": "a" * 64,
     }
     (repo / ".agents/coordination.json").write_text(json.dumps(cdoc, indent=2) + "\n", encoding="utf-8")
-    proto._set_task_fields_in_yaml(g2_dir / "TASKS.yaml", "T201", status="DONE")
+    proto._set_task_fields_in_yaml(g1_dir / "TASKS.yaml", "T100", status="DONE")
 
     plan2 = proto.build_dispatch_plan(repo, owner="worker", capabilities=set())
     assert plan2["action"] == "DISPATCH"
     assert plan2["goal_id"] == "G1"
     assert plan2["task_id"] == "T101"
-    assert plan2["orchestration_context"]["active_goals_count"] == 2
+    assert plan2["orchestration_context"]["active_goals_count"] == 1
     assert plan2["orchestration_context"]["runnable_units_count"] == 1
