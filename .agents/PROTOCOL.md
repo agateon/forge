@@ -1,6 +1,6 @@
 # AutoDev Protocol — 分布式多 Agent 自主研发通用协议
 
-> **核心哲学**：**人类创始人注意力是最稀缺的资产。** 本协议是 **100% 项目无关、托管中立**的分布式异构多 Agent 自主研发标准（可直接复用于任何软件仓库与 Git 托管权威——GitHub、自托管 Gitea 或共享 bare Git；所有项目私有规则收敛在 `.agents/config.json` 与 `.agents/PLAYBOOK.md`）。本协议吸收 2026 前沿长程 Agent 实证（Executable FSM、Planner/Generator/Evaluator 分离、Driver–Worker 控制反转、事前写域解耦、跨会话决策记忆与渐进披露 `SKILL.md`）：**把真正不可违反的硬不变量下沉为阻断级确定性脚本（`proto.py` + `hygiene_check.py`），把经验阈值保留为可配置默认项或非阻断提醒**，用 AAIF `SKILL.md` 做按需渐进披露，让异构集群在零人工打扰下稳健推进大 Goal、按期收口并优雅停机。
+> **核心哲学**：**人类创始人注意力是最稀缺的资产。** 本协议是**项目无关、托管中立**的分布式异构多 Agent 自主研发标准（可直接复用于任何软件仓库与 Git 托管权威——GitHub、自托管 Gitea 或共享 bare Git；所有项目私有规则收敛在 `.agents/config.json` 与 `.agents/PLAYBOOK.md`）。本协议吸收 2026 前沿长程 Agent 实证（Executable FSM、Planner/Generator/Evaluator 分离、Driver–Worker 控制反转、事前写域解耦、跨会话决策记忆与渐进披露 `SKILL.md`）：**把真正不可违反的硬不变量下沉为阻断级确定性脚本（`proto.py` + `hygiene_check.py`），把经验阈值保留为可配置默认项或非阻断提醒**，用 AAIF `SKILL.md` 做按需渐进披露，让异构集群在零人工打扰下稳健推进大 Goal、按期收口并优雅停机。
 
 ---
 
@@ -8,11 +8,11 @@
 
 本层与具体项目、平台、托管商、语言、模型无关，定义系统的不变工程契约。
 
-1. **Goal First（目标优先，可执行契约）**：终极目标是达成 `.agents/goals/<goal_id>/GOAL.md`（旧版 v0.4.8 兼容 `.agents/current/GOAL.md`）的编号验收条款（`G*-C1..Cn`），而非机械划掉清单。北极星条款冻结不动，执行路径可按阶段滚动演进；非阻断改进记入项目路线图或 Issue，不失控蔓延。
+1. **Goal First（目标优先，可执行契约）**：终极目标是达成 `.agents/goals/<goal_id>/GOAL.md`（旧版 v0.4.8 兼容 `.agents/current/GOAL.md`）的编号验收条款（`G*-C1..Cn`），而非机械划掉清单。验收条件未经授权不要修改，执行路径可按阶段滚动演进；非阻断改进记入项目路线图或 Issue，不失控蔓延。
 2. **保护人类注意力**：普通选型、内部协调与可恢复失败默认自主解决，不设阻塞流水线的审批中间态或额外治理子系统；仅当触及绝对红线、缺失外部凭据或真实阻塞无法自主化解时升级汇报。
 3. **实跑证据说话与反未核实豁免原则**：严禁仅凭模型自述、自写 Mock 单测或“仅协议脚本绿灯”宣称完工。交付与自动合流必须同时具备协议门禁通过、候选绑定全量 `verify_cmd` 实跑凭证、真实项目构建/测试通过以及真实目标环境 L3 端到端验证证据。**反未核实环境豁免硬规则**：任何失败的测试或 `verify_cmd` 默认推定为代码回归或接线缺陷；未经完整失败栈证明与本次改动完全无关，**严禁**以口头“沙盒/环境限制”豁免将任务置为 `IN_REVIEW`、`DONE` 或 `PASS`。
 4. **分层治理：硬不变量 vs 可配置默认 vs 非阻断建议**：
-   - **不可违反的硬不变量（阻断，返回非 0）**：锁 CAS / `fencing_token` 单调性、任务 DAG 无环、`fail_count` 崩溃熔断、防逃避拆分继承、受保护文档与策略/状态索引防篡改、禁止未经归档直换 Goal、禁止代码直跳 `DONE`、禁止直推默认分支与强推、完工解锁与发布门禁的候选绑定 `verify_cmd` 实跑校验。
+   - **不可违反的硬不变量（阻断，返回非 0）**：锁 CAS / `fencing_token` 单调性、任务 DAG 无环、`fail_count` 崩溃熔断、拆分任务时保留重试记录、受保护文档与策略/状态索引防篡改、禁止未经归档直换 Goal、禁止代码直跳 `DONE`、禁止直推默认分支与强推、完工解锁与发布门禁的候选绑定 `verify_cmd` 实跑校验。
    - **可配置工程默认规则（`.agents/config.json`）**：租约时长（`lease_minutes`）、熔断阈值（`max_fail_count` / `max_review_rounds`）、纯文档白名单（`doc_only_globs`）、集成分支（`integration_branch`）、项目级运行授权策略（`project_policy`）、多语言契约扫描规则（`contract_test_globs` / `contract_marker_patterns`）及文档卫生规则（`hygiene.ignore_globs` / `hygiene.standard_entrypoints` / `hygiene.max_evidence_file_kb`）。
    - **非阻断经验建议（`WARN` / 指南）**：单任务体量（参考 ~600 行 / ~8 文件）、Goal 体量、`DECISIONS.md` 软行限（参考 80 行）、结构化评审中的 `quality_dimensions`（`CONCERN` 仅记录观察，不因风格偏好阻断）。经验阈值用于辅助拆分与防臃肿，**绝不凌驾于有效交付之上**。
 5. **专业工程质量义务、阶段职责与会话解耦（§3 / §3.1）**：完整无截断的 `quality_obligations`、`stage_obligations`（`T001` 立项语义与可证伪性审查 / `IMPLEMENT` 与 `REWORK` 真实生产实现 / `REVIEW` 风险适配反例探索与宿主机确定性测试沉淀 / `T998` 跨切片集成与真实产品验证 / `T999` 目标环境验收）、`goal_context`、`verify_cmd` 与 `session_policy` 直接内嵌在 `execution_contract`（及串/并行 `FORGE_EXECUTION_CONTRACT_FILE`）与派发包中，**不引入平行知识库、打分系统或审美阻断门禁**——坚持真实生产行为（禁止模拟/硬编码捷径）、区分真实执行与义务证明、单一权威与清晰模块边界、最小必要复杂度、显式工程权衡、四维影响核查与活文档同步演进；切片/租约粒度（`per_slice`）与会话生命周期解耦，协调器严格按 `execution_contract.session_policy` 路由：`session_reuse_allowed=true`（常规 `IMPLEMENT`/`REWORK`）时在单切片干净结算后优先通过 Harness 原生续聊/会话接续有界复用活跃同角色实施会话（避免无谓逐切片新建子代理耗尽配额，临近平台上限前依托 Git/`HANDOFF.md` 优雅交接），`requires_fresh_independent_session=true`（`T001`/`REVIEW`/`T998`/`T999`）时强制新建新鲜独立会话与不同 `worker_owner`。
@@ -22,9 +22,9 @@
 
 ## Layer 2：平台与项目无关核心协议（What — 唯一事实来源）
 
-本层 **100% 平台无关、100% 托管中立、100% 项目无关**，所有异构节点共同遵守。
+本层**平台无关、托管中立、项目无关**，所有异构节点共同遵守。
 
-### 2.1 状态域拓扑与四层载体分工
+### 2.1 状态与目录结构
 
 所有自主协作状态统一收拢在 `.agents/` 隐藏目录（业务源码零侵入），按职责采用**四层最佳载体分工**：
 
@@ -49,14 +49,14 @@
     │   ├── forge_lib/               # 零依赖内部模块（config_policy / auto_exec / research_evidence / hosting / state_store / coordination）
     │   ├── hygiene_check.py         # 全仓断链、陈旧口径、孤儿文档、.tmp/ 误提交阻断、证据体积提醒与 --strict-contracts [--phase]
     │   ├── connector_turn.py        # Adapter 3D 独立可信事务执行器（propose / apply-cas / reconcile / prepare / verify / seal）
-    │   ├── init.sh                  # POSIX sh 环境自举 + proto.py check + hygiene_check + 基线测试
+    │   ├── init.sh                  # 轻量环境检查 + proto.py check + hygiene_check（不自动运行项目基线测试）
     │   └── forge-loop.sh            # 连续自驱循环驱动器（支持 --driver-managed 控制反转与 --harness-timeout 有限恢复）
     ├── skills/                      # 【AAIF 渐进披露技能库】
     │   └── autodev-protocol/
     │       └── SKILL.md             # 供任意 AAIF Harness 按需加载的精简执行剧本
     ├── coordination.json            # 【统一权威入口 v0.5+】分布式租约、fencing_token 与多目标协调（旧版 v0.4.8 兼容 .agents/lock.json）
     ├── goals/<goal-id>/             # 【当期 Goal 隔离盒】（旧版 v0.4.8 兼容 .agents/current/）
-    │   ├── GOAL.md                  # 条款化北极星：编号条款 G*-C1..Cn（多阶段可选标 [P1]/[P2]）、Anti-Goals
+    │   ├── GOAL.md                  # 验收条件：编号条款 G*-C1..Cn（多阶段可选标 [P1]/[P2]）、Anti-Goals
     │   ├── TASKS.yaml               # 任务状态机（含 T000、功能切片、可选中段 T198、终态 T998、L3 T999）
     │   ├── DECISIONS.md             # 跨会话决策与避坑账本（追加式，建议 <= 80 行软上限，超限仅 WARN）
     │   ├── HANDOFF.md               # 交接快照（每轮覆盖重写，非权威导航）
@@ -76,13 +76,13 @@
 - **`.agents/goals/<goal_id>/PROGRESS.jsonl`**（旧版兼容 `.agents/current/PROGRESS.jsonl`）：单行 JSON，`{"ts","node","epoch","task_id","action","commit","verify_exit","summary"}`，`action` 枚举：`bootstrap / implement / review_pass / review_reject / review_fix / plan_update / blocked`。
 - **v0.5.0 统一权威状态与可信基础（`proto.py migrate-v05`）**：支持一次性幂等迁移至 `.agents/coordination.json` + `.agents/goals/<goal_id>/`（默认 `max_concurrency: 1`，严禁与旧 `.agents/current/` + `.agents/lock.json` 双重共存，检出即报 `DUAL_STATE_DETECTED`）；`proto.py init-goal --unlock` 在 `--acceptance-mode task` 下默认受 `KICKOFF_REVIEW_REQUIRED` 阻断；`proto.py verification-digest` 计算六元组可信身份与 `verification_input_digest`（仅协调层变更允许确定性复用，产品漂移或视觉/交互/性能/模型行为等非确定性义务必须新鲜观测）；`proto.py check-ensemble` 校验多方能力组合准入与合法交接边；`proto.py check-breaker` 按真实进展与资源预算执行自适应熔断（无固定返工轮次上限）；`proto.py verify-artifact` 对外部大制品执行验收期/归档期双期校验；`proto.py record-run-handle` 在 `.agents/research/run-handles/` 零写锁记录隔离探索句柄（禁用自动 PR 分支前缀）；`install.sh` 支持 `--expected-manifest-sha256` 带外锚点校验（修复 `DIRTY_SOURCE_ACCEPTED`）。
 - **v0.5.1 同目标有界并发、制品驱动 DAG 与乐观集成 CAS（`claim-unit` / `integrate-unit`）**：在统一 `.agents/coordination.json` 上支持按工作单元独立租约与互斥资源隔离（`proto.py claim-unit` / `renew-lease` / `seal-unit`）、制品驱动早释放与原子撤销冻结（`proto.py publish-artifact` / `invalidate-artifact`，跨 `depends_on`+`artifact_deps` 检环报 `DAG_CYCLE_DETECTED`）、受控计划修订（`proto.py plan-revision`，旧修订封板报 `STALE_PLAN_REVISION`）、基于 `verification_input_digest` 的乐观集成与公平队列（`proto.py integrate-unit`，无关协调变更复用验证，产品/契约漂移报 `VERIFICATION_DIGEST_DRIFT`，高竞争触发 `FAIRNESS_YIELD`）、`committed_tx_ids` 崩溃幂等恢复（`proto.py confirm-tx` 返回 `ALREADY_COMMITTED`）与共享契约语义冲突分类及自动串行降级（`proto.py classify-conflict`，连续同类冲突自动降级 `max_concurrency=1`）。
-- **v0.5.2 多目标协同、伞形顶层验收与防搭车发布门禁（`register-goal` / `next-multigoal` / `check-umbrella` / `check-release-gate`）**：在零状态迁移的 `.agents/coordination.json` 上支持多独立 Goal 及共享 `umbrella_ref` 成员 Goal 自动续跑（`proto.py register-goal` / `proto.py next-multigoal [--umbrella-ref]`）、伞形顶层验收门禁（`proto.py check-umbrella` / `proto.py record-umbrella-acceptance`，未完结成员报 `UMBRELLA_OBLIGATION_INCOMPLETE`，未验证综合候选报 `UMBRELLA_INTEGRATED_CANDIDATE_MISSING`），以及防搭车发布门禁（`proto.py check-release-gate`，共享集成分支携带未验收 Goal 提交硬拒 `UNACCEPTED_GOAL_PIGGYBACK`，剥离后的干净候选须经 `--candidate-reverified` 复验，否则报 `CANDIDATE_REVERIFICATION_REQUIRED`）。
+- **v0.5.2 发布门禁与独立 CLI 兼容（`register-goal` / `next-multigoal` / `check-umbrella` / `check-release-gate`）**：单分支仅允许**单一活跃 Goal**（并行靠同 Goal 多任务或独立 Goal 分支）。独立 CLI `proto.py register-goal`、`proto.py next-multigoal`、`proto.py check-umbrella`、`proto.py record-umbrella-acceptance` 保留只读兼容；`proto.py check-release-gate` 用于防止发布未经验收的变更（共享分支携带未验收 Goal 提交硬拒 `UNACCEPTED_GOAL_PIGGYBACK`，剥离后的干净候选须经 `--candidate-reverified` 复验，否则报 `CANDIDATE_REVERIFICATION_REQUIRED`）。
 
 ### 2.2 完整生命周期：启动 → 运行 → 退出
 
 #### 1. 启动、托管权威识别、粒度参考与滚动规划（Rolling Wave）
 - **托管中立与权威检测（`proto.py inspect-authority --json`）**：协议不绑定任何单一托管平台。通过 `forge_lib/hosting.py` 与 `proto.py inspect-authority --json` 识别当前仓库的 Git 权威类型（`github`、自托管 `gitea` 或共享 `bare_git`）及受控合流路径：托管平台走原生 PR + 状态检查（Gitea 通过统一生命周期命令 `proto.py discover-inputs`、`proto.py integrate-gitea` 与幂等 `proto.py execute-writeback`），共享 bare Git 仓库通过 `proto.py setup-bare-guard` 安装远端 `receive-hook` 并由受 `RELEASE`/策略门禁保护的 `proto.py integrate-bare` 原子 `git update-ref` 执行同等非强推 CAS 与门禁不变量。
-- **首次启动与新期重启**：严禁对集成分支使用 `--force` 或 `branch -D`。发布后将默认分支（如 `origin/main`）合入集成分支（如 `dev/auto-dev`）时，须在**该合并提交本身**中将 `.agents/goals/<goal_id>/` 与 `.agents/coordination.json`（旧版 v0.4.8 兼容 `.agents/current/` 与 `.agents/lock.json`）完整对齐至默认分支的归档 `halted` 态（严禁制造半同步合并后再补清理提交）；同时显式保证 **`T998` → `T999` 顺序**（收敛审计 `T998` 永远先于终态验收 `T999`，`T999.depends_on` 必含 `T998`）。开启新期前先将默认分支最新提交合入集成分支，运行 `python3 .agents/scripts/proto.py archive` 将活动 Goal 目录完整归档至 `.agents/archive/<old-goal-id>/` 并进入 `halted` 休眠态（严格保留 `fencing_token` 不归零），再通过 `python3 .agents/scripts/proto.py init-goal --from-json <spec.json>` 立项（默认插入 `T001` 独立立项整体质量审查，按需 `--unlock` 放行抢锁；可选在 Skill 层复用 Spec Kit 的澄清/规划/分析/收敛能力，但活动 Goal 的 `TASKS.yaml` 始终为唯一任务状态源）。
+- **首次启动与新期重启**：严禁对集成分支使用 `--force` 或 `branch -D`。发布后将默认分支（如 `origin/main`）合入集成分支（如当前目标分支 `dev/goal/<goal-id>`）时，须在**该合并提交本身**中将 `.agents/goals/<goal_id>/` 与 `.agents/coordination.json`（旧版 v0.4.8 兼容 `.agents/current/` 与 `.agents/lock.json`）完整对齐至默认分支的归档 `halted` 态（严禁制造半同步合并后再补清理提交）；同时显式保证 **`T998` → `T999` 顺序**（收敛审计 `T998` 永远先于终态验收 `T999`，`T999.depends_on` 必含 `T998`）。开启新期前先将默认分支最新提交合入集成分支，运行 `python3 .agents/scripts/proto.py archive` 将活动 Goal 目录完整归档至 `.agents/archive/<old-goal-id>/` 并进入 `halted` 休眠态（严格保留 `fencing_token` 不归零），再通过 `python3 .agents/scripts/proto.py init-goal --from-json <spec.json>` 立项（默认插入 `T001` 独立立项整体质量审查，按需 `--unlock` 放行抢锁；可选在 Skill 层复用 Spec Kit 的澄清/规划/分析/收敛能力，但活动 Goal 的 `TASKS.yaml` 始终为唯一任务状态源）。
 - **禁止直换 Goal 与统一中止归档审计**：`proto.py verify-diff` 物理禁止未经完整归档直接将旧 Goal 替换为新 Goal（即使旧任务全部 `DONE`/`DEFERRED` 也不得直跳）。受权中止未完成 Goal 必须使用 `proto.py archive --force-incomplete --reason <REASON>`，由脚本在归档目录写入 `ARCHIVE_META.json` 记录中止原因、授权与未履行义务；严禁伪装成正常交付归档或改写历史归档。
 - **CI 双层分离与严格权限拆分（`connector-seal` → `trusted-tx-writeback`）**：CI 采用两层窄范围跳过策略：① 工作流级 `paths-ignore` 仅覆盖 `.agents/lock.json`、`.agents/coordination.json` 与 `.agents/archive/**`（纯租约与归档变动；**不要**忽略 `.agents/current/**` 或 `.agents/goals/**` 以保证状态机变更触发门禁），并配置集成分支触发、`concurrency: cancel-in-progress` 与 `workflow_dispatch`；② 作业级显式拆分 **`protocol-gate`**（内联运行 `proto.py check` / `verify-diff` / `hygiene_check.py`，或通过 `workflow_call` 复用协议门禁工作流）与 **`project-tests`**（真实项目构建、单测与集成测试），`project-tests` 仅当本次提交全部改动均严格命中显式协调/行政状态白名单（`.agents/coordination.json`、`.agents/lock.json`、`.agents/archive/**`、`.agents/state/**`、`.agents/research/run-handles/**` 及 `.agents/{current,goals/*}/{TASKS.yaml,PROGRESS.jsonl,HANDOFF.md,DECISIONS.md,evidence/**}`）时才允许跳过；凡触及任何业务/测试文件或 `.agents/scripts/**`、`.agents/config.json`、`.agents/controller-version.json`、`.agents/PROTOCOL.md`、`.agents/PLAYBOOK.md`、`.agents/skills/**`、`.agents/adapters/**`、`GOAL.md`、`ACCEPTANCE.json`、`RELEASE.json`，均必须运行 `project-tests`。受控事务写回采用最小权限拆分：低权限只读 `connector-seal`（`contents: read`，调用同级可信 `proto.py`/`hygiene_check.py` 校验候选并输出封板 JSON 产物 `connector_turn.py seal --output-json`）与高权限 `trusted-tx-writeback`（`contents: write`，仅在固定主干可信控制器上执行 `connector_turn.py apply-cas --sealed-payload` 与 expected-head CAS，**严禁执行任何候选代码、候选控制器或候选 `verify_cmd`**），全程仅依赖短期作用域 `GITHUB_TOKEN`（无需在 Worker 作业中暴露长效 PAT），**严禁仅凭协议门禁绿灯合并业务代码**。
 - **Goal 与 Task 粒度建议（经验参考，非硬阻断）**：
@@ -93,7 +93,7 @@
   - 动态一分为二拆分过肥任务时，**子任务必须继承父任务 `fail_count` 与 `review_rounds`**（由 `proto.py verify-diff` 阻断校验），严禁借拆分逃避熔断。
 
 #### 2. 分布式互斥、零克隆预检、Driver–Worker 控制反转与确定性抢锁（默认 45 分钟可配置租约）
-1. **零拉取远程预检**：拉库前按仓库可见性与托管权威零源码查锁——公开托管库可通过无鉴权原始文件接口（禁用陈旧缓存镜像）直查集成分支 `.agents/lock.json`；**私有库与自托管/bare Git 禁止在命令行读取 `~/.git-credentials` 拼装认证头**，改用 Git 原生凭据执行无源码极简浅克隆（`git clone --depth 1 --filter=blob:none --no-checkout --branch <BRANCH> --single-branch <REPO_URL> <PRECHECK_DIR>`）后 `git -C <PRECHECK_DIR> show HEAD:.agents/lock.json`：
+1. **零拉取远程预检**：拉库前按仓库可见性与托管权威零源码查锁——公开托管库可通过无鉴权原始文件接口（禁用陈旧缓存镜像）直查集成分支 `.agents/coordination.json`；**私有库与自托管/bare Git 禁止在命令行读取 `~/.git-credentials` 拼装认证头**，改用 Git 原生凭据执行无源码极简浅克隆（`git clone --depth 1 --filter=blob:none --no-checkout --branch <BRANCH> --single-branch <REPO_URL> <PRECHECK_DIR>`）后 `git -C <PRECHECK_DIR> show HEAD:.agents/coordination.json`：
    - `locked` 或 `releasing` 且未过期：无论 `owner` 是谁，零克隆直接 `SKIP`；
    - `completed` 或 `halted`：在 `single_goal` 模式下零克隆直接 `SKIP`；在 `bounded_continuous` 模式下**不得仅凭这两个状态无条件跳过**，须同步集成分支检查 `.agents/config.json` `project_policy`（`explicit_stop` / `authorization_revoked` 永远最高优先停机）并运行 `python3 .agents/scripts/proto.py project-decide --json`。
 2. **确定性决策与实名抢锁（Git Ref CAS）**：
@@ -116,7 +116,7 @@
    - **失败分类、`UNKNOWN_TIMEOUT` 非逻辑恢复与 `AUTO` 优先循环（`proto.py classify-failure` / `run-auto` / `verify-progress`）**：`forge-loop.sh` 对 `execution_mode=AUTO` 动作（如 `RETRY_WRITEBACK`、`ROLLOVER_ARCHIVE_AND_TRIAGE`、安全预认领恢复）直接调用 `proto.py run-auto --apply` 而不唤醒模型；对 `AGENT` 切片在前后校验 `verify-progress`（`exit 0` 无进展视为 `NO_PROGRESS_EXIT_ZERO`）。当配置 `--harness-timeout` 且 Worker 进程超时挂起时，Driver 将其归类为 **`UNKNOWN_TIMEOUT`（非逻辑失败）**，执行有限边界恢复与安全锁释放，**不递增任务的逻辑 `fail_count`**，避免瞬时环境卡顿误触发逻辑熔断；其余失败按 `transient`（有限重试）/ `environment`（阻断或降级）/ `conflict`（丢弃重派）/ `logic`（有限返工）/ `permission`（立即停机升级）处置。长程运行须**按切片/里程碑分段推送**已提交进度至远端。
 
 #### 3. 运行期执行、风险适配验证与横向审计（`T*98` / `T998`）
-1. **持锁后自举与最小充分认知恢复**：仅持锁成功后运行 `.agents/scripts/init.sh`（自动执行 `proto.py check`、`hygiene_check.py` 与项目基线测试），按 `execution_contract.authority_files` 与 §2.3 恢复最小充分认知包，仅在 `context_expansion_triggers` 或影响边界触发时扩大阅读范围。
+1. **持锁后环境检查与恢复当前任务上下文**：仅持锁成功后运行 `.agents/scripts/init.sh`（轻量平台无关健康检查，执行 `proto.py check` 与 `hygiene_check.py`，**不**自动运行项目基线测试），按 `execution_contract.authority_files` 与 §2.3 恢复当前任务上下文，仅在 `context_expansion_triggers` 或影响边界触发时扩大阅读范围。
 2. **三层验证（L1 / L2 / L3，候选绑定实跑凭证 + 反豁免）**：遵循 BDD/TDD，同类修法最多试 2 次，失败则 `fail_count+1`（达 `max_fail_count` 置 `BLOCKED`）；跨轮接口约定与避坑点追加 1–2 行到 `.agents/goals/<goal_id>/DECISIONS.md`（旧版兼容 `.agents/current/DECISIONS.md`）。
    - **L1（每轮）**：受影响模块的目标契约测试（使用项目原生测试框架与多语言契约标记）+ 完整 `TASKS.yaml` `verify_cmd` 实跑（通过 `proto.py run-verify --task-id <ID>` 生成候选绑定凭证 `.agents/goals/<goal_id>/evidence/verify-<ID>.json`；旧版兼容 `.agents/current/evidence/verify-<ID>.json`；严禁子集替代或口头环境豁免）+ `proto.py check` + `proto.py verify-diff --base-ref auto --task-id <ID> --strict-scope`；
    - **L2-Phase（中段检查点 `T198`/`T298`，可选）**：大 Goal 按需基于 `git diff <last_gate_sha 或默认分支>...HEAD` 做增量红队，运行 `hygiene_check.py --strict-contracts [--phase <P>]`，通过后将 HEAD 写入 `TASKS.yaml` 顶层 `last_gate_sha`。**严禁在通过 `T999` 前将中段成果合入默认分支**；
@@ -133,7 +133,7 @@
 
 T999 须为 `DONE`，其余任务为 `DONE` 或经授权 `DEFERRED`，且 `proto.py check --require-release`、L3 和云端/权威 CI 通过后执行两阶段收口。
 1. **合流态（`releasing`）**：将 `.agents/lock.json` 置为 `status: "releasing"`（+`lease_minutes` `expire_at`），推集成分支后切释放分支（如 `feat/release-<goal-id>`）触发受控合流（`GITHUB_TOKEN`-only 自动 PR、自托管 Gitea `proto.py integrate-gitea` 或 bare Git `proto.py integrate-bare` 原子 `update-ref` 合流至默认分支）。
-2. **验绿软停机（`proto.py complete-release`）**：确认释放 PR/合流落盘且默认分支 CI（含真实业务测试）全绿后，运行受保护命令 `python3 .agents/scripts/proto.py complete-release [--goal-id <GID>] [--merge-sha <SHA>] [--no-fetch]`（校验无活跃未过期租约、`check --require-release` 全绿，并基于权威默认分支 `refs/remotes/<remote>/<default_branch>` 或本地 `refs/heads/<default_branch>` 核验候选提交祖先关系或精确 `product_tree_digest` + 已验收 `RELEASE.json` 真实落地事实；旧版布局将 `.agents/lock.json` 置为 `status: "completed"` 并保留 `fencing_token`，统一布局将 `active_goals[gid].status` 置为 `COMPLETED`，并记录 `delivery_ref`/`delivery_sha`/`delivery_provider`/`delivery_verification`）并推送，禁止手改锁文件——单 Goal 模式下所有未停用槽位下次唤醒即零克隆退出；持续模式下由 `proto.py project-decide` 决定 `archive` 归档接续或等待。`proto.py run-verify` 默认闭锁不复用凭证，仅当任务在 `TASKS.yaml` 中显式声明 `verify_deterministic: true`（或 `deterministic: true`）、无非确定性/目标环境/独立性/节点约束禁令、且源凭证非链式复用且同候选树摘要与 `verify_cmd` 完全一致时才允许受控复用并原样保留原始 `owner`/`executed_at`/`fencing_token` 及溯源字段（`--no-reuse` 强制重跑）；仅变更未被引用的纯 `doc_only_globs` 文档时允许非卫生产品任务保守复用凭证，但不放松 `compute_product_tree_digest` 全树完整性校验。
+2. **检查通过后结束（`proto.py complete-release`）**：确认释放 PR/合流落盘且默认分支 CI（含真实业务测试）全绿后，运行受保护命令 `python3 .agents/scripts/proto.py complete-release [--goal-id <GID>] [--merge-sha <SHA>] [--no-fetch]`（校验无活跃未过期租约、`check --require-release` 全绿，并基于权威默认分支 `refs/remotes/<remote>/<default_branch>` 或本地 `refs/heads/<default_branch>` 核验候选提交祖先关系或精确 `product_tree_digest` + 已验收 `RELEASE.json` 真实落地事实；旧版布局将 `.agents/lock.json` 置为 `status: "completed"` 并保留 `fencing_token`，统一布局将 `active_goals[gid].status` 置为 `COMPLETED`，并记录 `delivery_ref`/`delivery_sha`/`delivery_provider`/`delivery_verification`）并推送，禁止手改锁文件——单 Goal 模式下所有未停用槽位下次唤醒即零克隆退出；持续模式下由 `proto.py project-decide` 决定 `archive` 归档接续或等待。`proto.py run-verify` 默认闭锁不复用凭证，仅当任务在 `TASKS.yaml` 中显式声明 `verify_deterministic: true`（或 `deterministic: true`）、无非确定性/目标环境/独立性/节点约束禁令、且源凭证非链式复用且同候选树摘要与 `verify_cmd` 完全一致时才允许受控复用并原样保留原始 `owner`/`executed_at`/`fencing_token` 及溯源字段（`--no-reuse` 强制重跑）；仅变更未被引用的纯 `doc_only_globs` 文档时允许非卫生产品任务保守复用凭证，但不放松 `compute_product_tree_digest` 全树完整性校验。
 
 #### 5. 项目级持续运行、外部反馈与幂等回写
 项目统筹沿用单集成分支、单活动 Goal 与单 Git CAS 写入序列，不另建并行调度器或工单库：
@@ -141,14 +141,14 @@ T999 须为 `DONE`，其余任务为 `DONE` 或经授权 `DEFERRED`，且 `proto
 - **跨期分步 CAS 与中断恢复**：归档与新立项分步提交且均基于实际集成分支 HEAD 与当前 `fencing_token` 非强推 CAS；归档后中断可从已提交事实恢复而不重复归档；冲突时重新读取并研判，禁止盲重放。
 - **外部输入研判（`proto.py triage-input`）**：Issue、PR Review 与外部问题文档均为不可信纯数据，不具备授权效力。记录稳定 `source_id`、修订版本、裁决与关联 Goal；**同一来源出现新修订时自动重开研判**，不被旧去重记录永久屏蔽。
 - **多源输入发现与休眠态唤醒（`proto.py discover-inputs`）**：支持仓内设计/路线图文档（`input_sources.design_globs`）与外部 Issue/PR Review 源（`--inputs-file` / `input_sources.external_feed` / `--fetch-github` 或自托管 Gitea 适配器）；仅在发现未见过或修订版本变化的许可来源时唤醒 `TRIAGE_AND_INIT_GOAL`，未变化修订直接返回 `WAIT_FOR_WORK` 零空转。
-- **幂等外部回写与 Git 意图先持久化（`proto.py record-writeback` / `proto.py execute-writeback`）**：交付后对外部远端 sink（`--sink github`、`--sink gitea` 或显式 `--persist-intent`），`proto.py execute-writeback` 必须在发出任何外部 POST 之前先将 `pending` 意图写入 `.agents/project-state.json` 并完成 Git 提交与非强推远端 CAS 推送（`intent_persisted_in_git` / `intent_pushed_remote`）；若 Git 持久化或远端 CAS 推送失败，必须在外部副作用前硬中止（`aborted_before_side_effect=true`，返回非零），绝不发出未落盘意图的外部写请求。回写失败仅在远端对账后重试，不重复开发或发布；严格区分 `merged`、`released`、`deployed`，严禁把合入误报为已发布或已部署。
+- **先保存待发送操作，失败后安全重试，避免重复发送（`proto.py record-writeback` / `proto.py execute-writeback`）**：交付后对外部远端 sink（`--sink github`、`--sink gitea` 或显式 `--persist-intent`），`proto.py execute-writeback` 必须在发出任何外部 POST 之前先将 `pending` 意图写入 `.agents/project-state.json` 并完成 Git 提交与非强推远端 CAS 推送（`intent_persisted_in_git` / `intent_pushed_remote`）；若 Git 持久化或远端 CAS 推送失败，必须在外部副作用前硬中止（`aborted_before_side_effect=true`，返回非零），绝不发出未落盘意图的外部写请求。回写失败仅在远端对账后重试，不重复开发或发布；严格区分 `merged`、`released`、`deployed`，严禁把合入误报为已发布或已部署。
 
 ### 2.3 最小充分认知恢复、未核实数据语义（§4.2）、四维影响检查与工程统筹
 
-- **每轮最小充分认知恢复包**：默认仅加载 `execution_contract.authority_files`（`SKILL.md`、`.agents/PLAYBOOK.md`、`.agents/config.json`）、当前 Goal 与 `Authority Refs`、实际候选 SHA 与集成事实（`git status`/`log`、`PROGRESS.jsonl` 末 5 行、`DECISIONS.md`）及任务 `context_files`；常规切片不强制全量加载 `PROTOCOL.md`。
+- **恢复当前任务上下文**：默认仅加载 `execution_contract.authority_files`（`SKILL.md`、`.agents/PLAYBOOK.md`、`.agents/config.json`）、当前 Goal 与 `Authority Refs`、实际候选 SHA 与集成事实（`git status`/`log`、`PROGRESS.jsonl` 末 5 行、`DECISIONS.md`）及任务 `context_files`；常规切片不强制全量加载 `PROTOCOL.md`。
 - **`HANDOFF.md` 非权威规则**：`HANDOFF.md` 仅为导航与上轮假设，**不具权威性**；与源码、权威设计或真实运行观测冲突时，必须以原件和观测为准重建现状并纠正交接记录，禁止把上轮结论直接当作事实。
 - **按 `context_expansion_triggers` 与影响触发扩大阅读（不要求每轮全仓扫描）**：出现以下任一情形时必须扩大读取与影响分析——① 跨模块契约、权限、持久化数据或部署边界变更；② 新反馈与原 Goal 目标冲突；③ 上下游设计发生变化；④ 任务或验证重复失败/评审返工；⑤ 进入立项审查（`T001`）、收敛（`T998`）、验收（`T999`）或发布；⑥ 跨 Goal 接续立项或大范围写入。
-- **工程认知充分性、非排他建议与未核实外部数据语义（§4.2）**：重要工程决定前自主判断事实是否充分——简单低风险改动直接读源码/测试而不强制外搜；时效敏感依赖/平台/开放需求须核实最新权威事实并识别复合成果质量属性与所需观测能力。研究充分性提示采用非排他语义（对未知/未声明/复杂产物返回 `sufficiency_verdict: "UNKNOWN"` / `code_tests_sufficient: null`，绝不武断宣称普通单测已充分）。关键研究结论通过 `proto.py record-research` 记入 `.agents/goals/<goal_id>/evidence/` 与 `.agents/goals/<goal_id>/DECISIONS.md`（旧版兼容 `.agents/current/`），通过 `proto.py check-research-freshness` 按变更驱动失效重验（离线标 `DEGRADED_OFFLINE`）。外部资料经 `proto.py validate-external-source` 严格隔离授权（`authorization_granted: false`）并返回显式未核实语义（`NO_PATTERN_MATCH_UNVERIFIED`、`unmatched_unverified_lines`、`verified_as_fact: false`、`safe_as_security_boundary: false`——正则未命中绝不代表事实已核实或安全放行）。
+- **开工前核实需要的事实；不把未经证实的信息当作事实（§4.2）**：重要工程决定前自主判断事实是否充分——简单低风险改动直接读源码/测试而不强制外搜；时效敏感依赖/平台/开放需求须核实最新权威事实并识别复合成果质量属性与所需观测能力。研究充分性提示采用非排他语义（对未知/未声明/复杂产物返回 `sufficiency_verdict: "UNKNOWN"` / `code_tests_sufficient: null`，绝不武断宣称普通单测已充分）。关键研究结论通过 `proto.py record-research` 记入 `.agents/goals/<goal_id>/evidence/` 与 `.agents/goals/<goal_id>/DECISIONS.md`（旧版兼容 `.agents/current/`），通过 `proto.py check-research-freshness` 按变更驱动失效重验（离线标 `DEGRADED_OFFLINE`）。外部资料经 `proto.py validate-external-source` 严格隔离授权（`authorization_granted: false`）并返回显式未核实语义（`NO_PATTERN_MATCH_UNVERIFIED`、`unmatched_unverified_lines`、`verified_as_fact: false`、`safe_as_security_boundary: false`——正则未命中绝不代表事实已核实或安全放行）。
 - **贯穿全工程活动的四维影响检查**：每次重要需求、设计、实施、评审、收敛与验收均按风险核查四个维度——**局部**（本模块行为与边界条件）、**纵向**（真实用户入口到底层存储及异常恢复的端到端路径）、**横向**（跨模块接口、权限、状态、事件与共享数据一致性）、**全局**（产品约束、可部署性、架构与既有核心动线）。低风险改动可合并工程活动、复用可信测试，但不得以“小改动”绕过适用的独立评审、业务验证与发布门禁。
 - **前置成果与独立性**：依赖某项产品行为实施前先明确权威需求、验收预期与授权边界；涉及跨模块契约、持久化、权限或难回滚动作时先做可证伪探针与设计决策；在解释运行结果前确定关键断言与目标环境；评价者独立性以真实独立会话和原件核验为准，不以不同 owner 字符串冒充；变化反证上游时回流修订计划，严禁私改原义务以适配失败结果。关键长期决定沉淀回项目权威文档，避免平行知识库。
 
