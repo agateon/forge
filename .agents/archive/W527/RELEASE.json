@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "goal_id": "W527",
+  "candidate": "c169c32095fa98e632fb9fc92fb023b85383bc55",
+  "verdict": "PASS",
+  "results": {
+    "W527-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "producer": "worker-w527-impl",
+      "verifier": "verifier-w527-t999",
+      "entrypoint": "pytest -q tests/unit/test_w527_correctness_and_neutrality.py -k c1 && pytest -q tests/unit/test_w526_audit_remediation.py",
+      "observation": "Verified fail-closed verify_landed_delivery and unbypassable cleanup_goal_branch enforcement on real Git squash, omitted-ref, mismatched-candidate, alternate-merge, and valid --no-ff merge tests.",
+      "artifact": ".agents/goals/W527/evidence/verify-T998.json",
+      "sha256": "eb26d297906d4eedd75ff5af2735680820dffaa7f0821cb7a2f978eb24737b27"
+    },
+    "W527-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "producer": "worker-w527-impl",
+      "verifier": "verifier-w527-t999",
+      "entrypoint": "pytest -q tests/unit/test_w527_correctness_and_neutrality.py -k c2 && pytest -q tests/unit/test_w525_windows_and_dogfood.py",
+      "observation": "Confirmed _READONLY_RUNNER_PREFIXES absent from auto_exec.py, deduplicate_verify_cmds absent from init_goal_ops.py, and _conservative_incremental_reuse_holds absent from release_ops.py. Passed real unittest side-effect, quoted-whitespace, and real C (main.c + lib.c) counterexample regressions.",
+      "artifact": ".agents/goals/W527/evidence/verify-T998.json",
+      "sha256": "eb26d297906d4eedd75ff5af2735680820dffaa7f0821cb7a2f978eb24737b27"
+    },
+    "W527-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "producer": "worker-w527-impl",
+      "verifier": "verifier-w527-t999",
+      "entrypoint": "pytest -q tests/unit/test_w527_correctness_and_neutrality.py -k c3 && python3 scripts/sync_controller.py --check --json",
+      "observation": "Confirmed stack-neutral init.sh (never auto-runs pytest), stack-neutral init-goal --schema, streamlined host_driver SKILL.md (11811 <= 12089 bytes), and deterministic scripts/sync_controller.py --check --json (41/41 parity).",
+      "artifact": ".agents/goals/W527/evidence/verify-T998.json",
+      "sha256": "eb26d297906d4eedd75ff5af2735680820dffaa7f0821cb7a2f978eb24737b27"
+    },
+    "W527-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "producer": "worker-w527-impl",
+      "verifier": "verifier-w527-t999",
+      "entrypoint": "pytest -q tests/unit/test_w527_correctness_and_neutrality.py && python3 runtime/scripts/hygiene_check.py --strict-contracts && python3 scripts/bump_version.py check",
+      "observation": "Confirmed centralized auto_exec line-budget check (1915 lines), controller_sync pytest marker, duplicate dev/auto-dev push CI guard in .github/workflows/ci.yml, VERSION=0.5.24, hygiene_check --strict-contracts (4/4 mapped), and live dual-platform CI run 52470564001 all green.",
+      "artifact": ".agents/goals/W527/evidence/verify-T998.json",
+      "sha256": "eb26d297906d4eedd75ff5af2735680820dffaa7f0821cb7a2f978eb24737b27"
+    }
+  },
+  "ci_evidence": {
+    "branch": "dev/goal/W527",
+    "commit": "b211b3b6025e7e4b4e72f6b44d262cd6b75c0e9b",
+    "run_id": "52470564001",
+    "conclusion": "success",
+    "jobs": {
+      "protocol-gate": {
+        "job_id": "162320953853",
+        "conclusion": "success"
+      },
+      "unit-tests (ubuntu-latest)": {
+        "job_id": "162321068331",
+        "conclusion": "success"
+      },
+      "windows-smoke (windows-latest)": {
+        "job_id": "162321068330",
+        "conclusion": "success"
+      }
+    }
+  },
+  "residual_boundaries": [
+    "The native windows-latest E2E test (tests/unit/test_w525_windows_e2e.py) exercises real forge install, proto.py, --no-ff merge, verify-landed-delivery, and cleanup-goal-branch, but uses deterministic simulated worker responses rather than a live external LLM harness."
+  ]
+}

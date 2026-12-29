@@ -30,7 +30,11 @@ def _git(repo: Path, *args: str, input_text: str | None = None) -> str:
 
 
 def _init_repo_with_projection(tmp_path: Path, goal_id: str = "G1") -> dict[str, object]:
-    """Create a real Git repo with neutral main `M`, goal branch candidate `C`, and projection `P`."""
+    """Create a real Git repo with neutral main `M`, verified accepted candidate `C`, and real projection `P`."""
+    import hashlib
+    import proto
+    from forge_lib import coordination
+
     repo = tmp_path / "repo"
     repo.mkdir(parents=True)
     _git(repo, "init", "-b", "main")
@@ -48,47 +52,162 @@ def _init_repo_with_projection(tmp_path: Path, goal_id: str = "G1") -> dict[str,
     _git(repo, "commit", "-m", "init neutral main")
     main_sha = _git(repo, "rev-parse", "HEAD")
 
-    # Create Goal branch dev/goal/<goal_id> with candidate C
+    # Create Goal branch dev/goal/<goal_id> with full Forge protocol files
     branch = f"dev/goal/{goal_id}"
+    cid = f"{goal_id}-C1"
     _git(repo, "checkout", "-b", branch)
+    reg = coordination.register_goal(repo, goal_id=goal_id, status="ACTIVE", obligations_required=[cid])
+    assert reg["ok"], reg
+
+    gdir = repo / ".agents" / "goals" / goal_id
+    gdir.mkdir(parents=True, exist_ok=True)
+    (repo / "check_app.py").write_text("assert open('src/app.txt').read().strip() == 'v2'\n", encoding="utf-8")
+    verify_cmd = "python3 check_app.py"
+    (gdir / "GOAL.md").write_text(
+        f"# Goal {goal_id}\n\n## Acceptance Clauses\n\n- **{cid}**: Update src/app.txt to v2.\n",
+        encoding="utf-8",
+    )
+    (gdir / "TASKS.yaml").write_text(
+        f"goal_id: {goal_id}\n"
+        f"tasks:\n"
+        f"  - id: T1\n"
+        f"    title: Update app\n"
+        f"    status: TODO\n"
+        f"    clauses: [{cid}]\n"
+        f"    verify_cmd: {json.dumps(verify_cmd)}\n"
+        f"  - id: T998\n"
+        f"    title: Audit\n"
+        f"    status: TODO\n"
+        f"    depends_on: [T1]\n"
+        f"    clauses: [{cid}]\n"
+        f"    verify_cmd: {json.dumps(verify_cmd)}\n"
+        f"  - id: T999\n"
+        f"    title: Release gate\n"
+        f"    status: TODO\n"
+        f"    depends_on: [T998]\n"
+        f"    verify_cmd: {json.dumps(verify_cmd)}\n",
+        encoding="utf-8",
+    )
+    (gdir / "ACCEPTANCE.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "goal_id": goal_id,
+                "obligations": {
+                    cid: {
+                        "criterion": "Update src/app.txt to v2",
+                        "applicability": "REQUIRED",
+                        "environment": "TARGET",
+                        "independent": True,
+                    }
+                },
+            },
+            indent=2,
+            sort_keys=True,
+        ) + "\n",
+        encoding="utf-8",
+    )
+    (gdir / "PROGRESS.jsonl").write_text(
+        json.dumps(
+            {
+                "ts": "2026-12-28T00:00:00Z",
+                "node": "test",
+                "epoch": 1,
+                "task_id": "T000",
+                "action": "bootstrap",
+                "commit": "none",
+                "verify_exit": 0,
+                "summary": f"init {goal_id}",
+            }
+        ) + "\n",
+        encoding="utf-8",
+    )
+    (gdir / "HANDOFF.md").write_text(f"# Handoff {goal_id}\n", encoding="utf-8")
     (repo / "src" / "app.txt").write_text("v2\n", encoding="utf-8")
-    goal_dir = repo / ".agents" / "goals" / goal_id
-    goal_dir.mkdir(parents=True)
-    release_obj = {
-        "schema_version": 1,
-        "goal_id": goal_id,
-        "verdict": "PASS",
-    }
-    (goal_dir / "RELEASE.json").write_text(json.dumps(release_obj, indent=2) + "\n", encoding="utf-8")
-    branch_coord = branch_ops.build_neutral_coordination_payload(fencing_token=2, max_concurrency=1)
-    branch_coord["active_goals"][goal_id] = {"status": "ACCEPTED"}
-    coord_path.write_text(json.dumps(branch_coord, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     _git(repo, "add", ".")
-    _git(repo, "commit", "-m", f"forge(implement): {goal_id} candidate")
+    _git(repo, "commit", "-m", f"feat({goal_id}): implement v2")
+
+    def _mark_done(tid: str) -> None:
+        tasks_p = gdir / "TASKS.yaml"
+        lines = tasks_p.read_text(encoding="utf-8").splitlines()
+        out: list[str] = []
+        in_target = False
+        for ln in lines:
+            if ln.strip().startswith("- id:"):
+                in_target = ln.split(":", 1)[1].strip() == tid
+            if in_target and ln.strip().startswith("status:"):
+                out.append(f"{ln[:len(ln) - len(ln.lstrip())]}status: DONE")
+                in_target = False
+            else:
+                out.append(ln)
+        tasks_p.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+    assert proto.cmd_run_verify(repo, task_id="T1") == 0
+    _mark_done("T1")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", f"chore({goal_id}): T1 DONE")
+
+    assert proto.cmd_run_verify(repo, task_id="T998") == 0
+    t998_path = gdir / "evidence" / "verify-T998.json"
+    t998_rel = str(t998_path.relative_to(repo)).replace("\\", "/")
+    t998_sha256 = hashlib.sha256(t998_path.read_bytes()).hexdigest()
+    _mark_done("T998")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", f"chore({goal_id}): T998 DONE")
+    pre_release_sha = _git(repo, "rev-parse", "HEAD")
+
+    _mark_done("T999")
+    assert proto.cmd_run_verify(repo, task_id="T999") == 0
+    reg_acc = coordination.register_goal(
+        repo,
+        goal_id=goal_id,
+        status="ACCEPTED",
+        obligations_required=[cid],
+        obligations_accepted=[cid],
+    )
+    assert reg_acc["ok"], reg_acc
+    (gdir / "RELEASE.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "goal_id": goal_id,
+                "candidate": pre_release_sha,
+                "verdict": "PASS",
+                "results": {
+                    cid: {
+                        "execution": "OBSERVED",
+                        "verdict": "PASS",
+                        "environment": "TARGET",
+                        "entrypoint": verify_cmd,
+                        "observation": "Verified v2",
+                        "producer": "worker-impl",
+                        "verifier": "independent-qa",
+                        "artifact": t998_rel,
+                        "sha256": t998_sha256,
+                    }
+                },
+            },
+            indent=2,
+            sort_keys=True,
+        ) + "\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", f"chore({goal_id}): T999 DONE and ACCEPTED")
     candidate_sha = _git(repo, "rev-parse", "HEAD")
 
-    # Build a true Forge-Delivery-Projection: v1 commit P with parents [M, C]
-    _git(repo, "checkout", "main")
     proj_branch = f"forge/deliver/{goal_id}"
-    _git(repo, "checkout", "-b", proj_branch, main_sha)
-    (repo / "src" / "app.txt").write_text("v2\n", encoding="utf-8")
-    arch_dir = repo / ".agents" / "archive" / goal_id
-    arch_dir.mkdir(parents=True)
-    (arch_dir / "RELEASE.json").write_text(json.dumps(release_obj, indent=2) + "\n", encoding="utf-8")
-    coord_path.write_text(json.dumps(neutral_coord, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    _git(repo, "add", ".")
-    proj_tree = _git(repo, "write-tree")
-    proj_msg = (
-        f"forge: deliver goal {goal_id} via trusted projection\n\n"
-        f"Forge-Delivery-Projection: v1\n"
-        f"Forge-Goal-Id: {goal_id}\n"
-        f"Forge-Source-Branch: {branch}\n"
-        f"Forge-Base-Sha: {main_sha}\n"
-        f"Forge-Candidate-Sha: {candidate_sha}\n"
-        f"Forge-Projection-Tree: {proj_tree}\n"
+    proj = branch_ops.build_delivery_projection(
+        repo,
+        goal_id,
+        base_ref="main",
+        source_ref=candidate_sha,
+        source_branch=branch,
+        projection_branch=proj_branch,
     )
-    proj_sha = _git(repo, "commit-tree", proj_tree, "-p", main_sha, "-p", candidate_sha, input_text=proj_msg)
-    _git(repo, "reset", "--hard", proj_sha)
+    assert proj["ok"] is True, proj
+    proj_sha = str(proj["projection_sha"])
+    proj_tree = _git(repo, "rev-parse", f"{proj_sha}^{{tree}}")
 
     # Return main to clean M
     _git(repo, "checkout", "main")
@@ -177,7 +296,7 @@ def test_verify_landed_delivery_rejects_squash_merge_even_with_identical_tree(tm
     assert res["code"] == "PROJECTION_NOT_ANCESTOR"
     assert "squash" in res["message"].lower()
 
-    # Even without projection_ref, explicit candidate_ref must fail.
+    # Even without projection_ref, auto-resolved projection must fail closed on squash.
     res_cand = branch_ops.verify_landed_delivery(
         repo,
         goal_id=str(fx["goal_id"]),
@@ -185,7 +304,7 @@ def test_verify_landed_delivery_rejects_squash_merge_even_with_identical_tree(tm
         candidate_ref=str(fx["candidate_sha"]),
     )
     assert res_cand["ok"] is False
-    assert res_cand["code"] == "CANDIDATE_NOT_ANCESTOR"
+    assert res_cand["code"] == "PROJECTION_NOT_ANCESTOR"
 
     cleanup = branch_ops.cleanup_goal_branch(
         repo,
@@ -236,7 +355,7 @@ def test_verify_landed_delivery_rejects_rebase_merge(tmp_path: Path) -> None:
 # contract: W526-C1
 def test_proto_cli_verify_landed_delivery_json_exit_codes(tmp_path: Path) -> None:
     # Case A: real --no-ff merge -> exit 0
-    fx_ok = _init_repo_with_projection(tmp_path / "ok_case", "W526OK")
+    fx_ok = _init_repo_with_projection(tmp_path / "ok_case", "W526O1")
     repo_ok = fx_ok["repo"]
     assert isinstance(repo_ok, Path)
     _git(repo_ok, "merge", "--no-ff", "--no-edit", str(fx_ok["proj_sha"]))
@@ -258,7 +377,7 @@ def test_proto_cli_verify_landed_delivery_json_exit_codes(tmp_path: Path) -> Non
     assert payload_ok["code"] == "LANDED_VERIFIED"
 
     # Case B: squash merge -> exit 1
-    fx_bad = _init_repo_with_projection(tmp_path / "bad_case", "W526BAD")
+    fx_bad = _init_repo_with_projection(tmp_path / "bad_case", "W526B1")
     repo_bad = fx_bad["repo"]
     assert isinstance(repo_bad, Path)
     squash_sha = _git(
@@ -325,20 +444,17 @@ def test_w526_c2_verify_cmd_subsumes_counterexamples_and_positives() -> None:
     assert auto_exec.verify_cmd_subsumes("FOO=1 && pytest", "pytest") is False
     assert auto_exec.verify_cmd_subsumes("python3 setup_fixture.py && pytest", "pytest") is False
 
-    # Accepted sound contiguous cases
-    assert auto_exec.verify_cmd_subsumes("pytest a && pytest b && pytest c", "pytest a && pytest b") is True
-    assert auto_exec.verify_cmd_subsumes("pytest a && pytest b && pytest c", "pytest b") is True
+    # Strict verbatim identity: even contiguous slices are rejected (W527-C2)
+    assert auto_exec.verify_cmd_subsumes("pytest a && pytest b && pytest c", "pytest a && pytest b") is False
+    assert auto_exec.verify_cmd_subsumes("pytest a && pytest b && pytest c", "pytest b") is False
+    assert auto_exec.verify_cmd_subsumes("pytest a && pytest b && pytest c", "pytest a && pytest b && pytest c") is True
 
 
-# contract: W526-C2
+# contract: W526-C2, W527-C2
 def test_w526_c2_deduplicate_verify_cmds_preserves_stateful_cwd_commands() -> None:
     from forge_lib import init_goal_ops  # noqa: E402
 
-    merged = init_goal_ops.deduplicate_verify_cmds(
-        ["cd alpha && python3 -m unittest", "cd beta && python3 -m unittest"]
-    )
-    assert "cd alpha && python3 -m unittest" in merged
-    assert "cd beta && python3 -m unittest" in merged
+    assert not hasattr(init_goal_ops, "deduplicate_verify_cmds")
 
 
 # contract: W526-C2
@@ -459,12 +575,6 @@ def test_w526_c2_release_gate_rejects_stale_task_with_non_equivalent_t998_receip
 
     errors = proto_mod.check_release(repo, goal_id, require_verify_proof=True)
     assert any("T101" in e for e in errors), f"Expected stale T101 rejection, got: {errors}"
-
-
-# contract: W526-C2
-def test_w526_c2_auto_exec_line_budget() -> None:
-    line_count = len((RUNTIME_SCRIPTS / "forge_lib" / "auto_exec.py").read_text(encoding="utf-8").splitlines())
-    assert line_count <= 2000, f"auto_exec.py exceeded 2000 lines: {line_count}"
 
 
 # contract: W526-C3

@@ -1,0 +1,179 @@
+goal_id: W527
+tasks:
+  - id: T000
+    milestone: W527
+    title: Verify baseline environment and test suite
+    status: DONE
+    context_files:
+      - .agents/PLAYBOOK.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: W527
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: DONE
+    context_files:
+      - .agents/goals/W527/GOAL.md
+      - .agents/goals/W527/TASKS.yaml
+    write_scope:
+      - .agents/goals/W527/GOAL.md
+      - .agents/goals/W527/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T101
+    milestone: W527
+    title: Make verify-landed-delivery fail-closed and enforce it inside cleanup-goal-branch
+    status: DONE
+    clauses:
+      - W527-C1
+    write_scope:
+      - runtime/scripts/forge_lib/branch_ops.py
+      - runtime/scripts/proto.py
+      - tests/unit/test_w526_audit_remediation.py
+      - tests/unit/test_w527_correctness_and_neutrality.py
+    bdd_criteria:
+      - "verify-landed-delivery fails closed on missing projection ref, squash commit (237a600-style), or mismatched candidate_ref instead of returning ok:true"
+      - cleanup-goal-branch invokes verify_landed_delivery on projection deliveries and refuses to delete local/remote branch or worktree on alternate-merge or squash
+      - Valid --no-ff merge of verified projection passes verify-landed-delivery and cleanup-goal-branch
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_w527_correctness_and_neutrality.py -k c1 && pytest -q tests/unit/test_w526_audit_remediation.py
+  - id: T102
+    milestone: W527
+    title: "Delete unsound verify_cmd_subsumes inference, dead deduplicate_verify_cmds, and language-specific _conservative_incremental_reuse_holds"
+    status: DONE
+    clauses:
+      - W527-C2
+    write_scope:
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/init_goal_ops.py
+      - runtime/scripts/forge_lib/release_ops.py
+      - tests/unit/test_w525_windows_and_dogfood.py
+      - tests/unit/test_w526_audit_remediation.py
+      - tests/unit/test_w527_correctness_and_neutrality.py
+    bdd_criteria:
+      - auto_exec.verify_cmd_subsumes uses strict verbatim identity with _READONLY_RUNNER_PREFIXES removed; rejects unittest side-effect and quoted-space counterexamples
+      - init_goal_ops.deduplicate_verify_cmds is deleted
+      - release_ops.check_release no longer waives stale product_tree_digest via _conservative_incremental_reuse_holds; proven on real C (main.c + lib.c) counterexample
+    depends_on: [T101]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_w527_correctness_and_neutrality.py -k c2 && pytest -q tests/unit/test_w525_windows_and_dogfood.py
+  - id: T103
+    milestone: W527
+    title: "Make init.sh/schema stack-neutral, simplify SKILL.md host_driver path, and add deterministic scripts/sync_controller.py"
+    status: DONE
+    clauses:
+      - W527-C3
+    write_scope:
+      - runtime/scripts/init.sh
+      - runtime/scripts/forge_lib/init_goal_ops.py
+      - runtime/scripts/forge_lib/cli_router.py
+      - runtime/skills/autodev-protocol/SKILL.md
+      - scripts/sync_controller.py
+      - tests/unit/test_w527_correctness_and_neutrality.py
+    bdd_criteria:
+      - runtime/scripts/init.sh performs only cheap stack-neutral health checks and never auto-detects or runs pytest
+      - init-goal --schema uses stack-neutral native command examples
+      - runtime/skills/autodev-protocol/SKILL.md streamlines host_driver as the primary path and stays <= 12089 bytes
+      - scripts/sync_controller.py deterministically syncs runtime -> .agents and updates controller-version.json + ci.yml TRUSTED_CONTROLLER_SHA
+    depends_on: [T102]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_w527_correctness_and_neutrality.py -k c3
+  - id: T104
+    milestone: W527
+    title: Consolidate duplicate line-budget and controller-sync tests and prevent duplicate main/dev/auto-dev push CI runs
+    status: DONE
+    clauses:
+      - W527-C4
+    write_scope:
+      - .github/workflows/ci.yml
+      - pyproject.toml
+      - tests/unit/test_w525_windows_and_dogfood.py
+      - tests/unit/test_w526_audit_remediation.py
+      - tests/unit/test_u6m1_convergence_and_dogfood.py
+      - tests/unit/test_u6m2_release_closure.py
+      - tests/unit/test_v0514_docs_governance.py
+      - tests/unit/test_v055_engineering_fulfillment.py
+      - tests/unit/test_v057_low_friction_and_tx.py
+      - tests/unit/test_wf0ew6_m2_dual_branch_e2e.py
+      - tests/unit/test_w527_correctness_and_neutrality.py
+    bdd_criteria:
+      - Duplicate auto_exec 2000-line tests removed and replaced with a single centralized maintainability check
+      - Overlapping runtime->.agents controller-sync checks consolidated cleanly without weakening CI parity enforcement
+      - .github/workflows/ci.yml skips duplicate unit-tests/windows-smoke when dev/auto-dev push matches origin/main SHA while keeping protocol-gate and full main/PR/goal CI
+    depends_on: [T103]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_w527_correctness_and_neutrality.py
+  - id: T105
+    milestone: W527
+    title: Update 4 legacy tests affected by intentional T102 strict subsumption and T103 stack-neutral init.sh / SKILL.md streamlining
+    status: DONE
+    clauses:
+      - W527-C2
+      - W527-C3
+    write_scope:
+      - tests/unit/test_autodev_protocol.py
+      - tests/unit/test_forge_adoption.py
+      - tests/unit/test_v041_execution_cost_and_contract.py
+      - tests/unit/test_v056_maintenance_closure.py
+    bdd_criteria:
+      - test_autodev_protocol.py reflects stack-neutral init.sh (does not auto-run pytest) and streamlined SKILL.md
+      - test_forge_adoption.py and test_v041_execution_cost_and_contract.py align with streamlined SKILL.md host_driver wording
+      - test_v056_maintenance_closure.py reflects strict verbatim verify_cmd_subsumes (compound T998 cmd no longer subsumes cmd_b)
+    depends_on: [T104]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_autodev_protocol.py tests/unit/test_forge_adoption.py tests/unit/test_v041_execution_cost_and_contract.py tests/unit/test_v056_maintenance_closure.py
+  - id: T998
+    milestone: W527
+    title: "W527 convergence audit, deterministic controller sync, and CHANGELOG update"
+    status: DONE
+    clauses:
+      - W527-C1
+      - W527-C2
+      - W527-C3
+      - W527-C4
+    write_scope:
+      - .agents/
+      - .github/workflows/ci.yml
+      - CHANGELOG.md
+    bdd_criteria:
+      - scripts/sync_controller.py syncs all runtime_assets from frozen T104 runtime/ SHA to .agents/ with 100% parity
+      - "CHANGELOG.md records W527 under [Unreleased] and VERSION remains 0.5.24"
+      - "Full unit test suite, hygiene_check --strict-contracts, and bump_version check exit 0"
+    depends_on: [T105]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit && python3 runtime/scripts/hygiene_check.py --strict-contracts && python3 scripts/bump_version.py check
+  - id: T999
+    milestone: W527
+    title: W527 independent release acceptance gate (RELEASE.json verdict=PASS + real C/Git/CI evidence)
+    status: DONE
+    clauses:
+      - W527-C1
+      - W527-C2
+      - W527-C3
+      - W527-C4
+    write_scope:
+      - .agents/goals/W527/RELEASE.json
+      - .agents/goals/W527/L3-EVIDENCE.md
+      - .agents/goals/W527/evidence
+    bdd_criteria:
+      - "Independent verifier captures real OBSERVED/PASS evidence for W527-C1..W527-C4 including C host counterexample, Git ancestry counterexamples, and live dual-platform CI"
+      - "RELEASE.json records top-level verdict='PASS' and proto check exits 0"
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
