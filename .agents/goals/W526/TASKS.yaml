@@ -97,6 +97,23 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: pytest -q tests/unit/test_w525_windows_e2e.py && pytest -q tests/unit/test_w526_audit_remediation.py && python3 runtime/scripts/hygiene_check.py --strict-contracts
+  - id: T104
+    milestone: W526
+    title: "Remove brittle hardcoded '41' runtime asset count from README.md, README.zh-CN.md, and docs/ADOPTION-GUIDE.md"
+    status: TODO
+    clauses:
+      - W526-C3
+    write_scope:
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+    bdd_criteria:
+      - "README.md, README.zh-CN.md, and docs/ADOPTION-GUIDE.md do not hardcode '41 runtime assets' or '41 个运行时资产'"
+      - pytest -q tests/unit/test_v0514_docs_governance.py passes with exit 0
+    depends_on: [T103]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v0514_docs_governance.py && pytest -q tests/unit/test_w526_audit_remediation.py
   - id: T998
     milestone: W526
     title: "W526 convergence audit, runtime -> .agents controller sync, and CHANGELOG update"
@@ -113,7 +130,7 @@ tasks:
       - runtime/ frozen and VERSION stays 0.5.24; all 41 .agents/ runtime assets match git archive <frozen_sha> runtime byte-for-byte
       - TRUSTED_CONTROLLER_SHA and .agents/controller-version.json controller_sha pinned to frozen runtime SHA
       - "Full Linux unit suite, windows_smoke, hygiene_check --strict-contracts, bump_version check, and wheel smoke-build pass"
-    depends_on: [T103]
+    depends_on: [T103, T104]
     fail_count: 0
     review_rounds: 0
     verify_cmd: pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -q tests/unit/test_w526_audit_remediation.py && pytest -q tests/unit/test_w525_windows_e2e.py && python3 runtime/scripts/hygiene_check.py --strict-contracts && python3 scripts/bump_version.py check
