@@ -149,6 +149,46 @@ def _dispatch_verify_landed_delivery(argv: list[str]) -> int:
     return 0 if result.get("ok") else 1
 
 
+def _dispatch_cleanup_goal_branch(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="proto.py cleanup-goal-branch",
+        description="Guarded cleanup of a delivered and archived dev/goal/<goal_id> branch.",
+    )
+    parser.add_argument("--repo-root", default="", help="Repository root path (defaults to cwd).")
+    parser.add_argument("--goal", required=True, dest="goal_id", help="Goal ID to clean up.")
+    parser.add_argument("--base-branch", default="main", help="Base branch (default: main).")
+    parser.add_argument("--remote", default="origin", help="Remote name (default: origin).")
+    parser.add_argument("--expected-remote-sha", default="", help="Expected remote branch tip SHA.")
+    parser.add_argument("--worktree", default="", help="Optional worktree path to remove.")
+    parser.add_argument("--projection-ref", default="", help="Optional delivery projection commit SHA/ref.")
+    parser.add_argument(
+        "--allow-legacy-non-projection",
+        action="store_true",
+        help="Allow cleanup only for genuine legacy non-projection goals without any projection ref.",
+    )
+    parser.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output.")
+    args = parser.parse_args(argv)
+    repo_root = Path(args.repo_root).resolve() if args.repo_root else Path.cwd().resolve()
+    result = branch_ops.cleanup_goal_branch(
+        repo_root,
+        args.goal_id,
+        base_branch=args.base_branch,
+        remote=args.remote,
+        expected_remote_sha=args.expected_remote_sha,
+        worktree_path=Path(args.worktree) if args.worktree else None,
+        projection_ref=args.projection_ref or None,
+        allow_legacy_non_projection=bool(args.allow_legacy_non_projection),
+    )
+    if args.as_json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        status = "OK" if result.get("ok") else "FAIL"
+        code = result.get("code", "")
+        msg = result.get("message", "")
+        print(f"[proto] {status} ({code}): {msg}".rstrip())
+    return 0 if result.get("ok") else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     # Extract optional leading --repo-root before checking subcommand name.
@@ -162,6 +202,8 @@ def main(argv: list[str] | None = None) -> int:
         rest = rest[1:]
     if rest and rest[0] == "verify-landed-delivery":
         return _dispatch_verify_landed_delivery(leading_repo_root + rest[1:])
+    if rest and rest[0] == "cleanup-goal-branch":
+        return _dispatch_cleanup_goal_branch(leading_repo_root + rest[1:])
     return _BASE_MAIN(argv)
 
 
