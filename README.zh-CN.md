@@ -59,13 +59,24 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 
 ### 原生 Windows 支持
 
-Forge 支持在 Windows 10/11（PowerShell 或 `cmd.exe`）上配合 Python 3.11+ 与 Git for Windows 原生运行：
+Forge 支持在 Windows 10/11（PowerShell 或 `cmd.exe`）上原生运行，**无需 Bash 或 WSL**（通过 Git Bash 运行 `install.sh` 仅作为可选项）：
 
+- **三层依赖划分**：
+  1. **基础依赖（必需）**：Python >= 3.11 与 Git for Windows。
+  2. **Harness 依赖（仅自主派发 LLM 切片时）**：`PATH` 中可用的 `codex`、`claude`、`opencode` 或自定义 `FORGE_HARNESS_CMD`。
+  3. **项目构建/测试依赖（宿主仓库）**：宿主项目 `verify_cmd` 与 CI 所需的工具链及测试框架。
 - **Python 解释器（`FORGE_PYTHON`）**：Forge 会自动跳过 Microsoft Store 的 `WindowsApps` 占位符可执行文件。如本机存在多个 Python，可设置 `$env:FORGE_PYTHON = "C:\Python311\python.exe"`（PowerShell）或 `set FORGE_PYTHON=C:\Python311\python.exe`（`cmd.exe`）。
-- **安装与运行 CLI**：通过 `python -m pip install agateon_forge-0.5.24-py3-none-any.whl`（或 `pipx` / `uvx`）安装，随后运行 `forge status --brief` 或 `python .agents/scripts/proto.py status --brief`。
+- **原生接入（`forge install`）**：安装零依赖 wheel 后直接用纯 Python 初始化 `.agents/`（别名：`forge init runtime`）：
+  ```powershell
+  $env:PYTHONIOENCODING = "utf-8"
+  python -m pip install https://github.com/agateon/forge/releases/download/v0.5.24/agateon_forge-0.5.24-py3-none-any.whl
+  forge install --json   # 或：python -m agateon_forge install --repo-root . --json
+  python .agents/scripts/proto.py probe-capabilities --json
+  forge status --brief
+  ```
 - **UTF-8 与 LF 规范**：`.gitattributes` 对源码与协议文件强制 `eol=lf`，运行时摘要与子进程辅助函数统一执行 CRLF/LF 归一化与 `encoding="utf-8"`；在 PowerShell/CI 中建议设置 `$env:PYTHONIOENCODING = "utf-8"`。
 - **无需开发者模式**：在无符号链接权限的 Windows 环境下，自动回退为安全的文件/目录复制。
-- **冒烟验证**：运行 `python -m pytest -q tests/unit/ -m windows_smoke`（GitHub Actions CI 会在 `windows-latest` 上同步执行）。
+- **冒烟验证**：运行 `python -m pytest -q tests/unit/ -m windows_smoke`（GitHub Actions CI 会在原生 `windows-latest` 上同步执行真实的 `forge install` 与端到端 Goal 生命周期测试）。
 
 ### 快速上手：`forge guard` 与 `forge status`
 

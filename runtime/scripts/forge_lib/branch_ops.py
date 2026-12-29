@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import config_policy, state_store, verify_signals
+    from . import config_policy, release_ops, state_store, verify_signals
 else:
     import importlib.util as _importlib_util
     from pathlib import Path as _Path
@@ -39,6 +39,7 @@ else:
         return _mod
 
     config_policy = _load_sibling("config_policy")
+    release_ops = _load_sibling("release_ops")
     verify_signals = _load_sibling("verify_signals")
     state_store = _load_sibling("state_store")
 
@@ -481,7 +482,8 @@ def _run_authoritative_release_gate(repo_root: Path, c_sha: str) -> list[str]:
     """
     with tempfile.TemporaryDirectory(prefix="forge-relgate-") as tmpdir:
         wt_c = Path(tmpdir) / "wt"
-        add_p = _git_text(repo_root, "worktree", "add", "--detach", "--quiet", str(wt_c), c_sha)
+        # Disable autocrlf so Windows Git does not rewrite LF->CRLF and break evidence SHA-256 checks.
+        add_p = _git_text(repo_root, "-c", "core.autocrlf=false", "worktree", "add", "--detach", "--quiet", str(wt_c), c_sha)
         if add_p.returncode != 0:
             return [f"RELEASE_GATE_WORKTREE_FAILED: {add_p.stderr.strip() or add_p.stdout.strip()}"]
         try:
@@ -626,12 +628,13 @@ def validate_candidate_acceptance_at_ref(
         return {"ok": False, "code": "INVALID_RELEASE_JSON", "errors": ["INVALID_RELEASE_JSON: not an object"]}
 
     top_verdict = rel_obj.get("verdict")
-    if top_verdict is not None and str(top_verdict).strip().upper() != "PASS":
+    verdict_errors = release_ops.validate_release_top_verdict(rel_obj)
+    if verdict_errors:
         return {
             "ok": False,
             "code": "CANDIDATE_NOT_PASSED",
             "verdict": top_verdict,
-            "errors": [f"CANDIDATE_NOT_PASSED: verdict={top_verdict}"],
+            "errors": [f"CANDIDATE_NOT_PASSED: verdict={top_verdict} ({'; '.join(verdict_errors)})"],
         }
 
     failing_signals = _has_failing_rc_in_obj(rel_obj)

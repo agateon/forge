@@ -1,0 +1,31 @@
+# W525-C2 Independent Verification Evidence
+candidate: 347e9e53df129be0047a95f5112107f900b84ca6
+verifier: verifier-w525-t999
+
+$ python3 -m pytest -v tests/unit/test_w525_windows_and_dogfood.py -k w525_c2
+============================= test session starts ==============================
+platform linux -- Python 3.11.2, pytest-9.2.0, pluggy-1.7.0
+rootdir: /working_dir/c_1141b197ee610ff2/forge-w525
+configfile: pyproject.toml
+plugins: xdist-3.8.0, anyio-4.14.2
+collected 26 items / 14 deselected / 12 selected
+
+tests/unit/test_w525_windows_and_dogfood.py ............                 [100%]
+
+=============================== warnings summary ===============================
+../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14
+  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================= 12 passed, 14 deselected, 1 warning in 0.47s =================
+exit_code: 0
+
+$ git log -n 1 --format=%H %s -- .agents/archive/V518
+4f00f937f7dd8f9cfcb45693dbdfb7ce36823c80 forge: deliver goal V518 via trusted projection
+exit_code: 0
+status: PASS
+

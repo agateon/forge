@@ -1,0 +1,179 @@
+goal_id: W525
+tasks:
+  - id: T000
+    milestone: W525
+    title: Verify baseline environment and test suite
+    status: DONE
+    context_files:
+      - .agents/PLAYBOOK.md
+      - RELEASE_POLICY.md
+      - README.md
+      - docs/ADOPTION-GUIDE.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: W525
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: DONE
+    context_files:
+      - .agents/goals/W525/GOAL.md
+      - .agents/goals/W525/TASKS.yaml
+      - RELEASE_POLICY.md
+      - README.md
+      - docs/ADOPTION-GUIDE.md
+    write_scope:
+      - .agents/goals/W525/GOAL.md
+      - .agents/goals/W525/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T101
+    milestone: W525
+    title: "Unify Windows capability probe, Python forge-loop.py entrypoints, default_python_cmd quoting, and custom harness shell boundary"
+    status: DONE
+    write_scope:
+      - runtime/scripts/forge_lib/config_policy.py
+      - runtime/scripts/forge_lib/dispatch_ops.py
+      - runtime/scripts/forge_lib/verify_signals.py
+      - runtime/scripts/forge-loop.py
+      - runtime/skills/autodev-protocol/SKILL.md
+      - tests/unit/test_w525_windows_and_dogfood.py
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
+  - id: T102
+    milestone: W525
+    title: "Unify single authoritative RELEASE.json verdict contract across release_ops, branch_ops, and protocol docs with 583d507 counterexample tests"
+    status: DONE
+    write_scope:
+      - runtime/scripts/forge_lib/release_ops.py
+      - runtime/scripts/forge_lib/branch_ops.py
+      - runtime/RELEASE-ACCEPTANCE.md
+      - runtime/TEMPLATES.md
+      - tests/unit/test_w525_windows_and_dogfood.py
+    depends_on: [T101]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
+  - id: T103
+    milestone: W525
+    title: Deduplicate safe &&-segment verify_cmd_subsumes for T998 convergence and codify release closure ordering
+    status: DONE
+    write_scope:
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/init_goal_ops.py
+      - RELEASE_POLICY.md
+      - runtime/RELEASE-ACCEPTANCE.md
+      - runtime/TEMPLATES.md
+      - tests/unit/test_w525_windows_and_dogfood.py
+    depends_on: [T102]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
+  - id: T104
+    milestone: W525
+    title: "Add real native Windows wheel onboarding path, full E2E Goal lifecycle test on windows-latest CI, and Windows prerequisite docs"
+    status: DONE
+    write_scope:
+      - src/agateon_forge/cli.py
+      - .github/workflows/ci.yml
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - tests/unit/test_w525_windows_and_dogfood.py
+      - tests/unit/test_w525_windows_e2e.py
+    depends_on: [T103]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/ -m windows_smoke && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
+  - id: T105
+    milestone: W525
+    title: Install wheel in windows-smoke CI job so pip --no-build-isolation succeeds on native windows-latest
+    status: DONE
+    clauses:
+      - W525-C4
+    write_scope:
+      - .github/workflows/ci.yml
+    bdd_criteria:
+      - windows-smoke job installs wheel alongside pytest and setuptools before pip install --no-deps --no-build-isolation .
+      - Real native windows-latest CI runs test_w525_windows_e2e.py and all windows_smoke tests to green
+    depends_on: [T104]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants' && pytest -q tests/unit/ -m windows_smoke && python3 runtime/scripts/hygiene_check.py --strict-contracts"
+  - id: T106
+    milestone: W525
+    title: Disable core.autocrlf in _run_authoritative_release_gate detached worktree checkout on Windows
+    status: DONE
+    clauses:
+      - W525-C4
+    write_scope:
+      - runtime/scripts/forge_lib/branch_ops.py
+      - tests/unit/test_w525_windows_and_dogfood.py
+    bdd_criteria:
+      - _run_authoritative_release_gate checks out detached candidate worktree with -c core.autocrlf=false so Windows Git does not rewrite LF to CRLF and break evidence SHA-256 verification
+      - Regression test verifies _run_authoritative_release_gate succeeds even when core.autocrlf=true in the repo
+    depends_on: [T105]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -q tests/unit/ -m windows_smoke
+  - id: T107
+    milestone: W525
+    title: Sync controller runtime_assets and TRUSTED_CONTROLLER_SHA after T106 branch_ops.py Windows autocrlf fix
+    status: DONE
+    clauses:
+      - W525-C4
+    write_scope:
+      - .agents/scripts/forge_lib/branch_ops.py
+      - .agents/controller-version.json
+      - .github/workflows/ci.yml
+    bdd_criteria:
+      - .agents/scripts/forge_lib/branch_ops.py matches frozen runtime/ at T106 settled SHA byte-for-byte
+      - .agents/controller-version.json controller_sha and sorted SHA-256 digests and .github/workflows/ci.yml TRUSTED_CONTROLLER_SHA are pinned to T106 settled SHA while keeping VERSION=0.5.24
+    depends_on: [T106]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants' && pytest -q tests/unit/ -m windows_smoke && python3 runtime/scripts/hygiene_check.py --strict-contracts"
+  - id: T998
+    milestone: W525
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: DONE
+    context_files:
+      - .agents/goals/W525/GOAL.md
+      - RELEASE_POLICY.md
+      - README.md
+      - docs/ADOPTION-GUIDE.md
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T104, T105, T106, T107]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants' && pytest -q tests/unit/ -m windows_smoke && python3 runtime/scripts/hygiene_check.py --strict-contracts"
+  - id: T999
+    milestone: W525
+    title: Validate the release candidate in the target environment
+    status: DONE
+    context_files:
+      - .agents/goals/W525/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+      - RELEASE_POLICY.md
+      - README.md
+      - docs/ADOPTION-GUIDE.md
+    write_scope:
+      - .agents/goals/W525/RELEASE.json
+      - .agents/goals/W525/evidence
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
