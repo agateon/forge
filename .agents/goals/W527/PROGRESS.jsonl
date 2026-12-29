@@ -1,0 +1,2 @@
+{"ts": "2026-12-29T06:15:55Z", "node": "init-goal", "epoch": 304, "task_id": "T000", "action": "bootstrap", "commit": "13e870b0f6a89575a1fae6f22723dd176552d1fd", "verify_exit": 0, "summary": "initialize Goal W527"}
+{"ts": "2026-12-29T06:15:55Z", "node": "activate-goal", "epoch": 304, "task_id": "T000", "action": "bootstrap", "commit": "13e870b0f6a8", "verify_exit": 0, "summary": "activate Goal W527 (auth=user-request-2026-12-29-rebvaz-usq0ek)"}
