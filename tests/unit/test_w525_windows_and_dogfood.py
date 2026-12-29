@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import importlib.util
+import json
 import pathlib
 import subprocess
 import sys
@@ -17,7 +19,8 @@ RUNTIME_SCRIPTS = REPO_ROOT / "runtime" / "scripts"
 if str(RUNTIME_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(RUNTIME_SCRIPTS))
 
-from forge_lib import config_policy, dispatch_ops, verify_signals  # noqa: E402
+import proto  # noqa: E402
+from forge_lib import branch_ops, config_policy, dispatch_ops, release_ops, verify_signals  # noqa: E402
 
 
 def _load_forge_loop_module() -> types.ModuleType:
@@ -278,3 +281,192 @@ def test_w525_c1_forge_loop_custom_harness_quotes_exit_code_and_timeout(tmp_path
     )
     assert timed_out is True
     assert rc_to == 124
+
+
+def _git(repo: pathlib.Path, *args: str) -> str:
+    proc = subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True)
+    return proc.stdout.strip()
+
+
+def _init_release_candidate_repo(tmp_path: pathlib.Path, top_verdict_mode: str | object) -> tuple[pathlib.Path, str]:
+    """Build an independent minimal Git repo reproducing the V518 583d507 RELEASE.json verdict layout."""
+    repo = tmp_path / "repo"
+    repo.mkdir(parents=True, exist_ok=True)
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+
+    goal_id = "V518"
+    gdir = repo / ".agents" / "goals" / goal_id
+    ev_dir = gdir / "evidence"
+    ev_dir.mkdir(parents=True, exist_ok=True)
+
+    (repo / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (gdir / "GOAL.md").write_text(
+        "# Goal V518\n\n- V518-C1: Application returns expected value.\n",
+        encoding="utf-8",
+    )
+    (gdir / "ACCEPTANCE.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "goal_id": goal_id,
+                "obligations": {
+                    "V518-C1": {
+                        "criterion": "Application returns expected value",
+                        "applicability": "REQUIRED",
+                        "environment": "TARGET",
+                        "independent": True,
+                    }
+                },
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (gdir / "TASKS.yaml").write_text(
+        "tasks:\n"
+        "  - id: T101\n"
+        "    title: Implement app\n"
+        "    status: DONE\n"
+        "    clauses:\n"
+        "      - V518-C1\n",
+        encoding="utf-8",
+    )
+    (repo / ".agents" / "coordination.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "active_goals": {
+                    goal_id: {
+                        "status": "ACCEPTED",
+                        "goal_dir": f".agents/goals/{goal_id}",
+                    }
+                },
+                "leases": {},
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "chore: seed product candidate")
+    candidate_sha = _git(repo, "rev-parse", "HEAD")
+
+    art_path = ev_dir / "v518-c1.txt"
+    art_bytes = b"VALUE=1 observed on target\n"
+    art_path.write_bytes(art_bytes)
+    art_sha = hashlib.sha256(art_bytes).hexdigest()
+
+    rel_doc: dict[str, object] = {
+        "schema_version": 1,
+        "goal_id": goal_id,
+        "candidate": candidate_sha,
+        "results": {
+            "V518-C1": {
+                "execution": "OBSERVED",
+                "verdict": "PASS",
+                "environment": "TARGET",
+                "entrypoint": "python3 app.py",
+                "observation": "VALUE=1 observed on target",
+                "producer": "worker-a",
+                "verifier": "verifier-b",
+                "artifact": f".agents/goals/{goal_id}/evidence/v518-c1.txt",
+                "sha256": art_sha,
+            }
+        },
+    }
+    if top_verdict_mode != "__OMIT__":
+        rel_doc["verdict"] = top_verdict_mode
+
+    (gdir / "RELEASE.json").write_text(json.dumps(rel_doc, indent=2) + "\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "chore: record RELEASE.json receipt")
+    head_sha = _git(repo, "rev-parse", "HEAD")
+    return repo, head_sha
+
+
+def test_w525_c2_v518_583d507_accepted_verdict_rejected_by_both_gates(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # contract: W525-C2
+    release_ops.bind_facade(proto)
+    repo, head_sha = _init_release_candidate_repo(tmp_path, "ACCEPTED")
+    monkeypatch.setattr(branch_ops, "_run_authoritative_release_gate", lambda *_a, **_k: [])
+
+    rel_errs = release_ops.check_release(repo, "V518", require_verify_proof=False)
+    assert rel_errs, "check_release must reject top-level RELEASE.json verdict='ACCEPTED'"
+    assert any("PASS" in e and "ACCEPTED" in e for e in rel_errs)
+
+    branch_res = branch_ops.validate_candidate_acceptance_at_ref(repo, "V518", head_sha)
+    assert branch_res["ok"] is False
+    assert branch_res["code"] == "CANDIDATE_NOT_PASSED"
+    assert branch_res["verdict"] == "ACCEPTED"
+    assert any("CANDIDATE_NOT_PASSED" in e and "ACCEPTED" in e for e in branch_res["errors"])
+
+
+def test_w525_c2_pass_verdict_accepted_consistently_by_both_gates(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # contract: W525-C2
+    release_ops.bind_facade(proto)
+    repo, head_sha = _init_release_candidate_repo(tmp_path, "PASS")
+    monkeypatch.setattr(branch_ops, "_run_authoritative_release_gate", lambda *_a, **_k: [])
+
+    rel_errs = release_ops.check_release(repo, "V518", require_verify_proof=False)
+    assert rel_errs == []
+
+    branch_res = branch_ops.validate_candidate_acceptance_at_ref(repo, "V518", head_sha)
+    assert branch_res["ok"] is True
+    assert branch_res["goal_id"] == "V518"
+
+
+@pytest.mark.parametrize("bad_verdict", ["ACCEPTED", "FAIL", "REJECT", "", "   ", None, 123, True])
+def test_w525_c2_invalid_top_verdicts_rejected_by_both_gates(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    bad_verdict: object,
+) -> None:
+    # contract: W525-C2
+    release_ops.bind_facade(proto)
+    repo, head_sha = _init_release_candidate_repo(tmp_path, bad_verdict)
+    monkeypatch.setattr(branch_ops, "_run_authoritative_release_gate", lambda *_a, **_k: [])
+
+    assert release_ops.validate_release_top_verdict({"verdict": bad_verdict})
+    assert release_ops.check_release(repo, "V518", require_verify_proof=False)
+
+    branch_res = branch_ops.validate_candidate_acceptance_at_ref(repo, "V518", head_sha)
+    assert branch_res["ok"] is False
+    assert branch_res["code"] == "CANDIDATE_NOT_PASSED"
+
+
+def test_w525_c2_omitted_verdict_backward_compatible_with_both_gates(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # contract: W525-C2
+    release_ops.bind_facade(proto)
+    repo, head_sha = _init_release_candidate_repo(tmp_path, "__OMIT__")
+    monkeypatch.setattr(branch_ops, "_run_authoritative_release_gate", lambda *_a, **_k: [])
+
+    assert release_ops.validate_release_top_verdict({}) == []
+    assert release_ops.check_release(repo, "V518", require_verify_proof=False) == []
+
+    branch_res = branch_ops.validate_candidate_acceptance_at_ref(repo, "V518", head_sha)
+    assert branch_res["ok"] is True
+
+
+def test_w525_c2_protocol_docs_specify_release_verdict_pass() -> None:
+    # contract: W525-C2
+    rel_doc = (REPO_ROOT / "runtime" / "RELEASE-ACCEPTANCE.md").read_text(encoding="utf-8")
+    assert '"verdict": "PASS"' in rel_doc
+    assert "ACCEPTED" in rel_doc and "validate_release_top_verdict" in rel_doc
+
+    tmpl_doc = (REPO_ROOT / "runtime" / "TEMPLATES.md").read_text(encoding="utf-8")
+    assert '"verdict": "PASS"' in tmpl_doc
+    assert "ACCEPTED" in tmpl_doc
+
