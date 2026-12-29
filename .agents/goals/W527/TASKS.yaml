@@ -104,6 +104,9 @@ tasks:
       - tests/unit/test_u6m1_convergence_and_dogfood.py
       - tests/unit/test_u6m2_release_closure.py
       - tests/unit/test_v0514_docs_governance.py
+      - tests/unit/test_v055_engineering_fulfillment.py
+      - tests/unit/test_v057_low_friction_and_tx.py
+      - tests/unit/test_wf0ew6_m2_dual_branch_e2e.py
       - tests/unit/test_w527_correctness_and_neutrality.py
     bdd_criteria:
       - Duplicate auto_exec 2000-line tests removed and replaced with a single centralized maintainability check
