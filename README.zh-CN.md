@@ -10,7 +10,7 @@
 
 | 用户意图 | 直接对 Agent 说 |
 | :--- | :--- |
-| **新项目接入** | `用 https://github.com/agateon/forge（稳定版 v0.5.23）接入本项目并验证可用性` |
+| **新项目接入** | `用 https://github.com/agateon/forge（稳定版 v0.5.24）接入本项目并验证可用性` |
 | **启用与配置** | `按 Forge 为 <owner/repo> 配置持续维护并探测实际触发能力` |
 | **调整策略 / 目标** | `调整 Forge 运行策略（如切换模式或补充需求 X），保留既有验收义务` |
 | **看真实进度** | `按 Forge 看下当前进度` |
@@ -36,17 +36,17 @@
 
 ```bash
 # 从固定版本 GitHub Release wheel（或本地 wheel）安装
-pipx install https://github.com/agateon/forge/releases/download/v0.5.23/agateon_forge-0.5.23-py3-none-any.whl
+pipx install https://github.com/agateon/forge/releases/download/v0.5.24/agateon_forge-0.5.24-py3-none-any.whl
 # 或通过 uvx 免安装直接运行
-uvx --from https://github.com/agateon/forge/releases/download/v0.5.23/agateon_forge-0.5.23-py3-none-any.whl forge status --brief
+uvx --from https://github.com/agateon/forge/releases/download/v0.5.24/agateon_forge-0.5.24-py3-none-any.whl forge status --brief
 ```
 
 ### 方式 B：仓库内脚本安装（`install.sh`，支持在线与气隙离线包）
 
-推荐使用最新稳定版本标签（如 `v0.5.23`）配合 `--ref` / `FORGE_REF` 与 `--require-sha` / `--expected-sha <sha40>` 锁定安装；对已接入的存量项目重复执行同一命令即可安全升级协议与脚本（分阶段原子替换，部分失败时自动回滚），并幂等更新 `AGENTS.md`/`CLAUDE.md` 中的 Forge 指针区块，**不会覆盖**项目私有的 `config.json`、`PLAYBOOK.md`、既有 `AGENTS.md`/`CLAUDE.md` 自定义内容或活动 Goal 状态（`.agents/goals/`、`.agents/coordination.json`，以及存量升级迁移期的旧版 `.agents/current/`）：
+推荐使用最新稳定版本标签（如 `v0.5.24`）配合 `--ref` / `FORGE_REF` 与 `--require-sha` / `--expected-sha <sha40>` 锁定安装；对已接入的存量项目重复执行同一命令即可安全升级协议与脚本（分阶段原子替换，部分失败时自动回滚），并幂等更新 `AGENTS.md`/`CLAUDE.md` 中的 Forge 指针区块，**不会覆盖**项目私有的 `config.json`、`PLAYBOOK.md`、既有 `AGENTS.md`/`CLAUDE.md` 自定义内容或活动 Goal 状态（`.agents/goals/`、`.agents/coordination.json`，以及存量升级迁移期的旧版 `.agents/current/`）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.5.23/templates/install.sh | FORGE_REF=v0.5.23 bash -s -- . --ref v0.5.23 --require-sha --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.5.24/templates/install.sh | FORGE_REF=v0.5.24 bash -s -- . --ref v0.5.24 --require-sha --with-ci
 ```
 
 **气隙 / 离线包安装**（从 GitHub Releases 获取 `agateon-forge-<version>-offline.tar.gz` 与 `SHA256SUMS.txt`；禁用任何公网回退，强制校验本地 `bundle-meta.json`、`--expected-sha` 与带外 `--expected-manifest-sha256`）：
@@ -62,7 +62,7 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 Forge 支持在 Windows 10/11（PowerShell 或 `cmd.exe`）上配合 Python 3.11+ 与 Git for Windows 原生运行：
 
 - **Python 解释器（`FORGE_PYTHON`）**：Forge 会自动跳过 Microsoft Store 的 `WindowsApps` 占位符可执行文件。如本机存在多个 Python，可设置 `$env:FORGE_PYTHON = "C:\Python311\python.exe"`（PowerShell）或 `set FORGE_PYTHON=C:\Python311\python.exe`（`cmd.exe`）。
-- **安装与运行 CLI**：通过 `python -m pip install agateon_forge-0.5.23-py3-none-any.whl`（或 `pipx` / `uvx`）安装，随后运行 `forge status --brief` 或 `python .agents/scripts/proto.py status --brief`。
+- **安装与运行 CLI**：通过 `python -m pip install agateon_forge-0.5.24-py3-none-any.whl`（或 `pipx` / `uvx`）安装，随后运行 `forge status --brief` 或 `python .agents/scripts/proto.py status --brief`。
 - **UTF-8 与 LF 规范**：`.gitattributes` 对源码与协议文件强制 `eol=lf`，运行时摘要与子进程辅助函数统一执行 CRLF/LF 归一化与 `encoding="utf-8"`；在 PowerShell/CI 中建议设置 `$env:PYTHONIOENCODING = "utf-8"`。
 - **无需开发者模式**：在无符号链接权限的 Windows 环境下，自动回退为安全的文件/目录复制。
 - **冒烟验证**：运行 `python -m pytest -q tests/unit/ -m windows_smoke`（GitHub Actions CI 会在 `windows-latest` 上同步执行）。
