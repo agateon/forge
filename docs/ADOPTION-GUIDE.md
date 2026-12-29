@@ -2,23 +2,40 @@
 
 This guide explains how to adopt **Forge (AutoDev Protocol)** in any Git repository—online or air-gapped, on GitHub, self-hosted Gitea, or a shared bare Git remote—with clean separation between **installation** and **Goal initialization**.
 
-## 1. Quick Start (Install -> Ready State -> Init Goal)
+## 0. Choose Your Onboarding Path
 
-### Option A: Install `agateon-forge` CLI (Wheel / `pipx` / `uvx`)
+| Scenario | Recommended Route | Start Here |
+| :--- | :--- | :--- |
+| **Try lightweight verification & review guard only** (no branch switch) | `agateon-forge` CLI + `forge guard` | [Section 1 (Option A)](#option-a-install-agateon-forge-cli--forge-install-macos--linux--windows) → [Section 3](#3-initialize-your-first-real-goal-or-try-stateless-forge-guard) |
+| **Standard full repo adoption** (macOS, Linux, or Windows, zero Bash/WSL) | `agateon-forge` CLI + `forge install` | [Section 1 (Option A)](#option-a-install-agateon-forge-cli--forge-install-macos--linux--windows) → [Section 2](#2-configure-your-repository) → [Section 3](#3-initialize-your-first-real-goal-or-try-stateless-forge-guard) |
+| **Full adoption + starter GitHub Actions CI / Auto-PR templates** | `install.sh --with-ci [--with-auto-pr]` | [Section 1 (Option B)](#option-b-direct-repository-installer-installsh--ci-templates) → [Section 2](#2-configure-your-repository) → [Section 4](#4-ci-integration--non-github-hosting) |
+| **Air-gapped / offline or Gitea / shared bare Git** | Offline tarball + `install.sh --offline` | [Air-Gapped Install](#air-gapped--offline-bundle-installation---offline) → [Non-GitHub Hosting](#non-github-hosting-self-hosted-gitea--shared-bare-git) |
+| **Upgrade an existing Forge repository** | Re-run `forge install` or `install.sh` | [What Installation Does & Safe Upgrade](#what-installation-does-and-safe-upgrade) |
 
-Every tagged GitHub Release publishes a zero-dependency wheel (`agateon_forge-<version>-py3-none-any.whl`), source archive (`sdist`), offline bundle (`agateon-forge-<version>-offline.tar.gz`), and `SHA256SUMS.txt`:
+## 1. Install Into Your Repository (Install -> Ready State)
+
+### Option A: Install `agateon-forge` CLI + `forge install` (macOS / Linux / Windows)
+
+Every tagged GitHub Release publishes a zero-dependency wheel (`agateon_forge-<version>-py3-none-any.whl`), source archive (`sdist`), offline bundle (`agateon-forge-<version>-offline.tar.gz`), and `SHA256SUMS.txt`. Starting with `v0.5.25`, the published wheel ships pure-Python `forge install` natively (earlier `v0.5.24` wheels predate `forge install`):
 
 ```bash
-# Install from a pinned release wheel (replace <FORGE_TAG>/<VERSION>, e.g. v0.5.24 / 0.5.24)
-pipx install https://github.com/agateon/forge/releases/download/v0.5.24/agateon_forge-0.5.24-py3-none-any.whl
+# 1. Install CLI from a pinned release wheel (or from source: python3 -m pip install git+https://github.com/agateon/forge.git)
+pipx install https://github.com/agateon/forge/releases/download/v0.5.25/agateon_forge-0.5.25-py3-none-any.whl
+# Or run status ephemerally without global installation:
+uvx --from https://github.com/agateon/forge/releases/download/v0.5.25/agateon_forge-0.5.25-py3-none-any.whl forge status --brief
 
-# Or run directly without global installation
-uvx --from https://github.com/agateon/forge/releases/download/v0.5.24/agateon_forge-0.5.24-py3-none-any.whl forge status --brief
+# 2. Onboard your repository (full non-destructive host setup: AGENTS.md, CLAUDE.md, .agents/PLAYBOOK.md, .agents/config.json, runtime assets)
+forge install --repo-root . --json
+
+# Or install runtime assets only (reports missing_host_entrypoints & next_steps):
+forge init runtime --repo-root . --json
 ```
 
-### Option B: Direct Repository Installer (`install.sh`)
+`forge install` copies all `runtime_assets` listed in `runtime/manifest.json` into `.agents/` (preserving UTF-8/LF), non-destructively creates or merges `<!-- FORGE:BEGIN -->` ... `<!-- FORGE:END -->` pointer blocks in `AGENTS.md`/`CLAUDE.md`, initializes `.agents/PLAYBOOK.md`, `.agents/config.json`, and empty unified `.agents/coordination.json` only when absent (never overwriting user edits on upgrade), and records `.agents/controller-version.json` and `.agents/forge-install.json`.
 
-Run the official installer against your repository using a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.5.24`):
+### Option B: Direct Repository Installer (`install.sh` + CI Templates)
+
+Use `install.sh` when you also want starter GitHub Actions workflows (`--with-ci`, `--with-auto-pr`) installed against a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.5.25`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/agateon/forge/<FORGE_TAG>/templates/install.sh | FORGE_REF=<FORGE_TAG> sh -s -- . --ref <FORGE_TAG> --require-sha --with-auto-pr
@@ -44,15 +61,15 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
   --with-ci
 ```
 
-### What `install.sh` Does (and Does Not Do)
+### What Installation Does (and Safe Upgrade)
 
-- Installs versioned runtime assets strictly from `runtime/manifest.json` (single source of truth) into `.agents/` (including `proto.py`, `hygiene_check.py`, `forge-loop.sh`, `connector_turn.py`, split `forge_lib/*.py` submodules, `skills/autodev-protocol/SKILL.md`, `PROTOCOL.md`, `RELEASE-ACCEPTANCE.md`, `TEMPLATES.md`, and `adapters/`).
+- Installs versioned runtime assets strictly from `runtime/manifest.json` (single source of truth) into `.agents/` (including `proto.py`, `hygiene_check.py`, `forge-loop.py`, `forge-loop.sh`, `connector_turn.py`, split `forge_lib/*.py` submodules, `skills/autodev-protocol/SKILL.md`, `PROTOCOL.md`, `RELEASE-ACCEPTANCE.md`, `TEMPLATES.md`, and `adapters/`).
 - Generates `.agents/config.json` from the single authoritative `forge_lib/config_policy.py` `DEFAULT_CONFIG` (with unified `state_files_prefix: ".agents/goals/"` and `protected_docs` covering `.agents/goals/*/GOAL.md` and `.agents/goals/*/ACCEPTANCE.json`).
 - Initializes a **genuine ready state** (`status: "halted"`, empty `.agents/coordination.json` / `.agents/goals/`, no fake `G1` Goal, no fake `ACCEPTANCE.json`) that passes `python3 .agents/scripts/proto.py check` immediately.
 - Non-destructively merges delimited `<!-- FORGE:BEGIN -->`...`<!-- FORGE:END -->` pointers into `AGENTS.md` and `CLAUDE.md`.
-- On **upgrade** (e.g. `v0.4.8` -> `v0.5.24`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and legacy `.agents/current/*` / `.agents/lock.json` during migration.
+- On **upgrade** (e.g. `v0.4.8` -> `v0.5.25`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and legacy `.agents/current/*` / `.agents/lock.json` during migration.
 
-### Native Windows Installation & Usage
+### Native Windows Specifics
 
 Forge supports native Windows 10/11 (PowerShell or `cmd.exe`) with **no Bash or WSL required** (`sh templates/install.sh ...` via Git Bash remains optional):
 
@@ -61,23 +78,17 @@ Forge supports native Windows 10/11 (PowerShell or `cmd.exe`) with **no Bash or 
   2. **Harness dependencies (for autonomous LLM dispatch)**: `codex`, `claude`, `opencode`, or a custom `FORGE_HARNESS_CMD` available on `PATH`.
   3. **Project build/test dependencies (host repo)**: Whatever toolchain and test runner the host repository's `verify_cmd` and CI execute.
 
-1. **Choose the right installation path (`v0.5.24` released vs. unreleased `main` source)** — the published `v0.5.24` release wheel predates `forge install` and does **not** ship it:
-   - **Current released `v0.5.24`**: use `install.sh` pinned to `v0.5.24` via WSL / Git Bash, or run runtime scripts from a source checkout.
-   - **Unreleased `main` source (native Windows pure-Python onboarding)**, avoiding Microsoft Store `WindowsApps` Python stubs:
+1. **PowerShell quick start (`v0.5.25` release wheel or source)** — avoids Microsoft Store `WindowsApps` Python stubs automatically:
      ```powershell
      $env:PYTHONIOENCODING = "utf-8"
      # Optional if multiple Python interpreters are installed:
      $env:FORGE_PYTHON = "C:\Python311\python.exe"
-     python -m pip install git+https://github.com/agateon/forge.git
-     # Or from a local checkout: python -m pip install .
-     forge install --repo-root . --json        # Full non-destructive host onboarding (AGENTS.md, CLAUDE.md, .agents/PLAYBOOK.md, .agents/config.json, runtime assets, controller-version.json)
-     # Or runtime-only:
-     forge init runtime --repo-root . --json   # Runtime assets only; reports missing_host_entrypoints & next_steps
+     python -m pip install https://github.com/agateon/forge/releases/download/v0.5.25/agateon_forge-0.5.25-py3-none-any.whl
+     # Or from source: python -m pip install git+https://github.com/agateon/forge.git
+     forge install --repo-root . --json
      python .agents/scripts/proto.py probe-capabilities --json
      forge status --brief
      ```
-     Wheel release installation (`releases/download/v<next>/...`) will apply once the next formal version is authorized and released.
-   `forge install` copies all `runtime_assets` listed in `runtime/manifest.json` into `.agents/` (preserving UTF-8/LF), non-destructively creates or merges `<!-- FORGE:BEGIN -->` ... `<!-- FORGE:END -->` pointer blocks in `AGENTS.md`/`CLAUDE.md`, initializes `.agents/PLAYBOOK.md`, `.agents/config.json`, and empty unified `.agents/coordination.json` only when absent (never overwriting user edits on upgrade), and records `.agents/controller-version.json` and `.agents/forge-install.json`.
    When running inside a repository that already has `.agents/` installed, invoke `python .agents/scripts/proto.py ...` directly.
 2. **LF & UTF-8 hygiene**: Both `.gitattributes` and `templates/.gitattributes` enforce `eol=lf` on `*.sh`, `*.py`, `*.yaml`, `*.yml`, `*.jsonl`, `.gitattributes`, and `.gitignore`. All text-mode subprocess calls explicitly pass `encoding="utf-8"`, and digest helpers normalize CRLF/LF before hashing.
 3. **Cross-platform execution**: `verify_signals.run_shell_command` uses `%COMSPEC%` / `cmd.exe /d /c` on Windows with `taskkill /T /F /PID` timeout cleanup, skips Microsoft Store `WindowsApps` stubs during Python probing, and falls back from symlinks to file/directory copy when Developer Mode is disabled. `probe-capabilities` selects `.agents/scripts/forge-loop.py` and never emits `sh .agents/scripts/forge-loop.sh` on Windows.
