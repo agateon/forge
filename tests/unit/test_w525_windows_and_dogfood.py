@@ -20,7 +20,7 @@ if str(RUNTIME_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(RUNTIME_SCRIPTS))
 
 import proto  # noqa: E402
-from forge_lib import branch_ops, config_policy, dispatch_ops, release_ops, verify_signals  # noqa: E402
+from forge_lib import auto_exec, branch_ops, config_policy, dispatch_ops, init_goal_ops, release_ops, verify_signals  # noqa: E402
 
 
 def _load_forge_loop_module() -> types.ModuleType:
@@ -469,4 +469,71 @@ def test_w525_c2_protocol_docs_specify_release_verdict_pass() -> None:
     tmpl_doc = (REPO_ROOT / "runtime" / "TEMPLATES.md").read_text(encoding="utf-8")
     assert '"verdict": "PASS"' in tmpl_doc
     assert "ACCEPTED" in tmpl_doc
+
+
+def test_w525_c3_v518_t101_t104_deduplicated_covering_cmd_subsumes_all() -> None:
+    # contract: W525-C3
+    hygiene = "python3 .agents/scripts/hygiene_check.py --strict-contracts"
+    unit_w = "pytest -q tests/unit/test_w525_windows_and_dogfood.py"
+    win_smoke = "pytest -q -m windows_smoke tests/unit/test_w525_windows_and_dogfood.py"
+    full_pytest = "pytest -n auto -q tests/unit/"
+
+    t101 = f"{hygiene}"
+    t102 = f"{unit_w}"
+    t103 = f"{hygiene} && {unit_w} && {full_pytest}"
+    t104 = f"{win_smoke} && {hygiene} && {full_pytest}"
+
+    naive_segs = auto_exec._split_and_only_segments(f"{t103} && {t104}")
+    assert naive_segs is not None and len(naive_segs) == 6
+
+    covering = init_goal_ops.deduplicate_verify_cmds([t101, t102, t103, t104])
+    cov_segs = auto_exec._split_and_only_segments(covering)
+    assert cov_segs is not None and len(cov_segs) == 4
+    assert cov_segs.count(full_pytest) == 1
+
+    for tgt in (t101, t102, t103, t104):
+        assert auto_exec.verify_cmd_subsumes(covering, tgt) is True, f"Expected covering to subsume {tgt}"
+
+
+def test_w525_c3_verify_cmd_subsumes_rejects_unsafe_hygiene_missing_and_stateful() -> None:
+    # contract: W525-C3
+    hygiene = "python3 .agents/scripts/hygiene_check.py --strict-contracts"
+    assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py ; pytest -q tests/b.py", "pytest -q tests/a.py") is False
+    assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py || true", "pytest -q tests/a.py") is False
+    assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py | cat", "pytest -q tests/a.py") is False
+    assert auto_exec.verify_cmd_subsumes(f"{hygiene}", f"{hygiene}") is False
+    assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py && pytest -q tests/b.py", "pytest -q tests/a.py && pytest -q tests/c.py") is False
+    # Stateful cwd/env mutation must never allow non-contiguous segment reordering
+    assert auto_exec.verify_cmd_subsumes("cd sub && echo ok && pytest -q", "cd sub && pytest -q") is False
+    assert auto_exec.verify_cmd_subsumes("export FOO=1 && echo ok && pytest -q", "export FOO=1 && pytest -q") is False
+    # Contiguous stateful slice remains allowed
+    assert auto_exec.verify_cmd_subsumes("echo pre && cd sub && pytest -q", "cd sub && pytest -q") is True
+
+
+def test_w525_c3_auto_exec_line_budget() -> None:
+    # contract: W525-C3
+    line_count = len((REPO_ROOT / "runtime" / "scripts" / "forge_lib" / "auto_exec.py").read_text(encoding="utf-8").splitlines())
+    assert line_count <= 2000, f"auto_exec.py exceeded 2000-line redline: {line_count}"
+
+
+def test_w525_c3_release_closure_ordering_docs_and_no_agateon_leaks() -> None:
+    # contract: W525-C3
+    policy_doc = (REPO_ROOT / "RELEASE_POLICY.md").read_text(encoding="utf-8")
+    rel_doc = (REPO_ROOT / "runtime" / "RELEASE-ACCEPTANCE.md").read_text(encoding="utf-8")
+    tmpl_doc = (REPO_ROOT / "runtime" / "TEMPLATES.md").read_text(encoding="utf-8")
+
+    for name, text in (
+        ("RELEASE_POLICY.md", policy_doc),
+        ("runtime/RELEASE-ACCEPTANCE.md", rel_doc),
+        ("runtime/TEMPLATES.md", tmpl_doc),
+    ):
+        assert "--no-archive" in text, f"{name} missing --no-archive closure step"
+        assert "source_delivery" in text, f"{name} missing source_delivery distinction"
+
+    for name, text in (
+        ("runtime/RELEASE-ACCEPTANCE.md", rel_doc),
+        ("runtime/TEMPLATES.md", tmpl_doc),
+    ):
+        assert "agateon" not in text.lower(), f"{name} must not leak 'agateon'"
+
 

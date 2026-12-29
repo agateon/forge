@@ -66,7 +66,7 @@ tasks:
   - id: T103
     milestone: W525
     title: Deduplicate safe &&-segment verify_cmd_subsumes for T998 convergence and codify release closure ordering
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - runtime/scripts/forge_lib/auto_exec.py
       - runtime/scripts/forge_lib/init_goal_ops.py
