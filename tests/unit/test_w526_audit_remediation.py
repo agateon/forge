@@ -676,12 +676,14 @@ def test_w526_c3_forge_init_runtime_only_reports_missing_entrypoints(tmp_path: P
 
 # contract: W526-C3
 def test_w526_c3_docs_distinguish_v0524_from_unreleased_main_source() -> None:
+    current_ver = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
     for rel in ("README.md", "README.zh-CN.md", "docs/ADOPTION-GUIDE.md"):
         text = (REPO_ROOT / rel).read_text(encoding="utf-8")
-        assert "git+https://github.com/agateon/forge.git" in text, f"{rel} missing unreleased main source install"
+        assert "git+https://github.com/agateon/forge.git" in text, f"{rel} missing source install path"
         assert "releases/download/v0.5.24/agateon_forge-0.5.24-py3-none-any.whl\n  forge install" not in text
         assert "releases/download/v0.5.24/agateon_forge-0.5.24-py3-none-any.whl\n   forge install" not in text
+        assert "forge install" in text
         assert "forge init runtime" in text
-        assert "v0.5.24" in text
+        assert f"v{current_ver}" in text
 
 
