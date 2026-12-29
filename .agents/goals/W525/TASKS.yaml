@@ -18,7 +18,7 @@ tasks:
   - id: T001
     milestone: W525
     title: Holistic Goal kickoff quality review and acceptance baseline
-    status: TODO
+    status: IN_REVIEW
     context_files:
       - .agents/goals/W525/GOAL.md
       - .agents/goals/W525/TASKS.yaml
