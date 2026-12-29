@@ -16,8 +16,16 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 1,
-  "plan_revisions": [],
+  "plan_revision": 2,
+  "plan_revisions": [
+    {
+      "goal_id": "W525",
+      "previous_revision": 1,
+      "reason": "Include .agents/goals/W525/evidence in T999 write_scope",
+      "recorded_at": "2026-12-29T01:32:48Z",
+      "revision": 2
+    }
+  ],
   "resources": {},
   "schema_version": 1,
   "umbrellas": {}
