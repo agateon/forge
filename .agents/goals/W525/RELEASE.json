@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "goal_id": "W525",
+  "candidate": "347e9e53df129be0047a95f5112107f900b84ca6",
+  "verdict": "PASS",
+  "results": {
+    "W525-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "producer": "worker-w525-t101",
+      "verifier": "verifier-w525-t999",
+      "entrypoint": "python3 -m pytest -v tests/unit/test_w525_windows_and_dogfood.py -k w525_c1",
+      "observation": "All W525-C1 tests passed; runtime/skills/autodev-protocol/SKILL.md is 12088 bytes (<= 12089); runtime/scripts/forge_lib/config_policy.py has 0 os.environ/os.getenv AST reads.",
+      "artifact": ".agents/goals/W525/evidence/w525-c1-windows-usability.txt",
+      "sha256": "6d9afe02c6c2414994c0f7899efc661fd81cfa1288c85583a11aa742f55d1c20"
+    },
+    "W525-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "producer": "worker-w525-t102",
+      "verifier": "verifier-w525-t999",
+      "entrypoint": "python3 -m pytest -v tests/unit/test_w525_windows_and_dogfood.py -k w525_c2",
+      "observation": "All W525-C2 tests passed including the V518 583d507 verdict=ACCEPTED counterexample replay; .agents/archive/V518 remains unmodified.",
+      "artifact": ".agents/goals/W525/evidence/w525-c2-acceptance-contract.txt",
+      "sha256": "940e125fe337fa26b0e91c69a0f54820bdf675221a7f18985385c0076540d368"
+    },
+    "W525-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "producer": "worker-w525-t103",
+      "verifier": "verifier-w525-t999",
+      "entrypoint": "python3 -m pytest -v tests/unit/test_w525_windows_and_dogfood.py -k w525_c3",
+      "observation": "All W525-C3 tests passed; runtime/scripts/forge_lib/auto_exec.py is 1990 lines (<= 2000); verify-T998.json (exit_code=0) subsumes T101-T107 in one pass.",
+      "artifact": ".agents/goals/W525/evidence/w525-c3-verify-subsumption-closure.txt",
+      "sha256": "80828811f2624c605e2e3b93e342f88881834cca63864e955ce6cb7b333fd659"
+    },
+    "W525-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "producer": "worker-w525-t104",
+      "verifier": "verifier-w525-t999",
+      "entrypoint": "python3 -m pytest -q tests/unit/ -m windows_smoke && python3 runtime/scripts/hygiene_check.py --strict-contracts && python3 scripts/bump_version.py check",
+      "observation": "windows_smoke (6 passed), hygiene_check.py --strict-contracts (4/4 mapped, 0 findings), bump_version.py check, git archive 0ac99c94668afd245c14db5e63a5ff216122a01f runtime 41/41 parity check, and live GitHub Actions API verification of run 52441522742 (b3d4869fed61ca18244e5449cfbadb180bb43ec0: protocol-gate 162225487190, unit-tests 162225606804, windows-smoke 162225606781) all succeeded.",
+      "artifact": ".agents/goals/W525/evidence/w525-c4-windows-e2e-ci.txt",
+      "sha256": "227b0810be1f25c04ca056d3506933e9a109ce26e39de912bb34d797c9a2b9c5"
+    }
+  }
+}
