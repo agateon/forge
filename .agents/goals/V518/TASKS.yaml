@@ -103,7 +103,7 @@ tasks:
   - id: T105
     milestone: V518
     title: Post-T998 candidate verify-proof refresh (subsuming T101-T104 on synced controller tree)
-    status: IN_REVIEW
+    status: DONE
     write_scope:
       - .agents/goals/V518/evidence
     depends_on: [T104]
