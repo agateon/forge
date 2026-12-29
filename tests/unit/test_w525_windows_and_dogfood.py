@@ -472,47 +472,38 @@ def test_w525_c2_protocol_docs_specify_release_verdict_pass() -> None:
 
 
 def test_w525_c3_v518_t101_t104_deduplicated_covering_cmd_subsumes_all() -> None:
-    # contract: W525-C3
+    # contract: W525-C3, W527-C2
     hygiene = "python3 .agents/scripts/hygiene_check.py --strict-contracts"
     unit_w = "pytest -q tests/unit/test_w525_windows_and_dogfood.py"
-    win_smoke = "pytest -q -m windows_smoke tests/unit/test_w525_windows_and_dogfood.py"
     full_pytest = "pytest -n auto -q tests/unit/"
 
-    t101 = f"{hygiene}"
-    t102 = f"{unit_w}"
-    t103 = f"{hygiene} && {unit_w} && {full_pytest}"
-    t104 = f"{win_smoke} && {hygiene} && {full_pytest}"
+    assert not hasattr(init_goal_ops, "deduplicate_verify_cmds")
+    assert not hasattr(auto_exec, "_split_and_only_segments")
+    assert not hasattr(auto_exec, "_READONLY_RUNNER_PREFIXES")
+    assert not hasattr(auto_exec, "_is_readonly_runner_segment")
 
-    naive_segs = auto_exec._split_and_only_segments(f"{t103} && {t104}")
-    assert naive_segs is not None and len(naive_segs) == 6
-
-    covering = init_goal_ops.deduplicate_verify_cmds([t101, t102, t103, t104])
-    cov_segs = auto_exec._split_and_only_segments(covering)
-    assert cov_segs is not None and len(cov_segs) == 4
-    assert cov_segs.count(full_pytest) == 1
-
-    # Exact contiguous slices with recognized read-only runner prefixes are subsumed;
-    # gapped/reordered multi-segment command (t104) is conservatively rejected (W526-C2).
-    for tgt in (t101, t102, t103):
-        assert auto_exec.verify_cmd_subsumes(covering, tgt) is True, f"Expected covering to subsume {tgt}"
-    assert auto_exec.verify_cmd_subsumes(covering, t104) is False
+    # Strict verbatim identity: exact non-hygiene match returns True; compound/hygiene return False.
+    assert auto_exec.verify_cmd_subsumes(unit_w, unit_w) is True
+    assert auto_exec.verify_cmd_subsumes(f"  {unit_w}  ", unit_w) is True
+    assert auto_exec.verify_cmd_subsumes(f"{hygiene} && {unit_w} && {full_pytest}", unit_w) is False
+    assert auto_exec.verify_cmd_subsumes(hygiene, hygiene) is False
 
 
 def test_w525_c3_verify_cmd_subsumes_rejects_unsafe_hygiene_missing_and_stateful() -> None:
-    # contract: W525-C3
+    # contract: W525-C3, W527-C2
     hygiene = "python3 .agents/scripts/hygiene_check.py --strict-contracts"
     assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py ; pytest -q tests/b.py", "pytest -q tests/a.py") is False
     assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py || true", "pytest -q tests/a.py") is False
     assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py | cat", "pytest -q tests/a.py") is False
     assert auto_exec.verify_cmd_subsumes(f"{hygiene}", f"{hygiene}") is False
     assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py && pytest -q tests/b.py", "pytest -q tests/a.py && pytest -q tests/c.py") is False
-    # Stateful cwd/env mutation and arbitrary preceding commands must never be subsumed (W526-C2)
+    # Stateful cwd/env mutation and arbitrary preceding commands must never be subsumed (W526-C2 / W527-C2)
     assert auto_exec.verify_cmd_subsumes("cd sub && echo ok && pytest -q", "cd sub && pytest -q") is False
     assert auto_exec.verify_cmd_subsumes("export FOO=1 && echo ok && pytest -q", "export FOO=1 && pytest -q") is False
     assert auto_exec.verify_cmd_subsumes("echo pre && cd sub && pytest -q", "cd sub && pytest -q") is False
-    # Contiguous slice at index 0 or after recognized read-only runner remains allowed
-    assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py && pytest -q tests/b.py", "pytest -q tests/a.py") is True
-    assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py && pytest -q tests/b.py", "pytest -q tests/b.py") is True
+    # Even non-stateful compound commands are NOT subsumed under strict verbatim identity (W527-C2)
+    assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py && pytest -q tests/b.py", "pytest -q tests/a.py") is False
+    assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py && pytest -q tests/b.py", "pytest -q tests/b.py") is False
 
 
 def test_w525_c3_auto_exec_line_budget() -> None:

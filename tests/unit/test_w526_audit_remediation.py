@@ -444,20 +444,17 @@ def test_w526_c2_verify_cmd_subsumes_counterexamples_and_positives() -> None:
     assert auto_exec.verify_cmd_subsumes("FOO=1 && pytest", "pytest") is False
     assert auto_exec.verify_cmd_subsumes("python3 setup_fixture.py && pytest", "pytest") is False
 
-    # Accepted sound contiguous cases
-    assert auto_exec.verify_cmd_subsumes("pytest a && pytest b && pytest c", "pytest a && pytest b") is True
-    assert auto_exec.verify_cmd_subsumes("pytest a && pytest b && pytest c", "pytest b") is True
+    # Strict verbatim identity: even contiguous slices are rejected (W527-C2)
+    assert auto_exec.verify_cmd_subsumes("pytest a && pytest b && pytest c", "pytest a && pytest b") is False
+    assert auto_exec.verify_cmd_subsumes("pytest a && pytest b && pytest c", "pytest b") is False
+    assert auto_exec.verify_cmd_subsumes("pytest a && pytest b && pytest c", "pytest a && pytest b && pytest c") is True
 
 
-# contract: W526-C2
+# contract: W526-C2, W527-C2
 def test_w526_c2_deduplicate_verify_cmds_preserves_stateful_cwd_commands() -> None:
     from forge_lib import init_goal_ops  # noqa: E402
 
-    merged = init_goal_ops.deduplicate_verify_cmds(
-        ["cd alpha && python3 -m unittest", "cd beta && python3 -m unittest"]
-    )
-    assert "cd alpha && python3 -m unittest" in merged
-    assert "cd beta && python3 -m unittest" in merged
+    assert not hasattr(init_goal_ops, "deduplicate_verify_cmds")
 
 
 # contract: W526-C2

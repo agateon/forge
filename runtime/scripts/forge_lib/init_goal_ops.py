@@ -58,29 +58,6 @@ def _f(name: str) -> Any:
     return getattr(_PROTO, name)
 
 
-def deduplicate_verify_cmds(cmds: list[str]) -> str:
-    """Merge safe `&&`-only read-only verify commands while preserving stateful/custom commands intact."""
-    seen: set[str] = set()
-    ordered: list[str] = []
-    for raw in cmds:
-        cmd = str(raw or "").strip()
-        if not cmd:
-            continue
-        segs = auto_exec._split_and_only_segments(cmd)
-        if segs is None or not all(auto_exec._is_readonly_runner_segment(s) for s in segs):
-            norm = " ".join(cmd.split())
-            if norm not in seen:
-                seen.add(norm)
-                ordered.append(norm)
-            continue
-        for seg in segs:
-            norm = " ".join(seg.split())
-            if norm and norm not in seen:
-                seen.add(norm)
-                ordered.append(norm)
-    return " && ".join(ordered)
-
-
 def _yaml_scalar(value: Any) -> str:
     if value is None:
         return "null"
