@@ -684,3 +684,157 @@ def test_w527_c2_c_language_undeclared_dependency_rejects_stale_receipt(tmp_path
 
     errors = release_ops.check_release(repo, goal_id, require_verify_proof=True)
     assert any("T101" in e for e in errors), f"Expected stale C T101 receipt rejection, got: {errors}"
+
+
+# contract: W527-C3
+def test_w527_c3_init_sh_is_stack_neutral_and_never_runs_pytest() -> None:
+    init_sh = (REPO_ROOT / "runtime" / "scripts" / "init.sh").read_text(encoding="utf-8")
+    assert "FORGE_TEST_CMD" not in init_sh
+    assert "pytest" not in init_sh
+    assert "proto.py" in init_sh
+    assert "hygiene_check.py" in init_sh
+
+
+# contract: W527-C3
+def test_w527_c3_init_goal_schema_is_stack_neutral() -> None:
+    proc = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "runtime" / "scripts" / "proto.py"), "init-goal", "--schema"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    schema = json.loads(proc.stdout)
+    tasks = schema.get("tasks") or []
+    assert tasks and tasks[0].get("verify_cmd") == "<project-native-targeted-verify-cmd>"
+    assert tasks[0].get("write_scope") == ["src/<module>", "tests/<module_test>"]
+    examples = schema.get("verify_cmd_examples") or {}
+    for lang in ("c", "go", "rust", "js", "python"):
+        assert lang in examples and examples[lang], f"Missing verify_cmd_examples[{lang!r}]"
+
+
+# contract: W527-C3
+def test_w527_c3_skill_md_streamlines_host_driver_within_budget() -> None:
+    skill_path = REPO_ROOT / "runtime" / "skills" / "autodev-protocol" / "SKILL.md"
+    raw = skill_path.read_bytes()
+    assert len(raw) <= 12089, f"SKILL.md exceeded budget: {len(raw)} bytes > 12089"
+    text = raw.decode("utf-8")
+    assert "driver-begin" in text
+    assert "driver-settle" in text
+    assert "host_driver" in text
+    assert "cleanup-goal-branch" in text
+    assert "verify-landed-delivery" in text
+
+
+# contract: W527-C3
+def test_w527_c3_sync_controller_deterministic_sync_and_pin(tmp_path: Path) -> None:
+    import os
+
+    repo = tmp_path / "sync_repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.com")
+
+    # Initial controller commit v1
+    rt_dir = repo / "runtime" / "scripts"
+    rt_dir.mkdir(parents=True)
+    (repo / "VERSION").write_text("0.5.24\n", encoding="utf-8")
+    (rt_dir / "tool.sh").write_bytes(b"#!/bin/sh\necho v1\n")
+    (rt_dir / "helper.txt").write_bytes(b"helper-v1\n")
+    manifest = {
+        "schema_version": 1,
+        "runtime_assets": [
+            {"src": "runtime/scripts/tool.sh", "dst": ".agents/scripts/tool.sh", "overwrite": True, "executable": True},
+            {"src": "runtime/scripts/helper.txt", "dst": ".agents/scripts/helper.txt", "overwrite": True, "executable": False},
+        ],
+    }
+    (repo / "runtime" / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    wf_dir = repo / ".github" / "workflows"
+    wf_dir.mkdir(parents=True)
+    old_sha = "0" * 40
+    ci_path = wf_dir / "ci.yml"
+    ci_path.write_text(f'env:\n  TRUSTED_CONTROLLER_SHA: "{old_sha}"\n', encoding="utf-8")
+
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "runtime v1")
+    sha_v1 = _git(repo, "rev-parse", "HEAD")
+
+    sync_script = REPO_ROOT / "scripts" / "sync_controller.py"
+
+    # 1. Default sync mode extracts runtime_assets, updates controller-version.json and ci.yml
+    p_sync = subprocess.run(
+        [sys.executable, str(sync_script), "--repo-root", str(repo), "--from-ref", sha_v1, "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_sync.returncode == 0, p_sync.stderr + p_sync.stdout
+    res_sync = json.loads(p_sync.stdout)
+    assert res_sync["ok"] is True
+    assert res_sync["code"] == "SYNCED"
+    assert res_sync["controller_sha"] == sha_v1
+    assert res_sync["asset_count"] == 2
+    assert (repo / ".agents" / "scripts" / "tool.sh").read_bytes() == b"#!/bin/sh\necho v1\n"
+    assert (repo / ".agents" / "scripts" / "helper.txt").read_bytes() == b"helper-v1\n"
+    assert os.access(repo / ".agents" / "scripts" / "tool.sh", os.X_OK)
+    assert not os.access(repo / ".agents" / "scripts" / "helper.txt", os.X_OK)
+    cv = json.loads((repo / ".agents" / "controller-version.json").read_text(encoding="utf-8"))
+    assert cv["controller_sha"] == sha_v1
+    assert cv["controller_version"] == "0.5.24"
+    assert sha_v1 in ci_path.read_text(encoding="utf-8")
+
+    # 2. --check passes when everything matches
+    p_chk = subprocess.run(
+        [sys.executable, str(sync_script), "--repo-root", str(repo), "--check", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_chk.returncode == 0, p_chk.stderr + p_chk.stdout
+    res_chk = json.loads(p_chk.stdout)
+    assert res_chk["ok"] is True
+    assert res_chk["code"] == "OK"
+
+    # 3. --pin-only fails when .agents/ drifts from target commit
+    (rt_dir / "helper.txt").write_bytes(b"helper-v2\n")
+    _git(repo, "add", "runtime/scripts/helper.txt")
+    _git(repo, "commit", "-m", "runtime v2")
+    sha_v2 = _git(repo, "rev-parse", "HEAD")
+
+    p_pin_fail = subprocess.run(
+        [sys.executable, str(sync_script), "--repo-root", str(repo), "--from-ref", sha_v2, "--pin-only", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_pin_fail.returncode == 1
+    assert json.loads(p_pin_fail.stdout)["code"] == "PARITY_FAILED"
+
+    # 4. After .agents/ matches v2 bytes, --pin-only succeeds and updates pins
+    (repo / ".agents" / "scripts" / "helper.txt").write_bytes(b"helper-v2\n")
+    p_pin_ok = subprocess.run(
+        [sys.executable, str(sync_script), "--repo-root", str(repo), "--from-ref", sha_v2, "--pin-only", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_pin_ok.returncode == 0, p_pin_ok.stderr + p_pin_ok.stdout
+    res_pin = json.loads(p_pin_ok.stdout)
+    assert res_pin["ok"] is True
+    assert res_pin["code"] == "PINNED"
+    assert res_pin["controller_sha"] == sha_v2
+    assert sha_v2 in ci_path.read_text(encoding="utf-8")
+
+    # 5. Tampering with .agents/ causes --check to fail
+    (repo / ".agents" / "scripts" / "helper.txt").write_bytes(b"tampered\n")
+    p_chk_fail = subprocess.run(
+        [sys.executable, str(sync_script), "--repo-root", str(repo), "--check", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_chk_fail.returncode == 1
+    assert json.loads(p_chk_fail.stdout)["code"] == "PARITY_FAILED"
+

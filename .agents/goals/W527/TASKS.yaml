@@ -71,7 +71,7 @@ tasks:
   - id: T103
     milestone: W527
     title: "Make init.sh/schema stack-neutral, simplify SKILL.md host_driver path, and add deterministic scripts/sync_controller.py"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - W527-C3
     write_scope:
