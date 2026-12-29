@@ -581,3 +581,41 @@ def test_w525_c4_forge_install_pure_python_and_preserves_host_state(
     assert (host / ".agents" / "config.json").read_bytes() == cfg_bytes
     assert (host / ".agents" / "coordination.json").read_bytes() == coord_bytes
     assert custom_goal.read_text(encoding="utf-8") == "# Keep me\n"
+
+
+def test_w525_c4_release_gate_disables_autocrlf_for_evidence_sha256(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # contract: W525-C4
+    repo, head_sha = _init_release_candidate_repo(tmp_path, "PASS")
+    _git(repo, "config", "core.autocrlf", "true")
+
+    seen_args: list[tuple[str, ...]] = []
+    observed_raw_bytes: list[bytes] = []
+    real_git_text = branch_ops._git_text
+
+    def _spy_git_text(r: pathlib.Path, *args: str, **kwargs):
+        seen_args.append(args)
+        return real_git_text(r, *args, **kwargs)
+
+    def _spy_check_invariants(wt_path: pathlib.Path, **_kwargs):
+        ev_file = wt_path / ".agents" / "goals" / "V518" / "evidence" / "v518-c1.txt"
+        raw = ev_file.read_bytes()
+        observed_raw_bytes.append(raw)
+        rel = json.loads((wt_path / ".agents" / "goals" / "V518" / "RELEASE.json").read_text(encoding="utf-8"))
+        expected_sha = rel["results"]["V518-C1"]["sha256"]
+        assert hashlib.sha256(raw).hexdigest() == expected_sha
+        assert b"\r\n" not in raw
+        return []
+
+    monkeypatch.setattr(branch_ops, "_git_text", _spy_git_text)
+    monkeypatch.setattr(proto, "check_invariants", _spy_check_invariants)
+
+    errs = branch_ops._run_authoritative_release_gate(repo, head_sha)
+    assert errs == []
+    assert observed_raw_bytes, "check_invariants spy was not invoked"
+    worktree_adds = [a for a in seen_args if "worktree" in a and "add" in a]
+    assert len(worktree_adds) == 1
+    assert worktree_adds[0][:2] == ("-c", "core.autocrlf=false")
+
