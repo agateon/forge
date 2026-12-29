@@ -466,3 +466,112 @@ def test_w526_c2_auto_exec_line_budget() -> None:
     line_count = len((RUNTIME_SCRIPTS / "forge_lib" / "auto_exec.py").read_text(encoding="utf-8").splitlines())
     assert line_count <= 2000, f"auto_exec.py exceeded 2000 lines: {line_count}"
 
+
+# contract: W526-C3
+def test_w526_c3_forge_install_full_and_nondestructive_upgrade(tmp_path: Path) -> None:
+    import os  # noqa: E402
+
+    host = tmp_path / "host_repo"
+    host.mkdir()
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
+    src_dir = str(REPO_ROOT / "src")
+    env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{env['PYTHONPATH']}" if env.get("PYTHONPATH") else src_dir
+
+    # Fresh full onboarding
+    p1 = subprocess.run(
+        [sys.executable, "-m", "agateon_forge", "install", "--repo-root", str(host), "--json"],
+        cwd=host,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    r1 = json.loads(p1.stdout)
+    assert r1["ok"] is True
+    assert r1["mode"] == "full"
+    assert r1["runtime_assets_count"] == 41
+    assert r1["config_initialized"] is True
+    assert r1["playbook_initialized"] is True
+    for rel in (
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".agents/PLAYBOOK.md",
+        ".agents/config.json",
+        ".agents/skills/autodev-protocol/SKILL.md",
+        ".agents/controller-version.json",
+        ".agents/forge-install.json",
+    ):
+        assert (host / rel).is_file(), f"Missing {rel}"
+
+    # Customize user-owned files and re-run forge install (upgrade)
+    agents_custom = "# My Project Rules\nKeep Foo fast.\n\n" + (host / "AGENTS.md").read_text(encoding="utf-8")
+    claude_custom = "# Claude Notes\nUse strict typing.\n"
+    playbook_custom = "# Custom Playbook\n- Stack: Rust\n"
+    cfg_custom = {"schema_version": 1, "project_name": "custom-host", "custom_flag": True}
+    (host / "AGENTS.md").write_text(agents_custom, encoding="utf-8")
+    (host / "CLAUDE.md").write_text(claude_custom, encoding="utf-8")
+    (host / ".agents" / "PLAYBOOK.md").write_text(playbook_custom, encoding="utf-8")
+    (host / ".agents" / "config.json").write_text(json.dumps(cfg_custom, indent=2) + "\n", encoding="utf-8")
+
+    p2 = subprocess.run(
+        [sys.executable, "-m", "agateon_forge", "install", "--repo-root", str(host), "--json"],
+        cwd=host,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    r2 = json.loads(p2.stdout)
+    assert r2["ok"] is True
+    assert r2["mode"] == "full"
+    assert r2["config_initialized"] is False
+    assert r2["playbook_initialized"] is False
+    assert set(r2["preserved_existing"]) >= {"AGENTS.md", "CLAUDE.md", ".agents/PLAYBOOK.md", ".agents/config.json"}
+    assert "Keep Foo fast." in (host / "AGENTS.md").read_text(encoding="utf-8")
+    assert "Use strict typing." in (host / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "<!-- FORGE:BEGIN -->" in (host / "CLAUDE.md").read_text(encoding="utf-8")
+    assert (host / ".agents" / "PLAYBOOK.md").read_text(encoding="utf-8") == playbook_custom
+    assert json.loads((host / ".agents" / "config.json").read_text(encoding="utf-8")) == cfg_custom
+
+
+# contract: W526-C3
+def test_w526_c3_forge_init_runtime_only_reports_missing_entrypoints(tmp_path: Path) -> None:
+    import os  # noqa: E402
+
+    host = tmp_path / "rt_only_repo"
+    host.mkdir()
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
+    src_dir = str(REPO_ROOT / "src")
+    env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{env['PYTHONPATH']}" if env.get("PYTHONPATH") else src_dir
+
+    p = subprocess.run(
+        [sys.executable, "-m", "agateon_forge", "init", "runtime", "--repo-root", str(host), "--json"],
+        cwd=host,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    rec = json.loads(p.stdout)
+    assert rec["ok"] is True
+    assert rec["mode"] == "runtime_only"
+    assert rec["runtime_assets_count"] == 41
+    assert rec["missing_host_entrypoints"] == ["AGENTS.md", "CLAUDE.md", ".agents/PLAYBOOK.md", ".agents/config.json"]
+    assert rec["next_steps"] and "forge install" in rec["next_steps"][0]
+    for missing in rec["missing_host_entrypoints"]:
+        assert not (host / missing).exists()
+
+
+# contract: W526-C3
+def test_w526_c3_docs_distinguish_v0524_from_unreleased_main_source() -> None:
+    for rel in ("README.md", "README.zh-CN.md", "docs/ADOPTION-GUIDE.md"):
+        text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        assert "git+https://github.com/agateon/forge.git" in text, f"{rel} missing unreleased main source install"
+        assert "releases/download/v0.5.24/agateon_forge-0.5.24-py3-none-any.whl\n  forge install" not in text
+        assert "releases/download/v0.5.24/agateon_forge-0.5.24-py3-none-any.whl\n   forge install" not in text
+        assert "forge init runtime" in text
+        assert "v0.5.24" in text
+
+

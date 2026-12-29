@@ -61,17 +61,23 @@ Forge supports native Windows 10/11 (PowerShell or `cmd.exe`) with **no Bash or 
   2. **Harness dependencies (for autonomous LLM dispatch)**: `codex`, `claude`, `opencode`, or a custom `FORGE_HARNESS_CMD` available on `PATH`.
   3. **Project build/test dependencies (host repo)**: Whatever toolchain and test runner the host repository's `verify_cmd` and CI execute.
 
-1. **Install the CLI wheel and run `forge install`** (pure-Python runtime installer; alias: `forge init runtime`), avoiding Microsoft Store `WindowsApps` Python stubs:
-   ```powershell
-   $env:PYTHONIOENCODING = "utf-8"
-   # Optional if multiple Python interpreters are installed:
-   $env:FORGE_PYTHON = "C:\Python311\python.exe"
-   python -m pip install https://github.com/agateon/forge/releases/download/v0.5.24/agateon_forge-0.5.24-py3-none-any.whl
-   forge install --repo-root . --json   # or: python -m agateon_forge install --repo-root . --json
-   python .agents/scripts/proto.py probe-capabilities --json
-   forge status --brief
-   ```
-   `forge install` copies all `runtime_assets` listed in `runtime/manifest.json` into `.agents/` (preserving UTF-8/LF and never clobbering existing `.agents/config.json`, `.agents/coordination.json`, or `.agents/goals/`), initializes `.agents/config.json` and empty unified `.agents/coordination.json` when absent, and records `.agents/forge-install.json`.
+1. **Choose the right installation path (`v0.5.24` released vs. unreleased `main` source)** — the published `v0.5.24` release wheel predates `forge install` and does **not** ship it:
+   - **Current released `v0.5.24`**: use `install.sh` pinned to `v0.5.24` via WSL / Git Bash, or run runtime scripts from a source checkout.
+   - **Unreleased `main` source (native Windows pure-Python onboarding)**, avoiding Microsoft Store `WindowsApps` Python stubs:
+     ```powershell
+     $env:PYTHONIOENCODING = "utf-8"
+     # Optional if multiple Python interpreters are installed:
+     $env:FORGE_PYTHON = "C:\Python311\python.exe"
+     python -m pip install git+https://github.com/agateon/forge.git
+     # Or from a local checkout: python -m pip install .
+     forge install --repo-root . --json        # Full non-destructive host onboarding (AGENTS.md, CLAUDE.md, .agents/PLAYBOOK.md, .agents/config.json, 41 runtime assets, controller-version.json)
+     # Or runtime-only:
+     forge init runtime --repo-root . --json   # Runtime assets only; reports missing_host_entrypoints & next_steps
+     python .agents/scripts/proto.py probe-capabilities --json
+     forge status --brief
+     ```
+     Wheel release installation (`releases/download/v<next>/...`) will apply once the next formal version is authorized and released.
+   `forge install` copies all 41 `runtime_assets` listed in `runtime/manifest.json` into `.agents/` (preserving UTF-8/LF), non-destructively creates or merges `<!-- FORGE:BEGIN -->` ... `<!-- FORGE:END -->` pointer blocks in `AGENTS.md`/`CLAUDE.md`, initializes `.agents/PLAYBOOK.md`, `.agents/config.json`, and empty unified `.agents/coordination.json` only when absent (never overwriting user edits on upgrade), and records `.agents/controller-version.json` and `.agents/forge-install.json`.
    When running inside a repository that already has `.agents/` installed, invoke `python .agents/scripts/proto.py ...` directly.
 2. **LF & UTF-8 hygiene**: Both `.gitattributes` and `templates/.gitattributes` enforce `eol=lf` on `*.sh`, `*.py`, `*.yaml`, `*.yml`, `*.jsonl`, `.gitattributes`, and `.gitignore`. All text-mode subprocess calls explicitly pass `encoding="utf-8"`, and digest helpers normalize CRLF/LF before hashing.
 3. **Cross-platform execution**: `verify_signals.run_shell_command` uses `%COMSPEC%` / `cmd.exe /d /c` on Windows with `taskkill /T /F /PID` timeout cleanup, skips Microsoft Store `WindowsApps` stubs during Python probing, and falls back from symlinks to file/directory copy when Developer Mode is disabled. `probe-capabilities` selects `.agents/scripts/forge-loop.py` and never emits `sh .agents/scripts/forge-loop.sh` on Windows.

@@ -78,7 +78,7 @@ tasks:
   - id: T103
     milestone: W526
     title: "P1: Honest Windows install docs, full non-destructive forge install host onboarding contract, and native Windows E2E"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - W526-C3
     write_scope:
