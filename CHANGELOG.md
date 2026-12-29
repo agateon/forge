@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.5.24] - 2026-12-28
 ### Added & Changed (`V518` Official Native Windows Support)
 - **UTF-8/LF Hygiene & Line-Ending Enforcement**: Added root `.gitattributes` and `templates/.gitattributes` enforcing LF normalization for code/docs/scripts and explicit `encoding="utf-8"` / `newline="\n"` file handling across `runtime/` scripts (`connector_turn.py`, `forge-loop.py`, `hygiene_check.py`, and `forge_lib/*`).
 - **Cross-Platform Shell, Process, Path & Symlink Helpers**: Hardened `verify_signals.py`, `auto_exec.py`, `branch_ops.py`, `check_ops.py`, `config_policy.py`, `coordination_digest.py`, `coordination_goals.py`, `coordination_leases.py`, `delivery_ops.py`, `dispatch_ops.py`, `driver_ops.py`, `fsm_ops.py`, `guard_ops.py`, `hosting.py`, `init_goal_ops.py`, `writeback_ops.py`, and `forge-loop.py` with stdlib-only Windows-compatible command quoting, subprocess handling, path normalization, and symlink fallbacks.
@@ -416,7 +418,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.23...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.24...HEAD
+[0.5.24]: https://github.com/agateon/forge/compare/v0.5.23...v0.5.24
 [0.5.23]: https://github.com/agateon/forge/compare/v0.5.22...v0.5.23
 [0.5.22]: https://github.com/agateon/forge/compare/v0.5.21...v0.5.22
 [0.5.21]: https://github.com/agateon/forge/compare/v0.5.20...v0.5.21
