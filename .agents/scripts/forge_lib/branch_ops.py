@@ -1403,6 +1403,8 @@ def cleanup_goal_branch(
     expected_remote_sha: str = "",
     worktree_path: Path | None = None,
     branch_prefix: str = "dev/goal/",
+    projection_ref: str | None = None,
+    allow_legacy_non_projection: bool = False,
 ) -> dict[str, Any]:
     """Guarded cleanup of an on-demand Goal branch.
 
@@ -1411,6 +1413,7 @@ def cleanup_goal_branch(
     - Goal is `PAUSED` (`GOAL_PAUSED`)
     - Branch holds active leases (`ACTIVE_LEASES_PRESENT`)
     - Goal is not archived/delivered on `base_branch` (`GOAL_UNDELIVERED` / `ARCHIVE_MISSING`)
+    - Post-merge `verify_landed_delivery` fails (enforced by default and whenever a projection ref exists)
     - Remote branch ref drifted past verified SHA (`REMOTE_REF_DRIFTED`)
     """
     gid = str(goal_id or "").strip()
@@ -1472,9 +1475,13 @@ def cleanup_goal_branch(
             }
 
     # 3. Verify Goal is delivered AND archived on base_branch
+    target_base_ref = f"refs/heads/{base_branch}"
     if use_remote:
         _git_text(repo_root, "fetch", "--no-tags", remote, base_branch)
-        main_sha = _rev_parse(repo_root, f"refs/remotes/{remote}/{base_branch}") or _rev_parse(
+        remote_base_ref = f"refs/remotes/{remote}/{base_branch}"
+        if _rev_parse(repo_root, remote_base_ref):
+            target_base_ref = remote_base_ref
+        main_sha = _rev_parse(repo_root, remote_base_ref) or _rev_parse(
             repo_root, f"refs/heads/{base_branch}"
         )
     else:
@@ -1501,6 +1508,31 @@ def cleanup_goal_branch(
             "main_sha": main_sha,
             "message": f"Branch tip {inspect_sha[:12]} is not an ancestor of {base_branch!r} ({main_sha[:12]})",
         }
+
+    # 3b. Enforce verify_landed_delivery before deleting any branch or worktree.
+    effective_proj_ref = str(projection_ref or "").strip()
+    has_proj_ref = bool(
+        effective_proj_ref
+        or _rev_parse(repo_root, f"refs/heads/forge/deliver/{gid}")
+        or (use_remote and _rev_parse(repo_root, f"refs/remotes/{remote}/forge/deliver/{gid}"))
+    )
+    if (not allow_legacy_non_projection) or has_proj_ref:
+        landed = verify_landed_delivery(
+            repo_root,
+            goal_id=gid,
+            base_ref=target_base_ref,
+            projection_ref=effective_proj_ref,
+        )
+        if not landed.get("ok"):
+            return {
+                "ok": False,
+                "code": landed.get("code") or "LANDED_DELIVERY_UNVERIFIED",
+                "branch": branch,
+                "goal_id": gid,
+                "base_ref": target_base_ref,
+                "errors": landed.get("errors") or [],
+                "message": landed.get("message") or "verify-landed-delivery failed; refusing cleanup",
+            }
 
     # 4. Safe cleanup: remove worktree first if requested, then delete local & remote branch via CAS
     wt_removed = False
@@ -1649,54 +1681,79 @@ def verify_landed_delivery(
             "message": f"Base ref {base_ref!r} not found in repository",
         }
 
-    projection_sha = ""
-    trailer_candidate_ref = ""
-    if str(projection_ref or "").strip():
-        projection_sha = _rev_parse(repo_root, str(projection_ref).strip()) or ""
-        if not projection_sha:
-            return {
-                "ok": False,
-                "code": "PROJECTION_NOT_FOUND",
-                "goal_id": gid,
-                "base_ref": base_ref,
-                "base_sha": base_sha,
-                "projection_ref": projection_ref,
-                "message": f"Projection ref {projection_ref!r} not found in repository",
-            }
-        msg_p = _git_text(repo_root, "show", "-s", "--format=%B", projection_sha)
-        trailers = parse_projection_trailers(msg_p.stdout)
-        if trailers.get(PROJECTION_TRAILER_HEADER) != PROJECTION_VERSION:
-            return {
-                "ok": False,
-                "code": "NOT_A_DELIVERY_PROJECTION",
-                "goal_id": gid,
-                "base_ref": base_ref,
-                "base_sha": base_sha,
-                "projection_sha": projection_sha,
-                "message": (
-                    f"Commit {projection_sha[:12]} is missing required "
-                    f"{PROJECTION_TRAILER_HEADER}: {PROJECTION_VERSION} trailer"
-                ),
-            }
-        declared_gid = trailers.get("Forge-Goal-Id", "").strip()
-        if declared_gid and declared_gid != gid:
-            return {
-                "ok": False,
-                "code": "PROJECTION_GOAL_MISMATCH",
-                "goal_id": gid,
-                "declared_goal_id": declared_gid,
-                "base_ref": base_ref,
-                "base_sha": base_sha,
-                "projection_sha": projection_sha,
-                "message": f"Projection Forge-Goal-Id {declared_gid!r} does not match expected {gid!r}",
-            }
-        trailer_candidate_ref = trailers.get("Forge-Candidate-Sha", "").strip()
+    effective_projection_ref = str(projection_ref or "").strip()
+    if not effective_projection_ref:
+        for candidate_proj in (
+            f"refs/heads/forge/deliver/{gid}",
+            f"refs/remotes/origin/forge/deliver/{gid}",
+        ):
+            if _rev_parse(repo_root, candidate_proj):
+                effective_projection_ref = candidate_proj
+                break
+    if not effective_projection_ref:
+        return {
+            "ok": False,
+            "code": "MISSING_PROJECTION_REF",
+            "goal_id": gid,
+            "base_ref": base_ref,
+            "base_sha": base_sha,
+            "message": (
+                f"No projection ref provided and neither forge/deliver/{gid} nor "
+                f"origin/forge/deliver/{gid} exists; refusing to verify landed delivery without projection evidence."
+            ),
+        }
 
-    candidate_sha = ""
-    effective_candidate_ref = str(candidate_ref or "").strip() or trailer_candidate_ref
-    if effective_candidate_ref:
-        candidate_sha = _rev_parse(repo_root, effective_candidate_ref) or ""
-        if not candidate_sha:
+    projection_sha = _rev_parse(repo_root, effective_projection_ref) or ""
+    if not projection_sha:
+        return {
+            "ok": False,
+            "code": "PROJECTION_NOT_FOUND",
+            "goal_id": gid,
+            "base_ref": base_ref,
+            "base_sha": base_sha,
+            "projection_ref": effective_projection_ref,
+            "message": f"Projection ref {effective_projection_ref!r} not found in repository",
+        }
+
+    proj_v = verify_delivery_projection(repo_root, projection_sha, expected_goal_id=gid)
+    if not proj_v.get("ok"):
+        errors = list(proj_v.get("errors") or ["PROJECTION_VERIFICATION_FAILED"])
+        code = "PROJECTION_VERIFICATION_FAILED"
+        for err in errors:
+            candidate_code = str(err).split(":", 1)[0].strip()
+            if re.fullmatch(r"[A-Z][A-Z0-9_]+", candidate_code):
+                code = candidate_code
+                break
+        return {
+            "ok": False,
+            "code": code,
+            "goal_id": gid,
+            "base_ref": base_ref,
+            "base_sha": base_sha,
+            "projection_sha": projection_sha,
+            "errors": errors,
+            "message": (
+                f"Projection {projection_sha[:12]} failed verify-delivery-projection: "
+                f"{'; '.join(errors)}"
+            ),
+        }
+
+    candidate_sha = str(proj_v.get("candidate_sha") or "").strip()
+    if not candidate_sha:
+        return {
+            "ok": False,
+            "code": "CANDIDATE_NOT_FOUND",
+            "goal_id": gid,
+            "base_ref": base_ref,
+            "base_sha": base_sha,
+            "projection_sha": projection_sha,
+            "message": f"Verified projection {projection_sha[:12]} is missing candidate_sha",
+        }
+
+    explicit_candidate_ref = str(candidate_ref or "").strip()
+    if explicit_candidate_ref:
+        resolved_candidate = _rev_parse(repo_root, explicit_candidate_ref) or ""
+        if not resolved_candidate:
             return {
                 "ok": False,
                 "code": "CANDIDATE_NOT_FOUND",
@@ -1704,11 +1761,26 @@ def verify_landed_delivery(
                 "base_ref": base_ref,
                 "base_sha": base_sha,
                 "projection_sha": projection_sha,
-                "candidate_ref": effective_candidate_ref,
-                "message": f"Candidate ref {effective_candidate_ref!r} not found in repository",
+                "candidate_ref": explicit_candidate_ref,
+                "message": f"Candidate ref {explicit_candidate_ref!r} not found in repository",
+            }
+        if resolved_candidate != candidate_sha:
+            return {
+                "ok": False,
+                "code": "CANDIDATE_MISMATCH",
+                "goal_id": gid,
+                "base_ref": base_ref,
+                "base_sha": base_sha,
+                "projection_sha": projection_sha,
+                "candidate_sha": candidate_sha,
+                "provided_candidate_sha": resolved_candidate,
+                "message": (
+                    f"Explicit candidate_ref {explicit_candidate_ref!r} ({resolved_candidate[:12]}) "
+                    f"does not match verified projection candidate {candidate_sha[:12]}"
+                ),
             }
 
-    if projection_sha and not _is_ancestor(repo_root, projection_sha, base_sha):
+    if not _is_ancestor(repo_root, projection_sha, base_sha):
         return {
             "ok": False,
             "code": "PROJECTION_NOT_ANCESTOR",
@@ -1724,7 +1796,7 @@ def verify_landed_delivery(
             ),
         }
 
-    if candidate_sha and not _is_ancestor(repo_root, candidate_sha, base_sha):
+    if not _is_ancestor(repo_root, candidate_sha, base_sha):
         return {
             "ok": False,
             "code": "CANDIDATE_NOT_ANCESTOR",

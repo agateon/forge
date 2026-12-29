@@ -41,4 +41,5 @@ markers = [
     "integration: tests invoking git repositories, install.sh, or subprocess CLIs",
     "contract: contract-tagged verification cases",
     "windows_smoke: cross-platform and native Windows smoke verification cases",
+    "controller_sync: byte-for-byte runtime/ to .agents/ controller parity checks",
 ]

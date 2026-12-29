@@ -1,0 +1,10 @@
+# Goal W527: Forge correctness hardening, tech-stack neutrality, agent burden reduction, and CI/test efficiency (source delivery)
+
+- **Goal Obligation Digest**: `9c21578991c9f8804a19435f1369b2de440835e99efa2f9ec079ed90d54b5c26`
+
+## Acceptance Clauses
+
+- **W527-C1**: Fail-closed verify-landed-delivery and unbypassable cleanup-goal-branch enforcement: verify-landed-delivery fails closed when projection/candidate evidence is missing or inconsistent, reuses verify-delivery-projection constraints, and cleanup-goal-branch invokes it before deleting local/remote branches or worktrees (proven against real Git squash, omitted-ref, mismatched-candidate, alternate-merge, and valid --no-ff merge regressions).
+- **W527-C2**: Remove unsound verification subsumption, dead deduplicate_verify_cmds, and language-specific stale-proof relaxation: verify_cmd_subsumes uses strict verbatim command identity with no _READONLY_RUNNER_PREFIXES or whitespace normalization; deduplicate_verify_cmds is removed; release_ops no longer waives stale product_tree_digest via _conservative_incremental_reuse_holds; proven by real unittest side-effect, quoted-space, and non-Python C (main.c + lib.c) counterexample regressions.
+- **W527-C3**: Tech-stack neutrality, reduced Agent burden, and deterministic controller sync automation: runtime/scripts/init.sh never guesses or auto-runs pytest/full suites; init-goal schema examples are stack-neutral; SKILL.md streamlines host_driver as the primary path; deterministic scripts/sync_controller.py automates runtime -> .agents sync, controller-version.json, and TRUSTED_CONTROLLER_SHA pinning.
+- **W527-C4**: Layered verification, test deduplication, and CI efficiency without weakening quality gates: Duplicate auto_exec line-budget and overlapping controller-sync tests are consolidated cleanly without ad-hoc -k workarounds; .github/workflows/ci.yml avoids duplicate full Linux+Windows test runs when dev/auto-dev fast-forwards to an identical origin/main SHA; dual-platform CI passes green and VERSION remains 0.5.24.

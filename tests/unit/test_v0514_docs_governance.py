@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -108,6 +110,7 @@ def test_v0514_c4_research_index_layers_current_vs_historical_and_links_resolve(
 
 
 # contract: V514-C5
+@pytest.mark.controller_sync
 def test_v0514_c5_version_consistency_and_promotion_invariants() -> None:
     version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
     assert re.fullmatch(r"\d+\.\d+\.\d+", version), f"Invalid VERSION format: {version!r}"

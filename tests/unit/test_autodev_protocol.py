@@ -637,7 +637,7 @@ tasks:
         ["sh", str(scripts_dir / "init.sh")], cwd=repo_dir, env=env_ext, capture_output=True, text=True
     )
     assert res_ext.returncode == 0, res_ext.stdout + res_ext.stderr
-    assert any(ext_tmp.rglob("artifact.db"))
+    assert not any(ext_tmp.rglob("artifact.db"))
     assert not (repo_dir / ".tmp").exists()
 
     env_unset = {k: v for k, v in os.environ.items() if k != "TMPDIR"}
@@ -645,7 +645,7 @@ tasks:
         ["sh", str(scripts_dir / "init.sh")], cwd=repo_dir, env=env_unset, capture_output=True, text=True
     )
     assert res_fallback.returncode == 0, res_fallback.stdout + res_fallback.stderr
-    assert any((repo_dir / ".tmp").rglob("artifact.db"))
+    assert not (repo_dir / ".tmp").exists() or not any((repo_dir / ".tmp").rglob("artifact.db"))
 
     (repo_dir / "src/mod_a.py").write_text("x = 2\n", encoding="utf-8")
     (repo_dir / ".agents/current/TASKS.yaml").write_text(
@@ -2187,8 +2187,8 @@ def test_t103_runtime_docs_codify_cognition_impact_and_continuous_contract() -> 
         "STOP_REVOKED",
         "HANDOFF.md",
         "non-authoritative",
-        "READY_TO_RELEASE",
-        "RECOVER_RELEASE",
+        "RELEASE_OR_RECOVER",
+        "RELEASE-ACCEPTANCE.md",
         "local",
         "vertical",
         "horizontal",
