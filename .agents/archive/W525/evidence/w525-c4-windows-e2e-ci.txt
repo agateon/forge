@@ -1,0 +1,41 @@
+# W525-C4 Independent Verification Evidence
+candidate: 347e9e53df129be0047a95f5112107f900b84ca6
+verifier: verifier-w525-t999
+
+$ python3 -m pytest -q tests/unit/ -m windows_smoke
+......                                                                   [100%]
+=============================== warnings summary ===============================
+../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14
+  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+exit_code: 0
+
+$ python3 runtime/scripts/hygiene_check.py --strict-contracts
+[hygiene] Goal contract clauses: 4/4 mapped to contract tests
+[hygiene] OK (177 Markdown files checked, 0 broken links, 0 stale claims, 0 platform assumptions).
+exit_code: 0
+
+$ python3 scripts/bump_version.py check
+[version] OK: VERSION=0.5.24 and CHANGELOG.md are valid and consistent.
+exit_code: 0
+
+check: git archive 0ac99c94668afd245c14db5e63a5ff216122a01f runtime parity = 41/41 matched, mismatches=[]
+status: PASS
+
+github_actions_run: https://api.github.com/repos/agateon/forge/actions/runs/52441522742
+  head_sha: b3d4869fed61ca18244e5449cfbadb180bb43ec0
+  status: completed
+  conclusion: success
+  html_url: https://github.com/agateon/forge/actions/runs/52441522742
+  job 162225487190: name='protocol-gate' labels=['ubuntu-latest'] status=completed conclusion='success'
+  job 162225606781: name='windows-smoke' labels=['windows-latest'] status=completed conclusion='success'
+  job 162225606804: name='unit-tests' labels=['ubuntu-latest'] status=completed conclusion='success'
+  job 162226854950: name='connector-seal' labels=['ubuntu-latest'] status=completed conclusion='skipped'
+  job 162226855105: name='trusted-tx-writeback' labels=['ubuntu-latest'] status=completed conclusion='skipped'
+status: PASS (all 3 CI jobs including native windows-latest windows-smoke succeeded)
+

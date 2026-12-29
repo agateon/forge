@@ -61,6 +61,20 @@ def _slug_token(val: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", str(val or "").strip()).strip("-")
     return cleaned or "slice"
 
+
+def _forge_loop_cmd_prefix(repo_root: Path, py_cmd: str) -> str:
+    """Return cross-platform forge-loop invocation prefix (Python on Windows or when sh is absent)."""
+    from . import verify_signals
+
+    py_rel = ".agents/scripts/forge-loop.py"
+    sh_rel = ".agents/scripts/forge-loop.sh"
+    has_py = (repo_root / py_rel).is_file()
+    has_sh = (repo_root / sh_rel).is_file()
+    has_posix_sh = (shutil.which("sh") is not None) or (shutil.which("bash") is not None)
+    if has_py and (verify_signals.is_windows() or not has_posix_sh or not has_sh):
+        return f"{py_cmd} {py_rel}"
+    return f"sh {sh_rel}"
+
 def _extract_goal_authority_refs(repo_root: Path) -> list[str]:
     """Parse repo-relative file paths from the `## Authority Refs` section of active `GOAL.md`."""
     goal_path = _PROTO._resolve_goal_dir(repo_root) / "GOAL.md"
@@ -517,11 +531,12 @@ def build_dispatch_plan(
                 f"sync `{exp_branch}` (`git fetch` + `git pull --ff-only`), verify not stopped/revoked & `fencing_token == {cur_epoch}`, then {project_steps} "
                 f"Return <= 6 lines: worker_owner, project_action, commit, verify_exit, next_handoff."
             )
+            loop_prefix = _forge_loop_cmd_prefix(repo_root, py_cmd)
             child_process_cmd = (
                 ""
                 if resolved_adapter == "connector-3d"
                 else (
-                    f"sh .agents/scripts/forge-loop.sh --harness {_slug_token(harness)}{adapter_flag}"
+                    f"{loop_prefix} --harness {_slug_token(harness)}{adapter_flag}"
                     f"{inputs_flag}{gh_flag} --owner {worker_owner}{caps_flag} --expected-epoch {cur_epoch} "
                     f"--max-rounds 1 --sleep 0"
                 )
@@ -574,6 +589,7 @@ def build_dispatch_plan(
             from . import verify_signals
 
             py_cmd = verify_signals.default_python_cmd()
+            loop_prefix = _forge_loop_cmd_prefix(repo_root, py_cmd)
             task_flag = f" --task-id {task_id}" if task_id else ""
             lock_cmd = (
                 f"{py_cmd} .agents/scripts/proto.py lock --owner {worker_owner}"
@@ -613,7 +629,7 @@ def build_dispatch_plan(
                     f"Return <= 6 lines: worker_owner, decision, commit, verify_exit, release_status."
                 )
                 child_process_cmd = (
-                    f"sh .agents/scripts/forge-loop.sh --harness {_slug_token(harness)}{adapter_flag} "
+                    f"{loop_prefix} --harness {_slug_token(harness)}{adapter_flag} "
                     f"--owner {worker_owner}{caps_flag} --expected-epoch {cur_epoch} "
                     f"--max-rounds 1 --sleep 0"
                 )
@@ -635,7 +651,7 @@ def build_dispatch_plan(
                 )
                 exp_task_flag = f" --expected-task-id {task_id}" if task_id else ""
                 child_process_cmd = (
-                    f"sh .agents/scripts/forge-loop.sh --driver-managed --harness {_slug_token(harness)}{adapter_flag} "
+                    f"{loop_prefix} --driver-managed --harness {_slug_token(harness)}{adapter_flag} "
                     f"--owner {worker_owner}{caps_flag} --expected-epoch {cur_epoch}{exp_task_flag} "
                     f"--max-rounds 1 --sleep 0"
                 )
@@ -662,7 +678,7 @@ def build_dispatch_plan(
                 )
                 exp_task_flag = f" --expected-task-id {task_id}" if task_id else ""
                 child_process_cmd = (
-                    f"sh .agents/scripts/forge-loop.sh --harness {_slug_token(harness)}{adapter_flag} "
+                    f"{loop_prefix} --harness {_slug_token(harness)}{adapter_flag} "
                     f"--owner {worker_owner}{caps_flag} --expected-epoch {cur_epoch}{exp_task_flag} "
                     f"--max-rounds 1 --sleep 0"
                 )

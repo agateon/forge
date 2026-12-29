@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added & Fixed (`W525` Windows Full Usability & V518 Dogfood De-Friction — `source_delivery`)
+- **Cross-Platform Windows Quoting & Harness Boundaries (`W525-C1`)**: Unified Windows capability probing, `dispatch_ops.py`, `SKILL.md`, `default_python_cmd` (`config_policy.py`), `verify_signals.py`, and `forge-loop.py` custom harness invocation so paths/arguments containing spaces or nested quotes are quoted safely across shell/argv boundaries, native Windows prefers Python `forge-loop.py` without false `sh` availability claims, and subprocess exit codes and timeout cleanup are preserved.
+- **Unified `RELEASE.json` Verdict Contract (`W525-C2`)**: Unified the authoritative top-level `PASS` verdict contract across `runtime/RELEASE-ACCEPTANCE.md`, `runtime/TEMPLATES.md`, `release_ops.py`, and `branch_ops.py` so `T999` acceptance and delivery projection admission never disagree (covered by regression tests replaying the `V518` `583d507` `ACCEPTED`-vs-`PASS` counterexample without mutating V518 history).
+- **Bounded `&&`-Segment Deduplication & 4-Step Release Closure Ordering (`W525-C3`)**: Deduplicated safe `&&`-segments in `auto_exec.py` (`verify_cmd_subsumes`) for `T998` convergence without weakening security checks, equivalence, or candidate binding; codified the 4-step `--no-archive` release closure ordering (`acceptance -> main integration via --no-archive -> release verification -> final archive vs source_delivery`) in `RELEASE_POLICY.md`, `runtime/RELEASE-ACCEPTANCE.md`, and `runtime/TEMPLATES.md`.
+- **Native Windows Onboarding & Full E2E Smoke Test (`W525-C4`)**: Added pure-Python cross-platform `forge install` / `forge init runtime` in `src/agateon_forge/cli.py`, added end-to-end native Windows lifecycle coverage in `tests/unit/test_w525_windows_e2e.py` wired into `windows-smoke` CI, and updated `README.md`, `README.zh-CN.md`, and `docs/ADOPTION-GUIDE.md` with Windows prerequisites. (`VERSION` remains `0.5.24`; `source_delivery` only.)
 
 ## [0.5.24] - 2026-12-28
 ### Added & Changed (`V518` Official Native Windows Support)

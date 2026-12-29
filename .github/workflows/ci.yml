@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 env:
-  TRUSTED_CONTROLLER_SHA: "f468ab485df8b8fc7c085c98423840623305fc68"
+  TRUSTED_CONTROLLER_SHA: "0ac99c94668afd245c14db5e63a5ff216122a01f"
 
 jobs:
   protocol-gate:
@@ -234,8 +234,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install pytest
-        run: python -m pip install --disable-pip-version-check -q pytest
+      - name: Install pytest & agateon-forge package
+        run: |
+          python -m pip install --disable-pip-version-check -q pytest setuptools wheel
+          python -m pip install --disable-pip-version-check -q --no-deps --no-build-isolation .
       - name: Run native Windows smoke suite
         run: python -m pytest -q tests/unit/ -m windows_smoke
 
