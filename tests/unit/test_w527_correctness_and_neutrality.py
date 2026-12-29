@@ -1348,3 +1348,179 @@ def test_w527_c1_integrate_unit_rejects_forged_verified_base_sha_and_stale_recei
     assert res_stale["ok"] is False
     assert res_stale["code"] == "REVERIFY_RECEIPT_INVALID"
     assert res_stale["requires_reverify"] is True
+
+
+# contract: W527-C1
+def test_w527_c1_parallel_reverify_preserves_published_artifacts_and_unblocks_t3(tmp_path: Path) -> None:
+    """Reproduce kscmpc P1 #1: re-verified T2 must preserve published_artifacts so T3 artifact_deps unblock."""
+    tasks_yaml = (
+        "goal_id: G1\n"
+        "tasks:\n"
+        "  - id: T1\n"
+        "    title: Write a.py and publish art-a\n"
+        "    status: TODO\n"
+        "    write_scope: [src/a.py]\n"
+        '    verify_cmd: python3 -c "from pathlib import Path; assert Path(\'src/a.py\').read_text().strip()"\n'
+        "  - id: T2\n"
+        "    title: Write b.py and publish art-b\n"
+        "    status: TODO\n"
+        "    write_scope: [src/b.py]\n"
+        '    verify_cmd: python3 -c "from pathlib import Path; assert Path(\'src/b.py\').read_text().strip()"\n'
+        "  - id: T3\n"
+        "    title: Consume art-b\n"
+        "    status: TODO\n"
+        "    write_scope: [src/c.py]\n"
+        "    artifact_deps:\n"
+        "      - producer_task: T2\n"
+        "        artifact_id: art-b\n"
+        "    verify_cmd: \"true\"\n"
+    )
+    repo, _ = _seed_parallel_loop_repo(
+        tmp_path,
+        name="reverify_artifacts",
+        files={"src/a.py": "A=0\n", "src/b.py": "B=0\n"},
+        tasks_yaml=tasks_yaml,
+    )
+    worker = tmp_path / "art_worker.py"
+    worker.write_text(
+        r"""#!/usr/bin/env python3
+import json, os
+from pathlib import Path
+
+tid = os.environ["FORGE_TASK_ID"]
+owner = os.environ["FORGE_OWNER"]
+epoch = int(os.environ["FORGE_CLAIMED_EPOCH"])
+base_sha = os.environ["FORGE_EXPECTED_BASE"]
+wt = Path(os.environ["FORGE_WORKTREE_DIR"])
+rf = Path(os.environ["FORGE_RESULT_FILE"])
+
+if tid == "T1":
+    (wt / "src/a.py").write_text("A=1\n", encoding="utf-8")
+    pub = [{"artifact_id": "art-a", "artifact_path": "src/a.py"}]
+else:
+    (wt / "src/b.py").write_text("B=1\n", encoding="utf-8")
+    pub = [{"artifact_id": "art-b", "artifact_path": "src/b.py"}]
+
+rf.parent.mkdir(parents=True, exist_ok=True)
+rf.write_text(json.dumps({
+    "delivery_type": "implement",
+    "task_id": tid,
+    "owner": owner,
+    "epoch": epoch,
+    "base_sha": base_sha,
+    "verdict": "READY_FOR_REVIEW",
+    "summary": f"implemented {tid}",
+    "published_artifacts": pub,
+}, indent=2) + "\n", encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
+    worker.chmod(0o755)
+    env = dict(os.environ)
+    env["FORGE_HARNESS_CMD"] = f"{sys.executable} {worker}"
+
+    proc = subprocess.run(
+        ["sh", str(repo / ".agents/scripts/forge-loop.sh"), "--parallel", "--max-workers", "2", "--max-rounds", "1", "--sleep", "0", "--owner", "art-driver"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    assert "PARALLEL_REVERIFY_INTEGRATED unit=G1/T2" in proc.stdout, proc.stdout
+    assert "PARALLEL_BATCH_DONE ok=2 fail=0" in proc.stdout, proc.stdout
+
+    remote_coord = json.loads(_git(repo, "show", "origin/dev/auto-dev:.agents/coordination.json"))
+    artifacts = remote_coord.get("artifacts") or {}
+    assert "G1:T1:art-a" in artifacts, artifacts
+    assert "G1:T2:art-b" in artifacts, artifacts
+    assert artifacts["G1:T1:art-a"]["status"] == "VERIFIED"
+    assert artifacts["G1:T2:art-b"]["status"] == "VERIFIED"
+    assert artifacts["G1:T2:art-b"]["artifact_path"] == "src/b.py"
+
+    t3_task = {"id": "T3", "artifact_deps": [{"producer_task": "T2", "artifact_id": "art-b"}]}
+    ready, code, missing = coordination.check_artifact_deps_ready(remote_coord, "G1", t3_task)
+    assert ready is True and code == "OK" and missing == [], (ready, code, missing)
+
+
+# contract: W527-C1
+def test_w527_c1_parallel_reverify_rejects_verify_cmd_out_of_scope_side_effect(tmp_path: Path) -> None:
+    """Reproduce kscmpc P1 #2: verify_cmd creating unignored out-of-scope file during reverify must not commit or push it."""
+    tasks_yaml = (
+        "goal_id: G1\n"
+        "tasks:\n"
+        "  - id: T1\n"
+        "    title: Update a.py\n"
+        "    status: TODO\n"
+        "    write_scope: [src/a.py]\n"
+        '    verify_cmd: python3 -c "from pathlib import Path; assert Path(\'src/a.py\').exists()"\n'
+        "  - id: T2\n"
+        "    title: Update b.py with dirty verify side effect on new base\n"
+        "    status: TODO\n"
+        "    write_scope: [src/b.py]\n"
+        '    verify_cmd: python3 -c "from pathlib import Path; assert Path(\'src/b.py\').exists(); Path(\'build-output.log\').write_text(\'build output\') if \'A=1\' in Path(\'src/a.py\').read_text() else None"\n'
+    )
+    repo, _ = _seed_parallel_loop_repo(
+        tmp_path,
+        name="reverify_side_effect",
+        files={"src/a.py": "A=0\n", "src/b.py": "B=0\n"},
+        tasks_yaml=tasks_yaml,
+    )
+    worker = tmp_path / "dirty_worker.py"
+    worker.write_text(
+        r"""#!/usr/bin/env python3
+import json, os
+from pathlib import Path
+
+tid = os.environ["FORGE_TASK_ID"]
+owner = os.environ["FORGE_OWNER"]
+epoch = int(os.environ["FORGE_CLAIMED_EPOCH"])
+base_sha = os.environ["FORGE_EXPECTED_BASE"]
+wt = Path(os.environ["FORGE_WORKTREE_DIR"])
+rf = Path(os.environ["FORGE_RESULT_FILE"])
+
+if tid == "T1":
+    (wt / "src/a.py").write_text("A=1\n", encoding="utf-8")
+else:
+    (wt / "src/b.py").write_text("B=1\n", encoding="utf-8")
+
+rf.parent.mkdir(parents=True, exist_ok=True)
+rf.write_text(json.dumps({
+    "delivery_type": "implement",
+    "task_id": tid,
+    "owner": owner,
+    "epoch": epoch,
+    "base_sha": base_sha,
+    "verdict": "READY_FOR_REVIEW",
+    "summary": f"implemented {tid}",
+}, indent=2) + "\n", encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
+    worker.chmod(0o755)
+    env = dict(os.environ)
+    env["FORGE_HARNESS_CMD"] = f"{sys.executable} {worker}"
+
+    proc = subprocess.run(
+        ["sh", str(repo / ".agents/scripts/forge-loop.sh"), "--parallel", "--max-workers", "2", "--max-rounds", "1", "--sleep", "0", "--owner", "dirty-driver"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    assert "PARALLEL_BATCH_DONE ok=1 fail=1" in proc.stdout, proc.stdout
+    assert "PARALLEL_UNIT_PRESERVED unit=G1/T2" in proc.stdout and "reason=reverify_dirty_worktree" in proc.stdout, proc.stdout
+
+    remote_tree = _git(repo, "ls-tree", "-r", "--name-only", "origin/dev/auto-dev").splitlines()
+    assert "build-output.log" not in remote_tree, remote_tree
+    assert "A=1" in _git(repo, "show", "origin/dev/auto-dev:src/a.py")
+
+    refs = _git(repo, "for-each-ref", "--format=%(refname)", "refs/forge/preserved/G1/").splitlines()
+    assert any("T2-e" in r for r in refs), refs
+    remote_coord = json.loads(_git(repo, "show", "origin/dev/auto-dev:.agents/coordination.json"))
+    active_leases = {k: v for k, v in (remote_coord.get("leases") or {}).items() if v.get("state") == "ACTIVE"}
+    assert active_leases == {}, active_leases
+    assert list((repo / ".tmp").glob("wt-worker-*")) == []
