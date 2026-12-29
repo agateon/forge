@@ -754,7 +754,66 @@ def integrate_work_unit(
                 }
 
             explicit_base = str(verified_base_sha or "").strip()
-            lease_base = explicit_base or str(lease.get("base_sha") or "").strip()
+            orig_lease_base = str(lease.get("base_sha") or "").strip()
+            if explicit_base:
+                if (
+                    _COORD._git_run(root, "cat-file", "-e", f"{explicit_base}^{{commit}}").returncode != 0
+                    or _COORD._git_run(root, "merge-base", "--is-ancestor", explicit_base, target_worker_sha).returncode != 0
+                ):
+                    return {
+                        "ok": False,
+                        "code": "INVALID_VERIFIED_BASE_SHA",
+                        "unit_key": unit_key,
+                        "verified_base_sha": explicit_base,
+                        "worker_commit": target_worker_sha,
+                        "remote": norm_remote,
+                        "branch": norm_branch,
+                        "remote_head": remote_tip,
+                        "verification_reused": False,
+                        "requires_reverify": True,
+                        "error": (
+                            f"verified_base_sha {explicit_base[:12]} is not a valid ancestor of "
+                            f"worker commit {target_worker_sha[:12]}."
+                        ),
+                    }
+                if orig_lease_base and explicit_base != orig_lease_base:
+                    tasks_rel = f"{_COORD.GOALS_DIR_REL}/{gid}/TASKS.yaml"
+                    raw_tasks = _COORD._git_output(root, "show", f"{target_worker_sha}:{tasks_rel}")
+                    if raw_tasks.strip():
+                        from . import auto_exec, fsm_ops
+                        parsed_t = fsm_ops.parse_tasks_yaml(raw_tasks)
+                        t_obj = next(
+                            (t for t in (parsed_t.get("tasks") or []) if str(t.get("id") or "").strip() == tid),
+                            None,
+                        )
+                        if isinstance(t_obj, dict) and str(t_obj.get("verify_cmd") or "").strip():
+                            v_errors = auto_exec.validate_verify_receipt(
+                                root,
+                                task_id=tid,
+                                task_obj=t_obj,
+                                goal_id=gid,
+                                ref=target_worker_sha,
+                                check_digest=True,
+                                expected_fencing_token=int(lease_epoch),
+                                expected_owner=own,
+                                require_head_descendant_of=explicit_base,
+                            )
+                            if v_errors:
+                                return {
+                                    "ok": False,
+                                    "code": "REVERIFY_RECEIPT_INVALID",
+                                    "unit_key": unit_key,
+                                    "verified_base_sha": explicit_base,
+                                    "worker_commit": target_worker_sha,
+                                    "remote": norm_remote,
+                                    "branch": norm_branch,
+                                    "remote_head": remote_tip,
+                                    "verification_reused": False,
+                                    "requires_reverify": True,
+                                    "errors": v_errors,
+                                    "error": "; ".join(v_errors),
+                                }
+            lease_base = explicit_base or orig_lease_base
             if lease_base == remote_tip:
                 worker_base_sha = remote_tip
             elif lease_base and _COORD._git_run(root, "cat-file", "-e", f"{lease_base}^{{commit}}").returncode == 0:
