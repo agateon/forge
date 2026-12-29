@@ -38,7 +38,7 @@ tasks:
   - id: T101
     milestone: W526
     title: "P0-1: Post-merge actual-main ancestry gate (verify-landed-delivery) & merge-commit-only host delivery policy"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - W526-C1
     write_scope:
