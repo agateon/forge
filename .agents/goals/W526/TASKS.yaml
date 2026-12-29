@@ -100,7 +100,7 @@ tasks:
   - id: T104
     milestone: W526
     title: "Remove brittle hardcoded '41' runtime asset count from README.md, README.zh-CN.md, and docs/ADOPTION-GUIDE.md"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - W526-C3
     write_scope:
