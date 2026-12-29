@@ -94,10 +94,25 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: "pytest -q tests/unit/ -m windows_smoke && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
+  - id: T105
+    milestone: W525
+    title: Install wheel in windows-smoke CI job so pip --no-build-isolation succeeds on native windows-latest
+    status: TODO
+    clauses:
+      - W525-C4
+    write_scope:
+      - .github/workflows/ci.yml
+    bdd_criteria:
+      - windows-smoke job installs wheel alongside pytest and setuptools before pip install --no-deps --no-build-isolation .
+      - Real native windows-latest CI runs test_w525_windows_e2e.py and all windows_smoke tests to green
+    depends_on: [T104]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants' && pytest -q tests/unit/ -m windows_smoke && python3 runtime/scripts/hygiene_check.py --strict-contracts"
   - id: T998
     milestone: W525
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: DONE
+    status: TODO
     context_files:
       - .agents/goals/W525/GOAL.md
       - RELEASE_POLICY.md
@@ -106,7 +121,7 @@ tasks:
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
-    depends_on: [T104]
+    depends_on: [T104, T105]
     fail_count: 0
     review_rounds: 0
     verify_cmd: "pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants' && pytest -q tests/unit/ -m windows_smoke && python3 runtime/scripts/hygiene_check.py --strict-contracts"
