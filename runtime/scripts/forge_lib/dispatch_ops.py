@@ -308,9 +308,9 @@ def build_dispatch_plan(
     sorted_caps = sorted(capabilities)
 
     selected_goal_id = ""
-    multigoal_res: dict[str, Any] | None = None
     active_goals_count = 0
     runnable_units_count = 0
+    coord_disp: dict[str, Any] = {}
     if is_unified_disp:
         coord_disp = coordination._ensure_coord_defaults(coordination.load_coordination(repo_root))
         active_goals_map = {
@@ -319,78 +319,36 @@ def build_dispatch_plan(
             if isinstance(entry, dict) and str(entry.get("status") or "").strip().upper() == "ACTIVE"
         }
         active_goals_count = len(active_goals_map)
-        multigoal_res = coordination.select_next_multigoal_work(repo_root, capabilities=capabilities)
-        if multigoal_res.get("ok"):
-            runnable_units_count = len(multigoal_res.get("ready_candidates") or [])
-        if active_goals_count >= 2 and project_action not in {"WRONG_BRANCH", "STOP_REVOKED", "ERROR"} and multigoal_res.get("ok"):
-            mg_dec = str(multigoal_res.get("decision") or "")
-            if mg_dec == "CLAIM" and multigoal_res.get("goal_id") and multigoal_res.get("task_id"):
-                selected_goal_id = str(multigoal_res["goal_id"])
-                project_action = "EXECUTE_SLICE"
-                decision = "CLAIM"
-                mode = str(multigoal_res.get("mode") or "IMPLEMENT")
-                task_id = str(multigoal_res["task_id"])
-                reason = (
-                    f"Multi-goal dispatch selected {selected_goal_id}/{task_id} ({mode}) "
-                    f"across {active_goals_count} active goals."
-                )
-                proj = {
-                    **proj,
-                    "project_action": project_action,
-                    "reason": reason,
-                    "next": {
-                        **(nxt or {}),
-                        "decision": decision,
-                        "mode": mode,
-                        "task_id": task_id,
-                        "goal_id": selected_goal_id,
-                    },
-                }
-            elif mg_dec == "WAIT":
-                project_action = "WAIT_ACTIVE_LEASE" if int(multigoal_res.get("active_lease_count", 0) or 0) > 0 else "WAIT_FOR_WORK"
-                decision = "WAIT"
-                mode = ""
-                task_id = ""
-                reason = str(multigoal_res.get("reason") or "Active goals are waiting on dependencies, artifact_deps, or leases.")
-                proj = {**proj, "project_action": project_action, "reason": reason}
-            elif mg_dec == "SKIP":
-                project_action = "WAIT_ACTIVE_LEASE"
-                decision = "SKIP"
-                mode = ""
-                task_id = ""
-                reason = str(multigoal_res.get("reason") or reason)
-                proj = {**proj, "project_action": project_action, "reason": reason}
-            elif mg_dec == "READY_TO_RELEASE":
-                project_action = "RELEASE_OR_RECOVER"
-                decision = "READY_TO_RELEASE"
-                mode = ""
-                task_id = ""
-                reason = str(multigoal_res.get("reason") or reason)
-                proj = {**proj, "project_action": project_action, "reason": reason}
-            elif mg_dec in {"BLOCKED_ALL", "SKIP_CAPABILITY"}:
-                project_action = "BLOCKED_GOAL"
-                decision = mg_dec
-                mode = ""
-                task_id = ""
-                reason = str(multigoal_res.get("reason") or reason)
-                proj = {**proj, "project_action": project_action, "reason": reason}
+        if active_goals_count == 1:
+            selected_goal_id = next(iter(active_goals_map))
 
     tasks_path = _PROTO._resolve_goal_dir(repo_root, goal_id=selected_goal_id or None) / "TASKS.yaml"
     tasks_doc = _PROTO.parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")) if tasks_path.is_file() else {"tasks": []}
     task_obj = next((t for t in tasks_doc.get("tasks", []) if str(t.get("id", "")) == task_id), None)
     goal_id = selected_goal_id or str(tasks_doc.get("goal_id", "") or "")
+    goal_tasks = tasks_doc.get("tasks", [])
+    done_ids_goal = {str(t.get("id") or "") for t in goal_tasks if str(t.get("status") or "") in {"DONE", "DEFERRED"}}
     if not is_unified_disp:
-        legacy_tasks = tasks_doc.get("tasks", [])
-        active_goals_count = 1 if legacy_tasks else 0
-        done_ids_leg = {str(t.get("id") or "") for t in legacy_tasks if str(t.get("status") or "") in {"DONE", "DEFERRED"}}
+        active_goals_count = 1 if goal_tasks else 0
         runnable_units_count = (
             0
             if str(lock.get("status", "")) in {"locked", "releasing", "completed", "halted"}
             else sum(
                 1
-                for t in legacy_tasks
+                for t in goal_tasks
                 if str(t.get("status") or "") in {"TODO", "IN_PROGRESS", "IN_REVIEW"}
-                and all(str(d) in done_ids_leg for d in (t.get("depends_on") or []))
+                and all(str(d) in done_ids_goal for d in (t.get("depends_on") or []))
+            )
+        )
+    else:
+        runnable_units_count = (
+            0
+            if project_action in {"WRONG_BRANCH", "STOP_REVOKED", "ERROR", "WAIT_FOR_WORK"}
+            else sum(
+                1
+                for t in goal_tasks
+                if str(t.get("status") or "") in _PROTO.CLAIMABLE_TASK_STATUSES
+                and all(str(d) in done_ids_goal for d in (t.get("depends_on") or []))
             )
         )
     task_title = str(task_obj.get("title", "")) if task_obj else ""
@@ -714,34 +672,41 @@ def build_dispatch_plan(
     ]
     max_par_rec = int(lock.get("max_concurrency", 1) or 1) if is_unified_disp else 1
     parallel_candidates: list[dict[str, Any]] = []
-    if is_unified_disp and isinstance(multigoal_res, dict) and multigoal_res.get("ok"):
-        all_ready = list(multigoal_res.get("ready_candidates") or [])
-        avail_slots = int(multigoal_res.get("available_slots", max_par_rec) or 0)
+    if is_unified_disp and project_action not in {"WRONG_BRANCH", "STOP_REVOKED", "ERROR", "WAIT_FOR_WORK"}:
+        active_leases_map = {
+            k: v
+            for k, v in (coord_disp.get("leases") or {}).items()
+            if isinstance(v, dict) and str(v.get("state") or "").upper() in {"ACTIVE", "INTEGRATING"}
+        }
+        avail_slots = max(0, max_par_rec - len(active_leases_map))
         cap_par = max(0, min(max_par_rec, avail_slots))
         selected_scopes: list[list[str]] = []
-        for cand in all_ready:
+        for t in runnable_task_objs:
             if len(parallel_candidates) >= cap_par:
                 break
-            c_scope = [str(x).strip() for x in (cand.get("write_scope") or []) if str(x).strip()]
+            tid = str(t.get("id") or "")
+            ukey = f"{goal_id}/{tid}" if goal_id and tid else tid
+            if ukey in active_leases_map:
+                continue
+            art_ready, _, _ = coordination.check_artifact_deps_ready(coord_disp, goal_id, t)
+            if not art_ready:
+                continue
+            c_scope = [str(x).strip() for x in (t.get("write_scope") or []) if str(x).strip()]
             if not c_scope:
                 continue
             if any(coordination._scopes_overlap(c_scope, prev) for prev in selected_scopes):
                 continue
             selected_scopes.append(c_scope)
             parallel_candidates.append({
-                "goal_id": str(cand.get("goal_id") or ""),
-                "task_id": str(cand.get("task_id") or ""),
-                "unit_key": str(cand.get("unit_key") or f"{cand.get('goal_id', '')}/{cand.get('task_id', '')}"),
-                "mode": str(cand.get("mode") or "IMPLEMENT"),
+                "goal_id": goal_id,
+                "task_id": tid,
+                "unit_key": ukey,
+                "mode": "REVIEW" if str(t.get("status") or "") == "IN_REVIEW" else "IMPLEMENT",
                 "write_scope": c_scope,
-                "artifact_deps": list(cand.get("artifact_deps") or []),
-                "verify_cmd": str(cand.get("verify_cmd") or ""),
+                "artifact_deps": list(t.get("artifact_deps") or []),
+                "verify_cmd": str(t.get("verify_cmd") or ""),
             })
-        scopes_disjoint_rec = (
-            coordination.are_task_scopes_disjoint(all_ready)
-            if len(all_ready) >= 2
-            else coordination.are_task_scopes_disjoint(runnable_task_objs)
-        )
+        scopes_disjoint_rec = coordination.are_task_scopes_disjoint(runnable_task_objs)
     else:
         scopes_disjoint_rec = coordination.are_task_scopes_disjoint(runnable_task_objs)
     avg_verify_s = _PROTO._estimate_avg_verify_seconds(repo_root, goal_id=goal_id or None)
@@ -770,7 +735,7 @@ def build_dispatch_plan(
         runnable_units_count=runnable_units_count,
         active_goals_count=active_goals_count,
         selected_goal_id=goal_id,
-        evaluated_goals=list(multigoal_res.get("evaluated_goals") or []) if isinstance(multigoal_res, dict) else None,
+        evaluated_goals=[goal_id] if goal_id else None,
     )
     return {
         "action": action,
