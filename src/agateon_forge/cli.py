@@ -325,8 +325,15 @@ def _install_runtime(repo_root: Path, *, json_out: bool = False, runtime_only: b
         receipt["missing_host_entrypoints"] = missing_host_entrypoints
         receipt["next_steps"] = next_steps
     else:
+        full_next_steps = [
+            "Edit .agents/PLAYBOOK.md with your tech stack and test command.",
+            "Configure policy and probe capabilities: python3 .agents/scripts/proto.py configure --mode single_goal --json && python3 .agents/scripts/proto.py probe-capabilities --json",
+            "Commit installed Forge files and create your integration branch (e.g. git checkout -b dev/auto-dev && git push -u origin dev/auto-dev).",
+            "Check readiness with 'forge status --brief' (or ask your AI agent to start your first Goal).",
+        ]
         receipt["host_entrypoints"] = list(HOST_ENTRYPOINT_PATHS)
         receipt["preserved_existing"] = preserved_existing
+        receipt["next_steps"] = full_next_steps
 
     if json_out:
         print(json.dumps(receipt, indent=2))
@@ -344,6 +351,9 @@ def _install_runtime(repo_root: Path, *, json_out: bool = False, runtime_only: b
                 f"playbook_initialized={playbook_initialized} "
                 f"coordination_initialized={coord_initialized} identity={identity_rel}"
             )
+            print("[forge install] Next steps:")
+            for idx, step in enumerate(receipt["next_steps"], start=1):
+                print(f"  {idx}. {step}")
     return 0
 
 
