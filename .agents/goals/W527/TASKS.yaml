@@ -31,7 +31,7 @@ tasks:
   - id: T101
     milestone: W527
     title: Make verify-landed-delivery fail-closed and enforce it inside cleanup-goal-branch
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - W527-C1
     write_scope:
