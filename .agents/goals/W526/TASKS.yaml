@@ -137,7 +137,7 @@ tasks:
   - id: T999
     milestone: W526
     title: W526 independent release acceptance gate (RELEASE.json verdict=PASS + dual-platform CI evidence)
-    status: TODO
+    status: DONE
     clauses:
       - W526-C1
       - W526-C2
