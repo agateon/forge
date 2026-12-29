@@ -7,6 +7,7 @@
 - [`RELEASE_POLICY.md`](../../../RELEASE_POLICY.md)
 - [`README.md`](../../../README.md)
 - [`docs/ADOPTION-GUIDE.md`](../../../docs/ADOPTION-GUIDE.md)
+- Acceptance authorization: RELEASE_POLICY.md
 
 ## Delivery & Release Intent
 

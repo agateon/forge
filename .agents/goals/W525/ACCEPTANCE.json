@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "goal_id": "W525",
+  "obligations": {
+    "W525-C1": {
+      "criterion": "Windows capability probe, dispatch_ops.py, SKILL.md, default_python_cmd (config_policy.py), verify_signals.py, and forge-loop.py custom harness invocation are unified under a single cross-platform contract: paths and arguments containing spaces or nested quotes are quoted safely across shell/argv boundaries; native Windows prefers Python forge-loop.py without false sh availability claims; and subprocess exit codes and timeout cleanup are preserved. Verified by targeted unit tests on Linux and real windows-latest CI.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "RELEASE_POLICY.md"
+    },
+    "W525-C2": {
+      "criterion": "RELEASE.json defines a single authoritative top-level verdict contract unified across generation guidance (runtime/RELEASE-ACCEPTANCE.md, runtime/TEMPLATES.md), runtime/scripts/forge_lib/release_ops.py, and runtime/scripts/forge_lib/branch_ops.py so T999 acceptance and delivery projection admission never disagree; automated tests replay the V518 583d507 ACCEPTED-vs-PASS counterexample and prove consistent admission/rejection without modifying V518 archive history.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "RELEASE_POLICY.md"
+    },
+    "W525-C3": {
+      "criterion": "Candidate verify-proof convergence in runtime/scripts/forge_lib/auto_exec.py deduplicates safe &&-segments in verify_cmd_subsumes for T998 convergence without weakening security checks, command equivalence, or candidate binding; release closure ordering (acceptance -> main integration via --no-archive -> release verification -> final archive vs source_delivery) is codified in RELEASE_POLICY.md, runtime/RELEASE-ACCEPTANCE.md, and runtime/TEMPLATES.md and verified by unit tests.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "RELEASE_POLICY.md"
+    },
+    "W525-C4": {
+      "criterion": "Real native Windows onboarding (wheel/CLI runtime and config install without WSL) and a complete end-to-end engineering Goal lifecycle (probe, install, branch/worktree, kickoff, claim, implement, verify, independent review, settle, verify-history, and trusted delivery projection) execute and pass on real windows-latest CI, with clear Windows prerequisite docs in README.md, README.zh-CN.md, and docs/ADOPTION-GUIDE.md.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "RELEASE_POLICY.md"
+    }
+  }
+}
