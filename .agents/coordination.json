@@ -16,7 +16,7 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 4,
+  "plan_revision": 5,
   "plan_revisions": [
     {
       "goal_id": "W525",
@@ -38,6 +38,13 @@
       "reason": "Fix windows-smoke CI missing wheel package for pip --no-build-isolation on native windows-latest",
       "recorded_at": "2026-12-29T03:00:33Z",
       "revision": 4
+    },
+    {
+      "goal_id": "W525",
+      "previous_revision": 4,
+      "reason": "Fix real Windows core.autocrlf evidence hash mismatch in _run_authoritative_release_gate (T106) and resync controller (T107)",
+      "recorded_at": "2026-12-29T03:20:08Z",
+      "revision": 5
     }
   ],
   "resources": {},

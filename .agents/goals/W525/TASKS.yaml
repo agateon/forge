@@ -109,6 +109,39 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: "pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants' && pytest -q tests/unit/ -m windows_smoke && python3 runtime/scripts/hygiene_check.py --strict-contracts"
+  - id: T106
+    milestone: W525
+    title: Disable core.autocrlf in _run_authoritative_release_gate detached worktree checkout on Windows
+    status: TODO
+    clauses:
+      - W525-C4
+    write_scope:
+      - runtime/scripts/forge_lib/branch_ops.py
+      - tests/unit/test_w525_windows_and_dogfood.py
+    bdd_criteria:
+      - _run_authoritative_release_gate checks out detached candidate worktree with -c core.autocrlf=false so Windows Git does not rewrite LF to CRLF and break evidence SHA-256 verification
+      - Regression test verifies _run_authoritative_release_gate succeeds even when core.autocrlf=true in the repo
+    depends_on: [T105]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -q tests/unit/ -m windows_smoke
+  - id: T107
+    milestone: W525
+    title: Sync controller runtime_assets and TRUSTED_CONTROLLER_SHA after T106 branch_ops.py Windows autocrlf fix
+    status: TODO
+    clauses:
+      - W525-C4
+    write_scope:
+      - .agents/scripts/forge_lib/branch_ops.py
+      - .agents/controller-version.json
+      - .github/workflows/ci.yml
+    bdd_criteria:
+      - .agents/scripts/forge_lib/branch_ops.py matches frozen runtime/ at T106 settled SHA byte-for-byte
+      - .agents/controller-version.json controller_sha and sorted SHA-256 digests and .github/workflows/ci.yml TRUSTED_CONTROLLER_SHA are pinned to T106 settled SHA while keeping VERSION=0.5.24
+    depends_on: [T106]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants' && pytest -q tests/unit/ -m windows_smoke && python3 runtime/scripts/hygiene_check.py --strict-contracts"
   - id: T998
     milestone: W525
     title: "Goal convergence audit, integration review, and repository hygiene"
@@ -121,7 +154,7 @@ tasks:
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
-    depends_on: [T104, T105]
+    depends_on: [T104, T105, T106, T107]
     fail_count: 0
     review_rounds: 0
     verify_cmd: "pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants' && pytest -q tests/unit/ -m windows_smoke && python3 runtime/scripts/hygiene_check.py --strict-contracts"
