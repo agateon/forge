@@ -69,7 +69,9 @@ def _sha256_bytes(data: bytes) -> str:
 
 
 def _sha256_text(text: str) -> str:
-    return _sha256_bytes(text.encode("utf-8", errors="replace"))
+    # contract: V518-C1
+    norm = text.replace("\r\n", "\n").replace("\r", "\n")
+    return _sha256_bytes(norm.encode("utf-8", errors="replace"))
 
 
 def _run_git(repo_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -78,6 +80,8 @@ def _run_git(repo_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
         cwd=str(repo_root),
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
 
@@ -102,6 +106,8 @@ def _is_guard_internal_path(rel_path: str) -> bool:
 
 def compute_tree_digest(repo_root: Path) -> str:
     """Compute a deterministic fingerprint of working-tree state excluding `.forge-guard/`."""
+    from . import coordination_digest
+
     h = hashlib.sha256()
     cand = get_git_candidate(repo_root)
     if cand["is_git"]:
@@ -138,7 +144,8 @@ def compute_tree_digest(repo_root: Path) -> str:
             fp = repo_root / path_part
             if fp.is_file():
                 try:
-                    h.update(f"file:{path_part}:{_sha256_bytes(fp.read_bytes())}\n".encode("utf-8"))
+                    raw = coordination_digest.normalize_lf_bytes(fp.read_bytes(), path=fp)
+                    h.update(f"file:{path_part}:{_sha256_bytes(raw)}\n".encode("utf-8"))
                 except OSError:
                     h.update(f"file:{path_part}:UNREADABLE\n".encode("utf-8"))
             else:
@@ -153,7 +160,8 @@ def compute_tree_digest(repo_root: Path) -> str:
         if _is_guard_internal_path(rel) or rel.startswith(".git/"):
             continue
         try:
-            h.update(f"file:{rel}:{_sha256_bytes(fp.read_bytes())}\n".encode("utf-8"))
+            raw = coordination_digest.normalize_lf_bytes(fp.read_bytes(), path=fp)
+            h.update(f"file:{rel}:{_sha256_bytes(raw)}\n".encode("utf-8"))
         except OSError:
             h.update(f"file:{rel}:UNREADABLE\n".encode("utf-8"))
     return h.hexdigest()
@@ -421,6 +429,8 @@ def verify_guard(
             cwd=str(repo_root),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
             check=False,
         )

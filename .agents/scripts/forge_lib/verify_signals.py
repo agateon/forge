@@ -3,10 +3,18 @@
 
 from __future__ import annotations
 
+# contract: V518-C2
+import ctypes
 import hashlib
 import json
+import os
 import re
+import shutil
+import signal
 import subprocess
+import sys
+import time
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +22,280 @@ from . import config_policy
 
 # Full CSI ANSI escape sequence pattern (colors, cursor movement, line erase, etc.)
 ANSI_CSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+
+# Microsoft Store Python execution alias placeholder pattern (WindowsApps\python*.exe)
+_WINDOWS_STORE_PY_RE = re.compile(
+    r"(?:^|[/\\])windowsapps[/\\]python(?:\d+(?:\.\d+)*)?\.exe$",
+    re.IGNORECASE,
+)
+
+
+def is_windows() -> bool:
+    """Return True when running on native Windows."""
+    return os.name == "nt"
+
+
+def normalize_rel_path(path: str | Path) -> str:
+    """Normalize a relative path to POSIX forward slashes without a leading './'."""
+    text = str(path or "").replace("\\", "/").strip()
+    while text.startswith("./"):
+        text = text[2:]
+    return text
+
+
+def is_windows_store_python_stub(path: str | Path | None) -> bool:
+    """Detect Microsoft Store execution alias placeholder executables under WindowsApps."""
+    if not path:
+        return False
+    return bool(_WINDOWS_STORE_PY_RE.search(str(path).strip()))
+
+
+def resolve_python_executable(
+    env: Mapping[str, str] | None = None,
+    *,
+    which_fn: Callable[[str], str | None] = shutil.which,
+    is_windows_fn: Callable[[], bool] | None = None,
+    executable_override: str | None = None,
+) -> str:
+    """Resolve a usable Python executable, honoring FORGE_PYTHON and skipping Windows Store stubs."""
+    eff_win = is_windows() if is_windows_fn is None else bool(is_windows_fn())
+    eff_env = os.environ if env is None else env
+    override = str(eff_env.get("FORGE_PYTHON") or "").strip()
+    if override:
+        return override
+
+    current = str(executable_override if executable_override is not None else (sys.executable or "")).strip()
+    if current and not (eff_win and is_windows_store_python_stub(current)):
+        return current
+
+    candidates = ("python", "python3", "py") if eff_win else ("python3", "python")
+    for name in candidates:
+        found = which_fn(name)
+        if not found:
+            continue
+        if eff_win and is_windows_store_python_stub(found):
+            continue
+        return found
+
+    if current:
+        return current
+    return "python" if eff_win else "python3"
+
+
+def default_python_cmd(
+    env: Mapping[str, str] | None = None,
+    *,
+    is_windows_fn: Callable[[], bool] | None = None,
+    which_fn: Callable[[str], str | None] = shutil.which,
+) -> str:
+    """Return the Python command token for generated CLI hints and default verify_cmd strings.
+
+    Honors FORGE_PYTHON when set, resolves a Windows Store-stub-safe interpreter on
+    Windows, and keeps 'python3' on POSIX for backward-compatible generated commands.
+    """
+    eff_win = is_windows() if is_windows_fn is None else bool(is_windows_fn())
+    eff_env = os.environ if env is None else env
+    override = str(eff_env.get("FORGE_PYTHON") or "").strip()
+    if override:
+        return override
+    if eff_win:
+        return resolve_python_executable(
+            env=eff_env,
+            which_fn=which_fn,
+            is_windows_fn=is_windows_fn,
+        )
+    return "python3"
+
+
+def build_shell_argv(
+    cmd: str,
+    *,
+    is_windows_fn: Callable[[], bool] | None = None,
+    env: Mapping[str, str] | None = None,
+    which_fn: Callable[[str], str | None] = shutil.which,
+) -> list[str]:
+    """Build a cross-platform shell argv list without hardcoding POSIX ['sh', '-c', ...]."""
+    eff_win = is_windows() if is_windows_fn is None else bool(is_windows_fn())
+    if eff_win:
+        eff_env = os.environ if env is None else env
+        comspec = str(eff_env.get("COMSPEC") or "").strip() or "cmd.exe"
+        return [comspec, "/d", "/c", cmd]
+    shell_bin = which_fn("sh") or "sh"
+    return [shell_bin, "-c", cmd]
+
+
+def terminate_process_tree(
+    proc: subprocess.Popen[Any],
+    grace_secs: float = 5.0,
+    *,
+    is_windows_fn: Callable[[], bool] | None = None,
+    run_fn: Callable[..., Any] | None = None,
+) -> None:
+    """Terminate a process and its descendants cleanly on both Windows and POSIX."""
+    if proc.poll() is not None:
+        return
+    eff_win = is_windows() if is_windows_fn is None else bool(is_windows_fn())
+    if eff_win:
+        runner = run_fn or subprocess.run
+        try:
+            runner(
+                ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+                timeout=max(2.0, float(grace_secs)),
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        try:
+            proc.wait(timeout=2.0)
+        except Exception:
+            pass
+        return
+
+    try:
+        pgid = os.getpgid(proc.pid)
+    except OSError:
+        pgid = -1
+    try:
+        if pgid > 0:
+            os.killpg(pgid, signal.SIGTERM)
+        else:
+            proc.terminate()
+    except OSError:
+        pass
+    deadline = time.monotonic() + max(0.2, float(grace_secs))
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return
+        time.sleep(0.05)
+    try:
+        if pgid > 0:
+            os.killpg(pgid, signal.SIGKILL)
+        else:
+            proc.kill()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=2.0)
+    except Exception:
+        pass
+
+
+def run_shell_command(
+    cmd: str,
+    *,
+    cwd: Path | str,
+    env: Mapping[str, str] | None = None,
+    timeout: float | None = None,
+    capture_output: bool = True,
+    is_windows_fn: Callable[[], bool] | None = None,
+    grace_secs: float = 2.0,
+) -> subprocess.CompletedProcess[str]:
+    """Execute a shell command cross-platform with UTF-8 decoding and process-tree timeout cleanup."""
+    eff_win = is_windows() if is_windows_fn is None else bool(is_windows_fn())
+    child_env = dict(os.environ if env is None else env)
+    child_env.setdefault("PYTHONIOENCODING", "utf-8")
+    popen_kwargs: dict[str, Any] = {
+        "cwd": cwd,
+        "env": child_env,
+        "stdout": subprocess.PIPE if capture_output else None,
+        "stderr": subprocess.PIPE if capture_output else None,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+    }
+    popen_args: str | list[str]
+    if eff_win:
+        popen_args = cmd
+        popen_kwargs["shell"] = True
+        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+    else:
+        popen_args = build_shell_argv(cmd, is_windows_fn=is_windows_fn, env=child_env)
+        popen_kwargs["start_new_session"] = True
+
+    proc = subprocess.Popen(popen_args, **popen_kwargs)
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        terminate_process_tree(proc, grace_secs=grace_secs, is_windows_fn=is_windows_fn)
+        try:
+            stdout, stderr = proc.communicate(timeout=2.0)
+        except Exception:
+            stdout, stderr = "", ""
+        raise subprocess.TimeoutExpired(popen_args, timeout, output=stdout, stderr=stderr)
+    return subprocess.CompletedProcess(
+        args=popen_args,
+        returncode=int(proc.returncode if proc.returncode is not None else 1),
+        stdout=stdout or "",
+        stderr=stderr or "",
+    )
+
+
+def is_pid_running(pid: int, *, is_windows_fn: Callable[[], bool] | None = None) -> bool:
+    """Check whether a process ID is alive cross-platform without POSIX-only os.kill assumptions."""
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    eff_win = is_windows() if is_windows_fn is None else bool(is_windows_fn())
+    if eff_win:
+        process_query_limited = 0x1000
+        still_active = 259
+        error_access_denied = 5
+        try:
+            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+            handle = kernel32.OpenProcess(process_query_limited, False, int(pid))
+            if not handle:
+                return int(kernel32.GetLastError()) == error_access_denied
+            try:
+                exit_code = ctypes.c_ulong()
+                if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                    return False
+                return int(exit_code.value) == still_active
+            finally:
+                kernel32.CloseHandle(handle)
+        except (OSError, AttributeError, ValueError):
+            return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def link_or_copy(
+    src: Path,
+    dst: Path,
+    *,
+    symlink_fn: Callable[[Path, Path], None] | None = None,
+) -> str:
+    """Create a symlink at dst pointing to src, falling back to copy when symlinks are disallowed."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.is_symlink() or dst.is_file():
+        dst.unlink()
+    elif dst.is_dir():
+        shutil.rmtree(dst)
+    try:
+        if symlink_fn is not None:
+            symlink_fn(src, dst)
+        else:
+            os.symlink(src, dst)
+        return "symlink"
+    except (OSError, NotImplementedError):
+        if src.is_dir():
+            shutil.copytree(src, dst)
+        else:
+            shutil.copy2(src, dst)
+        return "copy"
+
 
 DEFAULT_VERIFY_WARNING_PATTERNS: tuple[str, ...] = (
     r"(?i)^\s*WARN(?:ING)?[:\s\[]",
@@ -315,7 +597,7 @@ def check_invariant_results_complete(
         if rc not in by_cmd:
             errors.append(
                 f"verify-proof: missing required invariant_cmd result {rc!r} in verify-{tid}.json "
-                f"(re-run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+                f"(re-run `{default_python_cmd()} .agents/scripts/proto.py run-verify --task-id {tid}`)"
             )
     return errors
 
@@ -515,7 +797,7 @@ def validate_receipt_signals(
             errors.append(
                 f"verify-proof: stale or missing warning_config_sha256 in verify-{tid}.json "
                 f"(recorded={recorded_w_sha[:12] or 'missing'} != expected={expected_w_sha[:12]}; "
-                f"re-run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+                f"re-run `{default_python_cmd()} .agents/scripts/proto.py run-verify --task-id {tid}`)"
             )
 
     if invariant_cmds:
@@ -525,7 +807,7 @@ def validate_receipt_signals(
             errors.append(
                 f"verify-proof: stale or missing invariant_config_sha256 in verify-{tid}.json "
                 f"(recorded={recorded_i_sha[:12] or 'missing'} != expected={expected_i_sha[:12]}; "
-                f"re-run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+                f"re-run `{default_python_cmd()} .agents/scripts/proto.py run-verify --task-id {tid}`)"
             )
         inv_results = receipt.get("invariant_results")
         if not isinstance(inv_results, list):
@@ -549,7 +831,7 @@ def validate_receipt_signals(
             errors.append(
                 f"verify-proof: tampered or incomplete blast_radius_hits in verify-{tid}.json "
                 f"(missing independently computed hits: {', '.join(missing_hits)}; "
-                f"re-run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+                f"re-run `{default_python_cmd()} .agents/scripts/proto.py run-verify --task-id {tid}`)"
             )
         triggered = (tid in {"T998", "T999"}) or bool(recorded_hits) or bool(expected_hits)
         if triggered:
@@ -730,14 +1012,12 @@ def run_invariant_cmds(
         if not cmd_str:
             continue
         try:
-            proc = subprocess.run(
-                ["sh", "-c", cmd_str],
+            proc = run_shell_command(
+                cmd_str,
                 cwd=repo_root,
                 env=env,
-                capture_output=True,
-                text=True,
                 timeout=eff_timeout,
-                check=False,
+                capture_output=True,
             )
         except subprocess.TimeoutExpired:
             results.append(
@@ -824,6 +1104,8 @@ def resolve_task_blast_radius_files(
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if proc.returncode == 0 and proc.stdout:
@@ -863,6 +1145,8 @@ def compute_goal_diff_anchor(
                     cwd=repo_root,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     check=False,
                 )
                 if chk.returncode == 0 and chk.stdout.strip():
@@ -879,6 +1163,8 @@ def compute_goal_diff_anchor(
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             if mb.returncode == 0 and mb.stdout.strip():

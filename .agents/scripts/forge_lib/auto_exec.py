@@ -162,6 +162,8 @@ def _git_cmd(repo_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
 
@@ -1341,6 +1343,8 @@ def compute_product_tree_digest(repo_root: Path, ref: str | None = None) -> str:
     and `git cat-file --batch` using the exact same canonical format so a clean commit's ref
     digest is 100% identical to the working-tree digest.
     """
+    _bin_ext = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".zip", ".gz", ".tar", ".whl", ".pyc", ".so", ".dll", ".exe"}
+    _norm_lf = lambda data, p: data if (Path(p).suffix.lower() in _bin_ext or b"\x00" in data) else data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     hasher = hashlib.sha256()
     if ref is not None and str(ref).strip().upper() != "WORKTREE":
         ref_str = str(ref).strip()
@@ -1397,15 +1401,8 @@ def compute_product_tree_digest(repo_root: Path, ref: str | None = None) -> str:
                 if mode == "120000":
                     hasher.update(b"L\0" + rel.encode("utf-8") + b"\0" + content + b"\0")
                 else:
-                    hasher.update(
-                        b"F\0"
-                        + rel.encode("utf-8")
-                        + b"\0"
-                        + str(size).encode("ascii")
-                        + b"\0"
-                        + content
-                        + b"\0"
-                    )
+                    norm = _norm_lf(content, rel)
+                    hasher.update(b"F\0" + rel.encode("utf-8") + b"\0" + str(len(norm)).encode("ascii") + b"\0" + norm + b"\0")
         return hasher.hexdigest()
 
     rel_paths: set[str] = set()
@@ -1443,11 +1440,8 @@ def compute_product_tree_digest(repo_root: Path, ref: str | None = None) -> str:
         if fp.is_symlink():
             hasher.update(b"L\0" + rel.encode("utf-8") + b"\0" + os.readlink(fp).encode("utf-8") + b"\0")
         elif fp.is_file():
-            hasher.update(b"F\0" + rel.encode("utf-8") + b"\0" + str(fp.stat().st_size).encode("ascii") + b"\0")
-            with fp.open("rb") as fh:
-                for chunk in iter(lambda: fh.read(65536), b""):
-                    hasher.update(chunk)
-            hasher.update(b"\0")
+            norm = _norm_lf(fp.read_bytes(), fp)
+            hasher.update(b"F\0" + rel.encode("utf-8") + b"\0" + str(len(norm)).encode("ascii") + b"\0" + norm + b"\0")
         else:
             hasher.update(b"D\0" + rel.encode("utf-8") + b"\0")
     return hasher.hexdigest()

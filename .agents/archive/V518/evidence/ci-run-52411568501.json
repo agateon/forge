@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "goal_id": "V518",
+  "candidate_sha": "483cab0192c29bcba9a1e5bc9d518a8a268254b6",
+  "ci_commit_sha": "17af83195facc5dfa4a39b342762a1321c20a8e5",
+  "product_drift_from_ci_commit": false,
+  "verified_at": "2026-12-29T00:24:29Z",
+  "verifier": "verifier-v518-t999-r2",
+  "workflow_run_id": 52411568501,
+  "html_url": "https://github.com/agateon/forge/actions/runs/52411568501",
+  "head_sha": "17af83195facc5dfa4a39b342762a1321c20a8e5",
+  "status": "completed",
+  "conclusion": "success",
+  "run_attempt": 1,
+  "jobs": [
+    {
+      "id": 162124635191,
+      "name": "protocol-gate",
+      "status": "completed",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_name": "GitHub Actions 1000001906",
+      "html_url": "https://github.com/agateon/forge/actions/runs/52411568501/job/162124635191"
+    },
+    {
+      "id": 162124721718,
+      "name": "unit-tests",
+      "status": "completed",
+      "conclusion": "success",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_name": "GitHub Actions 1000001907",
+      "html_url": "https://github.com/agateon/forge/actions/runs/52411568501/job/162124721718"
+    },
+    {
+      "id": 162124721757,
+      "name": "windows-smoke",
+      "status": "completed",
+      "conclusion": "success",
+      "labels": [
+        "windows-latest"
+      ],
+      "runner_name": "GitHub Actions 1000001908",
+      "html_url": "https://github.com/agateon/forge/actions/runs/52411568501/job/162124721757"
+    },
+    {
+      "id": 162126082968,
+      "name": "connector-seal",
+      "status": "completed",
+      "conclusion": "skipped",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_name": null,
+      "html_url": "https://github.com/agateon/forge/actions/runs/52411568501/job/162126082968"
+    },
+    {
+      "id": 162126083252,
+      "name": "trusted-tx-writeback",
+      "status": "completed",
+      "conclusion": "skipped",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_name": null,
+      "html_url": "https://github.com/agateon/forge/actions/runs/52411568501/job/162126083252"
+    }
+  ]
+}
