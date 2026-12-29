@@ -20,7 +20,7 @@ tasks:
   - id: T001
     milestone: W526
     title: Authoritative ACCEPTANCE.json and GOAL.md for W526
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - W526-C1
       - W526-C2
