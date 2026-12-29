@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "execution_source": "proto.run-verify",
+  "goal_id": "W526",
+  "task_id": "T998",
+  "verify_cmd": "pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -q tests/unit/test_w526_audit_remediation.py && pytest -q tests/unit/test_w525_windows_e2e.py && python3 runtime/scripts/hygiene_check.py --strict-contracts && python3 scripts/bump_version.py check",
+  "exit_code": 0,
+  "head_sha": "9d49caa3b97e2c9507ce33b845d00dcfa1ca6c90",
+  "product_tree_digest": "6c13ece20e9766a17ca6d5f6dd20f643cf4a7006d174c01717bd9c24e8f18373",
+  "executed_at": "2026-12-29T05:13:49Z",
+  "owner": "audit-w526-t998",
+  "fencing_token": 303,
+  "output_sha256": "3288cef2906cec209a3f8c679346b5466db188fe5c528ad291399a4be0127e89",
+  "output_truncated": true,
+  "stdout_tail": "ist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n............                                                             [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n.                                                                        [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n[hygiene] Goal contract clauses: 3/3 mapped to contract tests\n[hygiene] OK (180 Markdown files checked, 0 broken links, 0 stale claims, 0 platform assumptions).\n[version] OK: VERSION=0.5.24 and CHANGELOG.md are valid and consistent.\n",
+  "stderr_tail": "",
+  "warnings_detected": [],
+  "warnings_count": 0,
+  "warning_gate_failed": false,
+  "warning_config_sha256": "86512d0fa6ffad3e6040a2437bb6e0b03164a6a79dad767458b54bc782d8207f",
+  "invariant_results": [],
+  "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
+  "blast_radius_hits": [
+    ".github/workflows/ci.yml"
+  ],
+  "receipt_sha256": "030092cee1e633ba14aaa3d736a119d946f634816520488e178ce8e582a07745"
+}

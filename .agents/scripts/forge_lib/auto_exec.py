@@ -1733,13 +1733,26 @@ def is_hygiene_or_meta_verify_cmd(cmd: str) -> bool:
     return _classify_verify_cmd(cmd) == "hygiene"
 
 _STATEFUL_SEG_CMDS = frozenset({"cd", "pushd", "popd", "export", "unset", "source", "."})
+_READONLY_RUNNER_PREFIXES = (
+    "pytest", "python -m pytest", "python3 -m pytest", "python -m unittest", "python3 -m unittest",
+    "python scripts/bump_version.py check", "python3 scripts/bump_version.py check",
+    "python .agents/scripts/proto.py check", "python3 .agents/scripts/proto.py check",
+    "python runtime/scripts/hygiene_check.py", "python3 runtime/scripts/hygiene_check.py",
+    "python .agents/scripts/hygiene_check.py", "python3 .agents/scripts/hygiene_check.py",
+)
 
 def _is_stateful_segment(seg: str) -> bool:
     toks = seg.strip().split()
     return bool(toks) and (toks[0] in _STATEFUL_SEG_CMDS or ("=" in toks[0] and not toks[0].startswith("-") and toks[0].split("=", 1)[0].isidentifier()))
 
+def _is_readonly_runner_segment(seg: str) -> bool:
+    norm = " ".join(str(seg or "").strip().split())
+    if not norm or _is_stateful_segment(norm):
+        return False
+    return any(norm == p or norm.startswith(p + " ") for p in _READONLY_RUNNER_PREFIXES)
+
 def verify_cmd_subsumes(covering_cmd: str, target_cmd: str) -> bool:
-    """Return True when non-hygiene `covering_cmd` has no unsafe operators (`;`, `||`, `|`, `&`, newline) and covers `target_cmd` via exact, contiguous, or stateless `&&`-segment match."""
+    """Return True when non-hygiene `covering_cmd` soundly covers `target_cmd` via exact or contiguous `&&`-slice match (read-only runner prefix only)."""
     cov = str(covering_cmd or "").strip()
     tgt = str(target_cmd or "").strip()
     if not cov or not tgt or is_hygiene_or_meta_verify_cmd(cov):
@@ -1747,22 +1760,18 @@ def verify_cmd_subsumes(covering_cmd: str, target_cmd: str) -> bool:
     cov_segs_raw = _split_and_only_segments(cov)
     if cov_segs_raw is None:
         return False
-    cov_norm = " ".join(cov.split())
-    tgt_norm = " ".join(tgt.split())
-    if cov_norm == tgt_norm:
-        return True
-    cov_segs = [" ".join(s.split()) for s in cov_segs_raw]
-    if tgt_norm in cov_segs:
+    if " ".join(cov.split()) == " ".join(tgt.split()):
         return True
     tgt_segs_raw = _split_and_only_segments(tgt)
-    if tgt_segs_raw and len(tgt_segs_raw) > 1 and len(tgt_segs_raw) <= len(cov_segs):
-        tgt_segs = [" ".join(s.split()) for s in tgt_segs_raw]
-        for i in range(len(cov_segs) - len(tgt_segs) + 1):
-            if cov_segs[i : i + len(tgt_segs)] == tgt_segs:
-                return True
-        if not any(_is_stateful_segment(s) for s in (*cov_segs, *tgt_segs)):
-            return set(tgt_segs).issubset(set(cov_segs))
-    return False
+    if not tgt_segs_raw or len(tgt_segs_raw) > len(cov_segs_raw):
+        return False
+    cov_segs = [" ".join(s.split()) for s in cov_segs_raw]
+    tgt_segs = [" ".join(s.split()) for s in tgt_segs_raw]
+    tlen = len(tgt_segs)
+    return any(
+        cov_segs[i : i + tlen] == tgt_segs and (i == 0 or all(_is_readonly_runner_segment(s) for s in cov_segs[:i]))
+        for i in range(len(cov_segs) - tlen + 1)
+    )
 
 def validate_verify_receipt(
     repo_root: Path,
