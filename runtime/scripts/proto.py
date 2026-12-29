@@ -115,5 +115,56 @@ for _mod in _SUBMODULES:
         else:
             globals().setdefault(_k, _v)
 
+_BASE_MAIN = globals()["main"]
+
+
+def _dispatch_verify_landed_delivery(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="proto.py verify-landed-delivery",
+        description="Verify post-merge actual default-branch ancestry and neutrality for a landed Goal delivery.",
+    )
+    parser.add_argument("--repo-root", default="", help="Repository root path (defaults to cwd).")
+    parser.add_argument("--goal", "--goal-id", dest="goal_id", required=True, help="Goal ID to verify.")
+    parser.add_argument("--base-ref", default="main", help="Actual default branch/ref to check (default: main).")
+    parser.add_argument("--projection-ref", default="", help="Optional delivery projection commit SHA/ref.")
+    parser.add_argument("--candidate-ref", default="", help="Optional source candidate commit SHA/ref.")
+    parser.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output.")
+    # Allow --repo-root before or after the subcommand name.
+    args = parser.parse_args(argv)
+    repo_root = Path(args.repo_root).resolve() if args.repo_root else Path.cwd().resolve()
+    result = branch_ops.verify_landed_delivery(
+        repo_root,
+        goal_id=args.goal_id,
+        base_ref=args.base_ref,
+        projection_ref=args.projection_ref,
+        candidate_ref=args.candidate_ref,
+    )
+    if args.as_json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        status = "OK" if result.get("ok") else "FAIL"
+        code = result.get("code", "")
+        msg = result.get("message", "")
+        print(f"[proto] {status} ({code}): {msg}".rstrip())
+    return 0 if result.get("ok") else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    # Extract optional leading --repo-root before checking subcommand name.
+    leading_repo_root: list[str] = []
+    rest = list(raw_argv)
+    if len(rest) >= 2 and rest[0] == "--repo-root":
+        leading_repo_root = rest[:2]
+        rest = rest[2:]
+    elif rest and rest[0].startswith("--repo-root="):
+        leading_repo_root = [rest[0]]
+        rest = rest[1:]
+    if rest and rest[0] == "verify-landed-delivery":
+        return _dispatch_verify_landed_delivery(leading_repo_root + rest[1:])
+    return _BASE_MAIN(argv)
+
+
 if __name__ == "__main__":
     raise SystemExit(main())
+

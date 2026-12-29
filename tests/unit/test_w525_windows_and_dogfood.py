@@ -491,8 +491,11 @@ def test_w525_c3_v518_t101_t104_deduplicated_covering_cmd_subsumes_all() -> None
     assert cov_segs is not None and len(cov_segs) == 4
     assert cov_segs.count(full_pytest) == 1
 
-    for tgt in (t101, t102, t103, t104):
+    # Exact contiguous slices with recognized read-only runner prefixes are subsumed;
+    # gapped/reordered multi-segment command (t104) is conservatively rejected (W526-C2).
+    for tgt in (t101, t102, t103):
         assert auto_exec.verify_cmd_subsumes(covering, tgt) is True, f"Expected covering to subsume {tgt}"
+    assert auto_exec.verify_cmd_subsumes(covering, t104) is False
 
 
 def test_w525_c3_verify_cmd_subsumes_rejects_unsafe_hygiene_missing_and_stateful() -> None:
@@ -503,11 +506,13 @@ def test_w525_c3_verify_cmd_subsumes_rejects_unsafe_hygiene_missing_and_stateful
     assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py | cat", "pytest -q tests/a.py") is False
     assert auto_exec.verify_cmd_subsumes(f"{hygiene}", f"{hygiene}") is False
     assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py && pytest -q tests/b.py", "pytest -q tests/a.py && pytest -q tests/c.py") is False
-    # Stateful cwd/env mutation must never allow non-contiguous segment reordering
+    # Stateful cwd/env mutation and arbitrary preceding commands must never be subsumed (W526-C2)
     assert auto_exec.verify_cmd_subsumes("cd sub && echo ok && pytest -q", "cd sub && pytest -q") is False
     assert auto_exec.verify_cmd_subsumes("export FOO=1 && echo ok && pytest -q", "export FOO=1 && pytest -q") is False
-    # Contiguous stateful slice remains allowed
-    assert auto_exec.verify_cmd_subsumes("echo pre && cd sub && pytest -q", "cd sub && pytest -q") is True
+    assert auto_exec.verify_cmd_subsumes("echo pre && cd sub && pytest -q", "cd sub && pytest -q") is False
+    # Contiguous slice at index 0 or after recognized read-only runner remains allowed
+    assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py && pytest -q tests/b.py", "pytest -q tests/a.py") is True
+    assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py && pytest -q tests/b.py", "pytest -q tests/b.py") is True
 
 
 def test_w525_c3_auto_exec_line_budget() -> None:
