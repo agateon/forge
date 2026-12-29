@@ -482,7 +482,8 @@ def _run_authoritative_release_gate(repo_root: Path, c_sha: str) -> list[str]:
     """
     with tempfile.TemporaryDirectory(prefix="forge-relgate-") as tmpdir:
         wt_c = Path(tmpdir) / "wt"
-        add_p = _git_text(repo_root, "worktree", "add", "--detach", "--quiet", str(wt_c), c_sha)
+        # Disable autocrlf so Windows Git does not rewrite LF->CRLF and break evidence SHA-256 checks.
+        add_p = _git_text(repo_root, "-c", "core.autocrlf=false", "worktree", "add", "--detach", "--quiet", str(wt_c), c_sha)
         if add_p.returncode != 0:
             return [f"RELEASE_GATE_WORKTREE_FAILED: {add_p.stderr.strip() or add_p.stdout.strip()}"]
         try:
