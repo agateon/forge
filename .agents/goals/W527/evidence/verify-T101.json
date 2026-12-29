@@ -5,14 +5,14 @@
   "task_id": "T101",
   "verify_cmd": "pytest -q tests/unit/test_w527_correctness_and_neutrality.py -k c1 && pytest -q tests/unit/test_w526_audit_remediation.py",
   "exit_code": 0,
-  "head_sha": "9d3c123293b8d768b3289a04e745325dffbf7886",
-  "product_tree_digest": "b5e8d90c140eedb161c3eb086e7f36f233e6a106819410caecaf86259ef2f121",
-  "executed_at": "2026-12-29T06:29:07Z",
-  "owner": "reviewer-w527",
-  "fencing_token": 309,
-  "output_sha256": "89a6700b2eb5d61ceb51bb6691a83b02661d58ea7cf5b10a81cbc457a7d28734",
+  "head_sha": "c169c32095fa98e632fb9fc92fb023b85383bc55",
+  "product_tree_digest": "1f50a71e122ab00cba882f62ca6ff2a917f62c08b878b533b77f4af7890e28c2",
+  "executed_at": "2026-12-29T07:18:07Z",
+  "owner": "verifier-w527-t999",
+  "fencing_token": 321,
+  "output_sha256": "966fc14b6108bca20244d0b4b8839a73c30558771b09250fca75caa7eebc50c9",
   "output_truncated": false,
-  "stdout_tail": "....                                                                     [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n............                                                             [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
+  "stdout_tail": "....                                                                     [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n...........                                                              [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
   "stderr_tail": "",
   "warnings_detected": [],
   "warnings_count": 0,
@@ -21,5 +21,5 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "6d4e1e215c411a23c0dd1172321e795794c8e10440b07fe9b09693ba2824bd3f"
+  "receipt_sha256": "ab56bb5976e030b326c382bc0d35b157a333672fce528220d1afdef9f878ab72"
 }

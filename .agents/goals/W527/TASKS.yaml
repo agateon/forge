@@ -160,7 +160,7 @@ tasks:
   - id: T999
     milestone: W527
     title: W527 independent release acceptance gate (RELEASE.json verdict=PASS + real C/Git/CI evidence)
-    status: TODO
+    status: DONE
     clauses:
       - W527-C1
       - W527-C2
