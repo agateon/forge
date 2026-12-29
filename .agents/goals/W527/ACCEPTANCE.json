@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "goal_id": "W527",
+  "delivery_mode": "source_delivery",
+  "version": "0.5.24",
+  "authority_ref": "RELEASE_POLICY.md",
+  "obligations": {
+    "W527-C1": {
+      "criterion": "Make verify-landed-delivery fail-closed when projection/candidate evidence is missing or inconsistent (reusing verify-delivery-projection constraints instead of returning ok:true) and enforce it unbypassably inside cleanup-goal-branch before deleting local/remote branches or worktrees, proven against real Git ancestry counterexamples: squash commit (237a600-style), omitted/missing projection ref, mismatched candidate_ref, alternate merge (all refused), and valid --no-ff merge of a verified projection (passes both verify-landed-delivery and cleanup-goal-branch).",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "RELEASE_POLICY.md",
+      "evidence_hint": "pytest -q tests/unit/test_w527_correctness_and_neutrality.py -k c1 && pytest -q tests/unit/test_w526_audit_remediation.py exercising real Git repos for squash, omitted-ref, mismatched-candidate, alternate-merge rejections and valid --no-ff merge acceptance."
+    },
+    "W527-C2": {
+      "criterion": "Remove unsound verification subsumption, dead deduplicate_verify_cmds, and language-specific stale-proof relaxation: auto_exec.verify_cmd_subsumes enforces strict verbatim command identity with _READONLY_RUNNER_PREFIXES and whitespace normalization removed; init_goal_ops.deduplicate_verify_cmds is deleted; release_ops.check_release no longer waives stale product_tree_digest via _conservative_incremental_reuse_holds; proven by real unittest side-effect, quoted-space, and non-Python C (main.c + lib.c) counterexample regressions.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "RELEASE_POLICY.md",
+      "evidence_hint": "pytest -q tests/unit/test_w527_correctness_and_neutrality.py -k c2 && pytest -q tests/unit/test_w525_windows_and_dogfood.py covering real unittest side-effect, quoted-space command identity, and non-Python C (main.c + lib.c) stale product_tree_digest counterexamples."
+    },
+    "W527-C3": {
+      "criterion": "Enforce tech-stack neutrality, reduce Agent burden, and automate controller sync: runtime/scripts/init.sh performs only cheap stack-neutral health checks and never guesses, auto-detects, or auto-runs pytest/full suites; init-goal --schema uses stack-neutral native command examples; runtime/skills/autodev-protocol/SKILL.md streamlines host_driver as the primary path and remains <= 12089 bytes; deterministic scripts/sync_controller.py automates runtime -> .agents sync, controller-version.json updates, and TRUSTED_CONTROLLER_SHA pinning in .github/workflows/ci.yml.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "RELEASE_POLICY.md",
+      "evidence_hint": "pytest -q tests/unit/test_w527_correctness_and_neutrality.py -k c3 verifying init.sh neutrality, stack-neutral init-goal --schema, SKILL.md byte budget (<= 12089 bytes) and host_driver framing, and deterministic scripts/sync_controller.py sync/pinning behavior."
+    },
+    "W527-C4": {
+      "criterion": "Consolidate layered tests and eliminate duplicate CI runs without weakening quality gates: duplicate auto_exec 2000-line-budget tests and overlapping runtime->.agents controller-sync tests are consolidated cleanly without ad-hoc -k workarounds or weaker parity enforcement; .github/workflows/ci.yml skips duplicate full Linux+Windows unit-tests/windows-smoke runs when dev/auto-dev fast-forwards to an identical origin/main SHA while keeping protocol-gate and full main/PR/goal CI; dual-platform CI passes green, hygiene_check --strict-contracts and bump_version check exit 0, and VERSION remains 0.5.24 (no version bump).",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "RELEASE_POLICY.md",
+      "evidence_hint": "pytest -q -n auto --dist worksteal tests/unit && python3 runtime/scripts/hygiene_check.py --strict-contracts && python3 scripts/bump_version.py check, plus verified ci.yml duplicate-run guard on identical main/dev/auto-dev SHA, live dual-platform (ubuntu-latest + windows-latest) CI pass, and VERSION == 0.5.24."
+    }
+  }
+}
