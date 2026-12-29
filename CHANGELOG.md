@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added & Changed (`V518` Official Native Windows Support)
+- **UTF-8/LF Hygiene & Line-Ending Enforcement**: Added root `.gitattributes` and `templates/.gitattributes` enforcing LF normalization for code/docs/scripts and explicit `encoding="utf-8"` / `newline="\n"` file handling across `runtime/` scripts (`connector_turn.py`, `forge-loop.py`, `hygiene_check.py`, and `forge_lib/*`).
+- **Cross-Platform Shell, Process, Path & Symlink Helpers**: Hardened `verify_signals.py`, `auto_exec.py`, `branch_ops.py`, `check_ops.py`, `config_policy.py`, `coordination_digest.py`, `coordination_goals.py`, `coordination_leases.py`, `delivery_ops.py`, `dispatch_ops.py`, `driver_ops.py`, `fsm_ops.py`, `guard_ops.py`, `hosting.py`, `init_goal_ops.py`, `writeback_ops.py`, and `forge-loop.py` with stdlib-only Windows-compatible command quoting, subprocess handling, path normalization, and symlink fallbacks.
+- **Platform-Assumption Scanner (R1–R6)**: Extended `runtime/scripts/hygiene_check.py` with R1–R6 static platform-assumption checks under `--strict-contracts` to prevent regressions in POSIX-only assumptions.
+- **`windows-smoke` CI Job & Native Windows Docs**: Added `windows_smoke` pytest marker in `pyproject.toml`, `tests/unit/test_v0518_windows_support.py`, the `windows-smoke` job in `.github/workflows/ci.yml` and `templates/.github/workflows/ci.yml`, and updated `README.md`, `README.zh-CN.md`, and `docs/ADOPTION-GUIDE.md` with native Windows guidance. (`VERSION` remains `0.5.23` until dual-platform Linux + native `windows-latest` CI acceptance passes.)
 
 ## [0.5.23] - 2026-12-28
 ### Added & Clarified (`40gyrf` Release Policy & Universal Goal Governance)

@@ -90,6 +90,8 @@ def _parse_github_origin_slug(repo_root: Path) -> str:
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
     except OSError:
@@ -113,6 +115,8 @@ def _github_api_get_page(
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=10,
                 check=False,
             )
@@ -400,7 +404,7 @@ def discover_inputs(
             by_id[sid] = {
                 "source_id": sid,
                 "source_type": "design_doc",
-                "revision": hashlib.sha256(raw_bytes).hexdigest()[:16],
+                "revision": hashlib.sha256(raw_bytes.replace(b"\r\n", b"\n").replace(b"\r", b"\n") if b"\x00" not in raw_bytes else raw_bytes).hexdigest()[:16],
                 "source_ref": rel_path,
                 "title": title,
                 "body": "",
@@ -1030,7 +1034,9 @@ def _writeback_marker(wb_id: str) -> str:
 def _github_authenticated_json(repo_root: Path, *args: str) -> dict[str, Any]:
     proc = subprocess.run(
         ["gh", "api", "--hostname", "github.com", *args],
-        cwd=repo_root, capture_output=True, text=True, timeout=15, check=False,
+        cwd=repo_root, capture_output=True, text=True,
+        encoding="utf-8",
+        errors="replace", timeout=15, check=False,
     )
     if proc.returncode != 0:
         raise OSError((proc.stderr or "Authenticated GitHub API request failed.").strip())
@@ -1052,7 +1058,9 @@ def cmd_check_harness_context(repo_root: Path) -> int:
         try:
             status = subprocess.run(
                 [gh, "auth", "status", "--hostname", "github.com"],
-                cwd=repo_root, capture_output=True, text=True, timeout=5, check=False,
+                cwd=repo_root, capture_output=True, text=True,
+                encoding="utf-8",
+                errors="replace", timeout=5, check=False,
             )
             credential_detected = "You are not logged into any GitHub hosts" not in status.stderr
         except (OSError, subprocess.SubprocessError):
@@ -1724,6 +1732,8 @@ def resolve_host_neutral_backend(repo_root: Path, *, offline: bool = False) -> s
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     orig_url = (orig_proc.stdout or "").strip() if orig_proc.returncode == 0 else ""

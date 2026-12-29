@@ -115,10 +115,10 @@ def _append_handoff_note(repo_root: Path, task_id: str, owner: str, epoch: int, 
 
 def _git_dirty_paths(repo_root: Path) -> set[str]:
     dirty: set[str] = set()
-    p1 = subprocess.run(["git", "diff", "--name-only", "HEAD", "--"], cwd=repo_root, capture_output=True, text=True)
+    p1 = subprocess.run(["git", "diff", "--name-only", "HEAD", "--"], cwd=repo_root, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p1.returncode == 0:
         dirty.update(x.strip() for x in p1.stdout.splitlines() if x.strip())
-    p2 = subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=repo_root, capture_output=True, text=True)
+    p2 = subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=repo_root, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p2.returncode == 0:
         dirty.update(x.strip() for x in p2.stdout.splitlines() if x.strip())
     return dirty
@@ -136,7 +136,7 @@ def _git_committed_tampered_paths(
     tampered: set[str] = set()
     if not base_sha:
         return tampered
-    p_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_root, capture_output=True, text=True)
+    p_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_root, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p_head.returncode != 0:
         return tampered
     head_sha = p_head.stdout.strip()
@@ -149,6 +149,8 @@ def _git_committed_tampered_paths(
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     if p_anc.returncode != 0:
         return {state_store.resolve_lock_rel(repo_root)}
@@ -161,6 +163,8 @@ def _git_committed_tampered_paths(
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
             )
             if ps.returncode != 0:
                 return False
@@ -191,6 +195,8 @@ def _git_committed_tampered_paths(
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         if ps.returncode != 0:
             return False
@@ -213,6 +219,8 @@ def _git_committed_tampered_paths(
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         revs = [r.strip() for r in p_revs.stdout.splitlines() if r.strip()] if p_revs.returncode == 0 else []
         if revs:
@@ -225,6 +233,8 @@ def _git_committed_tampered_paths(
                     cwd=repo_root,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                 )
                 if p_first_files.returncode == 0:
                     g_rel = _PROTO._resolve_goal_rel(repo_root, goal_id=goal_id)
@@ -248,6 +258,8 @@ def _git_committed_tampered_paths(
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         if p_diff.returncode == 0:
             for rel in p_diff.stdout.splitlines():
@@ -738,7 +750,7 @@ def cmd_deliver_result(
                 1,
             )
 
-    _hp = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_root, capture_output=True, text=True)
+    _hp = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_root, capture_output=True, text=True, encoding="utf-8", errors="replace")
     head_sha = (_hp.stdout.strip() if _hp.returncode == 0 else "") or active_base or "pending"
     dtype = norm["delivery_type"]
     effective_verdict = str(norm.get("effective_verdict") or norm["verdict"])
@@ -903,6 +915,8 @@ def cmd_deliver_result(
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             bg_st = subprocess.run(
@@ -910,6 +924,8 @@ def cmd_deliver_result(
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             baseline_or_goal_changed = bool(
@@ -1189,6 +1205,8 @@ def _verify_delivery_fact(
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             if fetch_proc.returncode != 0:
@@ -1204,6 +1222,8 @@ def _verify_delivery_fact(
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if ref_proc.returncode != 0 or not ref_proc.stdout.strip():
@@ -1219,6 +1239,8 @@ def _verify_delivery_fact(
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if m_proc.returncode != 0 or not m_proc.stdout.strip():
@@ -1231,6 +1253,8 @@ def _verify_delivery_fact(
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if anc_proc.returncode != 0:
@@ -1328,6 +1352,8 @@ def _verify_delivery_fact(
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             mb_sha = mb_proc.stdout.strip() if mb_proc.returncode == 0 else ""

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "goal_id": "V518",
+  "obligations": {
+    "V518-C1": {
+      "criterion": ".gitattributes and templates/.gitattributes enforce eol=lf on *.sh, *.py, *.yaml, *.yml, *.jsonl, .gitattributes, and .gitignore; digest/hash comparisons (including check_ops.py and init_goal_ops.py) produce identical LF-normalized hashes across CRLF/LF inputs; every text-mode subprocess call in runtime/scripts/ (including branch_ops.py, config_policy.py, dispatch_ops.py, init_goal_ops.py, check_ops.py, fsm_ops.py, verify_signals.py, hosting.py, forge-loop.py, connector_turn.py, hygiene_check.py) and src/agateon_forge/ explicitly specifies encoding='utf-8', verified by unit tests on Linux and native windows-latest CI.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "RELEASE_POLICY.md"
+    },
+    "V518-C2": {
+      "criterion": "No hardcoded ['sh', '-c', ...] remains in fsm_ops.py, verify_signals.py, or forge-loop.py; a unified cross-platform shell/argv runner executes commands on both POSIX and native Windows (with CREATE_NEW_PROCESS_GROUP timeout cleanup); generated commands/defaults across branch_ops.py, config_policy.py, dispatch_ops.py, init_goal_ops.py, check_ops.py, hosting.py, forge-loop.py, connector_turn.py, and src/agateon_forge/ use sys.executable / Windows Store placeholder-safe Python probing supporting FORGE_PYTHON override; atomic lock/PID checks and symlink-to-copy fallback succeed without Windows Developer Mode, verified on Linux and native windows-latest CI.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "RELEASE_POLICY.md"
+    },
+    "V518-C3": {
+      "criterion": "runtime/scripts/hygiene_check.py implements stdlib-only R1-R6 platform-assumption checks (R1 hardcoded /usr|/bin PATH, R2 bare python3, R3 POSIX-only -L symlink assertions, R4 hardcoded /tmp, R5 bare Unix tools bc/seq/timeout, R6 subprocess text mode without encoding=) covering runtime/scripts/ (including forge_lib/ modules) and src/agateon_forge/, passes with zero findings under hygiene_check.py --strict-contracts on the repository, and unit tests prove each rule catches synthetic regressions.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "RELEASE_POLICY.md"
+    },
+    "V518-C4": {
+      "criterion": "pyproject.toml registers the windows_smoke pytest marker; .github/workflows/ci.yml (and templates/.github/workflows/ci.yml where applicable) includes a windows-latest CI job executing python -m pytest tests/unit/ -m windows_smoke with PYTHONIOENCODING=utf-8 covering encoding, CRLF/LF, path separators, subprocess timeout/exit codes, src/agateon_forge/ wheel CLI, and guard/verify flows; README.md, README.zh-CN.md, and docs/ADOPTION-GUIDE.md document native Windows installation and usage; a real green windows-latest CI run verifies the smoke suite.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "RELEASE_POLICY.md"
+    },
+    "V518-C5": {
+      "criterion": "Following RELEASE_POLICY.md on the published v0.5.23 baseline, V518 iterates via Git commit SHAs and CHANGELOG.md ## [Unreleased] until full Linux + native windows-latest acceptance passes; upon verified acceptance and release authorization, all runtime_assets are synced byte-for-byte from runtime/ to .agents/, VERSION=0.5.24, CHANGELOG.md, active docs, and TRUSTED_CONTROLLER_SHA are promoted, 100% unfiltered Linux pytest, windows-latest windows_smoke CI, bump_version.py check, hygiene_check.py --strict-contracts, smoke-build, proto.py check --require-release, and verify-history all pass, GitHub Release v0.5.24 is published with 4 assets, and V518 is archived.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "RELEASE_POLICY.md"
+    }
+  }
+}

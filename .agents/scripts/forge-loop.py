@@ -34,7 +34,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import proto  # noqa: E402
-from forge_lib import auto_exec, config_policy, coordination  # noqa: E402
+from forge_lib import auto_exec, config_policy, coordination, verify_signals  # noqa: E402
 
 SUPPORTED_NATIVE_HARNESSES = ("codex", "claude", "opencode")
 KNOWN_HARNESSES = ("codex", "claude", "opencode", "dsh", "custom")
@@ -46,6 +46,8 @@ def _has_origin(repo_root: Path) -> bool:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     return proc.returncode == 0 and bool(proc.stdout.strip())
@@ -137,6 +139,8 @@ def _git_head_sha(repo_root: Path) -> str:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     return proc.stdout.strip() if proc.returncode == 0 else ""
@@ -149,6 +153,8 @@ def _sync_integration(repo_root: Path) -> bool:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     active = cur.stdout.strip() if cur.returncode == 0 else ""
@@ -159,6 +165,8 @@ def _sync_integration(repo_root: Path) -> bool:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if f.returncode != 0:
@@ -168,6 +176,8 @@ def _sync_integration(repo_root: Path) -> bool:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if m.returncode != 0:
@@ -178,6 +188,8 @@ def _sync_integration(repo_root: Path) -> bool:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     return bool(h1 and fh.returncode == 0 and h1 == fh.stdout.strip())
@@ -234,9 +246,10 @@ def preflight_harness(harness: str, harness_cmd: str, *, adapter: str = "") -> t
     if h not in KNOWN_HARNESSES and not cmd:
         return False, f"Unknown harness '{harness}'. Set FORGE_HARNESS_CMD for custom runners."
     if h in SUPPORTED_NATIVE_HARNESSES and not cmd and shutil.which(h) is None:
+        py_cmd = verify_signals.default_python_cmd()
         return False, (
             f"Harness CLI '{h}' not found in PATH. Install '{h}' (or another native CLI: {'/'.join(SUPPORTED_NATIVE_HARNESSES)}), "
-            "set FORGE_HARNESS_CMD, or use host-session Driver mode (`python3 .agents/scripts/proto.py driver-begin --owner <SLOT_ID> --json` + `driver-settle --json`)."
+            f"set FORGE_HARNESS_CMD, or use host-session Driver mode (`{py_cmd} .agents/scripts/proto.py driver-begin --owner <SLOT_ID> --json` + `driver-settle --json`)."
         )
     return True, ""
 
@@ -534,7 +547,7 @@ def _build_harness_argv(
     native_session_id: str | None = None,
 ) -> list[str]:
     if harness_cmd.strip():
-        return ["sh", "-c", harness_cmd]
+        return verify_signals.build_shell_argv(harness_cmd)
     h = harness.strip().lower()
     sid = str(native_session_id or "").strip() or None
     if h == "codex":
@@ -559,35 +572,7 @@ def _build_harness_argv(
 
 
 def _terminate_process_group(proc: subprocess.Popen[Any], grace_secs: float = 5.0) -> None:
-    if proc.poll() is not None:
-        return
-    try:
-        pgid = os.getpgid(proc.pid)
-    except OSError:
-        pgid = -1
-    try:
-        if pgid > 0:
-            os.killpg(pgid, signal.SIGTERM)
-        else:
-            proc.terminate()
-    except OSError:
-        pass
-    deadline = time.monotonic() + max(0.2, grace_secs)
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            return
-        time.sleep(0.05)
-    try:
-        if pgid > 0:
-            os.killpg(pgid, signal.SIGKILL)
-        else:
-            proc.kill()
-    except OSError:
-        pass
-    try:
-        proc.wait(timeout=2.0)
-    except Exception:
-        pass
+    verify_signals.terminate_process_tree(proc, grace_secs=grace_secs)
 
 
 _MAX_CAPTURED_STDOUT_BYTES = 4 * 1024 * 1024
@@ -605,16 +590,22 @@ def _run_harness_subprocess(
     capture_stdout: bool = False,
     merge_stderr: bool = False,
 ) -> tuple[int, bool, str]:
-    """Run harness in its own process group with clean SIGTERM->SIGKILL timeout and stop_event handling."""
-    proc = subprocess.Popen(
-        argv,
-        cwd=cwd,
-        env=env,
-        stdout=subprocess.PIPE if capture_stdout else None,
-        stderr=subprocess.STDOUT if (capture_stdout and merge_stderr) else None,
-        text=True if capture_stdout else False,
-        start_new_session=True,
-    )
+    """Run harness in its own process group with cross-platform timeout and stop_event handling."""
+    # contract: V518-C2
+    popen_kwargs: dict[str, Any] = {
+        "cwd": cwd,
+        "env": env,
+        "stdout": subprocess.PIPE if capture_stdout else None,
+        "stderr": subprocess.STDOUT if (capture_stdout and merge_stderr) else None,
+        "text": True if capture_stdout else False,
+        "encoding": "utf-8",
+        "errors": "replace",
+    }
+    if verify_signals.is_windows():
+        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+    else:
+        popen_kwargs["start_new_session"] = True
+    proc = subprocess.Popen(argv, **popen_kwargs)
     captured_chunks: list[str] = []
     captured_bytes = 0
     reader_thread: threading.Thread | None = None
@@ -896,6 +887,8 @@ def _run_parallel_batch(
                 ["git", "-C", str(repo_root), "worktree", "add", "--detach", str(wt), dispatch_base],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             if add_wt.returncode != 0:
@@ -1019,6 +1012,8 @@ def _run_parallel_batch(
                         ["git", "-C", str(wt), "status", "--porcelain"],
                         capture_output=True,
                         text=True,
+                        encoding="utf-8",
+                        errors="replace",
                         check=False,
                     )
                     if not had_result and not (st.stdout or "").strip() and _git_head_sha(wt) == before_sha:
@@ -1044,6 +1039,8 @@ def _run_parallel_batch(
                     ["git", "-C", str(wt), "status", "--porcelain", "-uall"],
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     check=False,
                 )
                 stage_paths: list[str] = []
