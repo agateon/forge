@@ -42,7 +42,7 @@
     ".agents/scripts/proto.py": "7fbc447c495d929221cfa9f3d24654fa26b37e1e5a3dd4667e261efb9833be04",
     ".agents/skills/autodev-protocol/SKILL.md": "fb120e06053d13cdf4a0b12c5ff905043318688b0e27bb72832cacf2b40b8311"
   },
-  "controller_sha": "da0c735abb9701ef05c599ac1756315d18c017e9",
+  "controller_sha": "73119d0596518be45c9d634f21c24477e189ee5c",
   "controller_version": "0.5.24",
   "schema_version": 1
 }
