@@ -66,14 +66,18 @@ Forge 支持在 Windows 10/11（PowerShell 或 `cmd.exe`）上原生运行，**�
   2. **Harness 依赖（仅自主派发 LLM 切片时）**：`PATH` 中可用的 `codex`、`claude`、`opencode` 或自定义 `FORGE_HARNESS_CMD`。
   3. **项目构建/测试依赖（宿主仓库）**：宿主项目 `verify_cmd` 与 CI 所需的工具链及测试框架。
 - **Python 解释器（`FORGE_PYTHON`）**：Forge 会自动跳过 Microsoft Store 的 `WindowsApps` 占位符可执行文件。如本机存在多个 Python，可设置 `$env:FORGE_PYTHON = "C:\Python311\python.exe"`（PowerShell）或 `set FORGE_PYTHON=C:\Python311\python.exe`（`cmd.exe`）。
-- **原生接入（`forge install`）**：安装零依赖 wheel 后直接用纯 Python 初始化 `.agents/`（别名：`forge init runtime`）：
+- **原生接入（`forge install` —— 未发布的 `main` 源码）**：已发布的 `v0.5.24` wheel 早于 `forge install` 功能，**不包含** `forge install`。使用已发布 `v0.5.24` 时请通过 WSL / Git Bash 运行固定在 `v0.5.24` 的 `install.sh`（或从源码检出运行脚本）。原生 Windows 纯 Python 接入请从当前未发布的 `main` 源码安装：
   ```powershell
   $env:PYTHONIOENCODING = "utf-8"
-  python -m pip install https://github.com/agateon/forge/releases/download/v0.5.24/agateon_forge-0.5.24-py3-none-any.whl
-  forge install --json   # 或：python -m agateon_forge install --repo-root . --json
+  python -m pip install git+https://github.com/agateon/forge.git
+  # 或本地检出：python -m pip install .
+  forge install --json           # 完整非破坏式宿主接入（AGENTS.md、CLAUDE.md、.agents/PLAYBOOK.md、.agents/config.json、运行时资产与 controller-version.json）
+  # 或仅安装运行时：
+  forge init runtime --json      # 仅安装运行时资产；显式报告 missing_host_entrypoints 与 next_steps
   python .agents/scripts/proto.py probe-capabilities --json
   forge status --brief
   ```
+  待下一正式版本获授权发布后，即可改用 `releases/download/v<next>/...` wheel 安装。
 - **UTF-8 与 LF 规范**：`.gitattributes` 对源码与协议文件强制 `eol=lf`，运行时摘要与子进程辅助函数统一执行 CRLF/LF 归一化与 `encoding="utf-8"`；在 PowerShell/CI 中建议设置 `$env:PYTHONIOENCODING = "utf-8"`。
 - **无需开发者模式**：在无符号链接权限的 Windows 环境下，自动回退为安全的文件/目录复制。
 - **冒烟验证**：运行 `python -m pytest -q tests/unit/ -m windows_smoke`（GitHub Actions CI 会在原生 `windows-latest` 上同步执行真实的 `forge install` 与端到端 Goal 生命周期测试）。

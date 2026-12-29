@@ -1,7 +1,9 @@
-"""Real cross-platform & native Windows E2E onboarding + full Goal lifecycle test (W525-C4).
+"""Real cross-platform & native Windows E2E onboarding + full Goal lifecycle test (W525-C4, W526-C3).
 
 Runs on both Linux ``unit-tests`` and native ``windows-latest`` ``windows-smoke`` CI
 without requiring Bash, WSL, or any third-party runtime dependencies.
+Note: the worker step inside this CI E2E test is a deterministic simulated worker
+(not a live external LLM harness).
 """
 
 from __future__ import annotations
@@ -178,20 +180,28 @@ def test_w525_c4_windows_real_onboarding_and_full_goal_lifecycle(tmp_path: pathl
     )
     inst_receipt = json.loads(inst_proc.stdout)
     assert inst_receipt["ok"] is True
-    assert inst_receipt["installed_assets_count"] > 0
+    assert inst_receipt["mode"] == "full"
+    assert inst_receipt["installed_assets_count"] == 41
+    assert inst_receipt["runtime_assets_count"] == 41
     assert inst_receipt["config_initialized"] is True
+    assert inst_receipt["playbook_initialized"] is True
     assert inst_receipt["coordination_initialized"] is True
 
     for rel in (
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".agents/PLAYBOOK.md",
+        ".agents/skills/autodev-protocol/SKILL.md",
         ".agents/scripts/proto.py",
         ".agents/scripts/forge-loop.py",
         ".agents/config.json",
         ".agents/coordination.json",
+        ".agents/controller-version.json",
         ".agents/forge-install.json",
     ):
         assert (repo / rel).is_file(), f"Missing onboarded file: {rel}"
 
-    # Verify alias `forge init runtime` is idempotent and does not clobber host config/coord.
+    # Verify `forge init runtime` stays runtime-only and does not clobber host config/coord.
     cfg_before = (repo / ".agents" / "config.json").read_bytes()
     coord_before = (repo / ".agents" / "coordination.json").read_bytes()
     reinst_proc = _run(
@@ -201,6 +211,8 @@ def test_w525_c4_windows_real_onboarding_and_full_goal_lifecycle(tmp_path: pathl
     )
     reinst_receipt = json.loads(reinst_proc.stdout)
     assert reinst_receipt["ok"] is True
+    assert reinst_receipt["mode"] == "runtime_only"
+    assert reinst_receipt["missing_host_entrypoints"] == []
     assert reinst_receipt["config_initialized"] is False
     assert reinst_receipt["coordination_initialized"] is False
     assert (repo / ".agents" / "config.json").read_bytes() == cfg_before
@@ -214,7 +226,7 @@ def test_w525_c4_windows_real_onboarding_and_full_goal_lifecycle(tmp_path: pathl
     (repo / ".agents" / "config.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     (repo / ".gitignore").write_text(".tmp/\n__pycache__/\n*.pyc\n", encoding="utf-8")
 
-    _git(repo, "add", ".agents", ".gitignore")
+    _git(repo, "add", ".agents", ".gitignore", "AGENTS.md", "CLAUDE.md")
     _git(repo, "commit", "-m", "chore: onboard Forge runtime via agateon_forge install")
     _git(repo, "push", "origin", "main")
     _git(repo, "branch", "dev/auto-dev", "main")
@@ -503,3 +515,36 @@ def test_w525_c4_windows_real_onboarding_and_full_goal_lifecycle(tmp_path: pathl
         "origin/main",
     )
     _proto(wt, "check-neutral", "--ref", "forge/deliver/G1")
+
+    # 8. Complete real merge-commit landing onto main -> verify-landed-delivery -> cleanup-goal-branch.
+    _git(repo, "checkout", "main")
+    _git(repo, "merge", "--no-ff", "--no-edit", "forge/deliver/G1")
+    _git(repo, "push", "origin", "main")
+
+    landed = _proto_json(
+        repo,
+        "verify-landed-delivery",
+        "--goal",
+        "G1",
+        "--base-ref",
+        "main",
+        "--projection-ref",
+        "forge/deliver/G1",
+        "--json",
+    )
+    assert landed.get("ok") is True, f"verify-landed-delivery failed: {json.dumps(landed, indent=2)}"
+    assert landed.get("code") == "LANDED_VERIFIED"
+
+    cleanup = _proto_json(
+        repo,
+        "cleanup-goal-branch",
+        "--goal",
+        "G1",
+        "--base-branch",
+        "main",
+        "--worktree",
+        str(wt),
+        "--json",
+    )
+    assert cleanup.get("ok") is True, f"cleanup-goal-branch failed: {json.dumps(cleanup, indent=2)}"
+

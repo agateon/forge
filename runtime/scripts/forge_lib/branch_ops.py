@@ -1613,3 +1613,204 @@ def check_default_branch_neutral(
         "ref": resolved,
         "errors": errors,
     }
+
+
+def verify_landed_delivery(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    base_ref: str = "main",
+    projection_ref: str = "",
+    candidate_ref: str = "",
+) -> dict[str, Any]:
+    """Verify post-merge actual default-branch ancestry and neutrality for a landed Goal delivery.
+
+    Rejects squash/rebase merges even when the resulting tree is byte-for-byte identical,
+    because they destroy trusted `Forge-Delivery-Projection: v1` and candidate commit ancestry.
+    Must pass on actual `main` (or `base_ref`) before declaring trusted delivery complete or
+    running `cleanup-goal-branch`.
+    """
+    gid = str(goal_id or "").strip()
+    if not validate_goal_id_segment(gid):
+        return {
+            "ok": False,
+            "code": "INVALID_GOAL_ID",
+            "goal_id": gid,
+            "message": f"Invalid goal_id segment: {gid!r}",
+        }
+
+    base_sha = _rev_parse(repo_root, base_ref)
+    if not base_sha:
+        return {
+            "ok": False,
+            "code": "BASE_REF_NOT_FOUND",
+            "goal_id": gid,
+            "base_ref": base_ref,
+            "message": f"Base ref {base_ref!r} not found in repository",
+        }
+
+    projection_sha = ""
+    trailer_candidate_ref = ""
+    if str(projection_ref or "").strip():
+        projection_sha = _rev_parse(repo_root, str(projection_ref).strip()) or ""
+        if not projection_sha:
+            return {
+                "ok": False,
+                "code": "PROJECTION_NOT_FOUND",
+                "goal_id": gid,
+                "base_ref": base_ref,
+                "base_sha": base_sha,
+                "projection_ref": projection_ref,
+                "message": f"Projection ref {projection_ref!r} not found in repository",
+            }
+        msg_p = _git_text(repo_root, "show", "-s", "--format=%B", projection_sha)
+        trailers = parse_projection_trailers(msg_p.stdout)
+        if trailers.get(PROJECTION_TRAILER_HEADER) != PROJECTION_VERSION:
+            return {
+                "ok": False,
+                "code": "NOT_A_DELIVERY_PROJECTION",
+                "goal_id": gid,
+                "base_ref": base_ref,
+                "base_sha": base_sha,
+                "projection_sha": projection_sha,
+                "message": (
+                    f"Commit {projection_sha[:12]} is missing required "
+                    f"{PROJECTION_TRAILER_HEADER}: {PROJECTION_VERSION} trailer"
+                ),
+            }
+        declared_gid = trailers.get("Forge-Goal-Id", "").strip()
+        if declared_gid and declared_gid != gid:
+            return {
+                "ok": False,
+                "code": "PROJECTION_GOAL_MISMATCH",
+                "goal_id": gid,
+                "declared_goal_id": declared_gid,
+                "base_ref": base_ref,
+                "base_sha": base_sha,
+                "projection_sha": projection_sha,
+                "message": f"Projection Forge-Goal-Id {declared_gid!r} does not match expected {gid!r}",
+            }
+        trailer_candidate_ref = trailers.get("Forge-Candidate-Sha", "").strip()
+
+    candidate_sha = ""
+    effective_candidate_ref = str(candidate_ref or "").strip() or trailer_candidate_ref
+    if effective_candidate_ref:
+        candidate_sha = _rev_parse(repo_root, effective_candidate_ref) or ""
+        if not candidate_sha:
+            return {
+                "ok": False,
+                "code": "CANDIDATE_NOT_FOUND",
+                "goal_id": gid,
+                "base_ref": base_ref,
+                "base_sha": base_sha,
+                "projection_sha": projection_sha,
+                "candidate_ref": effective_candidate_ref,
+                "message": f"Candidate ref {effective_candidate_ref!r} not found in repository",
+            }
+
+    if projection_sha and not _is_ancestor(repo_root, projection_sha, base_sha):
+        return {
+            "ok": False,
+            "code": "PROJECTION_NOT_ANCESTOR",
+            "goal_id": gid,
+            "base_ref": base_ref,
+            "base_sha": base_sha,
+            "projection_sha": projection_sha,
+            "candidate_sha": candidate_sha,
+            "message": (
+                f"Projection commit {projection_sha[:12]} is not an ancestor of {base_ref!r} ({base_sha[:12]}). "
+                "Squash/rebase merges destroy trusted projection ancestry even when the tree is identical; "
+                "this merge MUST NOT be counted as trusted delivery and cleanup-goal-branch MUST NOT run."
+            ),
+        }
+
+    if candidate_sha and not _is_ancestor(repo_root, candidate_sha, base_sha):
+        return {
+            "ok": False,
+            "code": "CANDIDATE_NOT_ANCESTOR",
+            "goal_id": gid,
+            "base_ref": base_ref,
+            "base_sha": base_sha,
+            "projection_sha": projection_sha,
+            "candidate_sha": candidate_sha,
+            "message": (
+                f"Candidate commit {candidate_sha[:12]} is not an ancestor of {base_ref!r} ({base_sha[:12]}). "
+                "Squash/rebase merges destroy trusted projection ancestry even when the tree is identical; "
+                "this merge MUST NOT be counted as trusted delivery and cleanup-goal-branch MUST NOT run."
+            ),
+        }
+
+    rel_path = f".agents/archive/{gid}/RELEASE.json"
+    rel_raw = _read_blob_at_ref(repo_root, base_sha, rel_path)
+    if rel_raw is None:
+        return {
+            "ok": False,
+            "code": "ARCHIVE_MISSING",
+            "goal_id": gid,
+            "base_ref": base_ref,
+            "base_sha": base_sha,
+            "projection_sha": projection_sha,
+            "candidate_sha": candidate_sha,
+            "message": f"Missing archived release receipt {rel_path!r} on {base_ref!r} ({base_sha[:12]})",
+        }
+    try:
+        rel_obj = json.loads(rel_raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return {
+            "ok": False,
+            "code": "INVALID_RELEASE_JSON",
+            "goal_id": gid,
+            "base_ref": base_ref,
+            "base_sha": base_sha,
+            "message": f"Archived {rel_path!r} is not valid JSON",
+        }
+    if not isinstance(rel_obj, dict):
+        return {
+            "ok": False,
+            "code": "INVALID_RELEASE_JSON",
+            "goal_id": gid,
+            "base_ref": base_ref,
+            "base_sha": base_sha,
+            "message": f"Archived {rel_path!r} must be a JSON object",
+        }
+    verdict_errors = release_ops.validate_release_top_verdict(rel_obj)
+    if verdict_errors:
+        return {
+            "ok": False,
+            "code": "RELEASE_VERDICT_NOT_PASS",
+            "goal_id": gid,
+            "base_ref": base_ref,
+            "base_sha": base_sha,
+            "verdict": rel_obj.get("verdict"),
+            "errors": verdict_errors,
+            "message": f"Archived {rel_path!r} failed top-level PASS verdict check: {'; '.join(verdict_errors)}",
+        }
+
+    neutral = check_default_branch_neutral(repo_root, ref=base_sha)
+    if not neutral.get("ok"):
+        return {
+            "ok": False,
+            "code": "BASE_NOT_NEUTRAL",
+            "goal_id": gid,
+            "base_ref": base_ref,
+            "base_sha": base_sha,
+            "projection_sha": projection_sha,
+            "candidate_sha": candidate_sha,
+            "errors": neutral.get("errors") or [],
+            "message": f"Base ref {base_ref!r} ({base_sha[:12]}) failed default-branch neutrality check",
+        }
+
+    tree_p = _git_text(repo_root, "rev-parse", "--verify", f"{base_sha}^{{tree}}")
+    tree_sha = tree_p.stdout.strip() if tree_p.returncode == 0 else ""
+
+    return {
+        "ok": True,
+        "code": "LANDED_VERIFIED",
+        "goal_id": gid,
+        "base_ref": base_ref,
+        "base_sha": base_sha,
+        "projection_sha": projection_sha,
+        "candidate_sha": candidate_sha,
+        "tree_sha": tree_sha,
+    }
+

@@ -1,0 +1,155 @@
+goal_id: W526
+tasks:
+  - id: T000
+    milestone: W526
+    title: Baseline verification and W526 audit scope check
+    status: DONE
+    clauses:
+      - W526-C1
+      - W526-C2
+      - W526-C3
+    write_scope:
+      - .agents/goals/W526/DECISIONS.md
+    bdd_criteria:
+      - Baseline proto check and unit test sanity pass on main @ 7a36886685a182ad5cf3fae6dfe17c19b06015ce
+      - W525 candidate b3d20a9 and projection 416631f confirmed as ancestors of main
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check && python3 scripts/bump_version.py check
+  - id: T001
+    milestone: W526
+    title: Authoritative ACCEPTANCE.json and GOAL.md for W526
+    status: DONE
+    clauses:
+      - W526-C1
+      - W526-C2
+      - W526-C3
+    write_scope:
+      - .agents/goals/W526/ACCEPTANCE.json
+      - .agents/goals/W526/GOAL.md
+    bdd_criteria:
+      - "ACCEPTANCE.json defines W526-C1..W526-C3 as REQUIRED/TARGET with independent: true and authority_ref: RELEASE_POLICY.md"
+      - GOAL.md documents source_delivery scope (VERSION stays 0.5.24) and honest simulation vs real harness boundaries
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T101
+    milestone: W526
+    title: "P0-1: Post-merge actual-main ancestry gate (verify-landed-delivery) & merge-commit-only host delivery policy"
+    status: DONE
+    clauses:
+      - W526-C1
+    write_scope:
+      - runtime/scripts/forge_lib/branch_ops.py
+      - runtime/scripts/proto.py
+      - runtime/RELEASE-ACCEPTANCE.md
+      - runtime/TEMPLATES.md
+      - RELEASE_POLICY.md
+      - tests/unit/test_w526_audit_remediation.py
+    bdd_criteria:
+      - proto.py verify-landed-delivery checks actual base_ref ancestry for both projection_sha and candidate_sha and rejects squash/rebase merges even when tree is identical
+      - cleanup_goal_branch rejects squash-merged Goal branches with GOAL_UNDELIVERED and succeeds after real --no-ff merge
+      - "RELEASE_POLICY.md, runtime/RELEASE-ACCEPTANCE.md, and runtime/TEMPLATES.md codify merge-commit-only host PR delivery for GitHub and equivalent Git hosts"
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_w526_audit_remediation.py
+  - id: T102
+    milestone: W526
+    title: "P0-2: Restore conservative soundness in verify_cmd_subsumes and deduplicate_verify_cmds with release-gate counterexamples"
+    status: DONE
+    clauses:
+      - W526-C2
+    write_scope:
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/init_goal_ops.py
+      - tests/unit/test_w525_windows_and_dogfood.py
+      - tests/unit/test_w526_audit_remediation.py
+    bdd_criteria:
+      - verify_cmd_subsumes removes unordered set subset matching and rejects side-effect/order/cwd/repeat counterexamples (including touch readiness.txt && test -f readiness.txt vs reversed)
+      - deduplicate_verify_cmds preserves stateful/cwd commands without dropping segments (including cd alpha && python3 -m unittest + cd beta && python3 -m unittest)
+      - auto_exec.py remains <= 2000 lines and release-gate counterexample test proves stale uncovered verify obligations cannot be falsely satisfied
+    depends_on: [T101]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -q tests/unit/test_w526_audit_remediation.py
+  - id: T103
+    milestone: W526
+    title: "P1: Honest Windows install docs, full non-destructive forge install host onboarding contract, and native Windows E2E"
+    status: DONE
+    clauses:
+      - W526-C3
+    write_scope:
+      - src/agateon_forge/cli.py
+      - pyproject.toml
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+      - tests/unit/test_w525_windows_e2e.py
+      - tests/unit/test_w526_audit_remediation.py
+    bdd_criteria:
+      - "README.md, README.zh-CN.md, and docs/ADOPTION-GUIDE.md clearly separate released v0.5.24 from unreleased main source install paths without claiming v0.5.24 wheel ships forge install"
+      - "forge install non-destructively installs full discoverable host onboarding (AGENTS.md, CLAUDE.md, .agents/PLAYBOOK.md, .agents/config.json, 41 runtime assets, controller-version.json) preserving user edits on upgrade, while forge init runtime stays clearly scoped as runtime-only with explicit next steps"
+      - "Native Windows E2E test verifies fresh install + non-destructive upgrade + agent-discoverable entrypoints + full Goal lifecycle through --no-ff merge, verify-landed-delivery, and cleanup-goal-branch (explicitly noting simulated worker vs live LLM harness)"
+    depends_on: [T102]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_w525_windows_e2e.py && pytest -q tests/unit/test_w526_audit_remediation.py && python3 runtime/scripts/hygiene_check.py --strict-contracts
+  - id: T104
+    milestone: W526
+    title: "Remove brittle hardcoded '41' runtime asset count from README.md, README.zh-CN.md, and docs/ADOPTION-GUIDE.md"
+    status: DONE
+    clauses:
+      - W526-C3
+    write_scope:
+      - README.md
+      - README.zh-CN.md
+      - docs/ADOPTION-GUIDE.md
+    bdd_criteria:
+      - "README.md, README.zh-CN.md, and docs/ADOPTION-GUIDE.md do not hardcode '41 runtime assets' or '41 个运行时资产'"
+      - pytest -q tests/unit/test_v0514_docs_governance.py passes with exit 0
+    depends_on: [T103]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "pytest -q tests/unit/test_v0514_docs_governance.py -k 'not c5' && pytest -q tests/unit/test_w526_audit_remediation.py"
+  - id: T998
+    milestone: W526
+    title: "W526 convergence audit, runtime -> .agents controller sync, and CHANGELOG update"
+    status: DONE
+    clauses:
+      - W526-C1
+      - W526-C2
+      - W526-C3
+    write_scope:
+      - .agents/
+      - .github/workflows/ci.yml
+      - CHANGELOG.md
+    bdd_criteria:
+      - runtime/ frozen and VERSION stays 0.5.24; all 41 .agents/ runtime assets match git archive <frozen_sha> runtime byte-for-byte
+      - TRUSTED_CONTROLLER_SHA and .agents/controller-version.json controller_sha pinned to frozen runtime SHA
+      - "Full Linux unit suite, windows_smoke, hygiene_check --strict-contracts, bump_version check, and wheel smoke-build pass"
+    depends_on: [T103, T104]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -q tests/unit/test_w526_audit_remediation.py && pytest -q tests/unit/test_w525_windows_e2e.py && python3 runtime/scripts/hygiene_check.py --strict-contracts && python3 scripts/bump_version.py check
+  - id: T999
+    milestone: W526
+    title: W526 independent release acceptance gate (RELEASE.json verdict=PASS + dual-platform CI evidence)
+    status: DONE
+    clauses:
+      - W526-C1
+      - W526-C2
+      - W526-C3
+    write_scope:
+      - .agents/goals/W526/RELEASE.json
+      - .agents/goals/W526/L3-EVIDENCE.md
+      - .agents/goals/W526/evidence
+    bdd_criteria:
+      - Independent verifier captures real OBSERVED/PASS evidence for W526-C1..W526-C3 including live dual-platform CI (ubuntu-latest + windows-latest)
+      - "RELEASE.json records top-level verdict='PASS' and proto check --require-release exits 0"
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check

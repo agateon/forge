@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "goal_id": "W526",
+  "authority_ref": "RELEASE_POLICY.md",
+  "obligations": {
+    "W526-C1": {
+      "criterion": "Enforce merge-commit-only host PR delivery and post-merge actual-main ancestry verification (rejecting squash/rebase even on identical tree) before cleanup-goal-branch, with regression tests and GitHub/multi-host policy docs.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "RELEASE_POLICY.md",
+      "evidence_hint": "pytest -q tests/unit/test_w526_audit_remediation.py verifying verify-landed-delivery and cleanup_goal_branch reject squash/rebase merges (GOAL_UNDELIVERED) and pass after real --no-ff merge, plus policy doc review."
+    },
+    "W526-C2": {
+      "criterion": "Restore conservative, sound semantics in auto_exec.verify_cmd_subsumes (removing unordered set subset inference) and init_goal_ops.deduplicate_verify_cmds (preserving stateful/cwd/order/side-effect commands), with release-gate and shell counterexample regression tests.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "RELEASE_POLICY.md",
+      "evidence_hint": "pytest -q tests/unit/test_w525_windows_and_dogfood.py && pytest -q tests/unit/test_w526_audit_remediation.py covering side-effect/order/cwd/repeat counterexamples and release-gate falsifiability checks."
+    },
+    "W526-C3": {
+      "criterion": "Align README/ADOPTION-GUIDE to distinguish released v0.5.24 from unreleased main source, upgrade pure-Python forge install to fulfill the full non-destructive host onboarding contract (AGENTS.md, CLAUDE.md, .agents/PLAYBOOK.md, .agents/config.json + runtime), and verify full native windows-latest E2E onboarding through merge-commit ancestry check and cleanup.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "RELEASE_POLICY.md",
+      "evidence_hint": "pytest -q tests/unit/test_w525_windows_e2e.py && pytest -q tests/unit/test_w526_audit_remediation.py && python3 runtime/scripts/hygiene_check.py --strict-contracts plus live dual-platform CI (ubuntu-latest + windows-latest) evidence."
+    }
+  }
+}
