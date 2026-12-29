@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "goal_id": "V518",
+  "candidate": "483cab0192c29bcba9a1e5bc9d518a8a268254b6",
+  "verdict": "ACCEPTED",
+  "verifier": "verifier-v518-t999-r2",
+  "verified_by": "verifier-v518-t999-r2",
+  "verified_at": "2026-12-29T00:24:29Z",
+  "base_sha": "d2877f26c52d0f3ccd9e92abc6b81eead10364e1",
+  "ci_run": {
+    "id": 52411568501,
+    "url": "https://github.com/agateon/forge/actions/runs/52411568501",
+    "head_sha": "17af83195facc5dfa4a39b342762a1321c20a8e5",
+    "conclusion": "success",
+    "jobs": {
+      "protocol-gate": {
+        "id": 162124635191,
+        "runner": "ubuntu-latest",
+        "conclusion": "success"
+      },
+      "unit-tests": {
+        "id": 162124721718,
+        "runner": "ubuntu-latest",
+        "conclusion": "success"
+      },
+      "windows-smoke": {
+        "id": 162124721757,
+        "runner": "windows-latest",
+        "conclusion": "success"
+      }
+    }
+  },
+  "results": {
+    "V518-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 -m pytest -q tests/unit/test_v0518_windows_support.py && GitHub Actions run 52411568501 (unit-tests 162124721718, windows-smoke 162124721757)",
+      "observation": "Verified .gitattributes and templates/.gitattributes eol=lf enforcement, LF-safe digests, and explicit encoding='utf-8' on text-mode subprocess calls; 22/22 tests passed locally and CI run 52411568501 passed on ubuntu-latest and windows-latest with zero product drift to candidate 483cab0192c29bcba9a1e5bc9d518a8a268254b6.",
+      "producer": "worker-v518-impl",
+      "verifier": "verifier-v518-t999-r2",
+      "artifact": ".agents/goals/V518/evidence/ci-run-52411568501.json",
+      "sha256": "45c2ccecde01669bea3426b5533281de167381f2ff60b81e1393c28d51b2dd6c",
+      "supporting_artifacts": [
+        ".agents/goals/V518/evidence/verify-T101.json",
+        ".agents/goals/V518/evidence/verify-T105.json",
+        ".agents/goals/V518/evidence/acceptance-T999.json"
+      ]
+    },
+    "V518-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 -m pytest -q tests/unit/test_v0518_windows_support.py && GitHub Actions run 52411568501 (windows-smoke 162124721757)",
+      "observation": "Verified cross-platform shell runner (Windows shell=True + CREATE_NEW_PROCESS_GROUP + PYTHONIOENCODING=utf-8 default), Store placeholder-safe Python probing with FORGE_PYTHON override, atomic lock/PID checks, and symlink-to-copy fallback; 22/22 local tests and native windows-latest CI job 162124721757 passed with zero product drift.",
+      "producer": "worker-v518-impl",
+      "verifier": "verifier-v518-t999-r2",
+      "artifact": ".agents/goals/V518/evidence/ci-run-52411568501.json",
+      "sha256": "45c2ccecde01669bea3426b5533281de167381f2ff60b81e1393c28d51b2dd6c",
+      "supporting_artifacts": [
+        ".agents/goals/V518/evidence/verify-T102.json",
+        ".agents/goals/V518/evidence/verify-T104.json",
+        ".agents/goals/V518/evidence/verify-T105.json",
+        ".agents/goals/V518/evidence/acceptance-T999.json"
+      ]
+    },
+    "V518-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 -m pytest -q tests/unit/test_v0518_windows_support.py",
+      "observation": "Verified stdlib-only R1-R6 platform-assumption scanner in runtime/scripts/hygiene_check.py reports 0 platform assumptions (5/5 Goal contract clauses mapped, 174 Markdown files, 0 broken links, 0 stale claims) and synthetic regression tests pass.",
+      "producer": "worker-v518-impl",
+      "verifier": "verifier-v518-t999-r2",
+      "artifact": ".agents/goals/V518/evidence/acceptance-T999.json",
+      "sha256": "2eca896804269dc19408cb340d55e57334802440a1b847b5076fa9b2b4ef5986",
+      "supporting_artifacts": [
+        ".agents/goals/V518/evidence/verify-T103.json",
+        ".agents/goals/V518/evidence/verify-T105.json",
+        ".agents/goals/V518/evidence/verify-T998.json"
+      ]
+    },
+    "V518-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 -m pytest -q tests/unit/ -m windows_smoke && GitHub Actions run 52411568501 (windows-smoke 162124721757)",
+      "observation": "Verified pyproject.toml windows_smoke marker, .github/workflows/ci.yml windows-latest smoke matrix, native Windows docs (README.md, README.zh-CN.md, docs/ADOPTION-GUIDE.md), 3/3 local windows_smoke tests, and real native windows-latest CI job 162124721757 success on commit 17af83195facc5dfa4a39b342762a1321c20a8e5 (zero product drift to candidate 483cab0192c29bcba9a1e5bc9d518a8a268254b6).",
+      "producer": "worker-v518-impl",
+      "verifier": "verifier-v518-t999-r2",
+      "artifact": ".agents/goals/V518/evidence/ci-run-52411568501.json",
+      "sha256": "45c2ccecde01669bea3426b5533281de167381f2ff60b81e1393c28d51b2dd6c",
+      "supporting_artifacts": [
+        ".agents/goals/V518/evidence/verify-T104.json",
+        ".agents/goals/V518/evidence/verify-T105.json",
+        ".agents/goals/V518/evidence/acceptance-T999.json"
+      ]
+    },
+    "V518-C5": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 scripts/bump_version.py check && python3 -m pytest -q tests/unit/test_v0518_windows_support.py && python3 .agents/scripts/proto.py check",
+      "observation": "Per RELEASE_POLICY.md and GOAL.md, VERSION remains 0.5.23 until full dual-platform acceptance (ACCEPTED) is settled; bump_version.py check passes, V518-C5 contract guard test passes, and RELEASE_POLICY.md release intent (stable_release, target 0.5.24, authorized-after-full-dual-platform-acceptance) is ready for Driver promotion to 0.5.24, merge to main, tag v0.5.24, and GitHub Release asset verification.",
+      "producer": "audit-v518-t998-r2",
+      "verifier": "verifier-v518-t999-r2",
+      "artifact": ".agents/goals/V518/evidence/acceptance-T999.json",
+      "sha256": "2eca896804269dc19408cb340d55e57334802440a1b847b5076fa9b2b4ef5986",
+      "supporting_artifacts": [
+        ".agents/goals/V518/evidence/verify-T998.json",
+        ".agents/goals/V518/evidence/verify-T105.json",
+        ".agents/goals/V518/evidence/ci-run-52411568501.json"
+      ]
+    }
+  }
+}
