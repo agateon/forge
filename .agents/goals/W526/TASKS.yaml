@@ -59,7 +59,7 @@ tasks:
   - id: T102
     milestone: W526
     title: "P0-2: Restore conservative soundness in verify_cmd_subsumes and deduplicate_verify_cmds with release-gate counterexamples"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - W526-C2
     write_scope:
