@@ -5,11 +5,11 @@
   "task_id": "T998",
   "verify_cmd": "python3 .agents/scripts/hygiene_check.py --strict-contracts",
   "exit_code": 0,
-  "head_sha": "af0fd51e5ed292f294c83ccb0f99ed63d0ea8c06",
+  "head_sha": "ecee9dc255af4c07c41cf146a704adbfb74a81f0",
   "product_tree_digest": "a5c597cbe99295fcbeb867ec9bef932129cb7e8d79b71b6eaf161b3cabd989de",
-  "executed_at": "2026-12-28T23:49:24Z",
-  "owner": "audit-v518-t998",
-  "fencing_token": 261,
+  "executed_at": "2026-12-29T00:22:40Z",
+  "owner": "audit-v518-t998-r2",
+  "fencing_token": 265,
   "output_sha256": "c4178ed1eeb7c1910c8fc83e2c43142a6e06eaf203d7dbc75e3ea44a7acd9d0c",
   "output_truncated": false,
   "stdout_tail": "[hygiene] Goal contract clauses: 5/5 mapped to contract tests\n[hygiene] OK (174 Markdown files checked, 0 broken links, 0 stale claims, 0 platform assumptions).\n",
@@ -20,8 +20,6 @@
   "warning_config_sha256": "86512d0fa6ffad3e6040a2437bb6e0b03164a6a79dad767458b54bc782d8207f",
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
-  "blast_radius_hits": [
-    ".github/workflows/ci.yml"
-  ],
-  "receipt_sha256": "385581d0330f0782d315b678e46b90678e3535d1432d41c96a1f0c577ac8215a"
+  "blast_radius_hits": [],
+  "receipt_sha256": "2958d6e378a46f205bdde87c2ba60b2012e249605f7798565d2c0ba4f596a68e"
 }
