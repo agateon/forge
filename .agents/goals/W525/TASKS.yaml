@@ -97,7 +97,7 @@ tasks:
   - id: T105
     milestone: W525
     title: Install wheel in windows-smoke CI job so pip --no-build-isolation succeeds on native windows-latest
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - W525-C4
     write_scope:
