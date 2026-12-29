@@ -173,6 +173,24 @@ def _sha256_json(obj: Any) -> str:
     payload = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
 
+# contract: V518-C1
+_BINARY_EXTENSIONS = frozenset({
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico",
+    ".pdf", ".zip", ".gz", ".tar", ".whl", ".pyc", ".so", ".dll", ".exe",
+})
+
+def normalize_lf_bytes(data: bytes, *, path: str | Path | None = None) -> bytes:
+    """Normalize CRLF/CR line endings to LF for non-binary content."""
+    if path is not None and Path(path).suffix.lower() in _BINARY_EXTENSIONS:
+        return data
+    if b"\x00" in data:
+        return data
+    return data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+
+def normalize_lf_text(text: str) -> str:
+    """Normalize CRLF/CR line endings to LF in text strings."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
 def _normalize_rel_path(rel_path: str) -> str:
     norm = str(rel_path or "").replace("\\", "/").strip()
     while norm.startswith("./"):
@@ -869,6 +887,8 @@ def _git_output(repo_root: Path, *args: str) -> str:
         ["git", "-C", str(repo_root), *args],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     return proc.stdout if proc.returncode == 0 else ""
@@ -927,7 +947,7 @@ def compute_repo_verification_input_digest(
                 continue
             fp = root / path
             if fp.is_file():
-                blob_sha = hashlib.sha256(fp.read_bytes()).hexdigest()
+                blob_sha = hashlib.sha256(normalize_lf_bytes(fp.read_bytes(), path=fp)).hexdigest()
                 entry = f"{path}:{blob_sha}"
                 product_entries.append(entry)
                 product_pairs.append((path, entry))
@@ -956,8 +976,8 @@ def compute_repo_verification_input_digest(
     obligation_and_contract_digest = _sha256_json({
         "goal_id": goal_id or goal_dir.name,
         "task_id": str(task_id or "").strip(),
-        "goal_md_sha256": hashlib.sha256(goal_md_text.encode("utf-8")).hexdigest(),
-        "acceptance_sha256": hashlib.sha256(acceptance_text.encode("utf-8")).hexdigest(),
+        "goal_md_sha256": hashlib.sha256(normalize_lf_text(goal_md_text).encode("utf-8")).hexdigest(),
+        "acceptance_sha256": hashlib.sha256(normalize_lf_text(acceptance_text).encode("utf-8")).hexdigest(),
     })
 
     ctrl_sha = str(trusted_controller_sha or "").strip()

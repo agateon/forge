@@ -43,6 +43,8 @@ def _run_git(cwd: Path, *args: str, check: bool = True, env: dict[str, str] | No
         cwd=cwd,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=check,
         env=env,
     )

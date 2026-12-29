@@ -40,4 +40,5 @@ markers = [
     "fast: pure in-process logic and contract checks without git/subprocess setup",
     "integration: tests invoking git repositories, install.sh, or subprocess CLIs",
     "contract: contract-tagged verification cases",
+    "windows_smoke: cross-platform and native Windows smoke verification cases",
 ]
