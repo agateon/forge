@@ -9,7 +9,7 @@
     ".agents/adapters/gemini-task-sandbox.md": "8bfdefc4d2367a336ff10a3ad71802b6a087513f2e3f943e12b9d03201d0efb3",
     ".agents/adapters/local-cli.md": "7e8f363e68ea691f24063ea5db09d95932a038ce5f78b9eb62edac211f0112b0",
     ".agents/scripts/connector_turn.py": "841ed523326ea107ae29d3e08831339e5959517348a1942d43661c6dc469c315",
-    ".agents/scripts/forge-loop.py": "0488aa434f610ec8df12b8506b72c8b156e561e816239da29d0f0e07cbf0eca8",
+    ".agents/scripts/forge-loop.py": "d4d5630a06a10baa7237d5dc3b6376753d404c4d057e3ff2de59590e0a8b4cb5",
     ".agents/scripts/forge-loop.sh": "7da8dc9d9d0871607106f909ed40c7f73acc70b113cc4a131be2dc7d5b5a19d7",
     ".agents/scripts/forge_lib/__init__.py": "68137870b1fa1697e4d85e3a2fc56d571a9c47a47913cac7307452d3f9606108",
     ".agents/scripts/forge_lib/auto_exec.py": "ba5b206c4a43c2b7cdabb6caa50beda2dd741ba9674151dbda39241531c9e392",
@@ -18,11 +18,11 @@
     ".agents/scripts/forge_lib/check_ops.py": "286bacee089355eab68c6c05db601ef6856ebd45d012447bff7a3ca1530fb1ac",
     ".agents/scripts/forge_lib/cli_router.py": "c5c959b24c49098903348d8e5cfc2d85293d17f8e27ebd6c3dad40a88bd21042",
     ".agents/scripts/forge_lib/config_policy.py": "19c7359c39eac092d450f5aab202d3485c5b5df3e84e4557f5c616b84953b37c",
-    ".agents/scripts/forge_lib/coordination.py": "07dd8dd1f42a6c2e113329e7001c1de8fd3bf9fbfcf9a20287e4e5e949a613ff",
+    ".agents/scripts/forge_lib/coordination.py": "aee10c8f4a64c017300575c208c4439226eb1a8ed55b8bad79600e3f9847286d",
     ".agents/scripts/forge_lib/coordination_digest.py": "6d9fca7cd8d7dc167be00333a06a3d6e84de883ec6c5be6627f6049243bba0f7",
     ".agents/scripts/forge_lib/coordination_evidence.py": "fff2f1354d9ece805ccd9af1d00574bb2c7e1d0010d89bd652ce0f61978cccb4",
     ".agents/scripts/forge_lib/coordination_goals.py": "e768ff8a8efd0b7df7ccfb40d293cc1a0531abbe48099ee6d706e61abad27438",
-    ".agents/scripts/forge_lib/coordination_integration.py": "b6d72a75bb1dddbb972d40dadc1942be49acf6db6af488eaa76d48e5a30c2b06",
+    ".agents/scripts/forge_lib/coordination_integration.py": "83730328d26d2a47925a6822e6258faeb2cc4478132c983bb90f9d808874892c",
     ".agents/scripts/forge_lib/coordination_leases.py": "59611a32fbf4f3d9fa8e4490f5da286b38c0b04f2d17f7579a2fa804b751f714",
     ".agents/scripts/forge_lib/delivery_ops.py": "7e9f761043bcca5fbb3b2d77f17e6eab8cab478a992004d8b73e61506dba7b03",
     ".agents/scripts/forge_lib/dispatch_ops.py": "f85bc2f15bb8363426f49bbf3477f0732ae226aec35bfdbd51791b66152924b9",
@@ -42,7 +42,7 @@
     ".agents/scripts/proto.py": "7fbc447c495d929221cfa9f3d24654fa26b37e1e5a3dd4667e261efb9833be04",
     ".agents/skills/autodev-protocol/SKILL.md": "fb120e06053d13cdf4a0b12c5ff905043318688b0e27bb72832cacf2b40b8311"
   },
-  "controller_sha": "2786ca806eb4f00d2c9e9307a43ac505baac125d",
+  "controller_sha": "7b1557507aa5674e47d8d03d8364a791f8fd7816",
   "controller_version": "0.5.24",
   "schema_version": 1
 }
