@@ -71,7 +71,7 @@ Forge runs natively on Windows 10/11 (PowerShell or `cmd.exe`) with **no Bash or
   $env:PYTHONIOENCODING = "utf-8"
   python -m pip install git+https://github.com/agateon/forge.git
   # Or from a local checkout: python -m pip install .
-  forge install --json           # Full non-destructive host onboarding (AGENTS.md, CLAUDE.md, .agents/PLAYBOOK.md, .agents/config.json, 41 runtime assets, controller-version.json)
+  forge install --json           # Full non-destructive host onboarding (AGENTS.md, CLAUDE.md, .agents/PLAYBOOK.md, .agents/config.json, runtime assets, controller-version.json)
   # Or runtime-only:
   forge init runtime --json      # Runtime assets only; reports missing_host_entrypoints & next_steps
   python .agents/scripts/proto.py probe-capabilities --json

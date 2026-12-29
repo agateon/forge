@@ -70,14 +70,14 @@ Forge supports native Windows 10/11 (PowerShell or `cmd.exe`) with **no Bash or 
      $env:FORGE_PYTHON = "C:\Python311\python.exe"
      python -m pip install git+https://github.com/agateon/forge.git
      # Or from a local checkout: python -m pip install .
-     forge install --repo-root . --json        # Full non-destructive host onboarding (AGENTS.md, CLAUDE.md, .agents/PLAYBOOK.md, .agents/config.json, 41 runtime assets, controller-version.json)
+     forge install --repo-root . --json        # Full non-destructive host onboarding (AGENTS.md, CLAUDE.md, .agents/PLAYBOOK.md, .agents/config.json, runtime assets, controller-version.json)
      # Or runtime-only:
      forge init runtime --repo-root . --json   # Runtime assets only; reports missing_host_entrypoints & next_steps
      python .agents/scripts/proto.py probe-capabilities --json
      forge status --brief
      ```
      Wheel release installation (`releases/download/v<next>/...`) will apply once the next formal version is authorized and released.
-   `forge install` copies all 41 `runtime_assets` listed in `runtime/manifest.json` into `.agents/` (preserving UTF-8/LF), non-destructively creates or merges `<!-- FORGE:BEGIN -->` ... `<!-- FORGE:END -->` pointer blocks in `AGENTS.md`/`CLAUDE.md`, initializes `.agents/PLAYBOOK.md`, `.agents/config.json`, and empty unified `.agents/coordination.json` only when absent (never overwriting user edits on upgrade), and records `.agents/controller-version.json` and `.agents/forge-install.json`.
+   `forge install` copies all `runtime_assets` listed in `runtime/manifest.json` into `.agents/` (preserving UTF-8/LF), non-destructively creates or merges `<!-- FORGE:BEGIN -->` ... `<!-- FORGE:END -->` pointer blocks in `AGENTS.md`/`CLAUDE.md`, initializes `.agents/PLAYBOOK.md`, `.agents/config.json`, and empty unified `.agents/coordination.json` only when absent (never overwriting user edits on upgrade), and records `.agents/controller-version.json` and `.agents/forge-install.json`.
    When running inside a repository that already has `.agents/` installed, invoke `python .agents/scripts/proto.py ...` directly.
 2. **LF & UTF-8 hygiene**: Both `.gitattributes` and `templates/.gitattributes` enforce `eol=lf` on `*.sh`, `*.py`, `*.yaml`, `*.yml`, `*.jsonl`, `.gitattributes`, and `.gitignore`. All text-mode subprocess calls explicitly pass `encoding="utf-8"`, and digest helpers normalize CRLF/LF before hashing.
 3. **Cross-platform execution**: `verify_signals.run_shell_command` uses `%COMSPEC%` / `cmd.exe /d /c` on Windows with `taskkill /T /F /PID` timeout cleanup, skips Microsoft Store `WindowsApps` stubs during Python probing, and falls back from symlinks to file/directory copy when Developer Mode is disabled. `probe-capabilities` selects `.agents/scripts/forge-loop.py` and never emits `sh .agents/scripts/forge-loop.sh` on Windows.
