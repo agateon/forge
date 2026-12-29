@@ -3,7 +3,7 @@ tasks:
   - id: T000
     milestone: W526
     title: Baseline verification and W526 audit scope check
-    status: TODO
+    status: DONE
     clauses:
       - W526-C1
       - W526-C2
