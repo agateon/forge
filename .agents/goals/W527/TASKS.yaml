@@ -119,7 +119,7 @@ tasks:
   - id: T105
     milestone: W527
     title: Update 4 legacy tests affected by intentional T102 strict subsumption and T103 stack-neutral init.sh / SKILL.md streamlining
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - W527-C2
       - W527-C3

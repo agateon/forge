@@ -292,8 +292,10 @@ def test_unrelated_clause_supporting_receipt_rejected_and_matching_or_subsuming_
             },
         },
     )
+    # W527-C2 strict verbatim verify_cmd_subsumes: compound `cmd_b && hygiene_cmd` must NOT subsume `cmd_b`.
     chk_t998_subsumes = _proto(host, "check", "--require-release")
-    assert chk_t998_subsumes.returncode == 0, chk_t998_subsumes.stdout + chk_t998_subsumes.stderr
+    assert chk_t998_subsumes.returncode != 0, chk_t998_subsumes.stdout + chk_t998_subsumes.stderr
+    assert "G56-C2" in (chk_t998_subsumes.stdout + chk_t998_subsumes.stderr) or "T103" in (chk_t998_subsumes.stdout + chk_t998_subsumes.stderr)
 
 
 # contract: U6M4-C1

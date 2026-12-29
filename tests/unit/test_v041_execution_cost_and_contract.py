@@ -178,7 +178,7 @@ def test_execution_contract_aligned_across_loop_skill_templates_and_adapters() -
 
     skill_text = SKILL_MD.read_text(encoding="utf-8")
     assert "execution_contract" in skill_text
-    assert "per_slice_remote_cas" in skill_text
+    assert "remote CAS" in skill_text
 
     templates_text = TEMPLATES_MD.read_text(encoding="utf-8")
     assert "execution_contract" in templates_text
