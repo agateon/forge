@@ -354,7 +354,7 @@ def test_u6m1_c1_parallel_worktree_multigoal_dag_and_serial_degradation(tmp_path
             "--max-workers",
             "2",
             "--max-rounds",
-            "5",
+            "3",
             "--sleep",
             "0",
             "--owner",
@@ -369,9 +369,9 @@ def test_u6m1_c1_parallel_worktree_multigoal_dag_and_serial_degradation(tmp_path
     assert proc.returncode == 0, f"forge-loop.sh failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     assert "actual_execution_mode=parallel_worktree" in proc.stdout
     assert "spawned_workers=2" in proc.stdout
-    # Sound full-digest enforcement: first worker integrates, second worker rejects with VERIFICATION_DIGEST_DRIFT
-    assert "ok=1 fail=1 spawned_workers=2" in proc.stdout
-    assert "VERIFICATION_DIGEST_DRIFT" in proc.stdout or "task=T2" in proc.stdout
+    assert "ok=2 fail=0 spawned_workers=2" in proc.stdout
+    assert "PARALLEL_REVERIFY_INTEGRATED unit=G1/T1B" in proc.stdout
+    assert "task=T2" in proc.stdout
     leftover_wts = list((repo / ".tmp").glob("wt-worker-*")) if (repo / ".tmp").is_dir() else []
     assert leftover_wts == [], f"Leftover worker worktrees not cleaned up: {leftover_wts}"
 
