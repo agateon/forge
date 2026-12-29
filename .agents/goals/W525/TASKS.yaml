@@ -37,7 +37,7 @@ tasks:
   - id: T101
     milestone: W525
     title: "Unify Windows capability probe, Python forge-loop.py entrypoints, default_python_cmd quoting, and custom harness shell boundary"
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - runtime/scripts/forge_lib/config_policy.py
       - runtime/scripts/forge_lib/dispatch_ops.py
