@@ -22,15 +22,20 @@ Forge strictly separates three distinct identities:
    - Pre-releases are used **only** when external testing has genuine delivery value and is authorized by the Goal/project. Ordinary commits and rework rounds do not need pre-release tags.
    - Pre-releases MUST NEVER claim formal acceptance completion, trigger stable release promotion, or prematurely close/archive a Goal.
    - **Current Tooling Boundary**: `scripts/bump_version.py` and `.github/workflows/release.yml` currently support 3-part stable SemVer (`MAJOR.MINOR.PATCH`) only. Pre-release packaging/tag/workflow support is **not yet implemented** and will only be adapted in a bounded change when an actual external pre-release need arises.
-4. **Formal Stable Release Gate**:
+4. **Formal Stable Release Gate & Closure Ordering**:
    - A formal stable release (`VERSION` bump, `CHANGELOG.md` promotion, `vX.Y.Z` tag, GitHub Release & release assets) is permitted **only** when ALL three conditions hold:
-     1. Full Goal quality acceptance (`ACCEPTANCE.json` / `RELEASE.json` / `T999` PASS, or explicitly waived/scoped obligations under project authority);
+     1. Full Goal quality acceptance (`ACCEPTANCE.json` / `RELEASE.json` with `"verdict": "PASS"` / `T999` PASS, or explicitly waived/scoped obligations under project authority);
      2. Verified actual delivery onto `main` (green `main` CI);
      3. Explicit or pre-existing valid release authorization for the Goal.
    - `T999` passing or an ordinary PR merging to `main` NEVER automatically implies bumping `VERSION`, pushing a tag, or publishing packages.
-   - If publishing is an explicit obligation of the Goal, verify the live published tag, release assets, and `main` commit consistency before archiving the Goal.
-5. **Non-Release Goals**:
-   - Documentation updates, internal refactors, review/rework closures, policy updates, and source-only Goals do **not** require a version bump or release.
+   - For **release-oriented Goals** (`stable_release` / `pre_release`), execute closure in this exact order:
+     1. **Quality acceptance**: `T999` PASS with `RELEASE.json` `"verdict": "PASS"`.
+     2. **`main` integration (`--no-archive`)**: integrate onto `main` via trusted delivery projection with `--no-archive`, keeping Goal closure open until live release verification completes.
+     3. **Actual release verification**: push the real annotated tag on merged `main`, verify the live Release workflow and artifact `sha256sum` digests, and confirm `main`/tag consistency.
+     4. **Final trusted archive**: run `proto.py archive` / cleanup only after live release verification succeeds.
+5. **Non-Release (`source_delivery`) Goals**:
+   - Documentation updates, internal refactors, review/rework closures, policy updates, and `source_delivery` / source-only Goals do **not** require a version bump, Git tag, or formal GitHub Release.
+   - Their closure sequence is simply: quality acceptance (`T999`, `RELEASE.json` `"verdict": "PASS"`) → trusted delivery projection to `main` → archive.
 6. **Immutability of Published Releases**:
    - Never delete, overwrite, move, or reuse any published Git tag or GitHub Release artifact (including historical tags `v0.5.17`–`v0.5.23`).
    - Current baseline: `v0.5.23` is the published stable baseline (`v0.5.17`–`v0.5.22` remain untouched). Ongoing Goal iterations stay under `CHANGELOG.md` `## [Unreleased]` without bumping `VERSION` until full acceptance and release authorization.
