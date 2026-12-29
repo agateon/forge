@@ -59,7 +59,7 @@ def _f(name: str) -> Any:
 
 
 def deduplicate_verify_cmds(cmds: list[str]) -> str:
-    """Merge safe `&&`-only verify commands into one deduplicated command preserving first-seen segment order."""
+    """Merge safe `&&`-only read-only verify commands while preserving stateful/custom commands intact."""
     seen: set[str] = set()
     ordered: list[str] = []
     for raw in cmds:
@@ -67,7 +67,7 @@ def deduplicate_verify_cmds(cmds: list[str]) -> str:
         if not cmd:
             continue
         segs = auto_exec._split_and_only_segments(cmd)
-        if segs is None:
+        if segs is None or not all(auto_exec._is_readonly_runner_segment(s) for s in segs):
             norm = " ".join(cmd.split())
             if norm not in seen:
                 seen.add(norm)

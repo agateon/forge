@@ -117,7 +117,7 @@ tasks:
   - id: T998
     milestone: W526
     title: "W526 convergence audit, runtime -> .agents controller sync, and CHANGELOG update"
-    status: TODO
+    status: DONE
     clauses:
       - W526-C1
       - W526-C2
