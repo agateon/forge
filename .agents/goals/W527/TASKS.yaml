@@ -139,7 +139,7 @@ tasks:
   - id: T998
     milestone: W527
     title: "W527 convergence audit, deterministic controller sync, and CHANGELOG update"
-    status: TODO
+    status: DONE
     clauses:
       - W527-C1
       - W527-C2
