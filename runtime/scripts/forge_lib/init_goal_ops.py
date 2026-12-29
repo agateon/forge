@@ -523,11 +523,18 @@ _INIT_GOAL_SPEC_SCHEMA_EXAMPLE: dict[str, Any] = {
     "tasks": [
         {
             "id": "T101",
-            "title": "Implement feature and unit tests",
-            "write_scope": ["src/module.py", "tests/test_module.py"],
-            "verify_cmd": "python3 -m unittest discover -s tests",
+            "title": "Implement feature and targeted tests",
+            "write_scope": ["src/<module>", "tests/<module_test>"],
+            "verify_cmd": "<project-native-targeted-verify-cmd>",
         }
     ],
+    "verify_cmd_examples": {
+        "c": "cc -Wall -Wextra -o app_test src/main.c src/lib.c && ./app_test",
+        "go": "go test ./pkg/feature",
+        "rust": "cargo test --package app feature::tests",
+        "js": "npm test -- feature.test.js",
+        "python": "pytest -q tests/test_feature.py",
+    },
 }
 
 _INIT_GOAL_SCHEMA_HINT = "Hint: run `python3 .agents/scripts/proto.py init-goal --schema` to print a minimal valid JSON spec template."
