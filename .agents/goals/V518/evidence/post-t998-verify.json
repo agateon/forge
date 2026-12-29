@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "goal_id": "V518",
+  "task_id": "T105",
+  "epoch": 263,
+  "base_sha": "1f38e94d2c443d17347945462175c35f297065ed",
+  "candidate_sha": "17af83195facc5dfa4a39b342762a1321c20a8e5",
+  "product_tree_digest": "17af83195facc5dfa4a39b342762a1321c20a8e5",
+  "product_changes": false,
+  "dual_platform_ci": {
+    "run_id": "52411568501",
+    "jobs": {
+      "protocol-gate": "success",
+      "unit-tests": "success",
+      "windows-smoke": "success"
+    }
+  },
+  "subsumes": ["T101", "T102", "T103", "T104"],
+  "note": "verify-T105.json subsumes T101-T104 verify commands on the synced controller tree with zero product file modifications."
+}
