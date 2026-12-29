@@ -16,6 +16,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -843,6 +844,276 @@ def _build_parallel_prompt(
     return "\n".join(lines), ec_json
 
 
+def _preserve_worker_commit(
+    repo_root: Path,
+    *,
+    gid: str,
+    tid: str,
+    lease_epoch: int,
+    worker_sha: str,
+    wt: Path | None = None,
+) -> str:
+    """Pin a completed worker commit to a durable ref before worktree cleanup."""
+    sha = str(worker_sha or "").strip()
+    if not sha:
+        return ""
+    if subprocess.run(["git", "-C", str(repo_root), "cat-file", "-e", f"{sha}^{{commit}}"], capture_output=True, check=False).returncode != 0:
+        if wt is not None:
+            subprocess.run(["git", "-C", str(repo_root), "fetch", "--no-tags", str(wt), sha], capture_output=True, check=False)
+    if subprocess.run(["git", "-C", str(repo_root), "cat-file", "-e", f"{sha}^{{commit}}"], capture_output=True, check=False).returncode != 0:
+        return ""
+    safe_gid = re.sub(r"[^A-Za-z0-9._-]+", "_", gid)
+    safe_tid = re.sub(r"[^A-Za-z0-9._-]+", "_", tid)
+    ref_name = f"refs/forge/preserved/{safe_gid}/{safe_tid}-e{lease_epoch}"
+    upd = subprocess.run(
+        ["git", "-C", str(repo_root), "update-ref", ref_name, sha],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    return ref_name if upd.returncode == 0 else ""
+
+
+def _resolve_metadata_conflict_in_wt(wt: Path, *, gid: str, tid: str) -> bool:
+    """Resolve conflicts ONLY when all unmerged paths are Forge goal metadata files."""
+    unmerged_proc = subprocess.run(
+        ["git", "-C", str(wt), "diff", "--name-only", "--diff-filter=U"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    unmerged = [u.strip() for u in (unmerged_proc.stdout or "").splitlines() if u.strip()]
+    g_prog = f".agents/goals/{gid}/PROGRESS.jsonl"
+    g_tasks = f".agents/goals/{gid}/TASKS.yaml"
+    g_handoff = f".agents/goals/{gid}/HANDOFF.md"
+    allowed = {".agents/coordination.json", g_prog, g_tasks, g_handoff}
+    if not unmerged or not all(u in allowed for u in unmerged):
+        return False
+
+    def _git_show(spec_ref: str) -> str:
+        p = subprocess.run(
+            ["git", "-C", str(wt), "show", spec_ref],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        return p.stdout or ""
+
+    for u in unmerged:
+        if u == ".agents/coordination.json":
+            (wt / u).write_text(_git_show(f":2:{u}"), encoding="utf-8")
+        elif u == g_handoff:
+            ours_h = _git_show(f":2:{u}")
+            theirs_h = _git_show(f":3:{u}")
+            (wt / u).write_text(theirs_h if len(theirs_h) >= len(ours_h) else ours_h, encoding="utf-8")
+        elif u == g_prog:
+            ours_l = [l for l in _git_show(f":2:{u}").splitlines() if l.strip()]
+            theirs_l = [l for l in _git_show(f":3:{u}").splitlines() if l.strip()]
+            seen = set(ours_l)
+            merged = list(ours_l) + [l for l in theirs_l if l not in seen]
+            (wt / u).write_text(("\n".join(merged) + "\n") if merged else "", encoding="utf-8")
+        elif u == g_tasks:
+            ours_txt = _git_show(f":2:{u}")
+            theirs_txt = _git_show(f":3:{u}")
+            t_status = ""
+            in_t = False
+            for tl in theirs_txt.splitlines():
+                if tl.strip().startswith("- id:") and tl.split(":", 1)[1].strip() == tid:
+                    in_t = True
+                elif tl.strip().startswith("- id:"):
+                    in_t = False
+                elif in_t and tl.strip().startswith("status:"):
+                    t_status = tl.split(":", 1)[1].strip()
+                    break
+            if t_status:
+                out_lines = []
+                in_o = False
+                for ol in ours_txt.splitlines():
+                    if ol.strip().startswith("- id:") and ol.split(":", 1)[1].strip() == tid:
+                        in_o = True
+                    elif ol.strip().startswith("- id:"):
+                        in_o = False
+                    if in_o and ol.strip().startswith("status:"):
+                        indent = ol[: len(ol) - len(ol.lstrip())]
+                        out_lines.append(f"{indent}status: {t_status}")
+                        continue
+                    out_lines.append(ol)
+                (wt / u).write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+            else:
+                (wt / u).write_text(ours_txt, encoding="utf-8")
+        subprocess.run(["git", "-C", str(wt), "add", "--", u], capture_output=True, check=False)
+    return True
+
+
+def _reverify_and_integrate_unit(
+    repo_root: Path,
+    *,
+    wt: Path,
+    gid: str,
+    tid: str,
+    uk: str,
+    w_owner: str,
+    lease_epoch: int,
+    tx_id: str,
+    branch: str,
+    scope_list: list[str],
+    orig_base_sha: str,
+    orig_worker_sha: str,
+    max_attempts: int = 3,
+) -> tuple[bool, str, str, int]:
+    """Rebase a completed worker commit onto latest origin/<branch>, re-run native verify_cmd, and integrate."""
+    rev_proc = subprocess.run(
+        ["git", "-C", str(wt), "rev-list", "--reverse", "--first-parent", f"{orig_base_sha}..{orig_worker_sha}"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    commits_to_replay = [c.strip() for c in (rev_proc.stdout or "").splitlines() if c.strip()]
+    if not commits_to_replay:
+        ref = _preserve_worker_commit(repo_root, gid=gid, tid=tid, lease_epoch=lease_epoch, worker_sha=orig_worker_sha, wt=wt)
+        return False, "reverify_no_commits", ref, 1
+
+    last_reason = "reverify_exhausted"
+    last_rc = 1
+    for attempt in range(1, max(1, max_attempts) + 1):
+        fetch_p = subprocess.run(
+            ["git", "-C", str(wt), "fetch", "--no-tags", "origin", f"refs/heads/{branch}"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if fetch_p.returncode != 0:
+            last_reason, last_rc = "reverify_fetch_failed", fetch_p.returncode or 1
+            break
+        new_base_sha = subprocess.run(
+            ["git", "-C", str(wt), "rev-parse", "FETCH_HEAD"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        ).stdout.strip()
+        if not new_base_sha:
+            last_reason, last_rc = "reverify_fetch_failed", 1
+            break
+
+        subprocess.run(["git", "-C", str(wt), "cherry-pick", "--abort"], capture_output=True, check=False)
+        co_p = subprocess.run(
+            ["git", "-C", str(wt), "checkout", "--detach", "--force", new_base_sha],
+            capture_output=True,
+            check=False,
+        )
+        subprocess.run(["git", "-C", str(wt), "clean", "-fd", "-e", ".tmp"], capture_output=True, check=False)
+        if co_p.returncode != 0:
+            last_reason, last_rc = "reverify_checkout_failed", co_p.returncode or 1
+            break
+
+        conflict_hit = False
+        for csha in commits_to_replay:
+            cp = subprocess.run(
+                ["git", "-C", str(wt), "cherry-pick", "--no-commit", csha],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            if cp.returncode != 0:
+                if not _resolve_metadata_conflict_in_wt(wt, gid=gid, tid=tid):
+                    subprocess.run(["git", "-C", str(wt), "cherry-pick", "--abort"], capture_output=True, check=False)
+                    conflict_hit = True
+                    break
+        if conflict_hit:
+            last_reason, last_rc = "reverify_git_conflict", 1
+            break
+
+        # Keep base coordination.json intact; integrate-unit owns authoritative coordination state
+        subprocess.run(["git", "-C", str(wt), "checkout", "HEAD", "--", ".agents/coordination.json"], capture_output=True, check=False)
+
+        # Re-run native project verify_cmd on the actual merged candidate
+        tasks_p = wt / ".agents" / "goals" / gid / "TASKS.yaml"
+        verify_cmd = ""
+        if tasks_p.is_file():
+            parsed_t = proto.parse_tasks_yaml(tasks_p.read_text(encoding="utf-8"))
+            t_obj = next((t for t in (parsed_t.get("tasks") or []) if str(t.get("id") or "").strip() == tid), None)
+            if isinstance(t_obj, dict):
+                verify_cmd = str(t_obj.get("verify_cmd") or "").strip()
+        if verify_cmd:
+            vrc, _, _ = _capture_json_call(
+                proto.cmd_run_verify,
+                wt,
+                task_id=tid,
+                goal_id=gid,
+                owner=w_owner,
+                fencing_token=lease_epoch,
+                allow_reuse=False,
+                as_json=True,
+            )
+            if vrc != 0:
+                last_reason, last_rc = "reverify_failed", vrc or 1
+                break
+
+        subprocess.run(["git", "-C", str(wt), "add", "-A"], capture_output=True, check=False)
+        commit_p = subprocess.run(
+            ["git", "-C", str(wt), "commit", "-m", f"forge(reverify): {uk} [epoch={lease_epoch} attempt={attempt}]"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if commit_p.returncode != 0:
+            last_reason, last_rc = "reverify_commit_failed", commit_p.returncode or 1
+            break
+        reverified_sha = _git_head_sha(wt)
+        irc, idata, _ = _capture_json_call(
+            proto.cmd_integrate_unit,
+            wt,
+            goal_id=gid,
+            task_id=tid,
+            owner=w_owner,
+            lease_epoch=lease_epoch,
+            tx_id=tx_id,
+            worktree=str(wt),
+            worker_commit=reverified_sha,
+            verified_base_sha=new_base_sha,
+            remote="origin",
+            branch=branch,
+            scope_paths_raw=",".join(scope_list),
+            max_cas_retries=5,
+            as_json=True,
+        )
+        if irc == 0:
+            print(f"[forge:driver] PARALLEL_REVERIFY_INTEGRATED unit={uk} base={new_base_sha[:12]} attempts={attempt}")
+            return True, "INTEGRATED", "", 0
+        code = str(idata.get("code") or "")
+        if code == "VERIFICATION_DIGEST_DRIFT" and idata.get("requires_reverify"):
+            last_reason, last_rc = "reverify_exhausted", irc or 1
+            continue
+        last_reason, last_rc = code.lower() or "integrate_unit_failed", irc or 1
+        break
+
+    preserved_ref = _preserve_worker_commit(
+        repo_root,
+        gid=gid,
+        tid=tid,
+        lease_epoch=lease_epoch,
+        worker_sha=orig_worker_sha,
+        wt=wt,
+    )
+    return False, last_reason, preserved_ref, last_rc
+
+
 def _run_parallel_batch(
     repo_root: Path,
     *,
@@ -1114,7 +1385,8 @@ def _run_parallel_batch(
             wrc = results.get(uk, 1)
             if wrc == 0:
                 tx_id = f"tx-{gid}-{tid}-{lease_epoch}-{pid_tag}"
-                irc, _, _ = _capture_json_call(
+                orig_worker_sha = _git_head_sha(wt)
+                irc, idata, _ = _capture_json_call(
                     proto.cmd_integrate_unit,
                     wt,
                     goal_id=gid,
@@ -1132,6 +1404,41 @@ def _run_parallel_batch(
                 if irc == 0:
                     batch_ok += 1
                     continue
+                release_reason = "integrate_unit_failed"
+                preserved_ref = ""
+                fail_rc = irc or 1
+                if str(idata.get("code") or "") == "VERIFICATION_DIGEST_DRIFT" and idata.get("requires_reverify"):
+                    rev_ok, release_reason, preserved_ref, fail_rc = _reverify_and_integrate_unit(
+                        repo_root,
+                        wt=wt,
+                        gid=gid,
+                        tid=tid,
+                        uk=uk,
+                        w_owner=w_owner,
+                        lease_epoch=lease_epoch,
+                        tx_id=tx_id,
+                        branch=branch,
+                        scope_list=scope_list,
+                        orig_base_sha=spec["before_sha"],
+                        orig_worker_sha=orig_worker_sha,
+                    )
+                    if rev_ok:
+                        batch_ok += 1
+                        continue
+                else:
+                    preserved_ref = _preserve_worker_commit(
+                        repo_root,
+                        gid=gid,
+                        tid=tid,
+                        lease_epoch=lease_epoch,
+                        worker_sha=orig_worker_sha,
+                        wt=wt,
+                    )
+                if preserved_ref:
+                    print(
+                        f"[forge:driver] PARALLEL_UNIT_PRESERVED unit={uk} ref={preserved_ref} "
+                        f"commit={orig_worker_sha[:12]} reason={release_reason}"
+                    )
                 _capture_json_call(
                     proto.cmd_release_unit,
                     repo_root,
@@ -1141,11 +1448,11 @@ def _run_parallel_batch(
                     lease_epoch=lease_epoch,
                     remote="origin",
                     branch=branch,
-                    reason="integrate_unit_failed",
+                    reason=release_reason,
                     as_json=True,
                 )
                 batch_fail += 1
-                first_fail_rc = first_fail_rc or (irc or 1)
+                first_fail_rc = first_fail_rc or fail_rc
             else:
                 reason = "harness_failed"
                 if wrc in (124, 137, 143):
