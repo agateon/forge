@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 env:
-  TRUSTED_CONTROLLER_SHA: "ef44d9ed6d513d36b7c3e3a1a013e0e6b2250be8"
+  TRUSTED_CONTROLLER_SHA: "86670c235597c35bd015303bfbfd597eb4c93e58"
 
 jobs:
   protocol-gate:
@@ -31,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       product_changed: ${{ steps.classify-changes.outputs.product_changed }}
+      duplicate_main_sha: ${{ steps.classify-changes.outputs.duplicate_main_sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,6 +51,13 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           BEFORE: ${{ github.event.before }}
         run: |
+          MAIN_REF_SHA="$(git rev-parse --verify origin/main 2>/dev/null || echo '')"
+          if [ "$EVENT" = "push" ] && [ "$REF" = "refs/heads/dev/auto-dev" ] && [ -n "$MAIN_REF_SHA" ] && [ "$GITHUB_SHA" = "$MAIN_REF_SHA" ]; then
+            echo "duplicate_main_sha=true" >> "$GITHUB_OUTPUT"
+            echo "product_changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "duplicate_main_sha=false" >> "$GITHUB_OUTPUT"
           if [ -n "$CANDIDATE" ] || [ "$EVENT" = "workflow_call" ] || [ "$EVENT" = "workflow_dispatch" ]; then
             echo "product_changed=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -182,6 +190,7 @@ jobs:
     if: >-
       always() &&
       needs.protocol-gate.result == 'success' &&
+      needs.protocol-gate.outputs.duplicate_main_sha != 'true' &&
       (needs.protocol-gate.outputs.product_changed == 'true' ||
        inputs.candidate_sha != '' ||
        (github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch) ||
@@ -217,6 +226,7 @@ jobs:
     if: >-
       always() &&
       needs.protocol-gate.result == 'success' &&
+      needs.protocol-gate.outputs.duplicate_main_sha != 'true' &&
       (needs.protocol-gate.outputs.product_changed == 'true' ||
        inputs.candidate_sha != '' ||
        (github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch) ||

@@ -1,0 +1,871 @@
+"""Unit tests for Forge Goal W527: correctness hardening, tech-stack neutrality, and CI efficiency.
+
+# contract: W527-C1
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+RUNTIME_SCRIPTS = REPO_ROOT / "runtime" / "scripts"
+if str(RUNTIME_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(RUNTIME_SCRIPTS))
+
+import proto  # noqa: E402
+from forge_lib import branch_ops, coordination  # noqa: E402
+
+
+def _git(repo: Path, *args: str, input_text: str | None = None) -> str:
+    proc = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        input=input_text,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return proc.stdout.strip()
+
+
+def _init_repo_with_valid_projection(
+    tmp_path: Path,
+    goal_id: str,
+    *,
+    with_remote: bool = False,
+) -> dict[str, object]:
+    """Create a real Git repo with neutral main `M`, accepted candidate `C`, and verified projection `P`."""
+    repo = tmp_path / "repo"
+    repo.mkdir(parents=True)
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.com")
+
+    bare: Path | None = None
+    if with_remote:
+        bare = tmp_path / "origin.git"
+        subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True, text=True)
+        _git(repo, "remote", "add", "origin", str(bare))
+
+    neutral_coord = branch_ops.build_neutral_coordination_payload(fencing_token=1, max_concurrency=1)
+    coord_path = repo / ".agents" / "coordination.json"
+    coord_path.parent.mkdir(parents=True)
+    coord_path.write_text(json.dumps(neutral_coord, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    (repo / "src").mkdir()
+    (repo / "src" / "app.txt").write_text("v1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init neutral main")
+    main_sha = _git(repo, "rev-parse", "HEAD")
+    if with_remote:
+        _git(repo, "push", "-u", "origin", "main")
+
+    branch = f"dev/goal/{goal_id}"
+    cid = f"{goal_id}-C1"
+    _git(repo, "checkout", "-b", branch)
+    reg = coordination.register_goal(repo, goal_id=goal_id, status="ACTIVE", obligations_required=[cid])
+    assert reg["ok"], reg
+
+    gdir = repo / ".agents" / "goals" / goal_id
+    gdir.mkdir(parents=True, exist_ok=True)
+    (repo / "check_app.py").write_text("assert open('src/app.txt').read().strip() == 'v2'\n", encoding="utf-8")
+    verify_cmd = "python3 check_app.py"
+    (gdir / "GOAL.md").write_text(
+        f"# Goal {goal_id}\n\n## Acceptance Clauses\n\n- **{cid}**: Update src/app.txt to v2.\n",
+        encoding="utf-8",
+    )
+    (gdir / "TASKS.yaml").write_text(
+        f"goal_id: {goal_id}\n"
+        f"tasks:\n"
+        f"  - id: T1\n"
+        f"    title: Update app\n"
+        f"    status: TODO\n"
+        f"    clauses: [{cid}]\n"
+        f"    verify_cmd: {json.dumps(verify_cmd)}\n"
+        f"  - id: T998\n"
+        f"    title: Audit\n"
+        f"    status: TODO\n"
+        f"    depends_on: [T1]\n"
+        f"    clauses: [{cid}]\n"
+        f"    verify_cmd: {json.dumps(verify_cmd)}\n"
+        f"  - id: T999\n"
+        f"    title: Release gate\n"
+        f"    status: TODO\n"
+        f"    depends_on: [T998]\n"
+        f"    verify_cmd: {json.dumps(verify_cmd)}\n",
+        encoding="utf-8",
+    )
+    (gdir / "ACCEPTANCE.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "goal_id": goal_id,
+                "obligations": {
+                    cid: {
+                        "criterion": "Update src/app.txt to v2",
+                        "applicability": "REQUIRED",
+                        "environment": "TARGET",
+                        "independent": True,
+                    }
+                },
+            },
+            indent=2,
+            sort_keys=True,
+        ) + "\n",
+        encoding="utf-8",
+    )
+    (gdir / "PROGRESS.jsonl").write_text(
+        json.dumps(
+            {
+                "ts": "2026-12-28T00:00:00Z",
+                "node": "test",
+                "epoch": 1,
+                "task_id": "T000",
+                "action": "bootstrap",
+                "commit": "none",
+                "verify_exit": 0,
+                "summary": f"init {goal_id}",
+            }
+        ) + "\n",
+        encoding="utf-8",
+    )
+    (gdir / "HANDOFF.md").write_text(f"# Handoff {goal_id}\n", encoding="utf-8")
+    (repo / "src" / "app.txt").write_text("v2\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", f"feat({goal_id}): implement v2")
+
+    def _mark_done(tid: str) -> None:
+        tasks_p = gdir / "TASKS.yaml"
+        lines = tasks_p.read_text(encoding="utf-8").splitlines()
+        out: list[str] = []
+        in_target = False
+        for ln in lines:
+            if ln.strip().startswith("- id:"):
+                in_target = ln.split(":", 1)[1].strip() == tid
+            if in_target and ln.strip().startswith("status:"):
+                out.append(f"{ln[:len(ln) - len(ln.lstrip())]}status: DONE")
+                in_target = False
+            else:
+                out.append(ln)
+        tasks_p.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+    assert proto.cmd_run_verify(repo, task_id="T1") == 0
+    _mark_done("T1")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", f"chore({goal_id}): T1 DONE")
+
+    assert proto.cmd_run_verify(repo, task_id="T998") == 0
+    t998_path = gdir / "evidence" / "verify-T998.json"
+    t998_rel = str(t998_path.relative_to(repo)).replace("\\", "/")
+    t998_sha256 = hashlib.sha256(t998_path.read_bytes()).hexdigest()
+    _mark_done("T998")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", f"chore({goal_id}): T998 DONE")
+    pre_release_sha = _git(repo, "rev-parse", "HEAD")
+
+    _mark_done("T999")
+    assert proto.cmd_run_verify(repo, task_id="T999") == 0
+    reg_acc = coordination.register_goal(
+        repo,
+        goal_id=goal_id,
+        status="ACCEPTED",
+        obligations_required=[cid],
+        obligations_accepted=[cid],
+    )
+    assert reg_acc["ok"], reg_acc
+    (gdir / "RELEASE.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "goal_id": goal_id,
+                "candidate": pre_release_sha,
+                "verdict": "PASS",
+                "results": {
+                    cid: {
+                        "execution": "OBSERVED",
+                        "verdict": "PASS",
+                        "environment": "TARGET",
+                        "entrypoint": verify_cmd,
+                        "observation": "Verified v2",
+                        "producer": "worker-impl",
+                        "verifier": "independent-qa",
+                        "artifact": t998_rel,
+                        "sha256": t998_sha256,
+                    }
+                },
+            },
+            indent=2,
+            sort_keys=True,
+        ) + "\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", f"chore({goal_id}): T999 DONE and ACCEPTED")
+    candidate_sha = _git(repo, "rev-parse", "HEAD")
+    if with_remote:
+        _git(repo, "push", "-u", "origin", branch)
+
+    proj_branch = f"forge/deliver/{goal_id}"
+    proj = branch_ops.build_delivery_projection(
+        repo,
+        goal_id,
+        base_ref="main",
+        source_ref=candidate_sha,
+        source_branch=branch,
+        projection_branch=proj_branch,
+    )
+    assert proj["ok"] is True, proj
+    proj_sha = str(proj["projection_sha"])
+    proj_tree = _git(repo, "rev-parse", f"{proj_sha}^{{tree}}")
+    if with_remote:
+        _git(repo, "push", "-u", "origin", proj_branch)
+
+    _git(repo, "checkout", "main")
+    return {
+        "repo": repo,
+        "bare": bare,
+        "goal_id": goal_id,
+        "branch": branch,
+        "proj_branch": proj_branch,
+        "main_sha": main_sha,
+        "candidate_sha": candidate_sha,
+        "proj_sha": proj_sha,
+        "proj_tree": proj_tree,
+    }
+
+
+# contract: W527-C1
+def test_w527_c1_verify_landed_delivery_fails_closed_on_missing_ref_and_squash(tmp_path: Path) -> None:
+    fx = _init_repo_with_valid_projection(tmp_path, "W527S1")
+    repo = fx["repo"]
+    assert isinstance(repo, Path)
+
+    # Simulate squash merge commit (237a600-style) with identical tree to P.
+    squash_sha = _git(
+        repo,
+        "commit-tree",
+        str(fx["proj_tree"]),
+        "-p",
+        str(fx["main_sha"]),
+        input_text="forge: squash deliver W527S1\n",
+    )
+    _git(repo, "update-ref", "refs/heads/main", squash_sha)
+    _git(repo, "reset", "--hard", squash_sha)
+
+    # Case A: projection branch deleted, projection_ref omitted -> MUST fail closed (MISSING_PROJECTION_REF).
+    _git(repo, "branch", "-D", str(fx["proj_branch"]))
+    res_missing = branch_ops.verify_landed_delivery(
+        repo,
+        goal_id=str(fx["goal_id"]),
+        base_ref="main",
+    )
+    assert res_missing["ok"] is False
+    assert res_missing["code"] == "MISSING_PROJECTION_REF"
+
+    # Case B: explicit projection_ref against squash commit -> MUST fail closed (PROJECTION_NOT_ANCESTOR).
+    res_squash = branch_ops.verify_landed_delivery(
+        repo,
+        goal_id=str(fx["goal_id"]),
+        base_ref="main",
+        projection_ref=str(fx["proj_sha"]),
+    )
+    assert res_squash["ok"] is False
+    assert res_squash["code"] == "PROJECTION_NOT_ANCESTOR"
+
+
+# contract: W527-C1
+def test_w527_c1_verify_landed_delivery_rejects_mismatched_candidate_ref(tmp_path: Path) -> None:
+    fx = _init_repo_with_valid_projection(tmp_path, "W527C1")
+    repo = fx["repo"]
+    assert isinstance(repo, Path)
+
+    _git(repo, "merge", "--no-ff", "--no-edit", str(fx["proj_sha"]))
+
+    # Passing main_sha (a valid commit, different from projection's candidate_sha) MUST fail with CANDIDATE_MISMATCH.
+    res = branch_ops.verify_landed_delivery(
+        repo,
+        goal_id=str(fx["goal_id"]),
+        base_ref="main",
+        projection_ref=str(fx["proj_sha"]),
+        candidate_ref=str(fx["main_sha"]),
+    )
+    assert res["ok"] is False
+    assert res["code"] == "CANDIDATE_MISMATCH"
+
+
+# contract: W527-C1
+def test_w527_c1_cleanup_goal_branch_blocks_alternate_merge_without_projection(tmp_path: Path) -> None:
+    fx = _init_repo_with_valid_projection(tmp_path, "W527A1", with_remote=True)
+    repo = fx["repo"]
+    assert isinstance(repo, Path)
+
+    # Alternate merge commit: parents [main, candidate] with identical tree to P, NO projection ancestor!
+    alt_merge_sha = _git(
+        repo,
+        "commit-tree",
+        str(fx["proj_tree"]),
+        "-p",
+        str(fx["main_sha"]),
+        "-p",
+        str(fx["candidate_sha"]),
+        input_text="forge: alternate merge bypassing projection\n",
+    )
+    _git(repo, "update-ref", "refs/heads/main", alt_merge_sha)
+    _git(repo, "reset", "--hard", alt_merge_sha)
+    _git(repo, "push", "origin", "main")
+
+    cleanup = branch_ops.cleanup_goal_branch(
+        repo,
+        str(fx["goal_id"]),
+        base_branch="main",
+        remote="origin",
+        projection_ref=str(fx["proj_sha"]),
+    )
+    assert cleanup["ok"] is False
+    assert cleanup["code"] == "PROJECTION_NOT_ANCESTOR"
+
+    # Both local and remote goal branches MUST remain completely intact!
+    local_branches = _git(repo, "branch", "--list", str(fx["branch"]))
+    assert str(fx["branch"]) in local_branches
+    remote_head = _git(repo, "ls-remote", "--heads", "origin", str(fx["branch"]))
+    assert str(fx["branch"]) in remote_head
+
+
+# contract: W527-C1
+def test_w527_c1_cleanup_goal_branch_allows_valid_projection_merge(tmp_path: Path) -> None:
+    fx = _init_repo_with_valid_projection(tmp_path, "W527L1", with_remote=True)
+    repo = fx["repo"]
+    assert isinstance(repo, Path)
+
+    _git(repo, "merge", "--no-ff", "--no-edit", str(fx["proj_sha"]))
+    _git(repo, "push", "origin", "main")
+
+    landed = branch_ops.verify_landed_delivery(
+        repo,
+        goal_id=str(fx["goal_id"]),
+        base_ref="origin/main",
+        projection_ref=str(fx["proj_sha"]),
+    )
+    assert landed["ok"] is True
+    assert landed["code"] == "LANDED_VERIFIED"
+
+    cleanup = branch_ops.cleanup_goal_branch(
+        repo,
+        str(fx["goal_id"]),
+        base_branch="main",
+        remote="origin",
+        projection_ref=str(fx["proj_sha"]),
+    )
+    assert cleanup["ok"] is True
+    assert cleanup["deleted_local"] is True
+    assert cleanup["deleted_remote"] is True
+
+
+def _write_receipt_for_test(
+    ev_dir: Path,
+    *,
+    goal_id: str,
+    tid: str,
+    cmd: str,
+    head_sha: str,
+    digest: str,
+) -> None:
+    out_sha = hashlib.sha256(b"ok\n").hexdigest()
+    rec = {
+        "schema_version": 1,
+        "goal_id": goal_id,
+        "task_id": tid,
+        "verify_cmd": cmd,
+        "exit_code": 0,
+        "execution_source": "proto.run-verify",
+        "head_sha": head_sha,
+        "product_tree_digest": digest,
+        "output_sha256": out_sha,
+        "output_truncated": False,
+        "fencing_token": 1,
+        "owner": "worker-1",
+    }
+    canonical = json.dumps(
+        {k: v for k, v in rec.items() if k != "receipt_sha256"},
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    rec["receipt_sha256"] = hashlib.sha256(canonical).hexdigest()
+    (ev_dir / f"verify-{tid}.json").write_text(
+        json.dumps(rec, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+# contract: W527-C2
+def test_w527_c2_unittest_side_effect_not_subsumed_and_rejected_by_check_release(tmp_path: Path) -> None:
+    from forge_lib import auto_exec, release_ops  # noqa: E402
+
+    cover = "python3 -m unittest test_create && test -f readiness.txt"
+    target = "test -f readiness.txt"
+
+    # Real shell execution proof in fresh empty directories: cover passes, target fails.
+    d_cover = tmp_path / "run_cover"
+    d_cover.mkdir()
+    (d_cover / "test_create.py").write_text(
+        "import unittest\nfrom pathlib import Path\n\n"
+        "class T(unittest.TestCase):\n"
+        "    def test_make(self):\n"
+        "        Path('readiness.txt').write_text('ok\\n', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    p_cover = subprocess.run(cover, shell=True, cwd=d_cover, capture_output=True, text=True, check=False)
+    assert p_cover.returncode == 0, p_cover.stderr + p_cover.stdout
+
+    d_target = tmp_path / "run_target"
+    d_target.mkdir()
+    (d_target / "test_create.py").write_text(
+        (d_cover / "test_create.py").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    p_target = subprocess.run(target, shell=True, cwd=d_target, capture_output=True, text=True, check=False)
+    assert p_target.returncode != 0
+
+    assert auto_exec.verify_cmd_subsumes(cover, target) is False
+    assert not hasattr(auto_exec, "_READONLY_RUNNER_PREFIXES")
+    assert not hasattr(auto_exec, "_is_readonly_runner_segment")
+    assert not hasattr(auto_exec, "_split_and_only_segments")
+    assert not hasattr(release_ops, "_conservative_incremental_reuse_holds")
+
+    # Real release_ops.check_release rejects stale T101 receipt even with fresh T998 cover receipt.
+    repo = tmp_path / "repo_unittest"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.com")
+
+    goal_id = "G2"
+    gdir = repo / ".agents" / "goals" / goal_id
+    ev_dir = gdir / "evidence"
+    ev_dir.mkdir(parents=True)
+    (repo / ".agents" / "coordination.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "fencing_token": 1,
+                "active_goals": {goal_id: {"status": "ACTIVE"}},
+                "leases": {},
+            },
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
+    )
+    (repo / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (repo / "test_create.py").write_text(
+        (d_cover / "test_create.py").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (gdir / "GOAL.md").write_text(f"# Goal {goal_id}\n\n- **G2-C1**: Side effect check.\n", encoding="utf-8")
+    (gdir / "ACCEPTANCE.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "goal_id": goal_id,
+                "obligations": {
+                    "G2-C1": {
+                        "criterion": "Side effect check",
+                        "applicability": "REQUIRED",
+                        "environment": "TARGET",
+                        "independent": True,
+                    }
+                },
+            },
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
+    )
+    (gdir / "TASKS.yaml").write_text(
+        f"goal_id: {goal_id}\n"
+        f"tasks:\n"
+        f"  - id: T101\n"
+        f"    title: Readiness check\n"
+        f"    status: DONE\n"
+        f"    clauses: [G2-C1]\n"
+        f"    write_scope: [app.py]\n"
+        f"    verify_cmd: {json.dumps(target)}\n"
+        f"  - id: T998\n"
+        f"    title: Cover check\n"
+        f"    status: DONE\n"
+        f"    depends_on: [T101]\n"
+        f"    clauses: [G2-C1]\n"
+        f"    verify_cmd: {json.dumps(cover)}\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "v1 baseline")
+    stale_sha = _git(repo, "rev-parse", "HEAD")
+
+    (repo / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
+    _git(repo, "add", "app.py")
+    _git(repo, "commit", "-m", "v2 change")
+    candidate_sha = _git(repo, "rev-parse", "HEAD")
+
+    stale_digest = branch_ops.compute_product_tree_digest(repo, stale_sha)
+    cand_digest = branch_ops.compute_product_tree_digest(repo, candidate_sha)
+    assert stale_digest != cand_digest
+
+    _write_receipt_for_test(ev_dir, goal_id=goal_id, tid="T101", cmd=target, head_sha=stale_sha, digest=stale_digest)
+    _write_receipt_for_test(ev_dir, goal_id=goal_id, tid="T998", cmd=cover, head_sha=candidate_sha, digest=cand_digest)
+
+    obs_path = ev_dir / "obs.txt"
+    obs_path.write_text("observed\n", encoding="utf-8")
+    (gdir / "RELEASE.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "goal_id": goal_id,
+                "verdict": "PASS",
+                "candidate": candidate_sha,
+                "results": {
+                    "G2-C1": {
+                        "execution": "OBSERVED",
+                        "verdict": "PASS",
+                        "environment": "TARGET",
+                        "entrypoint": target,
+                        "observation": "checked",
+                        "verifier": "verifier-1",
+                        "artifact": f".agents/goals/{goal_id}/evidence/obs.txt",
+                        "sha256": hashlib.sha256(obs_path.read_bytes()).hexdigest(),
+                    }
+                },
+            },
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
+    )
+
+    errors = release_ops.check_release(repo, goal_id, require_verify_proof=True)
+    assert any("T101" in e for e in errors), f"Expected stale T101 rejection, got: {errors}"
+
+
+# contract: W527-C2
+def test_w527_c2_quoted_whitespace_not_normalized_as_equivalent() -> None:
+    from forge_lib import auto_exec  # noqa: E402
+
+    cover = "test 'a  b' = 'a  b'"
+    target = "test 'a  b' = 'a b'"
+
+    p_cover = subprocess.run(cover, shell=True, check=False)
+    p_target = subprocess.run(target, shell=True, check=False)
+    assert p_cover.returncode == 0
+    assert p_target.returncode != 0
+
+    assert auto_exec.verify_cmd_subsumes(cover, target) is False
+    assert auto_exec.verify_cmd_subsumes(cover, cover) is True
+    assert auto_exec.verify_cmd_subsumes(f"  {cover}  ", cover) is True
+
+
+# contract: W527-C2
+def test_w527_c2_c_language_undeclared_dependency_rejects_stale_receipt(tmp_path: Path) -> None:
+    import shutil
+    import pytest
+    from forge_lib import release_ops  # noqa: E402
+
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if not cc:
+        pytest.skip("No C compiler (cc/gcc) available in environment")
+
+    repo = tmp_path / "repo_c"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.com")
+
+    goal_id = "GC1"
+    gdir = repo / ".agents" / "goals" / goal_id
+    ev_dir = gdir / "evidence"
+    ev_dir.mkdir(parents=True)
+    (repo / ".agents" / "coordination.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "fencing_token": 1,
+                "active_goals": {goal_id: {"status": "ACTIVE"}},
+                "leases": {},
+            },
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
+    )
+
+    # Pure non-Python C project with undeclared dependency: main.c calls value() from lib.c.
+    (repo / "lib.c").write_text("int value(void) { return 1; }\n", encoding="utf-8")
+    (repo / "main.c").write_text(
+        "int value(void);\nint main(void) { return value() == 1 ? 0 : 1; }\n",
+        encoding="utf-8",
+    )
+    c_verify_cmd = "cc main.c lib.c -o app_bin && ./app_bin"
+    (gdir / "GOAL.md").write_text(f"# Goal {goal_id}\n\n- **GC1-C1**: C binary exits 0.\n", encoding="utf-8")
+    (gdir / "ACCEPTANCE.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "goal_id": goal_id,
+                "obligations": {
+                    "GC1-C1": {
+                        "criterion": "C binary exits 0",
+                        "applicability": "REQUIRED",
+                        "environment": "TARGET",
+                        "independent": True,
+                    }
+                },
+            },
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
+    )
+    (gdir / "TASKS.yaml").write_text(
+        f"goal_id: {goal_id}\n"
+        f"tasks:\n"
+        f"  - id: T101\n"
+        f"    title: Build and run C app\n"
+        f"    status: DONE\n"
+        f"    clauses: [GC1-C1]\n"
+        f"    write_scope: [main.c]\n"
+        f"    verify_cmd: {json.dumps(c_verify_cmd)}\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "v1 C project")
+    stale_sha = _git(repo, "rev-parse", "HEAD")
+
+    # Confirm initial candidate passes real C compile & run.
+    p_v1 = subprocess.run(c_verify_cmd, shell=True, cwd=repo, capture_output=True, text=True, check=False)
+    assert p_v1.returncode == 0, p_v1.stderr + p_v1.stdout
+    (repo / "app_bin").unlink(missing_ok=True)
+
+    # Record T101 receipt at v1 (stale_sha).
+    stale_digest = branch_ops.compute_product_tree_digest(repo, stale_sha)
+    _write_receipt_for_test(ev_dir, goal_id=goal_id, tid="T101", cmd=c_verify_cmd, head_sha=stale_sha, digest=stale_digest)
+
+    # Modify ONLY lib.c (outside T101.write_scope=['main.c']) -> real C binary now FAILS!
+    (repo / "lib.c").write_text("int value(void) { return 2; }\n", encoding="utf-8")
+    _git(repo, "add", "lib.c")
+    _git(repo, "commit", "-m", "v2 break lib.c")
+    candidate_sha = _git(repo, "rev-parse", "HEAD")
+
+    p_v2 = subprocess.run(c_verify_cmd, shell=True, cwd=repo, capture_output=True, text=True, check=False)
+    assert p_v2.returncode != 0
+    (repo / "app_bin").unlink(missing_ok=True)
+
+    obs_path = ev_dir / "obs.txt"
+    obs_path.write_text("observed\n", encoding="utf-8")
+    (gdir / "RELEASE.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "goal_id": goal_id,
+                "verdict": "PASS",
+                "candidate": candidate_sha,
+                "results": {
+                    "GC1-C1": {
+                        "execution": "OBSERVED",
+                        "verdict": "PASS",
+                        "environment": "TARGET",
+                        "entrypoint": c_verify_cmd,
+                        "observation": "checked",
+                        "verifier": "verifier-1",
+                        "artifact": f".agents/goals/{goal_id}/evidence/obs.txt",
+                        "sha256": hashlib.sha256(obs_path.read_bytes()).hexdigest(),
+                    }
+                },
+            },
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
+    )
+
+    errors = release_ops.check_release(repo, goal_id, require_verify_proof=True)
+    assert any("T101" in e for e in errors), f"Expected stale C T101 receipt rejection, got: {errors}"
+
+
+# contract: W527-C3
+def test_w527_c3_init_sh_is_stack_neutral_and_never_runs_pytest() -> None:
+    init_sh = (REPO_ROOT / "runtime" / "scripts" / "init.sh").read_text(encoding="utf-8")
+    assert "FORGE_TEST_CMD" not in init_sh
+    assert "pytest" not in init_sh
+    assert "proto.py" in init_sh
+    assert "hygiene_check.py" in init_sh
+
+
+# contract: W527-C3
+def test_w527_c3_init_goal_schema_is_stack_neutral() -> None:
+    proc = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "runtime" / "scripts" / "proto.py"), "init-goal", "--schema"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    schema = json.loads(proc.stdout)
+    tasks = schema.get("tasks") or []
+    assert tasks and tasks[0].get("verify_cmd") == "<project-native-targeted-verify-cmd>"
+    assert tasks[0].get("write_scope") == ["src/<module>", "tests/<module_test>"]
+    examples = schema.get("verify_cmd_examples") or {}
+    for lang in ("c", "go", "rust", "js", "python"):
+        assert lang in examples and examples[lang], f"Missing verify_cmd_examples[{lang!r}]"
+
+
+# contract: W527-C3
+def test_w527_c3_skill_md_streamlines_host_driver_within_budget() -> None:
+    skill_path = REPO_ROOT / "runtime" / "skills" / "autodev-protocol" / "SKILL.md"
+    raw = skill_path.read_bytes()
+    assert len(raw) <= 12089, f"SKILL.md exceeded budget: {len(raw)} bytes > 12089"
+    text = raw.decode("utf-8")
+    assert "driver-begin" in text
+    assert "driver-settle" in text
+    assert "host_driver" in text
+    assert "cleanup-goal-branch" in text
+    assert "verify-landed-delivery" in text
+
+
+# contract: W527-C3
+def test_w527_c3_sync_controller_deterministic_sync_and_pin(tmp_path: Path) -> None:
+    import os
+
+    repo = tmp_path / "sync_repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.com")
+
+    # Initial controller commit v1
+    rt_dir = repo / "runtime" / "scripts"
+    rt_dir.mkdir(parents=True)
+    (repo / "VERSION").write_text("0.5.24\n", encoding="utf-8")
+    (rt_dir / "tool.sh").write_bytes(b"#!/bin/sh\necho v1\n")
+    (rt_dir / "helper.txt").write_bytes(b"helper-v1\n")
+    manifest = {
+        "schema_version": 1,
+        "runtime_assets": [
+            {"src": "runtime/scripts/tool.sh", "dst": ".agents/scripts/tool.sh", "overwrite": True, "executable": True},
+            {"src": "runtime/scripts/helper.txt", "dst": ".agents/scripts/helper.txt", "overwrite": True, "executable": False},
+        ],
+    }
+    (repo / "runtime" / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    wf_dir = repo / ".github" / "workflows"
+    wf_dir.mkdir(parents=True)
+    old_sha = "0" * 40
+    ci_path = wf_dir / "ci.yml"
+    ci_path.write_text(f'env:\n  TRUSTED_CONTROLLER_SHA: "{old_sha}"\n', encoding="utf-8")
+
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "runtime v1")
+    sha_v1 = _git(repo, "rev-parse", "HEAD")
+
+    sync_script = REPO_ROOT / "scripts" / "sync_controller.py"
+
+    # 1. Default sync mode extracts runtime_assets, updates controller-version.json and ci.yml
+    p_sync = subprocess.run(
+        [sys.executable, str(sync_script), "--repo-root", str(repo), "--from-ref", sha_v1, "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_sync.returncode == 0, p_sync.stderr + p_sync.stdout
+    res_sync = json.loads(p_sync.stdout)
+    assert res_sync["ok"] is True
+    assert res_sync["code"] == "SYNCED"
+    assert res_sync["controller_sha"] == sha_v1
+    assert res_sync["asset_count"] == 2
+    assert (repo / ".agents" / "scripts" / "tool.sh").read_bytes() == b"#!/bin/sh\necho v1\n"
+    assert (repo / ".agents" / "scripts" / "helper.txt").read_bytes() == b"helper-v1\n"
+    assert os.access(repo / ".agents" / "scripts" / "tool.sh", os.X_OK)
+    assert not os.access(repo / ".agents" / "scripts" / "helper.txt", os.X_OK)
+    cv = json.loads((repo / ".agents" / "controller-version.json").read_text(encoding="utf-8"))
+    assert cv["controller_sha"] == sha_v1
+    assert cv["controller_version"] == "0.5.24"
+    assert sha_v1 in ci_path.read_text(encoding="utf-8")
+
+    # 2. --check passes when everything matches
+    p_chk = subprocess.run(
+        [sys.executable, str(sync_script), "--repo-root", str(repo), "--check", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_chk.returncode == 0, p_chk.stderr + p_chk.stdout
+    res_chk = json.loads(p_chk.stdout)
+    assert res_chk["ok"] is True
+    assert res_chk["code"] == "OK"
+
+    # 3. --pin-only fails when .agents/ drifts from target commit
+    (rt_dir / "helper.txt").write_bytes(b"helper-v2\n")
+    _git(repo, "add", "runtime/scripts/helper.txt")
+    _git(repo, "commit", "-m", "runtime v2")
+    sha_v2 = _git(repo, "rev-parse", "HEAD")
+
+    p_pin_fail = subprocess.run(
+        [sys.executable, str(sync_script), "--repo-root", str(repo), "--from-ref", sha_v2, "--pin-only", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_pin_fail.returncode == 1
+    assert json.loads(p_pin_fail.stdout)["code"] == "PARITY_FAILED"
+
+    # 4. After .agents/ matches v2 bytes, --pin-only succeeds and updates pins
+    (repo / ".agents" / "scripts" / "helper.txt").write_bytes(b"helper-v2\n")
+    p_pin_ok = subprocess.run(
+        [sys.executable, str(sync_script), "--repo-root", str(repo), "--from-ref", sha_v2, "--pin-only", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_pin_ok.returncode == 0, p_pin_ok.stderr + p_pin_ok.stdout
+    res_pin = json.loads(p_pin_ok.stdout)
+    assert res_pin["ok"] is True
+    assert res_pin["code"] == "PINNED"
+    assert res_pin["controller_sha"] == sha_v2
+    assert sha_v2 in ci_path.read_text(encoding="utf-8")
+
+    # 5. Tampering with .agents/ causes --check to fail
+    (repo / ".agents" / "scripts" / "helper.txt").write_bytes(b"tampered\n")
+    p_chk_fail = subprocess.run(
+        [sys.executable, str(sync_script), "--repo-root", str(repo), "--check", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_chk_fail.returncode == 1
+    assert json.loads(p_chk_fail.stdout)["code"] == "PARITY_FAILED"
+
+
+# contract: W527-C4
+def test_w527_c4_auto_exec_line_budget_centralized() -> None:
+    line_count = len(
+        (REPO_ROOT / "runtime" / "scripts" / "forge_lib" / "auto_exec.py")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    )
+    assert line_count <= 2000, f"auto_exec.py exceeded 2000-line redline: {line_count}"
+
+    w525_text = (REPO_ROOT / "tests" / "unit" / "test_w525_windows_and_dogfood.py").read_text(encoding="utf-8")
+    w526_text = (REPO_ROOT / "tests" / "unit" / "test_w526_audit_remediation.py").read_text(encoding="utf-8")
+    assert "def test_w525_c3_auto_exec_line_budget(" not in w525_text
+    assert "def test_w526_c2_auto_exec_line_budget(" not in w526_text
+
+
+# contract: W527-C4
+def test_w527_c4_controller_sync_marker_declared() -> None:
+    pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "controller_sync:" in pyproject
+
+
+# contract: W527-C4
+def test_w527_c4_ci_skips_duplicate_dev_auto_dev_push_matching_main() -> None:
+    ci_text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "duplicate_main_sha" in ci_text
+    assert "refs/heads/dev/auto-dev" in ci_text
+    assert "origin/main" in ci_text
+    assert ci_text.count("needs.protocol-gate.outputs.duplicate_main_sha != 'true'") >= 2
+
+

@@ -1605,10 +1605,11 @@ def test_unified_dispatch_forgel_loop_skill_and_gemini_sandbox_lock_commit_push_
     assert 'get("worker_prompt")' in loop_txt
 
     skill_txt = (REPO_ROOT / "runtime/skills/autodev-protocol/SKILL.md").read_text(encoding="utf-8")
-    assert "only mutates local" in skill_txt
-    assert "never** push without committing first" in skill_txt
-    assert "git commit -F <commit_msg_file>` -> non-force `git push`" in skill_txt
-    assert "no `local_only` or deferred `per_milestone` skipping" in skill_txt
+    assert "driver-begin" in skill_txt
+    assert "driver-settle" in skill_txt
+    assert "never push without committing first" in skill_txt
+    assert "git add/commit/push" in skill_txt
+    assert "no `local_only`/`per_milestone` skipping" in skill_txt
 
     # Platform-specific single-command & separate-turn commit -F discipline lives cleanly in gemini-task-sandbox.md
     adapter_txt = (REPO_ROOT / "runtime/adapters/gemini-task-sandbox.md").read_text(encoding="utf-8")
