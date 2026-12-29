@@ -116,6 +116,26 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: pytest -q tests/unit/test_w527_correctness_and_neutrality.py
+  - id: T105
+    milestone: W527
+    title: Update 4 legacy tests affected by intentional T102 strict subsumption and T103 stack-neutral init.sh / SKILL.md streamlining
+    status: TODO
+    clauses:
+      - W527-C2
+      - W527-C3
+    write_scope:
+      - tests/unit/test_autodev_protocol.py
+      - tests/unit/test_forge_adoption.py
+      - tests/unit/test_v041_execution_cost_and_contract.py
+      - tests/unit/test_v056_maintenance_closure.py
+    bdd_criteria:
+      - test_autodev_protocol.py reflects stack-neutral init.sh (does not auto-run pytest) and streamlined SKILL.md
+      - test_forge_adoption.py and test_v041_execution_cost_and_contract.py align with streamlined SKILL.md host_driver wording
+      - test_v056_maintenance_closure.py reflects strict verbatim verify_cmd_subsumes (compound T998 cmd no longer subsumes cmd_b)
+    depends_on: [T104]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_autodev_protocol.py tests/unit/test_forge_adoption.py tests/unit/test_v041_execution_cost_and_contract.py tests/unit/test_v056_maintenance_closure.py
   - id: T998
     milestone: W527
     title: "W527 convergence audit, deterministic controller sync, and CHANGELOG update"
@@ -133,7 +153,7 @@ tasks:
       - scripts/sync_controller.py syncs all runtime_assets from frozen T104 runtime/ SHA to .agents/ with 100% parity
       - "CHANGELOG.md records W527 under [Unreleased] and VERSION remains 0.5.24"
       - "Full unit test suite, hygiene_check --strict-contracts, and bump_version check exit 0"
-    depends_on: [T104]
+    depends_on: [T105]
     fail_count: 0
     review_rounds: 0
     verify_cmd: pytest -q -n auto --dist worksteal tests/unit && python3 runtime/scripts/hygiene_check.py --strict-contracts && python3 scripts/bump_version.py check
