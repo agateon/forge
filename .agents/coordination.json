@@ -16,7 +16,7 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 2,
+  "plan_revision": 3,
   "plan_revisions": [
     {
       "goal_id": "W525",
@@ -24,6 +24,13 @@
       "reason": "Include .agents/goals/W525/evidence in T999 write_scope",
       "recorded_at": "2026-12-29T01:32:48Z",
       "revision": 2
+    },
+    {
+      "goal_id": "W525",
+      "previous_revision": 2,
+      "reason": "Dogfood W525 Section C: set T998.verify_cmd to single deduplicated verify command subsuming T101-T104 in one pass",
+      "recorded_at": "2026-12-29T02:40:04Z",
+      "revision": 3
     }
   ],
   "resources": {},
