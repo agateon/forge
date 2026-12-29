@@ -71,7 +71,7 @@ Forge 支持在 Windows 10/11（PowerShell 或 `cmd.exe`）上原生运行，**�
   $env:PYTHONIOENCODING = "utf-8"
   python -m pip install git+https://github.com/agateon/forge.git
   # 或本地检出：python -m pip install .
-  forge install --json           # 完整非破坏式宿主接入（AGENTS.md、CLAUDE.md、.agents/PLAYBOOK.md、.agents/config.json、41 个运行时资产与 controller-version.json）
+  forge install --json           # 完整非破坏式宿主接入（AGENTS.md、CLAUDE.md、.agents/PLAYBOOK.md、.agents/config.json、运行时资产与 controller-version.json）
   # 或仅安装运行时：
   forge init runtime --json      # 仅安装运行时资产；显式报告 missing_host_entrypoints 与 next_steps
   python .agents/scripts/proto.py probe-capabilities --json
