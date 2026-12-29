@@ -151,15 +151,17 @@ def test_hygiene_or_meta_verify_cmd_and_subsumes() -> None:
     hygiene_only = "python3 .agents/scripts/hygiene_check.py --strict-contracts"
     assert auto_exec.verify_cmd_subsumes(hygiene_only, hygiene_only) is False
     assert auto_exec.verify_cmd_subsumes(hygiene_only, "pytest -q") is False
-    assert auto_exec.verify_cmd_subsumes("pytest   -q", "pytest -q") is True
+    assert auto_exec.verify_cmd_subsumes("pytest -q", "pytest -q") is True
+    assert auto_exec.verify_cmd_subsumes("  pytest -q  ", "pytest -q") is True
+    assert auto_exec.verify_cmd_subsumes("pytest   -q", "pytest -q") is False
     assert auto_exec.verify_cmd_subsumes(
         f"pytest -q && {hygiene_only}",
         "pytest -q",
-    ) is True
+    ) is False
     assert auto_exec.verify_cmd_subsumes(
         f"python3 -c 'import sys; sys.exit(0)' && {hygiene_only}",
         "python3 -c 'import sys; sys.exit(0)'",
-    ) is True
+    ) is False
     assert auto_exec.verify_cmd_subsumes(
         f"python3 -c 'import sys; sys.exit(0)' ; {hygiene_only}",
         "python3 -c 'import sys; sys.exit(0)'",
@@ -248,9 +250,11 @@ def test_hygiene_only_t998_cannot_relax_stale_task_digest_and_conservative_reuse
         },
     )
 
-    # Conservative incremental reuse: src/a.py and its dependencies did not change since verify-T101.json -> PASS
+    # W527-C2 removed unsound heuristic incremental reuse (_conservative_incremental_reuse_holds):
+    # stale T101 product_tree_digest must be rejected even when only unrelated src/b.py changed.
     chk_reuse = _proto(host, "check", "--require-release")
-    assert chk_reuse.returncode == 0, chk_reuse.stdout + chk_reuse.stderr
+    assert chk_reuse.returncode != 0, chk_reuse.stdout + chk_reuse.stderr
+    assert "T101" in chk_reuse.stdout + chk_reuse.stderr
 
     # 3. Now make src/a.py statically import src/shared.py, verify T101, then mutate src/shared.py in a later commit!
     (host / "src/a.py").write_text("from src import shared\nA = shared.BASE + 10\n", encoding="utf-8")
@@ -321,7 +325,8 @@ def test_hygiene_only_t998_cannot_relax_stale_task_digest_and_conservative_reuse
         },
     )
     chk_subsumed = _proto(host, "check", "--require-release")
-    assert chk_subsumed.returncode == 0, chk_subsumed.stdout + chk_subsumed.stderr
+    assert chk_subsumed.returncode != 0, chk_subsumed.stdout + chk_subsumed.stderr
+    assert "stale verification receipt for T101" in (chk_subsumed.stdout + chk_subsumed.stderr)
 
 
 # contract: U6M3-C1
@@ -787,7 +792,7 @@ def test_runtime_docs_converged_for_v055() -> None:
     assert "stage_obligations" in skill_txt
     assert "session_policy" in skill_txt
     assert "FORGE_EXECUTION_CONTRACT_FILE" in skill_txt
-    assert "extract_static_import_dependencies" in skill_txt
+    assert "host_driver" in skill_txt
 
     assert "stage_obligations" in proto_txt
     assert "session_policy" in proto_txt
@@ -841,11 +846,11 @@ def test_shell_classification_and_subsumption_hardening() -> None:
     assert auto_exec.verify_cmd_subsumes("pytest -q | cat", "pytest -q") is False
     assert auto_exec.verify_cmd_subsumes("pytest -q & true", "pytest -q") is False
     assert auto_exec.verify_cmd_subsumes(f"pytest -q\n{hygiene}", "pytest -q") is False
-    # Exact &&-delimited segment with quoted semicolon inside -c remains valid
+    # Compound && commands are NOT subsumed under strict verbatim identity (W527-C2)
     assert auto_exec.verify_cmd_subsumes(
         f"python3 -c 'import sys; sys.exit(0)' && {hygiene}",
         "python3 -c 'import sys; sys.exit(0)'",
-    ) is True
+    ) is False
 
 
 # contract: U6M3-C1

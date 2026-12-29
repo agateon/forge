@@ -888,46 +888,9 @@ def test_doc_only_incremental_reuse_allows_non_hygiene_and_blocks_docs_hygiene_p
     digest_after = auto_exec.compute_product_tree_digest(host, ref=doc_sha)
     assert digest_after != digest_before
 
-    # 1. Non-hygiene product task with empty write_scope -> ALLOWED
-    non_hygiene_no_scope = {
-        "id": "T101",
-        "write_scope": [],
-        "verify_cmd": "python3 -c 'import src.app; assert src.app.VALUE == 2'",
-    }
-    assert proto._conservative_incremental_reuse_holds(host, non_hygiene_no_scope, ev_t101, doc_sha) is True
-
-    # 2. Doc task whose write_scope touches README.md -> BLOCKED
-    doc_task = {
-        "id": "T101",
-        "write_scope": ["README.md"],
-        "verify_cmd": "python3 -c 'import src.app; assert src.app.VALUE == 2'",
-    }
-    assert proto._conservative_incremental_reuse_holds(host, doc_task, ev_t101, doc_sha) is False
-
-    # 3. Hygiene task -> BLOCKED
-    hygiene_task = {
-        "id": "T101",
-        "write_scope": ["src/app.py"],
-        "verify_cmd": "python3 .agents/scripts/hygiene_check.py --strict-contracts",
-    }
-    assert proto._conservative_incremental_reuse_holds(host, hygiene_task, ev_t101, doc_sha) is False
-
-    # 4. Protected doc change -> BLOCKED
-    cfg_path = host / ".agents/config.json"
-    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-    cfg["protocol"]["protected_docs"].append("README.md")
-    cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
-    assert proto._conservative_incremental_reuse_holds(host, non_hygiene_no_scope, ev_t101, doc_sha) is False
-    # Restore protected_docs
-    cfg["protocol"]["protected_docs"].remove("README.md")
-    cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
-
-    # 5. Product code change -> BLOCKED (even for empty write_scope)
-    (host / "src/app.py").write_text("VALUE = 2  # touched\n", encoding="utf-8")
-    _git(host, "add", "src/app.py")
-    _git(host, "commit", "-m", "touch product code")
-    code2_sha = _git(host, "rev-parse", "HEAD").stdout.strip()
-    assert proto._conservative_incremental_reuse_holds(host, non_hygiene_no_scope, ev_t101, code2_sha) is False
+    # W527-C2 removed unsound heuristic incremental reuse (_conservative_incremental_reuse_holds);
+    # stale product_tree_digest receipts must never be waived across unverified doc/code changes.
+    assert not hasattr(proto, "_conservative_incremental_reuse_holds")
 
 
 # contract: U6M5-C3

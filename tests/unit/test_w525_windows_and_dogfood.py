@@ -506,12 +506,6 @@ def test_w525_c3_verify_cmd_subsumes_rejects_unsafe_hygiene_missing_and_stateful
     assert auto_exec.verify_cmd_subsumes("pytest -q tests/a.py && pytest -q tests/b.py", "pytest -q tests/b.py") is False
 
 
-def test_w525_c3_auto_exec_line_budget() -> None:
-    # contract: W525-C3
-    line_count = len((REPO_ROOT / "runtime" / "scripts" / "forge_lib" / "auto_exec.py").read_text(encoding="utf-8").splitlines())
-    assert line_count <= 2000, f"auto_exec.py exceeded 2000-line redline: {line_count}"
-
-
 def test_w525_c3_release_closure_ordering_docs_and_no_agateon_leaks() -> None:
     # contract: W525-C3
     policy_doc = (REPO_ROOT / "RELEASE_POLICY.md").read_text(encoding="utf-8")

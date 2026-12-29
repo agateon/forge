@@ -577,12 +577,6 @@ def test_w526_c2_release_gate_rejects_stale_task_with_non_equivalent_t998_receip
     assert any("T101" in e for e in errors), f"Expected stale T101 rejection, got: {errors}"
 
 
-# contract: W526-C2
-def test_w526_c2_auto_exec_line_budget() -> None:
-    line_count = len((RUNTIME_SCRIPTS / "forge_lib" / "auto_exec.py").read_text(encoding="utf-8").splitlines())
-    assert line_count <= 2000, f"auto_exec.py exceeded 2000 lines: {line_count}"
-
-
 # contract: W526-C3
 def test_w526_c3_forge_install_full_and_nondestructive_upgrade(tmp_path: Path) -> None:
     import os  # noqa: E402

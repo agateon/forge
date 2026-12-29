@@ -838,3 +838,34 @@ def test_w527_c3_sync_controller_deterministic_sync_and_pin(tmp_path: Path) -> N
     assert p_chk_fail.returncode == 1
     assert json.loads(p_chk_fail.stdout)["code"] == "PARITY_FAILED"
 
+
+# contract: W527-C4
+def test_w527_c4_auto_exec_line_budget_centralized() -> None:
+    line_count = len(
+        (REPO_ROOT / "runtime" / "scripts" / "forge_lib" / "auto_exec.py")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    )
+    assert line_count <= 2000, f"auto_exec.py exceeded 2000-line redline: {line_count}"
+
+    w525_text = (REPO_ROOT / "tests" / "unit" / "test_w525_windows_and_dogfood.py").read_text(encoding="utf-8")
+    w526_text = (REPO_ROOT / "tests" / "unit" / "test_w526_audit_remediation.py").read_text(encoding="utf-8")
+    assert "def test_w525_c3_auto_exec_line_budget(" not in w525_text
+    assert "def test_w526_c2_auto_exec_line_budget(" not in w526_text
+
+
+# contract: W527-C4
+def test_w527_c4_controller_sync_marker_declared() -> None:
+    pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "controller_sync:" in pyproject
+
+
+# contract: W527-C4
+def test_w527_c4_ci_skips_duplicate_dev_auto_dev_push_matching_main() -> None:
+    ci_text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "duplicate_main_sha" in ci_text
+    assert "refs/heads/dev/auto-dev" in ci_text
+    assert "origin/main" in ci_text
+    assert ci_text.count("needs.protocol-gate.outputs.duplicate_main_sha != 'true'") >= 2
+
+
