@@ -10,28 +10,36 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 314,
+  "fencing_token": 315,
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
   "leases": {
     "W527/T104": {
-      "acquired_at": "2026-12-29T06:39:13Z",
-      "base_sha": "25bfaecf259d4cff3fae611fe4abf1e30c2f3ecb",
-      "expires_at": "2026-12-29T07:24:13Z",
+      "acquired_at": "2026-12-29T06:39:44Z",
+      "base_sha": "12feef8a1b2c94192a7ecb9f886d3cc3b4ba7e5d",
+      "expires_at": "2026-12-29T07:24:44Z",
       "goal_id": "W527",
-      "heartbeat_at": "2026-12-29T06:39:13Z",
-      "lease_epoch": 314,
+      "heartbeat_at": "2026-12-29T06:39:44Z",
+      "lease_epoch": 315,
       "owner": "worker-w527-impl",
-      "plan_revision": 1,
+      "plan_revision": 2,
       "resources": [],
       "state": "ACTIVE",
       "task_id": "T104"
     }
   },
   "max_concurrency": 1,
-  "plan_revision": 1,
-  "plan_revisions": [],
+  "plan_revision": 2,
+  "plan_revisions": [
+    {
+      "goal_id": "W527",
+      "previous_revision": 1,
+      "reason": "Include legacy test files affected by T101/T102 removals in T104.write_scope",
+      "recorded_at": "2026-12-29T06:39:42Z",
+      "revision": 2
+    }
+  ],
   "resources": {},
   "schema_version": 1,
   "umbrellas": {}
