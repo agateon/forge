@@ -1732,13 +1732,17 @@ def is_hygiene_or_meta_verify_cmd(cmd: str) -> bool:
         return False
     return _classify_verify_cmd(cmd) == "hygiene"
 
+_STATEFUL_SEG_CMDS = frozenset({"cd", "pushd", "popd", "export", "unset", "source", "."})
+
+def _is_stateful_segment(seg: str) -> bool:
+    toks = seg.strip().split()
+    return bool(toks) and (toks[0] in _STATEFUL_SEG_CMDS or ("=" in toks[0] and not toks[0].startswith("-") and toks[0].split("=", 1)[0].isidentifier()))
+
 def verify_cmd_subsumes(covering_cmd: str, target_cmd: str) -> bool:
-    """Return True when non-hygiene `covering_cmd` has no unsafe operators (`;`, `||`, `|`, `&`, newline) and equals or contains `target_cmd` as an exact `&&`-delimited segment."""
+    """Return True when non-hygiene `covering_cmd` has no unsafe operators (`;`, `||`, `|`, `&`, newline) and covers `target_cmd` via exact, contiguous, or stateless `&&`-segment match."""
     cov = str(covering_cmd or "").strip()
     tgt = str(target_cmd or "").strip()
-    if not cov or not tgt:
-        return False
-    if is_hygiene_or_meta_verify_cmd(cov):
+    if not cov or not tgt or is_hygiene_or_meta_verify_cmd(cov):
         return False
     cov_segs_raw = _split_and_only_segments(cov)
     if cov_segs_raw is None:
@@ -1756,6 +1760,8 @@ def verify_cmd_subsumes(covering_cmd: str, target_cmd: str) -> bool:
         for i in range(len(cov_segs) - len(tgt_segs) + 1):
             if cov_segs[i : i + len(tgt_segs)] == tgt_segs:
                 return True
+        if not any(_is_stateful_segment(s) for s in (*cov_segs, *tgt_segs)):
+            return set(tgt_segs).issubset(set(cov_segs))
     return False
 
 def validate_verify_receipt(

@@ -1,0 +1,40 @@
+# W525-C3 Independent Verification Evidence
+candidate: 347e9e53df129be0047a95f5112107f900b84ca6
+verifier: verifier-w525-t999
+
+$ python3 -m pytest -v tests/unit/test_w525_windows_and_dogfood.py -k w525_c3
+============================= test session starts ==============================
+platform linux -- Python 3.11.2, pytest-9.2.0, pluggy-1.7.0
+rootdir: /working_dir/c_1141b197ee610ff2/forge-w525
+configfile: pyproject.toml
+plugins: xdist-3.8.0, anyio-4.14.2
+collected 26 items / 22 deselected / 4 selected
+
+tests/unit/test_w525_windows_and_dogfood.py ....                         [100%]
+
+=============================== warnings summary ===============================
+../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14
+  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================= 4 passed, 22 deselected, 1 warning in 0.12s ==================
+exit_code: 0
+
+check: runtime/scripts/forge_lib/auto_exec.py line_count = 1990 (budget <= 2000)
+status: PASS
+
+verify-T998.json head_sha: 6ceccb6cb827c579e8d7258242d9102fd4004e88
+verify-T998.json exit_code: 0
+subsumes(T101): True
+subsumes(T102): True
+subsumes(T103): True
+subsumes(T104): True
+subsumes(T105): True
+subsumes(T106): True
+subsumes(T107): True
+status: PASS (verify-T998.json subsumes T101-T107 in one pass)
+

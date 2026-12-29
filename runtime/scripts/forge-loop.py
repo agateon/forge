@@ -545,8 +545,10 @@ def _build_harness_argv(
     *,
     session_reuse: bool = False,
     native_session_id: str | None = None,
-) -> list[str]:
+) -> list[str] | str:
     if harness_cmd.strip():
+        if verify_signals.is_windows():
+            return harness_cmd
         return verify_signals.build_shell_argv(harness_cmd)
     h = harness.strip().lower()
     sid = str(native_session_id or "").strip() or None
@@ -579,7 +581,7 @@ _MAX_CAPTURED_STDOUT_BYTES = 4 * 1024 * 1024
 
 
 def _run_harness_subprocess(
-    argv: list[str],
+    argv: list[str] | str,
     *,
     cwd: Path,
     env: dict[str, str],
@@ -592,17 +594,22 @@ def _run_harness_subprocess(
 ) -> tuple[int, bool, str]:
     """Run harness in its own process group with cross-platform timeout and stop_event handling."""
     # contract: V518-C2
+    eff_win = verify_signals.is_windows()
+    child_env = dict(env)
+    child_env.setdefault("PYTHONIOENCODING", "utf-8")
     popen_kwargs: dict[str, Any] = {
         "cwd": cwd,
-        "env": env,
+        "env": child_env,
         "stdout": subprocess.PIPE if capture_stdout else None,
         "stderr": subprocess.STDOUT if (capture_stdout and merge_stderr) else None,
         "text": True if capture_stdout else False,
         "encoding": "utf-8",
         "errors": "replace",
     }
-    if verify_signals.is_windows():
+    if eff_win:
         popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+        if isinstance(argv, str):
+            popen_kwargs["shell"] = True
     else:
         popen_kwargs["start_new_session"] = True
     proc = subprocess.Popen(argv, **popen_kwargs)

@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -82,6 +83,20 @@ def resolve_python_executable(
     return "python" if eff_win else "python3"
 
 
+def _quote_python_cmd(exe: str, *, is_windows_flag: bool) -> str:
+    """Quote a Python executable path when it contains whitespace or shell metacharacters."""
+    token = str(exe or "").strip()
+    if not token:
+        return "python" if is_windows_flag else "python3"
+    if is_windows_flag:
+        if token.startswith('"') and token.endswith('"') and len(token) >= 2:
+            return token
+        if any(ch.isspace() for ch in token):
+            return f'"{token}"'
+        return token
+    return shlex.quote(token)
+
+
 def default_python_cmd(
     env: Mapping[str, str] | None = None,
     *,
@@ -91,19 +106,21 @@ def default_python_cmd(
     """Return the Python command token for generated CLI hints and default verify_cmd strings.
 
     Honors FORGE_PYTHON when set, resolves a Windows Store-stub-safe interpreter on
-    Windows, and keeps 'python3' on POSIX for backward-compatible generated commands.
+    Windows, quotes paths containing whitespace/metacharacters, and keeps 'python3'
+    on POSIX for backward-compatible generated commands.
     """
     eff_win = is_windows() if is_windows_fn is None else bool(is_windows_fn())
     eff_env = os.environ if env is None else env
     override = str(eff_env.get("FORGE_PYTHON") or "").strip()
     if override:
-        return override
+        return _quote_python_cmd(override, is_windows_flag=eff_win)
     if eff_win:
-        return resolve_python_executable(
+        resolved = resolve_python_executable(
             env=eff_env,
             which_fn=which_fn,
             is_windows_fn=is_windows_fn,
         )
+        return _quote_python_cmd(resolved, is_windows_flag=True)
     return "python3"
 
 

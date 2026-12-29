@@ -73,6 +73,29 @@ def _release_record(repo_root: Path, name: str, *, goal_id: str | None = None) -
 def _release_text(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
+
+RELEASE_PASS_VERDICT = "PASS"
+
+
+def validate_release_top_verdict(receipt: dict[str, Any]) -> list[str]:
+    """Validate the single authoritative top-level RELEASE.json quality verdict.
+
+    Goal lifecycle state (`ACCEPTED` / `COMPLETED`) is distinct from the
+    `RELEASE.json` quality verdict (`"PASS"`). Legacy receipts that omit the
+    top-level `verdict` key remain accepted for backward compatibility; whenever
+    `verdict` is present (including `None`, `""`, `"ACCEPTED"`, `"FAIL"`,
+    `"REJECT"`, or non-string values), it MUST equal `"PASS"`.
+    """
+    if "verdict" not in receipt:
+        return []
+    top_verdict = receipt.get("verdict")
+    if not isinstance(top_verdict, str) or top_verdict.strip().upper() != RELEASE_PASS_VERDICT:
+        return [
+            f"release: RELEASE.json top-level verdict must be {RELEASE_PASS_VERDICT!r} "
+            f"(distinct from Goal lifecycle state ACCEPTED); got {top_verdict!r}"
+        ]
+    return []
+
 def _release_artifact(
     repo_root: Path,
     evidence: dict[str, Any],
@@ -418,6 +441,9 @@ def check_release(
         receipt = _release_record(repo_root, "RELEASE.json", goal_id=gid_opt)
         if baseline.get("goal_id") != goal_id or receipt.get("goal_id") != goal_id or not goal_id:
             return ["release: acceptance baseline and receipt must match the current goal_id"]
+        verdict_errors = validate_release_top_verdict(receipt)
+        if verdict_errors:
+            return verdict_errors
         candidate = receipt.get("candidate")
         if not isinstance(candidate, str) or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", candidate):
             return ["release: candidate must be a full Git commit ID"]
