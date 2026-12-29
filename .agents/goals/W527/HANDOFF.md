@@ -4,3 +4,4 @@
 - Verified clauses: none yet
 - Unverified clauses: W527-C1, W527-C2, W527-C3, W527-C4
 - Next step: run `T000` baseline check then `T001` holistic kickoff quality review.
+- [T000 | epoch 305 | implement | worker-w527-impl] Verified W527 T000 baseline environment on dev/goal/W527 (base_sha=9adea63fb16735c9550b3d5409611c326f72f650, origin/main=13e870b0f6a89575a1fae6f22723dd176552d1fd, VERSION=0.5.24, source_delivery). Recorded concise baseline notes (from rebvaz & usq0ek) in .agents/goals/W527/DECISIONS.md without touching restricted state files. Confirmed `python3 .agents/scripts/proto.py check` and `python3 scripts/bump_version.py check` exit 0.
