@@ -1600,6 +1600,64 @@ def _resolve_metadata_conflict_in_wt(wt: Path, *, gid: str, tid: str) -> bool:
     return True
 
 
+def stage_scoped_worktree_paths(
+    wt: Path,
+    *,
+    gid: str,
+    scope_list: list[str] | None = None,
+) -> tuple[list[str], list[str]]:
+    """Stage only authoritative Forge files, evidence, and paths allowed by task write_scope.
+
+    Returns (staged_paths, skipped_product_paths). Never runs blind `git add -A`.
+    """
+    grel = f".agents/goals/{gid}"
+    auth_set = {
+        ".agents/coordination.json",
+        f"{grel}/TASKS.yaml",
+        f"{grel}/PROGRESS.jsonl",
+        f"{grel}/HANDOFF.md",
+        f"{grel}/RELEASE.json",
+    }
+    norm_scope = [str(p).strip() for p in (scope_list or []) if str(p).strip()]
+    st_u = subprocess.run(
+        ["git", "-C", str(wt), "status", "--porcelain", "-uall"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    stage_paths: list[str] = []
+    skipped_product: list[str] = []
+    for ln in (st_u.stdout or "").splitlines():
+        if len(ln) < 4:
+            continue
+        code_xy = ln[:2]
+        raw_f = ln[3:].strip()
+        candidates: list[str] = []
+        if " -> " in raw_f:
+            old_p, new_p = raw_f.split(" -> ", 1)
+            candidates.extend([old_p.strip().strip('"'), new_p.strip().strip('"')])
+        else:
+            candidates.append(raw_f.strip('"'))
+        for rel_f in candidates:
+            rel_norm = rel_f.replace("\\", "/")
+            while rel_norm.startswith("./"):
+                rel_norm = rel_norm[2:]
+            if rel_norm in auth_set or rel_norm.startswith(f"{grel}/evidence/"):
+                stage_paths.append(rel_f)
+            elif norm_scope and _COORD._path_matches_any_scope(rel_norm, norm_scope):
+                stage_paths.append(rel_f)
+            elif not norm_scope and code_xy != "??":
+                stage_paths.append(rel_f)
+            elif not rel_norm.startswith(".agents/"):
+                skipped_product.append(rel_norm)
+    dedup_stage = list(dict.fromkeys(stage_paths))
+    if dedup_stage:
+        subprocess.run(["git", "-C", str(wt), "add", "--", *dedup_stage], capture_output=True, check=False)
+    return dedup_stage, list(dict.fromkeys(skipped_product))
+
+
 def reverify_and_integrate_unit(
     repo_root: Path,
     *,
@@ -1617,7 +1675,7 @@ def reverify_and_integrate_unit(
     max_attempts: int = 3,
 ) -> tuple[bool, str, str, int]:
     """Rebase a completed worker commit onto latest origin/<branch>, re-run native verify_cmd, and integrate."""
-    from . import fsm_ops
+    from . import auto_exec, fsm_ops
 
     rev_proc = subprocess.run(
         ["git", "-C", str(wt), "rev-list", "--reverse", "--first-parent", f"{orig_base_sha}..{orig_worker_sha}"],
@@ -1631,6 +1689,24 @@ def reverify_and_integrate_unit(
     if not commits_to_replay:
         ref = preserve_worker_commit(repo_root, gid=gid, tid=tid, lease_epoch=lease_epoch, worker_sha=orig_worker_sha, wt=wt)
         return False, "reverify_no_commits", ref, 1
+
+    # Capture VERIFIED artifacts published by (gid, tid) in orig_worker_sha before resetting coordination.json
+    worker_artifacts: list[dict[str, Any]] = []
+    raw_orig_coord = _COORD._git_output(wt, "show", f"{orig_worker_sha}:{_COORD.COORDINATION_REL}")
+    if raw_orig_coord.strip():
+        try:
+            orig_coord_obj = _COORD._ensure_coord_defaults(json.loads(raw_orig_coord))
+            for _a_key, a_val in (orig_coord_obj.get("artifacts") or {}).items():
+                if not isinstance(a_val, dict):
+                    continue
+                if (
+                    str(a_val.get("goal_id") or a_val.get("producer_goal") or "").strip() == gid
+                    and str(a_val.get("producer_task") or "").strip() == tid
+                    and str(a_val.get("status") or "").strip().upper() == "VERIFIED"
+                ):
+                    worker_artifacts.append(a_val)
+        except ValueError:
+            pass
 
     last_reason = "reverify_exhausted"
     last_rc = 1
@@ -1690,6 +1766,7 @@ def reverify_and_integrate_unit(
 
         subprocess.run(["git", "-C", str(wt), "checkout", "HEAD", "--", ".agents/coordination.json"], capture_output=True, check=False)
 
+        pre_verify_digest = auto_exec.compute_product_tree_digest(wt)
         tasks_p = wt / ".agents" / "goals" / gid / "TASKS.yaml"
         verify_cmd = ""
         if tasks_p.is_file():
@@ -1710,8 +1787,38 @@ def reverify_and_integrate_unit(
             if vrc != 0:
                 last_reason, last_rc = "reverify_failed", vrc or 1
                 break
+            post_verify_digest = auto_exec.compute_product_tree_digest(wt)
+            if post_verify_digest != pre_verify_digest:
+                last_reason, last_rc = "reverify_dirty_worktree", 1
+                break
 
-        subprocess.run(["git", "-C", str(wt), "add", "-A"], capture_output=True, check=False)
+        # Re-bind this task's published artifacts onto latest coordination.json without restoring stale state
+        art_failed = False
+        for a_val in worker_artifacts:
+            aid = str(a_val.get("artifact_id") or "").strip()
+            if not aid:
+                continue
+            ap = str(a_val.get("artifact_path") or "").strip()
+            adigest = str(a_val.get("artifact_digest") or "").strip()
+            vby = str(a_val.get("verified_by") or w_owner).strip()
+            meta = a_val.get("metadata") if isinstance(a_val.get("metadata"), dict) else None
+            pub = (
+                _COORD.publish_artifact(wt, goal_id=gid, producer_task=tid, artifact_id=aid, artifact_path=ap, verified_by=vby, metadata=meta)
+                if ap
+                else _COORD.publish_artifact(wt, goal_id=gid, producer_task=tid, artifact_id=aid, artifact_digest=adigest, verified_by=vby, metadata=meta)
+            )
+            if not pub.get("ok"):
+                art_failed = True
+                last_reason, last_rc = str(pub.get("code") or "reverify_artifact_invalid").lower(), 1
+                break
+        if art_failed:
+            break
+
+        _staged, skipped_product = stage_scoped_worktree_paths(wt, gid=gid, scope_list=scope_list)
+        if skipped_product:
+            last_reason, last_rc = "reverify_scope_violation", 1
+            break
+
         commit_p = subprocess.run(
             ["git", "-C", str(wt), "commit", "-m", f"forge(reverify): {uk} [epoch={lease_epoch} attempt={attempt}]"],
             capture_output=True,

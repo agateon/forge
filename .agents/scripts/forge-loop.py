@@ -1034,51 +1034,8 @@ def _run_parallel_batch(
 
                 result_file.unlink(missing_ok=True)
                 contract_file.unlink(missing_ok=True)
-                # Scoped staging in parallel worktree: authoritative files + task write_scope
-                grel = f".agents/goals/{gid}"
-                auth_set = {
-                    ".agents/coordination.json",
-                    f"{grel}/TASKS.yaml",
-                    f"{grel}/PROGRESS.jsonl",
-                    f"{grel}/HANDOFF.md",
-                    f"{grel}/RELEASE.json",
-                }
-                st_u = subprocess.run(
-                    ["git", "-C", str(wt), "status", "--porcelain", "-uall"],
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    check=False,
-                )
-                stage_paths: list[str] = []
-                for ln in (st_u.stdout or "").splitlines():
-                    if len(ln) < 4:
-                        continue
-                    code_xy = ln[:2]
-                    raw_f = ln[3:].strip()
-                    candidates: list[str] = []
-                    if " -> " in raw_f:
-                        old_p, new_p = raw_f.split(" -> ", 1)
-                        candidates.extend([old_p.strip().strip('"'), new_p.strip().strip('"')])
-                    else:
-                        candidates.append(raw_f.strip('"'))
-                    for rel_f in candidates:
-                        rel_norm = rel_f.replace("\\", "/")
-                        while rel_norm.startswith("./"):
-                            rel_norm = rel_norm[2:]
-                        if rel_norm in auth_set or rel_norm.startswith(f"{grel}/evidence/"):
-                            stage_paths.append(rel_f)
-                        elif spec["scope_list"] and any(proto._matches_glob(rel_norm, pat) for pat in spec["scope_list"]):
-                            stage_paths.append(rel_f)
-                        elif not spec["scope_list"] and code_xy != "??":
-                            stage_paths.append(rel_f)
-                if stage_paths:
-                    subprocess.run(
-                        ["git", "-C", str(wt), "add", "--", *list(dict.fromkeys(stage_paths))],
-                        capture_output=True,
-                        check=False,
-                    )
+                # Scoped staging in parallel worktree: shared authoritative + task write_scope helper
+                proto.coordination.stage_scoped_worktree_paths(wt, gid=gid, scope_list=spec["scope_list"])
                 if msg_file.is_file():
                     subprocess.run(
                         ["git", "-C", str(wt), "commit", "-F", str(msg_file)],
@@ -1168,6 +1125,12 @@ def _run_parallel_batch(
                     print(
                         f"[forge:driver] PARALLEL_UNIT_PRESERVED unit={uk} ref={preserved_ref} "
                         f"commit={orig_worker_sha[:12]} reason={release_reason}"
+                    )
+                else:
+                    print(
+                        f"[forge:driver] PARALLEL_UNIT_PRESERVE_FAILED unit={uk} "
+                        f"commit={orig_worker_sha[:12]} reason={release_reason}",
+                        file=sys.stderr,
                     )
                 _capture_json_call(
                     proto.cmd_release_unit,
