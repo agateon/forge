@@ -128,7 +128,7 @@ tasks:
   - id: T107
     milestone: W525
     title: Sync controller runtime_assets and TRUSTED_CONTROLLER_SHA after T106 branch_ops.py Windows autocrlf fix
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - W525-C4
     write_scope:
