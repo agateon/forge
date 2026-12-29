@@ -537,3 +537,47 @@ def test_w525_c3_release_closure_ordering_docs_and_no_agateon_leaks() -> None:
         assert "agateon" not in text.lower(), f"{name} must not leak 'agateon'"
 
 
+def test_w525_c4_forge_install_pure_python_and_preserves_host_state(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # contract: W525-C4
+    src_dir = REPO_ROOT / "src"
+    if str(src_dir) not in sys.path:
+        sys.path.insert(0, str(src_dir))
+    from agateon_forge import cli as forge_cli
+
+    host = tmp_path / "host-repo"
+    host.mkdir(parents=True, exist_ok=True)
+    rc1 = forge_cli.main(["install", "--repo-root", str(host), "--json"])
+    assert rc1 == 0
+    receipt1 = json.loads(capsys.readouterr().out)
+    assert receipt1["ok"] is True
+    assert receipt1["installed_assets_count"] > 0
+    assert receipt1["config_initialized"] is True
+    assert receipt1["coordination_initialized"] is True
+    for rel in (
+        ".agents/scripts/proto.py",
+        ".agents/scripts/forge-loop.py",
+        ".agents/config.json",
+        ".agents/coordination.json",
+        ".agents/forge-install.json",
+    ):
+        assert (host / rel).is_file(), f"Missing {rel}"
+
+    # Re-install via `forge init runtime` alias must never clobber host config/coord/goals.
+    custom_goal = host / ".agents" / "goals" / "G9" / "GOAL.md"
+    custom_goal.parent.mkdir(parents=True, exist_ok=True)
+    custom_goal.write_text("# Keep me\n", encoding="utf-8")
+    cfg_bytes = (host / ".agents" / "config.json").read_bytes()
+    coord_bytes = (host / ".agents" / "coordination.json").read_bytes()
+
+    rc2 = forge_cli.main(["--repo-root", str(host), "init", "runtime", "--json"])
+    assert rc2 == 0
+    receipt2 = json.loads(capsys.readouterr().out)
+    assert receipt2["ok"] is True
+    assert receipt2["config_initialized"] is False
+    assert receipt2["coordination_initialized"] is False
+    assert (host / ".agents" / "config.json").read_bytes() == cfg_bytes
+    assert (host / ".agents" / "coordination.json").read_bytes() == coord_bytes
+    assert custom_goal.read_text(encoding="utf-8") == "# Keep me\n"

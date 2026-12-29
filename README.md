@@ -59,13 +59,24 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 
 ### Native Windows Support
 
-Forge runs natively on Windows 10/11 (PowerShell or `cmd.exe`) with Python 3.11+ and Git for Windows:
+Forge runs natively on Windows 10/11 (PowerShell or `cmd.exe`) with **no Bash or WSL required** (`install.sh` via Git Bash remains optional):
 
+- **Three dependency layers**:
+  1. **Base dependencies (required)**: Python >= 3.11 and Git for Windows.
+  2. **Harness dependencies (for autonomous LLM dispatch)**: `codex`, `claude`, `opencode`, or a custom `FORGE_HARNESS_CMD` available on `PATH`.
+  3. **Project build/test dependencies (host repo)**: Whatever toolchain and test runner your repository's `verify_cmd` and CI require.
 - **Python interpreter (`FORGE_PYTHON`)**: Forge skips Microsoft Store `WindowsApps` stub executables automatically. If multiple Python installations exist, set `$env:FORGE_PYTHON = "C:\Python311\python.exe"` (PowerShell) or `set FORGE_PYTHON=C:\Python311\python.exe` (`cmd.exe`).
-- **Install & run CLI**: Install the release wheel with `python -m pip install agateon_forge-0.5.24-py3-none-any.whl` (or `pipx` / `uvx`), then run `forge status --brief` or `python .agents/scripts/proto.py status --brief`.
+- **Native onboarding (`forge install`)**: Install the zero-dependency wheel and materialize `.agents/` directly in Python (alias: `forge init runtime`):
+  ```powershell
+  $env:PYTHONIOENCODING = "utf-8"
+  python -m pip install https://github.com/agateon/forge/releases/download/v0.5.24/agateon_forge-0.5.24-py3-none-any.whl
+  forge install --json   # or: python -m agateon_forge install --repo-root . --json
+  python .agents/scripts/proto.py probe-capabilities --json
+  forge status --brief
+  ```
 - **UTF-8 & LF hygiene**: `.gitattributes` enforces `eol=lf` on source/protocol files, and runtime digest/subprocess helpers normalize CRLF/LF and use `encoding="utf-8"`. Set `$env:PYTHONIOENCODING = "utf-8"` in PowerShell CI/shells when invoking Python scripts directly.
 - **No Developer Mode required**: Symlink helpers fall back to safe file/directory copy when Windows rejects symlink creation without elevated privileges.
-- **Smoke verification**: Run `python -m pytest -q tests/unit/ -m windows_smoke` (also executed on `windows-latest` in GitHub Actions CI).
+- **Smoke verification**: Run `python -m pytest -q tests/unit/ -m windows_smoke` (executes the real `forge install` + end-to-end Goal lifecycle test on `windows-latest` in GitHub Actions CI).
 
 ### Quick Onboarding: `forge guard` & `forge status`
 

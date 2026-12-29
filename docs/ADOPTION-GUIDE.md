@@ -54,20 +54,28 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
 
 ### Native Windows Installation & Usage
 
-Forge supports native Windows 10/11 (PowerShell or `cmd.exe`) with Python 3.11+ and Git for Windows:
+Forge supports native Windows 10/11 (PowerShell or `cmd.exe`) with **no Bash or WSL required** (`sh templates/install.sh ...` via Git Bash remains optional):
 
-1. **Install the CLI wheel** (preferred on Windows) and avoid Microsoft Store `WindowsApps` Python stubs:
+- **Three Dependency Layers (Supported Scope & Prerequisites)**:
+  1. **Base dependencies (required)**: Python >= 3.11 and Git for Windows (no WSL, no Developer Mode required).
+  2. **Harness dependencies (for autonomous LLM dispatch)**: `codex`, `claude`, `opencode`, or a custom `FORGE_HARNESS_CMD` available on `PATH`.
+  3. **Project build/test dependencies (host repo)**: Whatever toolchain and test runner the host repository's `verify_cmd` and CI execute.
+
+1. **Install the CLI wheel and run `forge install`** (pure-Python runtime installer; alias: `forge init runtime`), avoiding Microsoft Store `WindowsApps` Python stubs:
    ```powershell
    $env:PYTHONIOENCODING = "utf-8"
    # Optional if multiple Python interpreters are installed:
    $env:FORGE_PYTHON = "C:\Python311\python.exe"
    python -m pip install https://github.com/agateon/forge/releases/download/v0.5.24/agateon_forge-0.5.24-py3-none-any.whl
+   forge install --repo-root . --json   # or: python -m agateon_forge install --repo-root . --json
+   python .agents/scripts/proto.py probe-capabilities --json
    forge status --brief
    ```
-   When running inside a repository without the wheel installed, invoke `python .agents/scripts/proto.py ...` (or `sh templates/install.sh ...` via Git Bash from Git for Windows).
+   `forge install` copies all `runtime_assets` listed in `runtime/manifest.json` into `.agents/` (preserving UTF-8/LF and never clobbering existing `.agents/config.json`, `.agents/coordination.json`, or `.agents/goals/`), initializes `.agents/config.json` and empty unified `.agents/coordination.json` when absent, and records `.agents/forge-install.json`.
+   When running inside a repository that already has `.agents/` installed, invoke `python .agents/scripts/proto.py ...` directly.
 2. **LF & UTF-8 hygiene**: Both `.gitattributes` and `templates/.gitattributes` enforce `eol=lf` on `*.sh`, `*.py`, `*.yaml`, `*.yml`, `*.jsonl`, `.gitattributes`, and `.gitignore`. All text-mode subprocess calls explicitly pass `encoding="utf-8"`, and digest helpers normalize CRLF/LF before hashing.
-3. **Cross-platform execution**: `verify_signals.run_shell_command` uses `%COMSPEC%` / `cmd.exe /d /c` on Windows with `taskkill /T /F /PID` timeout cleanup, skips Microsoft Store `WindowsApps` stubs during Python probing, and falls back from symlinks to file/directory copy when Developer Mode is disabled.
-4. **Native Windows CI smoke check**: Run `python -m pytest -q tests/unit/ -m windows_smoke` locally or enable the `windows-smoke` (`runs-on: windows-latest`) job shown in `templates/.github/workflows/ci.yml`.
+3. **Cross-platform execution**: `verify_signals.run_shell_command` uses `%COMSPEC%` / `cmd.exe /d /c` on Windows with `taskkill /T /F /PID` timeout cleanup, skips Microsoft Store `WindowsApps` stubs during Python probing, and falls back from symlinks to file/directory copy when Developer Mode is disabled. `probe-capabilities` selects `.agents/scripts/forge-loop.py` and never emits `sh .agents/scripts/forge-loop.sh` on Windows.
+4. **Native Windows CI smoke & E2E check**: Run `python -m pytest -q tests/unit/ -m windows_smoke` locally or enable the `windows-smoke` (`runs-on: windows-latest`) job shown in `templates/.github/workflows/ci.yml` (which installs the `agateon-forge` package and runs the full `forge install` -> Goal lifecycle -> delivery projection E2E test).
 
 ## 2. Configure Your Repository
 
