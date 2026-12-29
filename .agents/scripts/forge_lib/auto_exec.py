@@ -1709,7 +1709,8 @@ def validate_verify_receipt(
     if not expected_cmd:
         return []
 
-    rel_receipt = f"{coordination.resolve_active_goal_rel(repo_root)}/evidence/verify-{tid}.json"
+    goal_rel = f".agents/goals/{str(goal_id).strip()}" if (str(goal_id or "").strip() and coordination.is_unified_state(repo_root)) else coordination.resolve_active_goal_rel(repo_root)
+    rel_receipt = f"{goal_rel}/evidence/verify-{tid}.json"
     effective_receipt_ref = ref if receipt_ref is None else receipt_ref
     if effective_receipt_ref is not None and str(effective_receipt_ref).strip().upper() != "WORKTREE":
         rref = str(effective_receipt_ref).strip()
@@ -1882,7 +1883,7 @@ def validate_verify_receipt(
                     f"re-run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
                 )
     from . import verify_signals
-    errors.extend(verify_signals.validate_receipt_signals(repo_root, receipt, tid, ref=ref, base_ref=require_head_descendant_of, goal_rel=coordination.resolve_active_goal_rel(repo_root)))
+    errors.extend(verify_signals.validate_receipt_signals(repo_root, receipt, tid, ref=ref, base_ref=require_head_descendant_of, goal_rel=goal_rel))
     return errors
 
 # Re-exports from forge_lib.auto_metrics (backward compatibility)
