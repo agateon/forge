@@ -50,7 +50,7 @@ tasks:
   - id: T102
     milestone: W527
     title: "Delete unsound verify_cmd_subsumes inference, dead deduplicate_verify_cmds, and language-specific _conservative_incremental_reuse_holds"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - W527-C2
     write_scope:

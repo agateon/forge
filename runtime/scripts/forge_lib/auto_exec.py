@@ -1469,57 +1469,6 @@ _PYTHON_VALUE_FLAGS = frozenset({"-W", "-X", "-Q"})
 
 _PROTO_VALUE_FLAGS = frozenset({"--repo-root", "--goal-id"})
 
-def _split_and_only_segments(cmd: str) -> list[str] | None:
-    """Split on unquoted `&&` ONLY; return None if unquoted `;`, `||`, `|`, `&`, or newline appears."""
-    raw = str(cmd or "")
-    segments: list[str] = []
-    buf: list[str] = []
-    in_single = False
-    in_double = False
-    escape = False
-    i = 0
-    n = len(raw)
-    while i < n:
-        ch = raw[i]
-        if escape:
-            buf.append(ch)
-            escape = False
-            i += 1
-            continue
-        if ch == "\\" and not in_single:
-            buf.append(ch)
-            escape = True
-            i += 1
-            continue
-        if ch == "'" and not in_double:
-            in_single = not in_single
-            buf.append(ch)
-            i += 1
-            continue
-        if ch == '"' and not in_single:
-            in_double = not in_double
-            buf.append(ch)
-            i += 1
-            continue
-        if not in_single and not in_double:
-            if ch == "&" and i + 1 < n and raw[i + 1] == "&":
-                seg = "".join(buf).strip()
-                if seg:
-                    segments.append(seg)
-                buf = []
-                i += 2
-                continue
-            if ch in {";", "|", "&", "\n", "\r"}:
-                return None
-        buf.append(ch)
-        i += 1
-    if in_single or in_double:
-        return None
-    tail = "".join(buf).strip()
-    if tail:
-        segments.append(tail)
-    return segments
-
 def _split_all_shell_segments(cmd: str) -> list[str]:
     """Split a shell command at top-level (outside quotes and subshell parens) on `&&`, `||`, `;`, `|`, `&`, `\n`."""
     raw = str(cmd or "")
@@ -1732,46 +1681,13 @@ def is_hygiene_or_meta_verify_cmd(cmd: str) -> bool:
         return False
     return _classify_verify_cmd(cmd) == "hygiene"
 
-_STATEFUL_SEG_CMDS = frozenset({"cd", "pushd", "popd", "export", "unset", "source", "."})
-_READONLY_RUNNER_PREFIXES = (
-    "pytest", "python -m pytest", "python3 -m pytest", "python -m unittest", "python3 -m unittest",
-    "python scripts/bump_version.py check", "python3 scripts/bump_version.py check",
-    "python .agents/scripts/proto.py check", "python3 .agents/scripts/proto.py check",
-    "python runtime/scripts/hygiene_check.py", "python3 runtime/scripts/hygiene_check.py",
-    "python .agents/scripts/hygiene_check.py", "python3 .agents/scripts/hygiene_check.py",
-)
-
-def _is_stateful_segment(seg: str) -> bool:
-    toks = seg.strip().split()
-    return bool(toks) and (toks[0] in _STATEFUL_SEG_CMDS or ("=" in toks[0] and not toks[0].startswith("-") and toks[0].split("=", 1)[0].isidentifier()))
-
-def _is_readonly_runner_segment(seg: str) -> bool:
-    norm = " ".join(str(seg or "").strip().split())
-    if not norm or _is_stateful_segment(norm):
-        return False
-    return any(norm == p or norm.startswith(p + " ") for p in _READONLY_RUNNER_PREFIXES)
-
 def verify_cmd_subsumes(covering_cmd: str, target_cmd: str) -> bool:
-    """Return True when non-hygiene `covering_cmd` soundly covers `target_cmd` via exact or contiguous `&&`-slice match (read-only runner prefix only)."""
+    """Return True only when non-hygiene `covering_cmd` and `target_cmd` are verbatim identical after edge trimming."""
     cov = str(covering_cmd or "").strip()
     tgt = str(target_cmd or "").strip()
     if not cov or not tgt or is_hygiene_or_meta_verify_cmd(cov):
         return False
-    cov_segs_raw = _split_and_only_segments(cov)
-    if cov_segs_raw is None:
-        return False
-    if " ".join(cov.split()) == " ".join(tgt.split()):
-        return True
-    tgt_segs_raw = _split_and_only_segments(tgt)
-    if not tgt_segs_raw or len(tgt_segs_raw) > len(cov_segs_raw):
-        return False
-    cov_segs = [" ".join(s.split()) for s in cov_segs_raw]
-    tgt_segs = [" ".join(s.split()) for s in tgt_segs_raw]
-    tlen = len(tgt_segs)
-    return any(
-        cov_segs[i : i + tlen] == tgt_segs and (i == 0 or all(_is_readonly_runner_segment(s) for s in cov_segs[:i]))
-        for i in range(len(cov_segs) - tlen + 1)
-    )
+    return cov == tgt
 
 def validate_verify_receipt(
     repo_root: Path,
