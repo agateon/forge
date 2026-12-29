@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "goal_id": "V518",
+  "candidate_sha": "483cab0192c29bcba9a1e5bc9d518a8a268254b6",
+  "ci_commit_sha": "17af83195facc5dfa4a39b342762a1321c20a8e5",
+  "base_sha": "d2877f26c52d0f3ccd9e92abc6b81eead10364e1",
+  "product_tree_digest": "a5c597cbe99295fcbeb867ec9bef932129cb7e8d79b71b6eaf161b3cabd989de",
+  "product_drift": {
+    "ci_to_candidate": false,
+    "candidate_to_head": false,
+    "ci_to_candidate_files": [
+      ".agents/coordination.json",
+      ".agents/goals/V518/HANDOFF.md",
+      ".agents/goals/V518/PROGRESS.jsonl",
+      ".agents/goals/V518/TASKS.yaml",
+      ".agents/goals/V518/evidence/post-t998-verify.json",
+      ".agents/goals/V518/evidence/verify-T105.json",
+      ".agents/goals/V518/evidence/verify-T998.json"
+    ],
+    "candidate_to_head_files": [
+      ".agents/coordination.json"
+    ]
+  },
+  "verified_at": "2026-12-29T00:24:29Z",
+  "verifier": "verifier-v518-t999-r2",
+  "ci_run_id": 52411568501,
+  "ci_html_url": "https://github.com/agateon/forge/actions/runs/52411568501",
+  "checks": {
+    "pytest_v0518": {
+      "cmd": "python3 -m pytest -q tests/unit/test_v0518_windows_support.py",
+      "exit_code": 0,
+      "summary": "22 passed"
+    },
+    "pytest_windows_smoke": {
+      "cmd": "python3 -m pytest -q tests/unit/ -m windows_smoke",
+      "exit_code": 0,
+      "summary": "3 passed"
+    },
+    "hygiene_strict": {
+      "cmd": "python3 .agents/scripts/hygiene_check.py --strict-contracts",
+      "exit_code": 0,
+      "summary": "5/5 contract clauses mapped, 174 Markdown files checked, 0 broken links, 0 stale claims, 0 platform assumptions"
+    },
+    "proto_check": {
+      "cmd": "python3 .agents/scripts/proto.py check",
+      "exit_code": 0,
+      "summary": "lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid"
+    },
+    "bump_version_check": {
+      "cmd": "python3 scripts/bump_version.py check",
+      "exit_code": 0,
+      "summary": "VERSION=0.5.23 and CHANGELOG.md are valid and consistent"
+    }
+  },
+  "obligations": {
+    "V518-C1": "PASS: .gitattributes and templates/.gitattributes enforce eol=lf; LF-safe digests verified; explicit encoding='utf-8' on all text-mode subprocess calls; verified on Linux (22/22) and CI run 52411568501 (unit-tests 162124721718 + windows-smoke 162124721757) with zero product drift to candidate 483cab0192c29bcba9a1e5bc9d518a8a268254b6.",
+    "V518-C2": "PASS: Cross-platform shell runner (CREATE_NEW_PROCESS_GROUP + shell=True on Windows with PYTHONIOENCODING=utf-8 default), Store placeholder-safe Python probing with FORGE_PYTHON override, atomic lock/PID checks, and symlink-to-copy fallback verified on Linux (22/22) and windows-latest CI job 162124721757.",
+    "V518-C3": "PASS: stdlib-only R1-R6 platform-assumption scanner in runtime/scripts/hygiene_check.py passes with 0 platform assumptions under --strict-contracts; synthetic regression tests pass in test_v0518_windows_support.py.",
+    "V518-C4": "PASS: windows_smoke marker registered in pyproject.toml; .github/workflows/ci.yml runs windows-latest smoke matrix; native Windows docs present in README.md, README.zh-CN.md, and docs/ADOPTION-GUIDE.md; real windows-latest CI job 162124721757 succeeded on commit 17af83195facc5dfa4a39b342762a1321c20a8e5 (zero product drift to candidate 483cab0192c29bcba9a1e5bc9d518a8a268254b6).",
+    "V518-C5": "PASS (ready for post-acceptance promotion): Per RELEASE_POLICY.md and GOAL.md, VERSION remains 0.5.23 until full dual-platform acceptance (ACCEPTED) is settled, bump_version.py check passes, V518-C5 contract guard test passes, and Driver will promote VERSION->0.5.24, merge to main, tag v0.5.24, and verify GitHub Release v0.5.24 assets."
+  }
+}

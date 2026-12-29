@@ -6,7 +6,7 @@
       "obligations_required": [],
       "registered_at": "2026-12-28T06:01:07Z",
       "resumed_at": "2026-12-28T21:39:53Z",
-      "status": "ACTIVE",
+      "status": "ACCEPTED",
       "umbrella_ref": null,
       "updated_at": "2026-12-28T21:39:53Z"
     }
@@ -19,21 +19,7 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "V518/T999": {
-      "acquired_at": "2026-12-29T00:23:10Z",
-      "base_sha": "483cab0192c29bcba9a1e5bc9d518a8a268254b6",
-      "expires_at": "2026-12-29T01:08:10Z",
-      "goal_id": "V518",
-      "heartbeat_at": "2026-12-29T00:23:10Z",
-      "lease_epoch": 266,
-      "owner": "verifier-v518-t999-r2",
-      "plan_revision": 15,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T999"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
   "plan_revision": 15,
   "plan_revisions": [
