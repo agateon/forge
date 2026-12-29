@@ -224,8 +224,9 @@ subprocess.run(["git", "-C", str(wt), "commit", "-m", "rogue direct commit"], ch
 
 # contract: U6M2-C1
 def test_u6m2_c1_parallel_trusted_implement_and_independent_review_cycle(tmp_path: Path) -> None:
-    """Trusted parallel IMPLEMENT -> IN_REVIEW and independent REVIEW -> DONE with real verify-<ID>.json receipts."""
+    """Trusted parallel IMPLEMENT -> IN_REVIEW and independent REVIEW -> DONE preserving BOTH workers without re-invoking implementers."""
     repo, _ = _seed_parallel_repo(tmp_path, name="trusted_cycle")
+    calls_log = tmp_path / "worker_calls.jsonl"
     worker_script = tmp_path / "trusted_worker.py"
     worker_script.write_text(
         r'''#!/usr/bin/env python3
@@ -241,6 +242,9 @@ epoch = int(os.environ["FORGE_CLAIMED_EPOCH"])
 base_sha = os.environ["FORGE_EXPECTED_BASE"]
 wt = Path(os.environ["FORGE_WORKTREE_DIR"])
 rf = Path(os.environ["FORGE_RESULT_FILE"])
+log_p = Path(os.environ["TEST_CALLS_LOG"])
+with log_p.open("a", encoding="utf-8") as fh:
+    fh.write(json.dumps({"mode": mode, "gid": gid, "tid": tid, "owner": owner}) + "\n")
 
 if mode == "IMPLEMENT":
     if tid == "T1":
@@ -279,8 +283,9 @@ rf.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     worker_script.chmod(0o755)
     env = dict(os.environ)
     env["FORGE_HARNESS_CMD"] = f"{sys.executable} {worker_script}"
+    env["TEST_CALLS_LOG"] = str(calls_log)
 
-    # Round 1: IMPLEMENT -> IN_REVIEW (never jumps directly to DONE)
+    # Round 1: both independent IMPLEMENT workers land -> IN_REVIEW (T2 re-verified on T1's new base without re-running implementer)
     p1 = subprocess.run(
         [
             "sh",
@@ -302,19 +307,34 @@ rf.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         check=False,
     )
     assert p1.returncode == 0, f"Round 1 failed:\nSTDOUT:\n{p1.stdout}\nSTDERR:\n{p1.stderr}"
-    assert "spawned_workers=2" in p1.stdout
-    assert "ok=1 fail=1 spawned_workers=2" in p1.stdout
-    for gid in ("G1",):
-        t_txt = (repo / ".agents/goals" / gid / "TASKS.yaml").read_text(encoding="utf-8")
-        assert "status: IN_REVIEW" in t_txt
-        assert "status: DONE" not in t_txt
-        rec_p = repo / ".agents/goals" / gid / "evidence" / "verify-T1.json"
-        assert rec_p.is_file(), f"Missing verify receipt for {gid}/T1"
+    assert "PARALLEL_BATCH_DONE ok=2 fail=0" in p1.stdout, p1.stdout
+    assert "ok=2 fail=0 spawned_workers=2" in p1.stdout, p1.stdout
+    assert "PARALLEL_REVERIFY_INTEGRATED unit=G1/T2" in p1.stdout, p1.stdout
+
+    t_txt = (repo / ".agents/goals/G1/TASKS.yaml").read_text(encoding="utf-8")
+    assert t_txt.count("status: IN_REVIEW") == 2, t_txt
+    assert "status: DONE" not in t_txt
+    for tid in ("T1", "T2"):
+        rec_p = repo / ".agents/goals/G1/evidence" / f"verify-{tid}.json"
+        assert rec_p.is_file(), f"Missing verify receipt for G1/{tid}"
         rec = json.loads(rec_p.read_text(encoding="utf-8"))
         assert rec["exit_code"] == 0
         assert rec["execution_source"] == "proto.run-verify"
+    assert (repo / "src/a.py").read_text(encoding="utf-8").strip() == "VAL_A = 5401"
+    assert (repo / "src/b.py").read_text(encoding="utf-8").strip() == "VAL_B = 5402"
+    r1_calls = [json.loads(ln) for ln in calls_log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert len(r1_calls) == 2, f"Expected exactly 2 implementer calls, got {r1_calls}"
+    assert {(c["mode"], c["gid"], c["tid"]) for c in r1_calls} == {
+        ("IMPLEMENT", "G1", "T1"),
+        ("IMPLEMENT", "G1", "T2"),
+    }
+    coord_r1 = _read_origin_coord(repo)
+    active_r1 = {k: v for k, v in (coord_r1.get("leases") or {}).items() if v.get("state") == "ACTIVE"}
+    assert active_r1 == {}, f"Dangling active leases after Round 1: {active_r1}"
+    leftover_r1 = list((repo / ".tmp").glob("wt-worker-*")) if (repo / ".tmp").is_dir() else []
+    assert leftover_r1 == [], f"Leftover worktrees after Round 1: {leftover_r1}"
 
-    # Round 2: independent REVIEW / retry IMPLEMENT progresses cleanly with valid receipts
+    # Round 2: both independent REVIEW workers land -> DONE with valid receipts
     p2 = subprocess.run(
         [
             "sh",
@@ -336,21 +356,31 @@ rf.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         check=False,
     )
     assert p2.returncode == 0, f"Round 2 failed:\nSTDOUT:\n{p2.stdout}\nSTDERR:\n{p2.stderr}"
-    assert "spawned_workers=2" in p2.stdout
-    for gid in ("G1",):
-        t_txt_after = (repo / ".agents/goals" / gid / "TASKS.yaml").read_text(encoding="utf-8")
-        assert "status: DONE" in t_txt_after or "status: IN_REVIEW" in t_txt_after
-        prog_lines = [
-            json.loads(line)
-            for line in (repo / ".agents/goals" / gid / "PROGRESS.jsonl").read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
-        actions = [e["action"] for e in prog_lines]
-        assert actions[:2] == ["implement", "review_pass"], f"Unexpected actions for {gid}: {actions}"
-        assert prog_lines[0]["node"] != prog_lines[1]["node"]
+    assert "PARALLEL_BATCH_DONE ok=2 fail=0" in p2.stdout, p2.stdout
+    assert "ok=2 fail=0 spawned_workers=2" in p2.stdout, p2.stdout
+
+    t_txt_after = (repo / ".agents/goals/G1/TASKS.yaml").read_text(encoding="utf-8")
+    assert t_txt_after.count("status: DONE") == 2, t_txt_after
+    prog_lines = [
+        json.loads(line)
+        for line in (repo / ".agents/goals/G1/PROGRESS.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    for tid in ("T1", "T2"):
+        tid_entries = [e for e in prog_lines if e.get("task_id") == tid]
+        assert [e["action"] for e in tid_entries] == ["implement", "review_pass"], f"Unexpected actions for {tid}: {tid_entries}"
+        assert tid_entries[0]["node"] != tid_entries[1]["node"]
+    all_calls = [json.loads(ln) for ln in calls_log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert len(all_calls) == 4, f"Expected 2 IMPLEMENT + 2 REVIEW calls total, got {all_calls}"
+    assert {(c["mode"], c["gid"], c["tid"]) for c in all_calls[2:]} == {
+        ("REVIEW", "G1", "T1"),
+        ("REVIEW", "G1", "T2"),
+    }
+    coord_r2 = _read_origin_coord(repo)
+    active_r2 = {k: v for k, v in (coord_r2.get("leases") or {}).items() if v.get("state") == "ACTIVE"}
+    assert active_r2 == {}, f"Dangling active leases after Round 2: {active_r2}"
     assert (repo / "src/a.py").read_text(encoding="utf-8").strip() == "VAL_A = 5401"
-    # Sound full-digest enforcement: T2 was rejected with VERIFICATION_DIGEST_DRIFT instead of unsafe scoped_disjoint reuse
-    assert (repo / "src/b.py").read_text(encoding="utf-8").strip() == "VAL_B = 0"
+    assert (repo / "src/b.py").read_text(encoding="utf-8").strip() == "VAL_B = 5402"
 
 
 # contract: U6M2-C2

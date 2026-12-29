@@ -16,6 +16,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -1114,7 +1115,8 @@ def _run_parallel_batch(
             wrc = results.get(uk, 1)
             if wrc == 0:
                 tx_id = f"tx-{gid}-{tid}-{lease_epoch}-{pid_tag}"
-                irc, _, _ = _capture_json_call(
+                orig_worker_sha = _git_head_sha(wt)
+                irc, idata, _ = _capture_json_call(
                     proto.cmd_integrate_unit,
                     wt,
                     goal_id=gid,
@@ -1132,6 +1134,41 @@ def _run_parallel_batch(
                 if irc == 0:
                     batch_ok += 1
                     continue
+                release_reason = "integrate_unit_failed"
+                preserved_ref = ""
+                fail_rc = irc or 1
+                if str(idata.get("code") or "") == "VERIFICATION_DIGEST_DRIFT" and idata.get("requires_reverify"):
+                    rev_ok, release_reason, preserved_ref, fail_rc = proto.coordination.reverify_and_integrate_unit(
+                        repo_root,
+                        wt=wt,
+                        gid=gid,
+                        tid=tid,
+                        uk=uk,
+                        w_owner=w_owner,
+                        lease_epoch=lease_epoch,
+                        tx_id=tx_id,
+                        branch=branch,
+                        scope_list=scope_list,
+                        orig_base_sha=spec["before_sha"],
+                        orig_worker_sha=orig_worker_sha,
+                    )
+                    if rev_ok:
+                        batch_ok += 1
+                        continue
+                else:
+                    preserved_ref = proto.coordination.preserve_worker_commit(
+                        repo_root,
+                        gid=gid,
+                        tid=tid,
+                        lease_epoch=lease_epoch,
+                        worker_sha=orig_worker_sha,
+                        wt=wt,
+                    )
+                if preserved_ref:
+                    print(
+                        f"[forge:driver] PARALLEL_UNIT_PRESERVED unit={uk} ref={preserved_ref} "
+                        f"commit={orig_worker_sha[:12]} reason={release_reason}"
+                    )
                 _capture_json_call(
                     proto.cmd_release_unit,
                     repo_root,
@@ -1141,11 +1178,11 @@ def _run_parallel_batch(
                     lease_epoch=lease_epoch,
                     remote="origin",
                     branch=branch,
-                    reason="integrate_unit_failed",
+                    reason=release_reason,
                     as_json=True,
                 )
                 batch_fail += 1
-                first_fail_rc = first_fail_rc or (irc or 1)
+                first_fail_rc = first_fail_rc or fail_rc
             else:
                 reason = "harness_failed"
                 if wrc in (124, 137, 143):
