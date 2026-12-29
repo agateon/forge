@@ -66,14 +66,18 @@ Forge runs natively on Windows 10/11 (PowerShell or `cmd.exe`) with **no Bash or
   2. **Harness dependencies (for autonomous LLM dispatch)**: `codex`, `claude`, `opencode`, or a custom `FORGE_HARNESS_CMD` available on `PATH`.
   3. **Project build/test dependencies (host repo)**: Whatever toolchain and test runner your repository's `verify_cmd` and CI require.
 - **Python interpreter (`FORGE_PYTHON`)**: Forge skips Microsoft Store `WindowsApps` stub executables automatically. If multiple Python installations exist, set `$env:FORGE_PYTHON = "C:\Python311\python.exe"` (PowerShell) or `set FORGE_PYTHON=C:\Python311\python.exe` (`cmd.exe`).
-- **Native onboarding (`forge install`)**: Install the zero-dependency wheel and materialize `.agents/` directly in Python (alias: `forge init runtime`):
+- **Native onboarding (`forge install` — unreleased `main` source)**: The published `v0.5.24` release wheel predates `forge install` and does **not** ship it. For the current released `v0.5.24`, use `install.sh` pinned to `v0.5.24` (via WSL / Git Bash) or run runtime scripts from a source checkout. For native Windows pure-Python onboarding from unreleased `main` source:
   ```powershell
   $env:PYTHONIOENCODING = "utf-8"
-  python -m pip install https://github.com/agateon/forge/releases/download/v0.5.24/agateon_forge-0.5.24-py3-none-any.whl
-  forge install --json   # or: python -m agateon_forge install --repo-root . --json
+  python -m pip install git+https://github.com/agateon/forge.git
+  # Or from a local checkout: python -m pip install .
+  forge install --json           # Full non-destructive host onboarding (AGENTS.md, CLAUDE.md, .agents/PLAYBOOK.md, .agents/config.json, runtime assets, controller-version.json)
+  # Or runtime-only:
+  forge init runtime --json      # Runtime assets only; reports missing_host_entrypoints & next_steps
   python .agents/scripts/proto.py probe-capabilities --json
   forge status --brief
   ```
+  Wheel release installation (`releases/download/v<next>/...`) will apply once the next formal version is authorized and released.
 - **UTF-8 & LF hygiene**: `.gitattributes` enforces `eol=lf` on source/protocol files, and runtime digest/subprocess helpers normalize CRLF/LF and use `encoding="utf-8"`. Set `$env:PYTHONIOENCODING = "utf-8"` in PowerShell CI/shells when invoking Python scripts directly.
 - **No Developer Mode required**: Symlink helpers fall back to safe file/directory copy when Windows rejects symlink creation without elevated privileges.
 - **Smoke verification**: Run `python -m pytest -q tests/unit/ -m windows_smoke` (executes the real `forge install` + end-to-end Goal lifecycle test on `windows-latest` in GitHub Actions CI).
