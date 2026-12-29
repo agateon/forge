@@ -10,7 +10,7 @@ All discovery, configuration, branch switching, lock checks, trigger capability 
 
 | User Intent | Say to Your Agent |
 | :--- | :--- |
-| **Install / Adopt** | `Set up https://github.com/agateon/forge (pinned release v0.5.23) and verify readiness` |
+| **Install / Adopt** | `Set up https://github.com/agateon/forge (pinned release v0.5.24) and verify readiness` |
 | **Enable & Configure** | `Configure Forge for continuous maintenance on <owner/repo> and probe trigger capabilities` |
 | **Adjust Policy / Goal** | `Adjust Forge policy (e.g. switch mode or add requirement X) without dropping existing obligations` |
 | **Check Real Status** | `Check Forge status` |
@@ -36,17 +36,17 @@ Install the zero-dependency Python package from a GitHub Release wheel (`agateon
 
 ```bash
 # Install from a pinned GitHub Release wheel (or local wheel)
-pipx install https://github.com/agateon/forge/releases/download/v0.5.23/agateon_forge-0.5.23-py3-none-any.whl
+pipx install https://github.com/agateon/forge/releases/download/v0.5.24/agateon_forge-0.5.24-py3-none-any.whl
 # Or run ephemerally with uvx
-uvx --from https://github.com/agateon/forge/releases/download/v0.5.23/agateon_forge-0.5.23-py3-none-any.whl forge status --brief
+uvx --from https://github.com/agateon/forge/releases/download/v0.5.24/agateon_forge-0.5.24-py3-none-any.whl forge status --brief
 ```
 
 ### Option B: Direct Repository Installer (`install.sh`, Online & Air-Gapped)
 
-Pin a stable release tag (e.g. `v0.5.23`) with `--ref` / `FORGE_REF` (and `--require-sha` or `--expected-sha <sha40>`) for reproducible installs. Re-running the same command in an already-adopted repository safely updates runtime assets (with staged atomic rollback on partial failure) and refreshes only the delimited Forge pointer block in `AGENTS.md`/`CLAUDE.md` **without overwriting** project-private `config.json`, `PLAYBOOK.md`, existing `AGENTS.md`/`CLAUDE.md` user content, or active Goal state (`.agents/goals/`, `.agents/coordination.json`, and legacy `.agents/current/` during upgrade migration):
+Pin a stable release tag (e.g. `v0.5.24`) with `--ref` / `FORGE_REF` (and `--require-sha` or `--expected-sha <sha40>`) for reproducible installs. Re-running the same command in an already-adopted repository safely updates runtime assets (with staged atomic rollback on partial failure) and refreshes only the delimited Forge pointer block in `AGENTS.md`/`CLAUDE.md` **without overwriting** project-private `config.json`, `PLAYBOOK.md`, existing `AGENTS.md`/`CLAUDE.md` user content, or active Goal state (`.agents/goals/`, `.agents/coordination.json`, and legacy `.agents/current/` during upgrade migration):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.5.23/templates/install.sh | FORGE_REF=v0.5.23 bash -s -- . --ref v0.5.23 --require-sha --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.5.24/templates/install.sh | FORGE_REF=v0.5.24 bash -s -- . --ref v0.5.24 --require-sha --with-ci
 ```
 
 **Air-Gapped / Offline Bundle Install** (download `agateon-forge-<version>-offline.tar.gz` and `SHA256SUMS.txt` from GitHub Releases; zero public network fallback; verifies local `bundle-meta.json`, `--expected-sha`, and out-of-band `--expected-manifest-sha256`):
@@ -62,7 +62,7 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 Forge runs natively on Windows 10/11 (PowerShell or `cmd.exe`) with Python 3.11+ and Git for Windows:
 
 - **Python interpreter (`FORGE_PYTHON`)**: Forge skips Microsoft Store `WindowsApps` stub executables automatically. If multiple Python installations exist, set `$env:FORGE_PYTHON = "C:\Python311\python.exe"` (PowerShell) or `set FORGE_PYTHON=C:\Python311\python.exe` (`cmd.exe`).
-- **Install & run CLI**: Install the release wheel with `python -m pip install agateon_forge-0.5.23-py3-none-any.whl` (or `pipx` / `uvx`), then run `forge status --brief` or `python .agents/scripts/proto.py status --brief`.
+- **Install & run CLI**: Install the release wheel with `python -m pip install agateon_forge-0.5.24-py3-none-any.whl` (or `pipx` / `uvx`), then run `forge status --brief` or `python .agents/scripts/proto.py status --brief`.
 - **UTF-8 & LF hygiene**: `.gitattributes` enforces `eol=lf` on source/protocol files, and runtime digest/subprocess helpers normalize CRLF/LF and use `encoding="utf-8"`. Set `$env:PYTHONIOENCODING = "utf-8"` in PowerShell CI/shells when invoking Python scripts directly.
 - **No Developer Mode required**: Symlink helpers fall back to safe file/directory copy when Windows rejects symlink creation without elevated privileges.
 - **Smoke verification**: Run `python -m pytest -q tests/unit/ -m windows_smoke` (also executed on `windows-latest` in GitHub Actions CI).
