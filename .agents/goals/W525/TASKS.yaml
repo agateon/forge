@@ -52,7 +52,7 @@ tasks:
   - id: T102
     milestone: W525
     title: "Unify single authoritative RELEASE.json verdict contract across release_ops, branch_ops, and protocol docs with 583d507 counterexample tests"
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - runtime/scripts/forge_lib/release_ops.py
       - runtime/scripts/forge_lib/branch_ops.py

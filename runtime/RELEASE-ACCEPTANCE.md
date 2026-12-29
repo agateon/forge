@@ -31,6 +31,7 @@ Commit the candidate product and baseline before observing it. Record its full G
 {
   "schema_version": 1,
   "goal_id": "G1",
+  "verdict": "PASS",
   "candidate": "<full Git commit ID>",
   "results": {
     "G1-C1": {
@@ -47,6 +48,8 @@ Commit the candidate product and baseline before observing it. Record its full G
   }
 }
 ```
+
+The top-level `RELEASE.json` `"verdict"` field is the single authoritative **quality verdict** and MUST be `"PASS"` whenever present (distinct from Goal lifecycle state `ACCEPTED` / `COMPLETED` in `.agents/coordination.json`). Both `proto.py check --require-release` (`release_ops.check_release`) and delivery-projection acceptance validation (`branch_ops.validate_candidate_acceptance_at_ref`) enforce this same `release_ops.validate_release_top_verdict` helper, rejecting `"ACCEPTED"`, `"FAIL"`, `"REJECT"`, `""`, `null`, or any non-`"PASS"` value identically.
 
 A known execution blocker may be recorded as BLOCKED/UNKNOWN with the missing prerequisite. An observed counterexample belongs under OBSERVED/FAIL. A pending check is NOT_RUN/UNKNOWN. Replace or supplement preliminary results when execution resumes and keep material failures in the Goal history.
 
