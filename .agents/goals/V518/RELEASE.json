@@ -2,7 +2,7 @@
   "schema_version": 1,
   "goal_id": "V518",
   "candidate": "483cab0192c29bcba9a1e5bc9d518a8a268254b6",
-  "verdict": "ACCEPTED",
+  "verdict": "PASS",
   "verifier": "verifier-v518-t999-r2",
   "verified_by": "verifier-v518-t999-r2",
   "verified_at": "2026-12-29T00:24:29Z",
