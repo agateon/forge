@@ -81,7 +81,7 @@ tasks:
   - id: T104
     milestone: W525
     title: "Add real native Windows wheel onboarding path, full E2E Goal lifecycle test on windows-latest CI, and Windows prerequisite docs"
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - src/agateon_forge/cli.py
       - .github/workflows/ci.yml
