@@ -100,10 +100,20 @@ tasks:
     fail_count: 0
     review_rounds: 1
     verify_cmd: "pytest -q tests/unit/ -m windows_smoke && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
+  - id: T105
+    milestone: V518
+    title: Post-T998 candidate verify-proof refresh (subsuming T101-T104 on synced controller tree)
+    status: TODO
+    write_scope:
+      - .agents/goals/V518/evidence
+    depends_on: [T104]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: "python3 runtime/scripts/hygiene_check.py && pytest -q tests/unit/test_v0518_windows_support.py && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants' && pytest -q tests/unit/ -m windows_smoke && python3 runtime/scripts/hygiene_check.py --strict-contracts && pytest -n auto -q tests/unit/ -k 'not test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync and not test_u6m1_c3_legacy_path_convergence_and_controller_sync and not test_v0514_c5_version_consistency_and_promotion_invariants'"
   - id: T998
     milestone: V518
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: DONE
+    status: TODO
     context_files:
       - .agents/goals/V518/GOAL.md
       - VERSION
@@ -113,7 +123,7 @@ tasks:
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
-    depends_on: [T104]
+    depends_on: [T104, T105]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
@@ -129,7 +139,7 @@ tasks:
       - .agents/goals/V518/evidence
     bdd_criteria:
       - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
-    depends_on: [T998]
+    depends_on: [T998, T105]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 .agents/scripts/proto.py check --require-release

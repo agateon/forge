@@ -21,7 +21,7 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 14,
+  "plan_revision": 15,
   "plan_revisions": [
     {
       "goal_id": "V513",
@@ -113,6 +113,13 @@
       "reason": "T104 review P1: allow fixing verify_signals.run_shell_command Windows cmd.exe quoting and default UTF-8 child env; include evidence dir in T999 scope",
       "recorded_at": "2026-12-28T23:25:00Z",
       "revision": 14
+    },
+    {
+      "goal_id": "V518",
+      "previous_revision": 14,
+      "reason": "Add T105 post-T998 verify-proof task to subsume T101-T104 receipts after T998 synced .agents/ and updated TRUSTED_CONTROLLER_SHA/CHANGELOG",
+      "recorded_at": "2026-12-29T00:00:46Z",
+      "revision": 15
     }
   ],
   "resources": {},
