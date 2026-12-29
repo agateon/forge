@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -992,3 +993,358 @@ def test_w527_c1_parallel_c_cross_file_drift_rejects_verification_reuse(tmp_path
     assert res_w1["verification_reused"] is False
     assert res_w1["verification_reuse"] == "rejected"
     assert res_w1["requires_reverify"] is True
+
+
+def _seed_parallel_loop_repo(tmp_path: Path, *, name: str, files: dict[str, str], tasks_yaml: str) -> tuple[Path, Path]:
+    import shutil
+    bare = tmp_path / f"{name}_origin.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
+    repo = tmp_path / name
+    repo.mkdir()
+    _git(repo, "init", "-b", "dev/auto-dev")
+    _git(repo, "config", "user.name", "Controller")
+    _git(repo, "config", "user.email", "controller@example.com")
+    _git(repo, "remote", "add", "origin", str(bare))
+
+    shutil.copytree(REPO_ROOT / "runtime" / "scripts", repo / ".agents" / "scripts")
+    for rel, content in files.items():
+        fp = repo / rel
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        fp.write_text(content, encoding="utf-8")
+
+    gdir = repo / ".agents" / "goals" / "G1"
+    gdir.mkdir(parents=True, exist_ok=True)
+    (gdir / "GOAL.md").write_text("# Goal G1\n- **G1-C1**: Verify parallel preservation\n", encoding="utf-8")
+    (gdir / "TASKS.yaml").write_text(tasks_yaml, encoding="utf-8")
+    (gdir / "PROGRESS.jsonl").write_text("", encoding="utf-8")
+    (gdir / "HANDOFF.md").write_text("# Handoff G1\n", encoding="utf-8")
+
+    coord_doc = {
+        "schema_version": 1,
+        "fencing_token": 1,
+        "max_concurrency": 2,
+        "active_goals": {"G1": {"goal_dir": ".agents/goals/G1", "status": "ACTIVE", "umbrella_ref": None}},
+        "leases": {},
+        "resources": {},
+        "integration_queue": [],
+        "committed_tx_ids": [],
+        "committed_tx_meta": {},
+        "artifacts": {},
+        "frozen_units": [],
+        "conflict_streaks": {},
+        "degradation": {"degraded_to_serial": False, "reason": "", "at": ""},
+    }
+    (repo / ".agents" / "coordination.json").write_text(
+        json.dumps(coord_doc, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    (repo / ".agents" / "config.yaml").write_text(
+        "schema_version: 1\n"
+        "integration_branch: dev/auto-dev\n"
+        "parallel:\n"
+        "  enabled: true\n"
+        "  max_workers: 2\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init parallel preservation test repo")
+    _git(repo, "push", "-u", "origin", "dev/auto-dev")
+    return repo, bare
+
+
+# contract: W527-C1
+def test_w527_c1_parallel_loop_c_cross_file_reverify_failure_preserves_work(tmp_path: Path) -> None:
+    """When C cross-file drift breaks T2 on T1's new base, re-verify fails cleanly, preserves T2 commit, and does not re-call worker."""
+    import shutil
+    import pytest
+
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if not cc:
+        pytest.skip("No C compiler (cc/gcc) available in environment")
+
+    tasks_yaml = (
+        "goal_id: G1\n"
+        "tasks:\n"
+        "  - id: T1\n"
+        "    title: Change lib.c to return 2\n"
+        "    status: TODO\n"
+        "    write_scope: [src/lib.c]\n"
+        "    verify_cmd: \"cc -c src/lib.c -o .tmp/lib.o && rm -f .tmp/lib.o\"\n"
+        "  - id: T2\n"
+        "    title: Update main.c expecting value() == 1\n"
+        "    status: TODO\n"
+        "    write_scope: [src/main.c]\n"
+        "    verify_cmd: \"cc src/main.c src/lib.c -o .tmp/app && ./.tmp/app && rm -f .tmp/app\"\n"
+    )
+    repo, _ = _seed_parallel_loop_repo(
+        tmp_path,
+        name="c_reverify_fail",
+        files={
+            "src/lib.c": "int value(void) { return 1; }\n",
+            "src/main.c": "int value(void);\nint main(void) { return value() == 1 ? 0 : 1; }\n",
+        },
+        tasks_yaml=tasks_yaml,
+    )
+    calls_log = tmp_path / "c_calls.jsonl"
+    worker = tmp_path / "c_worker.py"
+    worker.write_text(
+        r"""#!/usr/bin/env python3
+import json, os
+from pathlib import Path
+
+tid = os.environ["FORGE_TASK_ID"]
+owner = os.environ["FORGE_OWNER"]
+epoch = int(os.environ["FORGE_CLAIMED_EPOCH"])
+base_sha = os.environ["FORGE_EXPECTED_BASE"]
+wt = Path(os.environ["FORGE_WORKTREE_DIR"])
+rf = Path(os.environ["FORGE_RESULT_FILE"])
+with Path(os.environ["TEST_CALLS_LOG"]).open("a", encoding="utf-8") as fh:
+    fh.write(json.dumps({"tid": tid, "owner": owner}) + "\n")
+
+if tid == "T1":
+    (wt / "src/lib.c").write_text("int value(void) { return 2; }\n", encoding="utf-8")
+else:
+    (wt / "src/main.c").write_text("/* T2 update */\nint value(void);\nint main(void) { return value() == 1 ? 0 : 1; }\n", encoding="utf-8")
+
+rf.parent.mkdir(parents=True, exist_ok=True)
+rf.write_text(json.dumps({
+    "delivery_type": "implement",
+    "task_id": tid,
+    "owner": owner,
+    "epoch": epoch,
+    "base_sha": base_sha,
+    "verdict": "READY_FOR_REVIEW",
+    "summary": f"implemented {tid}",
+}, indent=2) + "\n", encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
+    worker.chmod(0o755)
+    env = dict(os.environ)
+    env["FORGE_HARNESS_CMD"] = f"{sys.executable} {worker}"
+    env["TEST_CALLS_LOG"] = str(calls_log)
+
+    p = subprocess.run(
+        ["sh", str(repo / ".agents/scripts/forge-loop.sh"), "--parallel", "--max-workers", "2", "--max-rounds", "1", "--sleep", "0", "--owner", "c-driver"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p.returncode == 0, f"STDOUT:\n{p.stdout}\nSTDERR:\n{p.stderr}"
+    assert "PARALLEL_BATCH_DONE ok=1 fail=1" in p.stdout, p.stdout
+    assert "PARALLEL_UNIT_PRESERVED unit=G1/T2" in p.stdout and "reason=reverify_failed" in p.stdout, p.stdout
+    assert "return 2;" in (repo / "src/lib.c").read_text(encoding="utf-8")
+    assert "/* T2 update */" not in (repo / "src/main.c").read_text(encoding="utf-8")
+
+    # T2 commit must be preserved on a durable Git ref and contain T2's actual edit
+    refs = _git(repo, "for-each-ref", "--format=%(refname)", "refs/forge/preserved/G1/").splitlines()
+    assert any("T2-e" in r for r in refs), f"Expected preserved ref for G1/T2, got {refs}"
+    t2_ref = next(r for r in refs if "T2-e" in r)
+    preserved_main = _git(repo, "show", f"{t2_ref}:src/main.c")
+    assert "/* T2 update */" in preserved_main
+
+    # Exactly 2 worker calls (no silent re-run of T2), 0 active leases, 0 leftover worktrees
+    calls = [json.loads(ln) for ln in calls_log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert len(calls) == 2
+    coord_after = json.loads(_git(repo, "show", "origin/dev/auto-dev:.agents/coordination.json"))
+    active_leases = {k: v for k, v in (coord_after.get("leases") or {}).items() if v.get("state") == "ACTIVE"}
+    assert active_leases == {}, active_leases
+    assert list((repo / ".tmp").glob("wt-worker-*")) == []
+
+
+# contract: W527-C1
+def test_w527_c1_parallel_loop_real_git_conflict_preserves_work(tmp_path: Path) -> None:
+    """Real product file conflict aborts cleanly, preserves the blocked worker's commit, and keeps landed work intact."""
+    tasks_yaml = (
+        "goal_id: G1\n"
+        "tasks:\n"
+        "  - id: T1\n"
+        "    title: Edit shared.py v1\n"
+        "    status: TODO\n"
+        "    write_scope: [src/a_flag.txt, src/shared.py]\n"
+        "    verify_cmd: python3 -c \"import os; assert os.path.exists('src/shared.py')\"\n"
+        "  - id: T2\n"
+        "    title: Edit shared.py v2\n"
+        "    status: TODO\n"
+        "    write_scope: [src/b_flag.txt]\n"
+        "    verify_cmd: python3 -c \"import os; assert os.path.exists('src/shared.py')\"\n"
+    )
+    repo, _ = _seed_parallel_loop_repo(
+        tmp_path,
+        name="git_conflict_preserve",
+        files={"src/shared.py": "VALUE = 0\n"},
+        tasks_yaml=tasks_yaml,
+    )
+    # Put T2's conflict on the same tracked file by allowing T2 to modify tracked src/shared.py
+    # while scopes stay disjoint so scheduler dispatches both in parallel
+    worker = tmp_path / "conflict_worker.py"
+    worker.write_text(
+        r"""#!/usr/bin/env python3
+import json, os, subprocess
+from pathlib import Path
+
+tid = os.environ["FORGE_TASK_ID"]
+owner = os.environ["FORGE_OWNER"]
+epoch = int(os.environ["FORGE_CLAIMED_EPOCH"])
+base_sha = os.environ["FORGE_EXPECTED_BASE"]
+wt = Path(os.environ["FORGE_WORKTREE_DIR"])
+rf = Path(os.environ["FORGE_RESULT_FILE"])
+
+if tid == "T1":
+    (wt / "src/a_flag.txt").write_text("a\n", encoding="utf-8")
+    (wt / "src/shared.py").write_text("VALUE = 111\n", encoding="utf-8")
+else:
+    (wt / "src/b_flag.txt").write_text("b\n", encoding="utf-8")
+    (wt / "src/shared.py").write_text("VALUE = 222\n", encoding="utf-8")
+    # Stage tracked src/shared.py directly so worker commit carries a real merge conflict against T1
+    subprocess.run(["git", "-C", str(wt), "add", "src/shared.py"], check=True)
+
+rf.parent.mkdir(parents=True, exist_ok=True)
+rf.write_text(json.dumps({
+    "delivery_type": "implement",
+    "task_id": tid,
+    "owner": owner,
+    "epoch": epoch,
+    "base_sha": base_sha,
+    "verdict": "READY_FOR_REVIEW",
+    "summary": f"implemented {tid}",
+}, indent=2) + "\n", encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
+    worker.chmod(0o755)
+    env = dict(os.environ)
+    env["FORGE_HARNESS_CMD"] = f"{sys.executable} {worker}"
+
+    p = subprocess.run(
+        ["sh", str(repo / ".agents/scripts/forge-loop.sh"), "--parallel", "--max-workers", "2", "--max-rounds", "1", "--sleep", "0", "--owner", "conf-driver"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p.returncode == 0, f"STDOUT:\n{p.stdout}\nSTDERR:\n{p.stderr}"
+    assert "PARALLEL_BATCH_DONE ok=1 fail=1" in p.stdout, p.stdout
+    assert "PARALLEL_UNIT_PRESERVED unit=G1/T2" in p.stdout and "reason=reverify_git_conflict" in p.stdout, p.stdout
+    assert (repo / "src/shared.py").read_text(encoding="utf-8").strip() == "VALUE = 111"
+
+    refs = _git(repo, "for-each-ref", "--format=%(refname)", "refs/forge/preserved/G1/").splitlines()
+    assert any("T2-e" in r for r in refs), f"Expected preserved ref for G1/T2, got {refs}"
+    t2_ref = next(r for r in refs if "T2-e" in r)
+    assert "VALUE = 222" in _git(repo, "show", f"{t2_ref}:src/shared.py")
+
+    coord_after = json.loads(_git(repo, "show", "origin/dev/auto-dev:.agents/coordination.json"))
+    active_leases = {k: v for k, v in (coord_after.get("leases") or {}).items() if v.get("state") == "ACTIVE"}
+    assert active_leases == {}, active_leases
+    assert list((repo / ".tmp").glob("wt-worker-*")) == []
+
+
+# contract: W527-C1
+def test_w527_c1_integrate_unit_rejects_forged_verified_base_sha_and_stale_receipt(tmp_path: Path) -> None:
+    """integrate_work_unit rejects forged verified_base_sha and rebased commits carrying stale receipts."""
+    from forge_lib import coordination, fsm_ops  # noqa: E402
+
+    tasks_yaml = (
+        "goal_id: G1\n"
+        "tasks:\n"
+        "  - id: T1\n"
+        "    title: Edit a.py\n"
+        "    status: TODO\n"
+        "    write_scope: [src/a.py]\n"
+        "    verify_cmd: python3 -c \"import os; assert os.path.exists('src/a.py')\"\n"
+        "  - id: T2\n"
+        "    title: Edit b.py\n"
+        "    status: TODO\n"
+        "    write_scope: [src/b.py]\n"
+        "    verify_cmd: python3 -c \"import os; assert os.path.exists('src/b.py')\"\n"
+    )
+    repo, bare = _seed_parallel_loop_repo(
+        tmp_path,
+        name="anti_forge",
+        files={"src/a.py": "A = 0\n", "src/b.py": "B = 0\n"},
+        tasks_yaml=tasks_yaml,
+    )
+    c1 = coordination.claim_work_unit(repo, goal_id="G1", task_id="T1", owner="w1", remote="origin", branch="dev/auto-dev")
+    c2 = coordination.claim_work_unit(repo, goal_id="G1", task_id="T2", owner="w2", remote="origin", branch="dev/auto-dev")
+    assert c1["ok"] and c2["ok"]
+
+    # T1 lands a product change on origin/dev/auto-dev
+    wt1 = tmp_path / "wt1_af"
+    subprocess.run(["git", "clone", "-q", "--branch", "dev/auto-dev", str(bare), str(wt1)], check=True)
+    _git(wt1, "config", "user.name", "W1")
+    _git(wt1, "config", "user.email", "w1@example.com")
+    (wt1 / "src/a.py").write_text("A = 1\n", encoding="utf-8")
+    _git(wt1, "add", "src/a.py")
+    _git(wt1, "commit", "-m", "w1 a.py")
+    res1 = coordination.integrate_work_unit(
+        repo,
+        goal_id="G1",
+        task_id="T1",
+        owner="w1",
+        lease_epoch=c1["lease_epoch"],
+        tx_id="tx-af-1",
+        worktree=wt1,
+        worker_commit=_git(wt1, "rev-parse", "HEAD"),
+        remote="origin",
+        branch="dev/auto-dev",
+        scope_paths=["src/a.py"],
+    )
+    assert res1["ok"] is True, res1
+    new_remote_tip = res1["commit_sha"]
+
+    # T2 runs on old base, gets real receipt bound to old base
+    wt2 = tmp_path / "wt2_af"
+    subprocess.run(["git", "clone", "-q", "--branch", "dev/auto-dev", str(bare), str(wt2)], check=True)
+    _git(wt2, "checkout", "-q", c2["base_sha"])
+    _git(wt2, "config", "user.name", "W2")
+    _git(wt2, "config", "user.email", "w2@example.com")
+    (wt2 / "src/b.py").write_text("B = 2\n", encoding="utf-8")
+    assert fsm_ops.cmd_run_verify(wt2, task_id="T2", goal_id="G1", owner="w2", fencing_token=c2["lease_epoch"]) == 0
+    _git(wt2, "add", "src/b.py", ".agents/goals/G1/evidence/verify-T2.json")
+    _git(wt2, "commit", "-m", "w2 b.py on old base")
+    old_w2_sha = _git(wt2, "rev-parse", "HEAD")
+
+    # Attack 1: Forge verified_base_sha=new_remote_tip without rebasing -> MUST reject with INVALID_VERIFIED_BASE_SHA
+    res_forged = coordination.integrate_work_unit(
+        repo,
+        goal_id="G1",
+        task_id="T2",
+        owner="w2",
+        lease_epoch=c2["lease_epoch"],
+        tx_id="tx-af-2-forged",
+        worktree=wt2,
+        worker_commit=old_w2_sha,
+        verified_base_sha=new_remote_tip,
+        remote="origin",
+        branch="dev/auto-dev",
+        scope_paths=["src/b.py"],
+    )
+    assert res_forged["ok"] is False
+    assert res_forged["code"] == "INVALID_VERIFIED_BASE_SHA"
+    assert res_forged["requires_reverify"] is True
+
+    # Attack 2: Rebase commit onto new_remote_tip WITHOUT re-running run-verify (carries stale receipt) -> MUST reject with REVERIFY_RECEIPT_INVALID
+    _git(wt2, "fetch", "origin", "dev/auto-dev")
+    _git(wt2, "checkout", "--detach", new_remote_tip)
+    _git(wt2, "cherry-pick", old_w2_sha)
+    stale_rebased_sha = _git(wt2, "rev-parse", "HEAD")
+    res_stale = coordination.integrate_work_unit(
+        repo,
+        goal_id="G1",
+        task_id="T2",
+        owner="w2",
+        lease_epoch=c2["lease_epoch"],
+        tx_id="tx-af-2-stale",
+        worktree=wt2,
+        worker_commit=stale_rebased_sha,
+        verified_base_sha=new_remote_tip,
+        remote="origin",
+        branch="dev/auto-dev",
+        scope_paths=["src/b.py"],
+    )
+    assert res_stale["ok"] is False
+    assert res_stale["code"] == "REVERIFY_RECEIPT_INVALID"
+    assert res_stale["requires_reverify"] is True
