@@ -539,6 +539,17 @@ def _extract_native_session_id(harness: str, stdout_text: str) -> str | None:
     return last_found
 
 
+def _codex_sandbox_mode_for_slice(mode: str, task_id: str = "") -> str:
+    """Return conservative Codex sandbox mode for a slice role."""
+    tid = str(task_id or "").strip().upper()
+    m = str(mode or "").strip().upper()
+    if tid in {"T001", "T998", "T999"} or m == "REVIEW" or "AUDIT" in m:
+        return "read-only"
+    if m in {"IMPLEMENT", "REWORK"}:
+        return "workspace-write"
+    return "read-only"
+
+
 def _build_harness_argv(
     harness: str,
     harness_cmd: str,
@@ -547,6 +558,8 @@ def _build_harness_argv(
     session_reuse: bool = False,
     native_session_id: str | None = None,
     cwd: Path | None = None,
+    sandbox_mode: str | None = None,
+    ephemeral: bool = False,
 ) -> list[str] | str:
     if harness_cmd.strip():
         if verify_signals.is_windows():
@@ -557,10 +570,16 @@ def _build_harness_argv(
     if h == "codex":
         cd_args = ["-C", str(cwd)] if cwd is not None else []
         if session_reuse and sid:
+            # `codex exec resume` does not accept `-s`/`--sandbox`; never pass `--ephemeral` on resume.
             return ["codex", "exec", *cd_args, "resume", sid, "--json", prompt]
+        extra_flags: list[str] = []
+        if sandbox_mode:
+            extra_flags.extend(["-s", sandbox_mode])
+        if ephemeral:
+            extra_flags.append("--ephemeral")
         if session_reuse:
-            return ["codex", "exec", *cd_args, "--json", prompt]
-        return ["codex", "exec", *cd_args, prompt]
+            return ["codex", "exec", *cd_args, *extra_flags, "--json", prompt]
+        return ["codex", "exec", *cd_args, *extra_flags, prompt]
     if h == "claude":
         if session_reuse and sid:
             return ["claude", "-p", "--resume", sid, "--output-format", "json", prompt]
@@ -582,21 +601,70 @@ def _terminate_process_group(proc: subprocess.Popen[Any], grace_secs: float = 5.
 
 _MAX_CAPTURED_STDOUT_BYTES = 4 * 1024 * 1024
 
-_STRIPPED_DRIVER_ENV_KEYS = (
-    "GH_TOKEN",
-    "GITHUB_TOKEN",
-    "GH_ENTERPRISE_TOKEN",
-    "GITHUB_API_TOKEN",
-    "FORGE_DRIVER_TOKEN",
-    "FORGE_GITHUB_TOKEN",
-)
+_ALLOWED_BASE_ENV_KEYS = frozenset({
+    "PATH",
+    "LANG",
+    "TERM",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "SYSTEMROOT",
+    "COMSPEC",
+    "PATHEXT",
+    "WINDIR",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "REQUESTS_CA_BUNDLE",
+    "NODE_EXTRA_CA_CERTS",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "VIRTUAL_ENV",
+    "PYTHONPATH",
+})
 
-_HARNESS_READONLY_CONFIG_PATHS = (
+_ALLOWED_PROVIDER_API_KEY_ENV_KEYS = frozenset({
+    "OPENAI_API_KEY",
+    "XROUTER_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OPENROUTER_API_KEY",
+    "AZURE_OPENAI_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "OLLAMA_HOST",
+})
+
+_HARNESS_NON_CREDENTIAL_CONFIG_PATHS = (
     (".codex", "config.toml"),
-    (".codex", "auth.json"),
     (".claude", "settings.json"),
     (".config", "opencode", "opencode.json"),
 )
+
+_HARNESS_AUTH_CONFIG_PATHS = (
+    (".codex", "auth.json"),
+)
+
+
+def _session_worker_home_tag(repo_root: Path, goal_id: str, task_id: str, role: str) -> str:
+    """Return a deterministic safe directory tag for a persisted same-role session worker HOME."""
+    def _clean(val: str) -> str:
+        cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", str(val or "").strip()).strip("-.")
+        return cleaned or "default"
+
+    repo_tag = _clean(repo_root.name)[:24]
+    goal_tag = _clean(goal_id)[:24]
+    task_tag = _clean(task_id)[:24]
+    role_tag = _clean(role).lower()[:24]
+    return f"worker-session-{repo_tag}-{goal_tag}-{role_tag}-{task_tag}"
 
 
 def _alloc_isolated_worker_home(repo_root: Path, tag: str) -> Path:
@@ -622,19 +690,30 @@ def build_isolated_worker_env(
     *,
     isolated_home: Path | None = None,
     strip_driver_credentials: bool = True,
+    copy_auth: bool = False,
+    extra_allowlist: list[str] | tuple[str, ...] | set[str] | frozenset[str] | None = None,
 ) -> dict[str, str]:
-    """Construct a least-privilege worker environment without Driver tokens or writable real HOME."""
-    worker_env = dict(base_env)
-    if strip_driver_credentials:
-        for key in _STRIPPED_DRIVER_ENV_KEYS:
-            worker_env.pop(key, None)
-        for key in list(worker_env.keys()):
-            if key.startswith("FORGE_DRIVER_SECRET"):
-                worker_env.pop(key, None)
+    """Construct a least-privilege worker environment via an explicit allowlist."""
+    del strip_driver_credentials  # Kept for call-site compatibility; allowlist always excludes Driver/unknown secrets.
+    extra = {str(k) for k in (extra_allowlist or ()) if str(k)}
+    worker_env: dict[str, str] = {}
+    for key, val in base_env.items():
+        if key == "CODEX_HOME" or key == "GH_TOKEN" or key == "GITHUB_TOKEN" or key.startswith("FORGE_DRIVER_"):
+            continue
+        if (
+            key in _ALLOWED_BASE_ENV_KEYS
+            or key.startswith("LC_")
+            or key in _ALLOWED_PROVIDER_API_KEY_ENV_KEYS
+            or key in extra
+        ):
+            worker_env[key] = val
     if isolated_home is not None:
         real_home = Path(base_env.get("HOME", "")).expanduser() if base_env.get("HOME") else Path.home()
         isolated_home.mkdir(parents=True, exist_ok=True)
-        for rel_parts in _HARNESS_READONLY_CONFIG_PATHS:
+        config_paths = list(_HARNESS_NON_CREDENTIAL_CONFIG_PATHS)
+        if copy_auth:
+            config_paths.extend(_HARNESS_AUTH_CONFIG_PATHS)
+        for rel_parts in config_paths:
             src = real_home.joinpath(*rel_parts)
             if src.is_file():
                 dst = isolated_home.joinpath(*rel_parts)
@@ -643,7 +722,10 @@ def build_isolated_worker_env(
                     shutil.copy2(src, dst)
                 except OSError:
                     pass
+        codex_home = isolated_home / ".codex"
+        codex_home.mkdir(parents=True, exist_ok=True)
         worker_env["HOME"] = str(isolated_home)
+        worker_env["CODEX_HOME"] = str(codex_home)
         worker_env["XDG_CONFIG_HOME"] = str(isolated_home / ".config")
         worker_env["XDG_CACHE_HOME"] = str(isolated_home / ".cache")
         worker_env["NPM_CONFIG_CACHE"] = str(isolated_home / ".npm-cache")
@@ -1056,7 +1138,14 @@ def _run_parallel_batch(
                         "FORGE_PROMPT": w_prompt,
                     }
                 )
-                argv = _build_harness_argv(harness, harness_cmd, w_prompt, cwd=wt)
+                argv = _build_harness_argv(
+                    harness,
+                    harness_cmd,
+                    w_prompt,
+                    cwd=wt,
+                    sandbox_mode=_codex_sandbox_mode_for_slice(mode, tid),
+                    ephemeral=True,
+                )
                 wrc, _, _ = _run_harness_subprocess(
                     argv,
                     cwd=wt,
@@ -1376,6 +1465,8 @@ def main(argv: list[str] | None = None) -> int:
     old_sigterm = signal.signal(signal.SIGTERM, _handle_sig)
 
     active_session: dict[str, str] | None = None
+    active_session_home: Path | None = None
+    active_session_role: str = ""
     last_harness_rc = 0
     consecutive_failures = 0
     prev_round_fingerprint, consecutive_stalls = _load_stall_state(REPO_ROOT)
@@ -1689,7 +1780,32 @@ def main(argv: list[str] | None = None) -> int:
                 else None
             )
 
-            worker_home = _alloc_isolated_worker_home(REPO_ROOT, f"worker-home-{os.getpid()}-r{round_num}")
+            slice_role = config_policy.classify_harness_routing_role(mode, task_id=task_id, project_action=project_action)
+            slice_sandbox_mode = _codex_sandbox_mode_for_slice(mode, task_id)
+            slice_ephemeral = not is_session_reuse
+            if is_session_reuse:
+                if (
+                    active_session_home is None
+                    or active_session_role != slice_role
+                    or not active_session_home.exists()
+                ):
+                    if active_session_home is not None:
+                        shutil.rmtree(active_session_home, ignore_errors=True)
+                    session_home_tag = _session_worker_home_tag(
+                        REPO_ROOT,
+                        claimed_goal_id or active_goal_id,
+                        task_id,
+                        slice_role,
+                    )
+                    active_session_home = _alloc_isolated_worker_home(REPO_ROOT, session_home_tag)
+                    active_session_role = slice_role
+                worker_home = active_session_home
+            else:
+                if active_session_home is not None:
+                    shutil.rmtree(active_session_home, ignore_errors=True)
+                    active_session_home = None
+                    active_session_role = ""
+                worker_home = _alloc_isolated_worker_home(REPO_ROOT, f"worker-home-{os.getpid()}-r{round_num}")
             env = build_isolated_worker_env(dict(os.environ), isolated_home=worker_home)
             env.update(
                 {
@@ -1720,7 +1836,7 @@ def main(argv: list[str] | None = None) -> int:
 
             print(f"[forge:driver] AGENT {project_action}")
             if routing_enabled:
-                r_role = config_policy.classify_harness_routing_role(mode, task_id=task_id, project_action=project_action)
+                r_role = slice_role
                 r_candidates = config_policy.resolve_harness_queue(
                     harness_routing,
                     r_role,
@@ -1743,6 +1859,8 @@ def main(argv: list[str] | None = None) -> int:
                         session_reuse=(is_session_reuse and c_harness == harness),
                         native_session_id=(used_native_sid if c_harness == harness else None),
                         cwd=REPO_ROOT,
+                        sandbox_mode=slice_sandbox_mode,
+                        ephemeral=slice_ephemeral,
                     )
                     return _run_harness_subprocess(
                         c_argv,
@@ -1784,6 +1902,8 @@ def main(argv: list[str] | None = None) -> int:
                     session_reuse=is_session_reuse,
                     native_session_id=used_native_sid,
                     cwd=REPO_ROOT,
+                    sandbox_mode=slice_sandbox_mode,
+                    ephemeral=slice_ephemeral,
                 )
                 h_rc, timed_out, captured_stdout = _run_harness_subprocess(
                     argv_run,
@@ -1796,7 +1916,8 @@ def main(argv: list[str] | None = None) -> int:
                     capture_stdout=is_session_reuse,
                 )
             contract_file.unlink(missing_ok=True)
-            shutil.rmtree(worker_home, ignore_errors=True)
+            if not is_session_reuse:
+                shutil.rmtree(worker_home, ignore_errors=True)
 
             if interrupted:
                 return 130
@@ -1808,6 +1929,10 @@ def main(argv: list[str] | None = None) -> int:
                         f"[forge:loop] WARN: Native session resume failed (harness={harness}, session_id={used_native_sid}, exit={h_rc}); cleared native_session_id for fresh recovery on next round.",
                         file=sys.stderr,
                     )
+                if active_session_home is not None:
+                    shutil.rmtree(active_session_home, ignore_errors=True)
+                    active_session_home = None
+                    active_session_role = ""
                 _, cls_data, _ = _capture_json_call(
                     proto.cmd_classify_failure,
                     exit_code=h_rc,
@@ -1915,6 +2040,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[forge:loop] Reached max rounds ({args.max_rounds}).")
         return 0
     finally:
+        if active_session_home is not None:
+            shutil.rmtree(active_session_home, ignore_errors=True)
+            active_session_home = None
         if driver_claimed:
             _driver_release_lock(REPO_ROOT, goal_id=claimed_goal_id)
         pid_file.unlink(missing_ok=True)
