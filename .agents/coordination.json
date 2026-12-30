@@ -16,8 +16,16 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 1,
-  "plan_revisions": [],
+  "plan_revision": 2,
+  "plan_revisions": [
+    {
+      "goal_id": "W528",
+      "previous_revision": 1,
+      "reason": "Add test_v059_reliability_and_loop.py to T101 scope per independent review P1 finding",
+      "recorded_at": "2026-12-30T02:27:37Z",
+      "revision": 2
+    }
+  ],
   "resources": {},
   "schema_version": 1,
   "umbrellas": {}
