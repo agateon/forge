@@ -29,6 +29,27 @@ def harness_supports_structured_events(harness: str, *, custom_cmd: str = "") ->
     return str(harness or "").strip().lower() in STRUCTURED_EVENT_HARNESSES
 
 
+def resolve_liveness_config(
+    env: dict[str, str],
+    *,
+    harness: str = "",
+    custom_cmd: str = "",
+) -> tuple[float, int, bool]:
+    """Resolve (stall_timeout_secs, repeat_stall_threshold, structured_events) for production call sites."""
+    try:
+        stall_secs = max(0.0, float(env.get("FORGE_STALL_TIMEOUT", "0") or "0"))
+    except ValueError:
+        stall_secs = 0.0
+    try:
+        repeat_thresh = max(0, int(env.get("FORGE_REPEAT_STALL_THRESHOLD", "0") or "0"))
+    except ValueError:
+        repeat_thresh = 0
+    eff_harness = harness or str(env.get("FORGE_HARNESS", "") or "")
+    eff_custom = custom_cmd or str(env.get("FORGE_HARNESS_CMD", "") or "")
+    structured = harness_supports_structured_events(eff_harness, custom_cmd=eff_custom)
+    return stall_secs, repeat_thresh, structured
+
+
 def _truncate(text: str, limit: int = _MAX_SUMMARY_LEN) -> str:
     clean = " ".join(str(text or "").split())
     return clean if len(clean) <= limit else clean[: limit - 3] + "..."
@@ -79,6 +100,7 @@ class StructuredEventTracker:
         self._error_count = 0
         self._exited = False
         self._last_sig: tuple[str, str] | None = None
+        self._recent_sigs: list[tuple[str, str]] = []
         self._repeat_run = 0
         self._max_repeat_run = 0
         self._loop_stalled = False
@@ -101,8 +123,17 @@ class StructuredEventTracker:
                 self._repeat_run = 1
             if self._repeat_run > self._max_repeat_run:
                 self._max_repeat_run = self._repeat_run
+            self._recent_sigs.append(sig)
+            if len(self._recent_sigs) > 64:
+                self._recent_sigs = self._recent_sigs[-64:]
             if self._repeat_threshold >= 2 and self._repeat_run >= self._repeat_threshold:
                 self._loop_stalled = True
+            elif self._repeat_threshold >= 2 and len(self._recent_sigs) >= 2 * self._repeat_threshold:
+                tail = self._recent_sigs[-(2 * self._repeat_threshold) :]
+                a, b = tail[0], tail[1]
+                if a != b and all(tail[i] == (a if i % 2 == 0 else b) for i in range(len(tail))):
+                    self._loop_stalled = True
+                    self._max_repeat_run = max(self._max_repeat_run, self._repeat_threshold)
         return ev
 
     @property
@@ -176,8 +207,24 @@ def probe_process_tree_activity(root_pid: int) -> ProcessTreeSample:
 
     if sys.platform != "win32":
         try:
+            def _parse_ps_cpu_secs(raw: str) -> int:
+                days = 0
+                txt = raw.strip()
+                if "-" in txt:
+                    d_part, txt = txt.split("-", 1)
+                    days = int(d_part) if d_part.isdigit() else 0
+                segs = txt.split(":")
+                try:
+                    if len(segs) == 3:
+                        return days * 86400 + int(segs[0]) * 3600 + int(segs[1]) * 60 + int(float(segs[2]))
+                    if len(segs) == 2:
+                        return days * 86400 + int(segs[0]) * 60 + int(float(segs[1]))
+                except ValueError:
+                    return 0
+                return 0
+
             res = subprocess.run(
-                ["ps", "-eo", "pid=,ppid="],
+                ["ps", "-eo", "pid=,ppid=,time="],
                 capture_output=True,
                 text=True,
                 timeout=2.0,
@@ -185,13 +232,15 @@ def probe_process_tree_activity(root_pid: int) -> ProcessTreeSample:
             )
             if res.returncode == 0:
                 children_ps: dict[int, list[int]] = {}
+                cpu_ps: dict[int, int] = {}
                 live_ps: set[int] = set()
                 for row in res.stdout.splitlines():
                     parts = row.split()
-                    if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+                    if len(parts) >= 3 and parts[0].isdigit() and parts[1].isdigit():
                         p, pp = int(parts[0]), int(parts[1])
                         live_ps.add(p)
                         children_ps.setdefault(pp, []).append(p)
+                        cpu_ps[p] = _parse_ps_cpu_secs(parts[2])
                 if root_pid not in live_ps:
                     return ProcessTreeSample(True, False, 0, 0)
                 visited_ps: set[int] = set()
@@ -202,7 +251,9 @@ def probe_process_tree_activity(root_pid: int) -> ProcessTreeSample:
                         continue
                     visited_ps.add(cur)
                     stack_ps.extend(children_ps.get(cur, ()))
-                return ProcessTreeSample(True, True, max(0, len(visited_ps) - 1), 0)
+                return ProcessTreeSample(
+                    True, True, max(0, len(visited_ps) - 1), sum(cpu_ps.get(p, 0) for p in visited_ps)
+                )
         except (OSError, subprocess.SubprocessError):
             pass
     return ProcessTreeSample(False, True, 0, 0)
@@ -300,14 +351,19 @@ class MultiSignalLivenessMonitor:
             if self._stall_timeout <= 0:
                 return LivenessDecision("continue", "stall_detection_disabled")
             silent_for = ts - self._last_output_ts
+            if silent_for < self._probe_interval:
+                return LivenessDecision("continue", "active_recent_output")
             if silent_for < self._stall_timeout and (ts - self._last_probe_ts) < self._probe_interval:
                 return LivenessDecision("continue", "active_recent_output")
 
             self._last_probe_ts = ts
             sample = probe_process_tree_activity(self._pid)
+            if not sample.supported:
+                # Fail open when OS process-tree telemetry is unavailable (e.g. Windows):
+                # never falsely kill silent active builds; rely on wall_clock_timeout instead.
+                return LivenessDecision("continue", "os_probe_unsupported_fail_open")
             cpu_delta = max(0, sample.total_cpu_ticks - self._last_cpu_ticks)
-            if sample.supported:
-                self._last_cpu_ticks = sample.total_cpu_ticks
+            self._last_cpu_ticks = sample.total_cpu_ticks
             ws_fp = probe_workspace_fingerprint(self._cwd)
             ws_changed = bool(ws_fp and ws_fp != self._last_ws_fp)
             if ws_fp:
