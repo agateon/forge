@@ -2,13 +2,13 @@
   "schema_version": 1,
   "goal_id": "W529",
   "obligation_id": "W529-C4",
-  "candidate_sha": "c2a082c959aa8c4f38ca4f5ddaa196137169620b",
+  "candidate_sha": "8d4b74a03dda584f9e8ad7a6bdfac775357534fe",
   "version": "0.5.25",
   "delivery_intent": "source_delivery",
   "controller_synced": {
     "synced": true,
     "command": "python3 scripts/sync_controller.py --from-ref HEAD",
-    "controller_sha": "522507ce0685165f740960b4e030fe3c215dd53a",
+    "controller_sha": "8d4b74a03dda584f9e8ad7a6bdfac775357534fe",
     "assets_synced": 41,
     "ci_trusted_controller_sha_aligned": true,
     "post_review_sequence_verified": true
@@ -29,7 +29,8 @@
     "T102": "df3a23650ade (APPROVE)",
     "T103": "79fdc7ba4341 (APPROVE after round-1 REJECT rework)",
     "T104": "41140b822eca (APPROVE)",
-    "T105": "ee9255205b04 (APPROVE after round-1 REJECT rework)"
+    "T105": "ee9255205b04 (APPROVE after round-1 REJECT rework)",
+    "T106": "75a52583104b (APPROVE)"
   },
   "verdict": "PASS",
   "produced_at_sha": "522507ce0685165f740960b4e030fe3c215dd53a"
