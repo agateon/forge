@@ -644,3 +644,95 @@ def test_w529_c4_version_unchanged_and_controller_sync_contract() -> None:
         assert (repo_root / src_rel).read_bytes() == (repo_root / dst_rel).read_bytes(), (
             f"Controller drift between {src_rel} and {dst_rel}"
         )
+
+
+@pytest.mark.contract("W529-C4")
+def test_verify_history_allows_clean_neutral_main_sync_goal_branch_merge_and_rejects_tamper(
+    tmp_path: Path,
+) -> None:
+    """sync-goal-branch merges from dormant halted main into an active Goal branch must pass verify_history."""
+    from forge_lib import check_ops
+    repo = tmp_path / "sync-merge-repo"
+    repo.mkdir()
+
+    def _git(*args: str) -> str:
+        res = subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True)
+        return res.stdout.strip()
+
+    _git("init", "-b", "main")
+    _git("config", "user.email", "test@example.com")
+    _git("config", "user.name", "Test")
+
+    # Initial dormant halted commit on main
+    (repo / ".agents").mkdir()
+    (repo / ".agents" / "coordination.json").write_text(
+        json.dumps({"schema_version": 1, "fencing_token": 10, "active_goals": {}, "leases": {}}) + "\n",
+        encoding="utf-8",
+    )
+    (repo / "README.md").write_text("v1\n", encoding="utf-8")
+    _git("add", "-A")
+    _git("commit", "-m", "chore: initial dormant main")
+
+    # Branch dev/auto-dev with active Goal G1
+    _git("checkout", "-b", "dev/auto-dev")
+    g1_dir = repo / ".agents" / "goals" / "G1"
+    g1_dir.mkdir(parents=True)
+    (g1_dir / "TASKS.yaml").write_text(
+        "goal_id: G1\ntasks:\n  - id: T000\n    status: DONE\n", encoding="utf-8"
+    )
+    (g1_dir / "GOAL.md").write_text("# Goal G1\n", encoding="utf-8")
+    (g1_dir / "PROGRESS.jsonl").write_text('{"event":"init"}\n', encoding="utf-8")
+    (repo / ".agents" / "coordination.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "fencing_token": 12,
+                "active_goals": {"G1": {"status": "ACTIVE", "goal_dir": ".agents/goals/G1"}},
+                "leases": {},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    _git("add", "-A")
+    _git("commit", "-m", "chore: init G1 on dev/auto-dev")
+    dev_sha = _git("rev-parse", "HEAD")
+
+    # Advance main with a dormant halted update (e.g. another archived goal)
+    _git("checkout", "main")
+    (repo / ".agents" / "coordination.json").write_text(
+        json.dumps({"schema_version": 1, "fencing_token": 11, "active_goals": {}, "leases": {}}) + "\n",
+        encoding="utf-8",
+    )
+    (repo / "README.md").write_text("v2\n", encoding="utf-8")
+    _git("add", "-A")
+    _git("commit", "-m", "chore: advance dormant main")
+    main_sha = _git("rev-parse", "HEAD")
+
+    # Perform clean sync-goal-branch merge preserving dev/auto-dev authoritative state byte-for-byte
+    _git("checkout", "dev/auto-dev")
+    subprocess.run(["git", "merge", "--no-commit", "--no-ff", "main"], cwd=repo, capture_output=True)
+    _git("checkout", dev_sha, "--", ".agents/coordination.json", ".agents/goals")
+    _git("add", "-A")
+    _git("commit", "-m", f"forge: sync G1 with main {main_sha[:12]}")
+    clean_merge_sha = _git("rev-parse", "HEAD")
+
+    assert check_ops._is_post_release_archive_sync_merge(
+        repo, clean_merge_sha, [dev_sha, main_sha], [dev_sha, main_sha]
+    )
+
+    # Counterexample: tampering with Goal state during the merge must be rejected
+    _git("reset", "--hard", dev_sha)
+    subprocess.run(["git", "merge", "--no-commit", "--no-ff", "main"], cwd=repo, capture_output=True)
+    _git("checkout", dev_sha, "--", ".agents/coordination.json", ".agents/goals")
+    (g1_dir / "TASKS.yaml").write_text(
+        "goal_id: G1\ntasks:\n  - id: T000\n    status: DONE\n  - id: T999\n    status: DONE\n",
+        encoding="utf-8",
+    )
+    _git("add", "-A")
+    _git("commit", "-m", "bad: tamper goal state during merge")
+    tamper_merge_sha = _git("rev-parse", "HEAD")
+
+    assert not check_ops._is_post_release_archive_sync_merge(
+        repo, tamper_merge_sha, [dev_sha, main_sha], [dev_sha, main_sha]
+    )

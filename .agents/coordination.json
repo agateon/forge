@@ -14,21 +14,7 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "W529/T106": {
-      "acquired_at": "2026-12-30T15:20:46Z",
-      "base_sha": "7e161c000270ab40ccab8648947e9709e3501968",
-      "expires_at": "2026-12-30T16:05:46Z",
-      "goal_id": "W529",
-      "heartbeat_at": "2026-12-30T15:20:46Z",
-      "lease_epoch": 360,
-      "owner": "forge-driver",
-      "plan_revision": 9,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T106"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
   "plan_revision": 9,
   "plan_revisions": [
