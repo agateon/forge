@@ -447,12 +447,215 @@ def test_codex_sandbox_argv_and_session_worker_home_tag(tmp_path: Path) -> None:
 
 
 # contract: W528-C4
-def test_session_worker_home_persistence_vs_fresh_reviewer_isolation() -> None:
-    src = (RUNTIME_SCRIPTS / "forge-loop.py").read_text(encoding="utf-8")
-    assert "_session_worker_home_tag(" in src
-    assert "if not is_session_reuse:\n                shutil.rmtree(worker_home, ignore_errors=True)" in src
-    assert "active_session_home = _alloc_isolated_worker_home" in src
-    assert "slice_ephemeral = not is_session_reuse" in src
+def test_session_worker_home_persistence_vs_fresh_reviewer_isolation(tmp_path: Path) -> None:
+    """Behaviorally verify session HOME persists across IMPLEMENT -> IMPLEMENT, isolates REVIEW, and cleans up."""
+    import os
+
+    host = _init_git_repo(tmp_path, "home-lifecycle")
+    (host / ".gitignore").write_text(".tmp/\n", encoding="utf-8")
+    (host / "src").mkdir(exist_ok=True)
+    (host / "src/app.py").write_text("VALUE = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=host, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "seed app"], cwd=host, check=True, capture_output=True)
+
+    real_home = tmp_path / "real_home"
+    real_home.mkdir(parents=True, exist_ok=True)
+    base_env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": str(real_home),
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+        "GIT_AUTHOR_NAME": "Forge Tester",
+        "GIT_AUTHOR_EMAIL": "tester@example.com",
+        "GIT_COMMITTER_NAME": "Forge Tester",
+        "GIT_COMMITTER_EMAIL": "tester@example.com",
+    }
+
+    install_sh = REPO_ROOT / "templates/install.sh"
+    res = subprocess.run(
+        ["sh", str(install_sh), str(host), "--source-dir", str(REPO_ROOT)],
+        env=base_env,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    subprocess.run(["git", "add", "-A"], cwd=host, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "install forge"], cwd=host, check=True, capture_output=True)
+
+    spec = {
+        "goal_id": "G528",
+        "title": "Session HOME lifecycle test",
+        "anti_goals": ["No regressions"],
+        "acceptance_mode": "task",
+        "clauses": [{"id": "G528-C1", "text": "src/app.py VALUE == 2"}],
+        "obligations": {
+            "G528-C1": {
+                "criterion": "src/app.py VALUE == 2 verified",
+                "applicability": "REQUIRED",
+                "environment": "TARGET",
+                "independent": True,
+            }
+        },
+        "tasks": [
+            {
+                "id": "T101",
+                "title": "First implement slice",
+                "write_scope": ["src/app.py"],
+                "verify_cmd": "python3 -c 'import src.app; assert src.app.VALUE == 2'",
+                "bdd_criteria": ["src.app.VALUE == 2"],
+            },
+            {
+                "id": "T102",
+                "title": "Second implement slice",
+                "write_scope": ["src/app.py"],
+                "depends_on": ["T101"],
+                "verify_cmd": "python3 -c 'import src.app; assert src.app.VALUE == 2'",
+                "bdd_criteria": ["src.app.VALUE == 2"],
+            },
+        ],
+    }
+    spec_path = tmp_path / "g528.json"
+    spec_path.write_text(json.dumps(spec), encoding="utf-8")
+    init_res = subprocess.run(
+        [
+            sys.executable,
+            str(host / ".agents/scripts/proto.py"),
+            "init-goal",
+            "--from-json",
+            str(spec_path),
+            "--force-skip-kickoff-review",
+        ],
+        cwd=host,
+        env=base_env,
+        capture_output=True,
+        text=True,
+    )
+    assert init_res.returncode == 0, init_res.stdout + init_res.stderr
+
+    tasks_path = host / ".agents/goals/G528/TASKS.yaml"
+    acc_path = host / ".agents/goals/G528/ACCEPTANCE.json"
+    if not acc_path.is_file():
+        acc_path.write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "obligations": {
+                        "G528-C1": {
+                            "criterion": "src/app.py VALUE == 2",
+                            "applicability": "REQUIRED",
+                            "environment": "HOST",
+                            "independent": True,
+                        }
+                    },
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+    proto._set_task_fields_in_yaml(tasks_path, "T000", status="DONE")
+    proto._set_task_fields_in_yaml(tasks_path, "T001", status="DONE")
+    subprocess.run(["git", "add", "-A"], cwd=host, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "kickoff done"], cwd=host, check=True, capture_output=True)
+
+    log_file = host / ".tmp/home-lifecycle.jsonl"
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    fake_worker = host / ".tmp/fake_home_worker.py"
+    fake_worker.write_text(
+        f"""import json, os
+from pathlib import Path
+
+home_p = Path(os.environ["HOME"])
+marker = home_p / ".impl_session_marker"
+existed_before = marker.is_file()
+prev_entries = []
+log_p = Path({str(log_file)!r})
+if log_p.is_file():
+    prev_entries = [json.loads(line) for line in log_p.read_text(encoding="utf-8").splitlines() if line.strip()]
+prev_impl_home_exists = Path(prev_entries[0]["home"]).exists() if prev_entries else None
+call_idx = len(prev_entries) + 1
+
+mode = os.environ["FORGE_MODE"]
+if mode == "IMPLEMENT":
+    marker.write_text("persisted", encoding="utf-8")
+
+with log_p.open("a", encoding="utf-8") as fh:
+    fh.write(json.dumps({{
+        "call_idx": call_idx,
+        "task_id": os.environ["FORGE_TASK_ID"],
+        "mode": mode,
+        "home": str(home_p),
+        "session_reuse": os.environ.get("FORGE_SESSION_REUSE", ""),
+        "marker_existed_before": existed_before,
+        "prev_impl_home_exists": prev_impl_home_exists,
+    }}) + "\\n")
+
+ec = json.loads(os.environ["FORGE_EXECUTION_CONTRACT"])
+tmpl = dict(ec["delivery_contract"]["result_template"])
+if mode == "IMPLEMENT":
+    if call_idx == 1:
+        # Leave VALUE = 1 so verify_cmd fails and Forge schedules a second consecutive IMPLEMENT slice
+        tmpl["verdict"] = "DONE"
+        tmpl["summary"] = "attempt 1 incomplete"
+    else:
+        Path("src/app.py").write_text("VALUE = 2\\n", encoding="utf-8")
+        tmpl["verdict"] = "DONE"
+        tmpl["summary"] = "implemented"
+elif mode == "REVIEW":
+    tmpl["verdict"] = "APPROVE"
+    tmpl["required_obligations_passed"] = True
+    tmpl["findings"] = []
+    tmpl["summary"] = "approved"
+Path(os.environ["FORGE_RESULT_FILE"]).write_text(json.dumps(tmpl, indent=2), encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
+
+    loop_env = dict(base_env)
+    loop_env["FORGE_HARNESS_CMD"] = f"{sys.executable} {fake_worker}"
+    run_loop = subprocess.run(
+        [
+            sys.executable,
+            str(host / ".agents/scripts/forge-loop.py"),
+            "--driver-managed",
+            "--harness",
+            "custom",
+            "--owner",
+            "drv-home",
+            "--serial",
+            "--max-rounds",
+            "3",
+            "--sleep",
+            "0",
+        ],
+        cwd=host,
+        env=loop_env,
+        capture_output=True,
+        text=True,
+    )
+    assert run_loop.returncode == 0, run_loop.stdout + run_loop.stderr
+
+    entries = [json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(entries) == 3, entries
+    e1, e2, e3 = entries
+
+    # Consecutive IMPLEMENT -> IMPLEMENT persists the exact same isolated worker HOME and state
+    assert e1["mode"] == "IMPLEMENT" and e1["task_id"] == "T101" and e1["session_reuse"] == "1"
+    assert e1["marker_existed_before"] is False
+    assert e2["mode"] == "IMPLEMENT" and e2["task_id"] == "T101" and e2["session_reuse"] == "1"
+    assert e2["home"] == e1["home"]
+    assert e2["marker_existed_before"] is True
+
+    # REVIEW gets a fresh isolated HOME without implementer state, and prior session HOME is cleaned up
+    assert e3["mode"] == "REVIEW" and e3["session_reuse"] == "0"
+    assert e3["home"] != e1["home"]
+    assert e3["marker_existed_before"] is False
+    assert e3["prev_impl_home_exists"] is False
+
+    # Cleanup on completion/exit removes both homes
+    assert not Path(e1["home"]).exists()
+    assert not Path(e3["home"]).exists()
+
 
 
 # contract: W528-C5
