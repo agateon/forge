@@ -73,7 +73,7 @@ tasks:
   - id: T105
     milestone: W528
     title: "Fix full-suite regressions: forge-loop.py <=2000 line redline via verify_signals helper extraction and parallel test CLI arg passing for TEST_CALLS_LOG"
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - runtime/scripts/forge-loop.py
       - runtime/scripts/forge_lib/verify_signals.py
