@@ -5,11 +5,11 @@
   "task_id": "T102",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_w531_verify_reuse.py tests/unit/test_w530_hardening.py",
   "exit_code": 0,
-  "head_sha": "28fdd399f41fd5039a240efcf845038913d51057",
-  "product_tree_digest": "a11502b4712bdfb565d7091112aa0197998f5c025eb3116cb7b737306d1d0040",
-  "executed_at": "2026-12-30T23:09:44Z",
-  "owner": "gemini-w531-t102",
-  "fencing_token": 382,
+  "head_sha": "54de11f5f0433b3d45e266d9a3ccd4147cb82337",
+  "product_tree_digest": "3649aaeb26bd8cfbe509e3eb5a51bc3ed078fa6adc087714820034bce0fe5719",
+  "executed_at": "2026-12-30T23:14:15Z",
+  "owner": "gemini-w531-t102-rework",
+  "fencing_token": 384,
   "output_sha256": "88f6fa19af5c71d1be441b9c5e3251eb9f426c6b2871fd24037b0258ca18edf9",
   "output_truncated": false,
   "stdout_tail": "......                                                                   [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
@@ -21,5 +21,5 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "f8c5fa05f4053eed57d42aacfbcde7029a165ff0dddcc5a0a9238214ad6519bd"
+  "receipt_sha256": "f9d24000d64a3048be6ccf2eed12bd049f8c4b704b92fa1d5ae08742ccec33a4"
 }

@@ -201,3 +201,45 @@ def test_structured_evidence_product_tree_equivalence_across_governance_head_dri
     )
     assert err_prod is not None
     assert "candidate_sha" in err_prod
+
+
+    # Negative (P1 regression): stale candidate_sha + forged product_tree_digest MUST BE REJECTED
+    tree3 = auto_exec.compute_product_tree_digest(repo, ref=sha3)
+    forged_stale_rel = ".agents/current/evidence/c1-forged-stale.json"
+    (repo / forged_stale_rel).write_text(
+        json.dumps(
+            {
+                "goal_id": "G532",
+                "obligation_id": "G532-C1",
+                "candidate_sha": sha1,
+                "product_tree_digest": tree3,
+                "verdict": "PASS",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    err_forged_stale = verify_signals.validate_structured_evidence_contract(
+        repo, obligation, {"status": "OBSERVED", "verdict": "PASS", "artifact": forged_stale_rel}, expected_candidate_sha=sha3
+    )
+    assert err_forged_stale is not None
+
+    # Negative (P1 regression): bogus non-SHA + forged product_tree_digest MUST BE REJECTED
+    forged_bogus_rel = ".agents/current/evidence/c1-forged-bogus.json"
+    (repo / forged_bogus_rel).write_text(
+        json.dumps(
+            {
+                "goal_id": "G532",
+                "obligation_id": "G532-C1",
+                "candidate_sha": "bogus-not-a-sha",
+                "product_tree_digest": tree3,
+                "verdict": "PASS",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    err_forged_bogus = verify_signals.validate_structured_evidence_contract(
+        repo, obligation, {"status": "OBSERVED", "verdict": "PASS", "artifact": forged_bogus_rel}, expected_candidate_sha=sha3
+    )
+    assert err_forged_bogus is not None

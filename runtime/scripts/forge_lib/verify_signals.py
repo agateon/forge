@@ -1361,17 +1361,14 @@ def validate_structured_evidence_contract(
     if ev_cand is not None and str(ev_cand).strip() != expected_candidate_sha:
         ev_cand_s = str(ev_cand).strip()
         tree_equivalent = False
-        if expected_candidate_sha and ev_cand_s:
+        if expected_candidate_sha and ev_cand_s and re.fullmatch(r"[0-9a-f]{7,40}", ev_cand_s):
             try:
                 from . import auto_exec as _auto_exec
                 expected_tree = _auto_exec.compute_product_tree_digest(repo_root, ref=expected_candidate_sha)
+                ev_tree = _auto_exec.compute_product_tree_digest(repo_root, ref=ev_cand_s)
                 doc_tree = str(doc.get("product_tree_digest") or "").strip()
-                if doc_tree and doc_tree == expected_tree:
+                if expected_tree and ev_tree == expected_tree and (not doc_tree or doc_tree == expected_tree):
                     tree_equivalent = True
-                elif re.fullmatch(r"[0-9a-f]{7,40}", ev_cand_s):
-                    ev_tree = _auto_exec.compute_product_tree_digest(repo_root, ref=ev_cand_s)
-                    if ev_tree and ev_tree == expected_tree:
-                        tree_equivalent = True
             except Exception:
                 tree_equivalent = False
         if not tree_equivalent:
