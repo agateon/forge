@@ -17,7 +17,7 @@ tasks:
   - id: T101
     milestone: W528
     title: "Fix P1/P2 defects in config_policy.py, research_evidence.py, and forge-loop.py + counterexample tests"
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - runtime/scripts/forge-loop.py
       - runtime/scripts/forge_lib/config_policy.py
