@@ -18,7 +18,7 @@ tasks:
   - id: T101
     milestone: W529
     title: "Fix P0 acceptance/evidence validation and 3 P1 defects (parallel -o reviewer, probe tier, T001/T998/T999 sandbox & RELEASE.json ordering) with counterexample unit tests"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - W529-C1
     write_scope:
