@@ -6,3 +6,4 @@
 - Next step: run `T000` baseline check then `T001` holistic kickoff quality review.
 - [T000 | epoch 364 | implement | forge-driver] Baseline verified on main @ 3694c4d / dev/auto-dev with VERSION=0.5.25 and proto.py check passing.
 - [T001 | epoch 365 | implement | codex-kickoff-w530] Created W530 ACCEPTANCE.json verbatim from GOAL.md clauses with canonical goal_obligation_digest 0603a5d5795958e821aec8dbe2f20688da99a535ea3ceaadbd84be9776dd382a and all 4 REQUIRED/TARGET independent obligations.
+- [T001 | epoch 366 | review | codex-reviewer-w530-t001] ACCEPTANCE.json matches the GOAL.md obligation digest 0603a5d5795958e821aec8dbe2f20688da99a535ea3ceaadbd84be9776dd382a; all four W530-C1..W530-C4 clauses are copied verbatim as REQUIRED/TARGET/independent obligations with structured JSON evidence_contracts, and no scope creep or weakened obligations were found.
