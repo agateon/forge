@@ -844,6 +844,19 @@ def cmd_deliver_result(
                         1,
                     )
 
+        if active_task_id == "T999" and norm.get("release_obligations") is not None:
+            rel_path = goal_dir / "RELEASE.json"
+            rel_doc = {
+                "schema_version": 1,
+                "goal_id": _PROTO.parse_tasks_yaml(tasks_path.read_text(encoding="utf-8")).get("goal_id", ""),
+                "candidate": head_sha,
+                "verifier_node": owner,
+                "verified_at": now_iso,
+                "verdict": "PASS" if str(norm.get("verdict") or "").strip().upper() in {"PASS", "APPROVE", "DONE"} else str(norm.get("verdict") or "").strip().upper(),
+                "results": norm["release_obligations"],
+            }
+            rel_path.write_text(json.dumps(rel_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
         if run_verify:
             if active_task_id == "T999":
                 stale_t999 = goal_dir / "evidence" / "verify-T999.json"
@@ -1087,6 +1100,7 @@ def cmd_deliver_result(
                 "candidate": head_sha,
                 "verifier_node": owner,
                 "verified_at": now_iso,
+                "verdict": "PASS" if norm["verdict"] in {"PASS", "APPROVE"} else norm["verdict"],
                 "results": norm["release_obligations"],
             }
             rel_path.write_text(json.dumps(rel_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
