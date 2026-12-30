@@ -131,3 +131,57 @@ def test_noisy_logical_infinite_loop_is_caught_by_repeat_detector(tmp_path: Path
     assert timed_out is True
     assert rc == 124
     assert elapsed < 5.0
+
+
+def test_alternating_two_cycle_loop_detection():
+    tracker = liveness_ops.StructuredEventTracker(repeat_stall_threshold=3)
+    for _ in range(2):
+        tracker.feed_line('{"type":"tool","name":"read"}')
+        tracker.feed_line('{"type":"error","message":"permission denied"}')
+    assert tracker.loop_stalled is False
+    tracker.feed_line('{"type":"tool","name":"read"}')
+    tracker.feed_line('{"type":"error","message":"permission denied"}')
+    assert tracker.loop_stalled is True
+
+
+def test_unsupported_os_probe_fails_open_never_false_kills(tmp_path: Path, monkeypatch):
+    """P1 regression: On platforms where OS process-tree probe is unsupported (e.g. Windows),
+    evaluate() MUST fail open and never issue terminate_stall."""
+    monkeypatch.setattr(
+        liveness_ops,
+        "probe_process_tree_activity",
+        lambda pid: liveness_ops.ProcessTreeSample(False, True, 0, 0),
+    )
+    mon = liveness_ops.MultiSignalLivenessMonitor(
+        pid=12345,
+        cwd=tmp_path,
+        wall_timeout_secs=30.0,
+        stall_timeout_secs=1.0,
+        probe_interval_secs=0.1,
+        start_time=0.0,
+    )
+    dec = mon.evaluate(now=10.0)
+    assert dec.action == "continue"
+    assert dec.reason == "os_probe_unsupported_fail_open"
+    # Hard wall-clock ceiling still protects against infinite hangs
+    dec_wall = mon.evaluate(now=31.0)
+    assert dec_wall.action == "terminate_wall_clock"
+
+
+def test_production_env_wiring_in_run_harness_subprocess(tmp_path: Path):
+    """P1 regression: _run_harness_subprocess automatically resolves FORGE_STALL_TIMEOUT from env."""
+    fl = _load_forge_loop()
+    script = tmp_path / "env_hang.py"
+    script.write_text("import time; time.sleep(20)\n", encoding="utf-8")
+    env = dict(os.environ)
+    env["FORGE_STALL_TIMEOUT"] = "0.8"
+    t0 = time.monotonic()
+    rc, timed_out, _ = fl._run_harness_subprocess(
+        [sys.executable, str(script)],
+        cwd=tmp_path,
+        env=env,
+        timeout_secs=15,
+    )
+    assert timed_out is True
+    assert rc == 124
+    assert (time.monotonic() - t0) < 8.0

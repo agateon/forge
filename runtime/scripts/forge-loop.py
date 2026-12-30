@@ -502,8 +502,8 @@ def _run_harness_subprocess(
     stop_event: threading.Event | None = None,
     capture_stdout: bool = False,
     merge_stderr: bool = False,
-    stall_timeout_secs: float = 0.0,
-    repeat_stall_threshold: int = 0,
+    stall_timeout_secs: float | None = None,
+    repeat_stall_threshold: int | None = None,
 ) -> tuple[int, bool, str]:
     """Run harness in its own process group with cross-platform timeout and stop_event handling."""
     # contract: V518-C2
@@ -511,6 +511,9 @@ def _run_harness_subprocess(
     child_env = dict(env)
     child_env.setdefault("PYTHONIOENCODING", "utf-8")
     child_env["PWD"] = str(cwd)
+    _env_stall, _env_repeat, _ = liveness_ops.resolve_liveness_config(child_env)
+    stall_timeout_secs = _env_stall if stall_timeout_secs is None else float(stall_timeout_secs)
+    repeat_stall_threshold = _env_repeat if repeat_stall_threshold is None else int(repeat_stall_threshold)
     popen_kwargs: dict[str, Any] = {
         "cwd": cwd,
         "env": child_env,
