@@ -895,13 +895,32 @@ def _run_parallel_batch(
                         "FORGE_PROMPT": w_prompt,
                     }
                 )
+                scope_list = [s.strip() for s in str(scope_csv or "").split(",") if s.strip()]
+                w_sandbox_mode = _codex_sandbox_mode_for_slice(mode, tid, write_scope=scope_list)
+                w_last_msg_file: Path | None = None
+                w_prompt_eff = w_prompt
+                is_codex_ro_par = (
+                    w_sandbox_mode == "read-only"
+                    and harness.strip().lower() == "codex"
+                    and not harness_cmd.strip()
+                )
+                if is_codex_ro_par:
+                    w_last_msg_file = wt / ".tmp" / f"codex-last-message-{gid}-{tid}-{pid_tag}.txt"
+                    w_last_msg_file.unlink(missing_ok=True)
+                    w_prompt_eff = (
+                        w_prompt
+                        + "\n\nRead-only sandbox delivery note: the repository is mounted read-only, so do NOT attempt to write "
+                        ".tmp/worker-result.json; instead output ONLY the exact structured JSON delivery object as your final "
+                        "response message so the Driver can capture it via -o."
+                    )
                 argv = _build_harness_argv(
                     harness,
                     harness_cmd,
-                    w_prompt,
+                    w_prompt_eff,
                     cwd=wt,
-                    sandbox_mode=_codex_sandbox_mode_for_slice(mode, tid),
+                    sandbox_mode=w_sandbox_mode,
                     ephemeral=True,
+                    output_last_message=(w_last_msg_file if is_codex_ro_par else None),
                 )
                 wrc, _, _ = _run_harness_subprocess(
                     argv,
@@ -912,9 +931,27 @@ def _run_parallel_batch(
                     procs_lock=procs_lock,
                 )
                 if wrc != 0:
+                    if w_last_msg_file is not None:
+                        w_last_msg_file.unlink(missing_ok=True)
                     with results_lock:
                         results[uk] = wrc
                     return
+
+                if not result_file.is_file() and w_last_msg_file is not None and w_last_msg_file.is_file():
+                    try:
+                        parsed_par_msg = _extract_json_object_from_text(
+                            w_last_msg_file.read_text(encoding="utf-8", errors="replace")
+                        )
+                        if isinstance(parsed_par_msg, dict):
+                            result_file.parent.mkdir(parents=True, exist_ok=True)
+                            result_file.write_text(
+                                json.dumps(parsed_par_msg, ensure_ascii=False, indent=2) + "\n",
+                                encoding="utf-8",
+                            )
+                    except OSError:
+                        pass
+                if w_last_msg_file is not None:
+                    w_last_msg_file.unlink(missing_ok=True)
 
                 had_result = result_file.is_file()
                 msg_file = wt / ".tmp/driver-unit-commit-msg.txt"
@@ -1538,7 +1575,18 @@ def main(argv: list[str] | None = None) -> int:
             )
 
             slice_role = config_policy.classify_harness_routing_role(mode, task_id=task_id, project_action=project_action)
-            slice_sandbox_mode = _codex_sandbox_mode_for_slice(mode, task_id)
+            slice_write_scope: list[str] = []
+            try:
+                _gdir = proto._resolve_goal_dir(REPO_ROOT, goal_id=(claimed_goal_id or active_goal_id or None))
+                _tp = _gdir / "TASKS.yaml"
+                if _tp.is_file() and task_id:
+                    _tdoc = proto.parse_tasks_yaml(_tp.read_text(encoding="utf-8"))
+                    _tobj = next((t for t in (_tdoc.get("tasks") or []) if str(t.get("id") or "").strip() == task_id), None)
+                    if isinstance(_tobj, dict) and isinstance(_tobj.get("write_scope"), list):
+                        slice_write_scope = [str(p).strip() for p in _tobj["write_scope"] if str(p).strip()]
+            except Exception:
+                slice_write_scope = []
+            slice_sandbox_mode = _codex_sandbox_mode_for_slice(mode, task_id, write_scope=slice_write_scope)
             slice_ephemeral = not is_session_reuse
             if is_session_reuse:
                 if (

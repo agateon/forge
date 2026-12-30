@@ -895,6 +895,7 @@ def probe_capabilities(
         harness_matrix_status = "BLOCKED"
         harness_matrix_detail = "No local CLI harness (codex, claude, opencode) found in PATH."
 
+    harness_not_blocked = harness_component_present and harness_matrix_status != "BLOCKED"
     if (
         git_bin
         and in_repo
@@ -903,11 +904,11 @@ def probe_capabilities(
         and gh_available
         and github_configured
         and github_usable
-        and harness_component_present
+        and harness_not_blocked
         and event_trigger_configured
     ):
         current_runnable_tier = "tier_1"
-    elif git_bin and in_repo and py_ok and forge_loop_available and harness_component_present and scheduler_usable:
+    elif git_bin and in_repo and py_ok and forge_loop_available and harness_not_blocked and scheduler_usable:
         current_runnable_tier = "tier_2"
     elif git_bin and in_repo and py_ok and forge_loop_available and (scheduler_usable or scheduled_workflow_configured):
         current_runnable_tier = "tier_3"

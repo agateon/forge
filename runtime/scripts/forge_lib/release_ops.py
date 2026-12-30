@@ -146,6 +146,7 @@ def _candidate_changes(repo_root: Path, candidate: str, *, goal_id: str | None =
         if path not in metadata
         and not path.startswith(f"{goal_rel}/evidence/")
         and not path.startswith(".agents/current/evidence/")
+        and not path.startswith(".tmp/")
     )
 
 _META_TASK_IDS = frozenset({"T000", "T001", "T998", "T999"})
@@ -407,13 +408,65 @@ def check_release(
                     result,
                     expected_candidate_sha=candidate,
                     shared_non_json_counts=shared_non_json_counts,
+                    expected_goal_id=goal_id,
                 )
             )
         if _release_artifact(repo_root, result, phase="acceptance", expected_candidate_sha=candidate) and obligation["environment"] == "TARGET":
             art_rel = str(result.get("artifact") or "").strip()
             art_name = Path(art_rel).name
             if art_name.startswith("verify-") and art_name.endswith(".json"):
+                art_tid = Path(art_name).stem[len("verify-"):]
                 art_cmd = _read_verify_receipt_cmd(repo_root, art_rel)
+                if task_map and art_tid not in task_map:
+                    errors.append(
+                        f"{prefix}: verify receipt {art_rel} references unknown task {art_tid!r}"
+                    )
+                else:
+                    target_ids = _obligation_target_ids(obligation_id, obligation)
+                    mapped_tasks = _clause_mapped_tasks(task_map, target_ids)
+                    mapped_tids = {str(t.get("id") or "").strip() for t in mapped_tasks}
+                    if mapped_tasks and art_tid not in mapped_tids:
+                        if art_tid == "T998":
+                            mapped_cmds = [
+                                str(t.get("verify_cmd") or "").strip()
+                                for t in mapped_tasks
+                                if str(t.get("verify_cmd") or "").strip()
+                                and not auto_exec.is_hygiene_or_meta_verify_cmd(str(t.get("verify_cmd") or "").strip())
+                            ]
+                            if (
+                                mapped_cmds
+                                and (
+                                    not art_cmd
+                                    or not all(auto_exec.verify_cmd_subsumes(art_cmd, mc) for mc in mapped_cmds)
+                                )
+                                and not _has_non_hygiene_supporting_verify_receipt(
+                                    repo_root,
+                                    obligation_id,
+                                    obligation,
+                                    result,
+                                    ev_dir=ev_dir,
+                                    task_map=task_map,
+                                    goal_id=goal_id,
+                                    candidate=candidate,
+                                )
+                                and not _obligation_only_requires_hygiene(obligation_id, obligation, result, task_map)
+                            ):
+                                errors.append(
+                                    f"{prefix}: T998 verify receipt {art_rel} does not subsume mapped task verification for {obligation_id}"
+                                )
+                        elif not _has_non_hygiene_supporting_verify_receipt(
+                            repo_root,
+                            obligation_id,
+                            obligation,
+                            result,
+                            ev_dir=ev_dir,
+                            task_map=task_map,
+                            goal_id=goal_id,
+                            candidate=candidate,
+                        ):
+                            errors.append(
+                                f"{prefix}: unrelated verify receipt {art_rel} (task {art_tid}) is not mapped to {obligation_id}"
+                            )
                 if art_cmd and auto_exec.is_hygiene_or_meta_verify_cmd(art_cmd):
                     if not _has_non_hygiene_supporting_verify_receipt(
                         repo_root,
@@ -433,6 +486,15 @@ def check_release(
     unexpected = sorted(results.keys() - applicable)
     if unexpected:
         errors.append(f"release: results for unknown or inapplicable obligations: {', '.join(unexpected)}")
+
+    for tid, t_obj in sorted(task_map.items()):
+        if tid == "T999" or not isinstance(t_obj, dict):
+            continue
+        st = str(t_obj.get("status") or "").strip().upper()
+        if st and st not in {"DONE", "DEFERRED"}:
+            errors.append(
+                f"release: unfinished non-release task {tid} has status {st!r} (must be DONE or DEFERRED)"
+            )
 
     # Candidate-bound verify_cmd execution proof checks on existing verify-*.json receipts
     # and required T998 convergence proof when --require-verify-proof is enabled.

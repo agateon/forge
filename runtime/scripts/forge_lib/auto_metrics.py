@@ -1097,6 +1097,8 @@ def build_worker_result_template(
         "summary": "",
         "evidence_refs": [],
     }
+    if delivery_type == "accept" or str(task_id or "").strip().upper() == "T999":
+        tpl_out["release_obligations"] = {}
     if host_driver:
         tpl_out["isolation_mode"] = "fresh_subagent" if requires_fresh_independent_session else "fresh_subagent"
         tpl_out["worker_session_id"] = ""
