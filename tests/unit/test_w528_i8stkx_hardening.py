@@ -664,3 +664,174 @@ def test_w528_c5_source_delivery_no_bump_and_controller_synced() -> None:
     skill_ag = REPO_ROOT / ".agents/skills/autodev-protocol/SKILL.md"
     assert skill_rt.stat().st_size <= 12089
     assert skill_rt.read_bytes() == skill_ag.read_bytes()
+
+
+# contract: W528-F3
+def test_verify_diff_filters_untracked_tmp_and_pycache_without_gitignore(tmp_path: Path) -> None:
+    host = _init_git_repo(tmp_path, "verify-diff-filter")
+    goal_dir = host / ".agents/goals/G528"
+    goal_dir.mkdir(parents=True, exist_ok=True)
+    (host / ".agents/config.json").write_text(
+        json.dumps({"schema_version": 1, "local_tmp_dir": ".tmp"}),
+        encoding="utf-8",
+    )
+    (host / ".agents/lock.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "status": "locked",
+                "owner": "planner-1",
+                "task_id": "T000",
+                "fencing_token": 1,
+                "acquired_at": "2026-12-29T00:00:00Z",
+                "heartbeat_at": "2026-12-29T00:00:00Z",
+                "expire_at": "2026-12-29T01:00:00Z",
+            }
+        ),
+        encoding="utf-8",
+    )
+    tasks_path = goal_dir / "TASKS.yaml"
+    tasks_path.write_text(
+        "goal_id: G528\n"
+        "tasks:\n"
+        "  - id: T000\n"
+        "    title: Init goal\n"
+        "    status: TODO\n"
+        "    fail_count: 0\n"
+        "    review_rounds: 0\n"
+        "    write_scope: []\n"
+        "    verify_cmd: \"\"\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "-A"], cwd=host, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "seed T000"], cwd=host, check=True, capture_output=True)
+    base_sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=host, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+    # Transition T000 TODO -> DONE without .tmp/ or __pycache__/ in .gitignore
+    tasks_path.write_text(
+        tasks_path.read_text(encoding="utf-8").replace("status: TODO", "status: DONE"),
+        encoding="utf-8",
+    )
+    (host / ".tmp").mkdir(parents=True, exist_ok=True)
+    (host / ".tmp/worker-result.json").write_text('{"verdict":"DONE"}\n', encoding="utf-8")
+    (host / "pkg/__pycache__").mkdir(parents=True, exist_ok=True)
+    (host / "pkg/__pycache__/mod.cpython-311.pyc").write_bytes(b"\x00\x01pyc")
+
+    errs = proto.verify_diff(host, base_ref=base_sha, task_id="T000", require_verify_proof=False)
+    assert errs == [], f"Unexpected verify_diff errors for untracked scratch/bytecode: {errs}"
+
+
+# contract: W528-F1
+def test_codex_readonly_output_last_message_and_json_extractor(tmp_path: Path) -> None:
+    fl = _load_forge_loop()
+    out_file = tmp_path / "codex-last-message.txt"
+    argv = fl._build_harness_argv(
+        "codex",
+        "",
+        "review prompt",
+        cwd=tmp_path,
+        sandbox_mode="read-only",
+        ephemeral=True,
+        output_last_message=out_file,
+    )
+    assert "-s" in argv and argv[argv.index("-s") + 1] == "read-only"
+    assert "-o" in argv and argv[argv.index("-o") + 1] == str(out_file)
+    assert argv.index("-o") < len(argv) - 1
+    assert argv[-1] == "review prompt"
+
+    # Raw JSON object
+    assert fl._extract_json_object_from_text('{"verdict":"APPROVE","findings":[]}') == {
+        "verdict": "APPROVE",
+        "findings": [],
+    }
+    # Fenced ```json``` block
+    fenced = 'Done reviewing.\n```json\n{"verdict": "APPROVE", "summary": "ok"}\n```\n'
+    assert fl._extract_json_object_from_text(fenced) == {"verdict": "APPROVE", "summary": "ok"}
+    # Prose + trailing JSON object (picks last valid top-level dict)
+    prose = 'First note {"ignored": true}\nFinal output:\n{"verdict":"REJECT","summary":"fix bug"}'
+    assert fl._extract_json_object_from_text(prose) == {"verdict": "REJECT", "summary": "fix bug"}
+    # Rejects non-dict / invalid text
+    assert fl._extract_json_object_from_text("[1, 2, 3]") is None
+    assert fl._extract_json_object_from_text("plain text with no json") is None
+    assert fl._extract_json_object_from_text("{not valid json}") is None
+
+
+# contract: W528-F2
+def test_cmd_unlock_require_verify_proof_false_and_driver_release_lock(tmp_path: Path) -> None:
+    fl = _load_forge_loop()
+    host = _init_git_repo(tmp_path, "unlock-timeout-release")
+    goal_dir = host / ".agents/current"
+    ev_dir = goal_dir / "evidence"
+    ev_dir.mkdir(parents=True, exist_ok=True)
+    (host / ".agents/config.json").write_text(
+        json.dumps({"schema_version": 1, "integration_branch": "dev/auto-dev"}),
+        encoding="utf-8",
+    )
+    tasks_path = goal_dir / "TASKS.yaml"
+    tasks_path.write_text(
+        "goal_id: G528\n"
+        "tasks:\n"
+        "  - id: T101\n"
+        "    title: Sample task\n"
+        "    status: IN_REVIEW\n"
+        "    fail_count: 0\n"
+        "    review_rounds: 0\n"
+        "    write_scope: [README.md]\n"
+        "    verify_cmd: \"python3 -c 'print(1)'\"\n",
+        encoding="utf-8",
+    )
+    # Verify receipt bound to implementer (driver-py, epoch 10)
+    receipt = {
+        "schema_version": 1,
+        "execution_source": "proto.run-verify",
+        "goal_id": "G528",
+        "task_id": "T101",
+        "verify_cmd": "python3 -c 'print(1)'",
+        "exit_code": 0,
+        "head_sha": "deadbeef",
+        "product_tree_digest": "abc123",
+        "executed_at": "2026-12-29T00:00:00Z",
+        "owner": "driver-py",
+        "fencing_token": 10,
+        "output_sha256": "0" * 64,
+    }
+    receipt["receipt_sha256"] = proto.compute_verify_receipt_digest(receipt)
+    (ev_dir / "verify-T101.json").write_text(json.dumps(receipt), encoding="utf-8")
+
+    lock_path = host / ".agents/lock.json"
+    def _write_reviewer_lock(epoch: int) -> None:
+        lock_path.write_text(
+            json.dumps(
+                {
+                    "schema_version": 2,
+                    "status": "locked",
+                    "owner": "driver-py-eval-e10",
+                    "task_id": "T101",
+                    "fencing_token": epoch,
+                    "acquired_at": "2026-12-29T00:05:00Z",
+                    "heartbeat_at": "2026-12-29T00:05:00Z",
+                    "expire_at": "2026-12-29T01:05:00Z",
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    _write_reviewer_lock(11)
+    subprocess.run(["git", "add", "-A"], cwd=host, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "seed IN_REVIEW"], cwd=host, check=True, capture_output=True)
+
+    # Default cmd_unlock enforces verify receipt binding and rejects reviewer owner/epoch mismatch
+    assert proto.cmd_unlock(host) == 1
+    assert json.loads(lock_path.read_text(encoding="utf-8"))["status"] == "locked"
+
+    # require_verify_proof=False bypasses verify receipt check and unlocks cleanly
+    assert proto.cmd_unlock(host, require_verify_proof=False) == 0
+    assert json.loads(lock_path.read_text(encoding="utf-8"))["status"] == "unlocked"
+
+    # _driver_release_lock unlocks IN_REVIEW lease cleanly without leaving lock.json stuck
+    _write_reviewer_lock(12)
+    fl._driver_release_lock(host, goal_id="G528", push=False)
+    assert json.loads(lock_path.read_text(encoding="utf-8"))["status"] == "unlocked"
+

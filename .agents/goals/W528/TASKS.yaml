@@ -56,7 +56,7 @@ tasks:
   - id: T104
     milestone: W528
     title: "Fix 3 real-harness dogfooding bugs: verify_diff untracked .tmp/__pycache__ filter (F3), read-only Codex REVIEW -o result delivery (F1), and cmd_unlock require_verify_proof on timeout release (F2)"
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - runtime/scripts/forge-loop.py
       - runtime/scripts/forge_lib/check_ops.py

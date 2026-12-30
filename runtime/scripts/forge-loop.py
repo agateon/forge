@@ -550,6 +550,42 @@ def _codex_sandbox_mode_for_slice(mode: str, task_id: str = "") -> str:
     return "read-only"
 
 
+def _extract_json_object_from_text(text: str) -> dict[str, Any] | None:
+    """Extract a JSON object (dict) from raw JSON, a fenced ```json block, or the last top-level {...} object."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    try:
+        obj = json.loads(raw)
+        if isinstance(obj, dict):
+            return obj
+    except ValueError:
+        pass
+    fenced_matches = re.findall(r"```(?:json)?\s*(.*?)\s*```", raw, flags=re.IGNORECASE | re.DOTALL)
+    for block in reversed(fenced_matches):
+        try:
+            obj = json.loads(block.strip())
+            if isinstance(obj, dict):
+                return obj
+        except ValueError:
+            continue
+    decoder = json.JSONDecoder()
+    last_dict: dict[str, Any] | None = None
+    idx = 0
+    while idx < len(raw):
+        brace = raw.find("{", idx)
+        if brace < 0:
+            break
+        try:
+            obj, end_idx = decoder.raw_decode(raw, brace)
+            if isinstance(obj, dict):
+                last_dict = obj
+            idx = max(brace + 1, end_idx)
+        except ValueError:
+            idx = brace + 1
+    return last_dict
+
+
 def _build_harness_argv(
     harness: str,
     harness_cmd: str,
@@ -560,6 +596,7 @@ def _build_harness_argv(
     cwd: Path | None = None,
     sandbox_mode: str | None = None,
     ephemeral: bool = False,
+    output_last_message: Path | None = None,
 ) -> list[str] | str:
     if harness_cmd.strip():
         if verify_signals.is_windows():
@@ -577,6 +614,8 @@ def _build_harness_argv(
             extra_flags.extend(["-s", sandbox_mode])
         if ephemeral:
             extra_flags.append("--ephemeral")
+        if output_last_message is not None:
+            extra_flags.extend(["-o", str(output_last_message)])
         if session_reuse:
             return ["codex", "exec", *cd_args, *extra_flags, "--json", prompt]
         return ["codex", "exec", *cd_args, *extra_flags, prompt]
@@ -848,7 +887,7 @@ def _driver_release_lock(repo_root: Path, *, goal_id: str | None = None, push: b
     tmp_dir.mkdir(parents=True, exist_ok=True)
     unlock_msg = tmp_dir / "driver-failure-unlock-msg.txt"
     with _STDOUT_LOCK, contextlib.redirect_stdout(io.StringIO()):
-        proto.cmd_unlock(repo_root, write_commit_msg=unlock_msg)
+        proto.cmd_unlock(repo_root, write_commit_msg=unlock_msg, require_verify_proof=False)
     state_rel = _state_lock_file(repo_root)
     subprocess.run(["git", "add", "--", state_rel], cwd=repo_root, capture_output=True, check=False)
     if unlock_msg.is_file():
@@ -1835,6 +1874,17 @@ def main(argv: list[str] | None = None) -> int:
             )
 
             print(f"[forge:driver] AGENT {project_action}")
+            codex_last_msg_file: Path | None = None
+            codex_prompt = prompt
+            if args.driver_managed and slice_sandbox_mode == "read-only" and not harness_cmd.strip():
+                codex_last_msg_file = tmp_dir / f"codex-last-message-{task_id or 'slice'}-{os.getpid()}.txt"
+                codex_last_msg_file.unlink(missing_ok=True)
+                codex_prompt = (
+                    prompt
+                    + "\n\nRead-only sandbox delivery note: the repository is mounted read-only, so do NOT attempt to write "
+                    ".tmp/worker-result.json; instead output ONLY the exact structured JSON delivery object as your final "
+                    "response message so the Driver can capture it via -o."
+                )
             if routing_enabled:
                 r_role = slice_role
                 r_candidates = config_policy.resolve_harness_queue(
@@ -1852,15 +1902,17 @@ def main(argv: list[str] | None = None) -> int:
                     c_env = dict(env)
                     c_env["FORGE_SELECTED_HARNESS"] = c_harness
                     c_env["FORGE_ROUTING_ROLE"] = r_role
+                    is_codex_ro = codex_last_msg_file is not None and c_harness.strip().lower() == "codex" and not c_cmd.strip()
                     c_argv = _build_harness_argv(
                         c_harness,
                         c_cmd,
-                        prompt,
+                        codex_prompt if is_codex_ro else prompt,
                         session_reuse=(is_session_reuse and c_harness == harness),
                         native_session_id=(used_native_sid if c_harness == harness else None),
                         cwd=REPO_ROOT,
                         sandbox_mode=slice_sandbox_mode,
                         ephemeral=slice_ephemeral,
+                        output_last_message=(codex_last_msg_file if is_codex_ro else None),
                     )
                     return _run_harness_subprocess(
                         c_argv,
@@ -1895,15 +1947,17 @@ def main(argv: list[str] | None = None) -> int:
                     f"reason={routing_audit['failover_reason'] or 'none'}"
                 )
             else:
+                is_codex_ro = codex_last_msg_file is not None and harness.strip().lower() == "codex" and not harness_cmd.strip()
                 argv_run = _build_harness_argv(
                     harness,
                     harness_cmd,
-                    prompt,
+                    codex_prompt if is_codex_ro else prompt,
                     session_reuse=is_session_reuse,
                     native_session_id=used_native_sid,
                     cwd=REPO_ROOT,
                     sandbox_mode=slice_sandbox_mode,
                     ephemeral=slice_ephemeral,
+                    output_last_message=(codex_last_msg_file if is_codex_ro else None),
                 )
                 h_rc, timed_out, captured_stdout = _run_harness_subprocess(
                     argv_run,
@@ -1920,9 +1974,13 @@ def main(argv: list[str] | None = None) -> int:
                 shutil.rmtree(worker_home, ignore_errors=True)
 
             if interrupted:
+                if codex_last_msg_file is not None:
+                    codex_last_msg_file.unlink(missing_ok=True)
                 return 130
 
             if h_rc != 0:
+                if codex_last_msg_file is not None:
+                    codex_last_msg_file.unlink(missing_ok=True)
                 if used_native_sid and active_session is not None:
                     active_session.pop("native_session_id", None)
                     print(
@@ -1971,6 +2029,25 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"[forge:loop] ERROR: Reached max consecutive harness failures ({max_failures}). Stopping.", file=sys.stderr)
                     return 1
             else:
+                if (
+                    not result_file.is_file()
+                    and codex_last_msg_file is not None
+                    and codex_last_msg_file.is_file()
+                ):
+                    try:
+                        parsed_last_msg = _extract_json_object_from_text(
+                            codex_last_msg_file.read_text(encoding="utf-8", errors="replace")
+                        )
+                        if isinstance(parsed_last_msg, dict):
+                            result_file.parent.mkdir(parents=True, exist_ok=True)
+                            result_file.write_text(
+                                json.dumps(parsed_last_msg, ensure_ascii=False, indent=2) + "\n",
+                                encoding="utf-8",
+                            )
+                    except OSError:
+                        pass
+                if codex_last_msg_file is not None:
+                    codex_last_msg_file.unlink(missing_ok=True)
                 if native_sc_enabled and is_session_reuse and active_session is not None and captured_stdout:
                     extracted_sid = _extract_native_session_id("custom" if harness_cmd.strip() else harness, captured_stdout)
                     if extracted_sid:
