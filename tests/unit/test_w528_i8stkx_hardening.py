@@ -193,6 +193,7 @@ def test_probe_capabilities_harness_honest_unverified_vs_live_verified(tmp_path:
     # Present custom_harness_cmd file -> UNVERIFIED (never AVAILABLE/live_verified without running)
     custom_bin = tmp_path / "custom_runner.sh"
     custom_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    custom_bin.chmod(0o755)
     p_custom_present = config_policy.probe_capabilities(
         host,
         which_fn=lambda n: "/usr/bin/git" if n == "git" else None,
