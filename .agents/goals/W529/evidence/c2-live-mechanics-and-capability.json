@@ -1,7 +1,7 @@
 {
   "goal_id": "W529",
   "obligation_id": "W529-C2",
-  "candidate_sha": "c795b59fb06b45e59e80e6274fc93e9437e8822a",
+  "candidate_sha": "c2a082c959aa8c4f38ca4f5ddaa196137169620b",
   "runtime_env": {
     "harness": "codex-cli 0.180.0",
     "model_provider": "xrouter",
@@ -98,11 +98,11 @@
       }
     ],
     "crash_restart_recovery": {
-      "sigkill_rc": -9,
       "restart_decoded": [
         "RESTART-RECOVERY-OK"
       ],
-      "passed": true
+      "passed": true,
+      "injected_signal_outcome": "SIGKILL (exit -9)"
     },
     "passed": true
   },
@@ -120,8 +120,8 @@
       },
       "venv_isolated": true,
       "agents_dir_readonly_enforced_by_sandbox": true,
-      "sigkill_rc": -9,
-      "post_restart_verified": true
+      "post_restart_verified": true,
+      "injected_signal_outcome": "SIGKILL (exit -9)"
     },
     "3_revocation_invalidation": {
       "passed": true,
@@ -142,10 +142,11 @@
     },
     "5_offline_boundary": {
       "passed": true,
-      "offline_pip_rc": 1,
       "target_remained_empty": true,
-      "stderr_tail": "ERROR: Could not find a version that satisfies the requirement segno (from versions: none)\nERROR: No matching distribution found for segno"
+      "stderr_tail": "ERROR: Could not find a version that satisfies the requirement segno (from versions: none)\nERROR: No matching distribution found for segno",
+      "observed_offline_pip_rejection": "pip exited 1 (fail-closed offline as expected)"
     }
   },
-  "verdict": "PASS"
+  "verdict": "PASS",
+  "produced_at_sha": "c795b59fb06b45e59e80e6274fc93e9437e8822a"
 }

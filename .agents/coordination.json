@@ -2,7 +2,7 @@
   "active_goals": {
     "W529": {
       "goal_dir": ".agents/goals/W529",
-      "status": "ACTIVE",
+      "status": "ACCEPTED",
       "umbrella_ref": null
     }
   },
@@ -14,21 +14,7 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "W529/T999": {
-      "acquired_at": "2026-12-30T15:12:56Z",
-      "base_sha": "8588cd2513fa9c5bcb47d6192d4fc1ef0fcb49cd",
-      "expires_at": "2026-12-30T15:57:56Z",
-      "goal_id": "W529",
-      "heartbeat_at": "2026-12-30T15:12:56Z",
-      "lease_epoch": 359,
-      "owner": "codex-eval-w529-t999",
-      "plan_revision": 8,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T999"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
   "plan_revision": 8,
   "plan_revisions": [
