@@ -1,0 +1,110 @@
+goal_id: W530
+tasks:
+  - id: T000
+    milestone: W530
+    title: Verify baseline environment and test suite
+    status: TODO
+    context_files:
+      - .agents/PLAYBOOK.md
+      - VERSION
+      - RELEASE_POLICY.md
+      - README.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: W530
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: TODO
+    context_files:
+      - .agents/goals/W530/GOAL.md
+      - .agents/goals/W530/TASKS.yaml
+      - VERSION
+      - RELEASE_POLICY.md
+      - README.md
+    write_scope:
+      - .agents/goals/W530/GOAL.md
+      - .agents/goals/W530/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T101
+    milestone: W530
+    title: Fix W530-C1/C2/C3 runtime defects and clean W530-C4 hardcoded version test with independent counterexample tests
+    status: TODO
+    clauses:
+      - W530-C1
+      - W530-C2
+      - W530-C3
+      - W530-C4
+    write_scope:
+      - runtime/scripts/forge_lib/verify_signals.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/config_policy.py
+      - tests/unit/test_w529_ld82dm_closure.py
+      - tests/unit/test_w530_hardening.py
+    bdd_criteria:
+      - "validate_structured_evidence_contract enforces both evidence_contract and required_evidence, rejecting empty JSON, missing required_keys, wrong format, and verify-*.json proxy substitution"
+      - "compute_product_tree_digest hashes all Git-tracked files including those under .tmp/ or custom local_tmp_dir, excludes only untracked local scratch, and rejects unsafe local_tmp_dir prefixes"
+      - "probe_capabilities checks the actually selected harness including custom FORGE_HARNESS_CMD even when native CLI harnesses exist in PATH, accurately setting harness_matrix_status and current_runnable_tier"
+      - "test_w529_ld82dm_closure.py no longer hardcodes VERSION == '0.5.25' while retaining SemVer and controller-sync checks"
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w530_hardening.py tests/unit/test_w529_ld82dm_closure.py
+  - id: T102
+    milestone: W530
+    title: Prepare v0.5.26 release version and CHANGELOG promotion
+    status: TODO
+    clauses:
+      - W530-C4
+    write_scope:
+      - VERSION
+      - CHANGELOG.md
+    bdd_criteria:
+      - VERSION is bumped to 0.5.26
+      - "CHANGELOG.md has a valid ## [0.5.26] section summarizing W528/W529/W530 changes and passes scripts/bump_version.py check"
+    depends_on: [T101]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 scripts/bump_version.py check
+  - id: T998
+    milestone: W530
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: TODO
+    context_files:
+      - .agents/goals/W530/GOAL.md
+      - VERSION
+      - RELEASE_POLICY.md
+      - README.md
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T102]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q -n auto --dist worksteal tests/unit
+  - id: T999
+    milestone: W530
+    title: Validate the release candidate in the target environment
+    status: TODO
+    context_files:
+      - .agents/goals/W530/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+      - VERSION
+      - RELEASE_POLICY.md
+      - README.md
+    write_scope:
+      - .agents/goals/W530/RELEASE.json
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
