@@ -876,9 +876,12 @@ def check_research_freshness(
                         "reason": f"External capability {c_name!r} is marked revoked",
                     }
                 )
-            elif cap.get("offline_preset") is True:
+            else:
                 c_src = str(cap.get("source") or "").strip()
-                if c_src:
+                v_pin = str(cap.get("version_pin") or "").strip()
+                is_offline_preset = cap.get("offline_preset") is True
+                has_sha_pin = v_pin.lower().startswith("sha256:")
+                if c_src and (is_offline_preset or (has_sha_pin and "://" not in c_src and not c_src.startswith(("npm:", "pypi:", "pip:", "cargo:", "go:", "local:")))):
                     cand_path = Path(c_src) if Path(c_src).is_absolute() else (repo_root / c_src)
                     if not cand_path.exists():
                         invalidations.append(
@@ -889,6 +892,20 @@ def check_research_freshness(
                                 "reason": f"Authorized offline preset {c_name!r} not found at {c_src}",
                             }
                         )
+                    elif has_sha_pin and cand_path.is_file():
+                        expected_hex = v_pin.split(":", 1)[1].strip().lower()
+                        actual_hex = _sha256_file(cand_path).lower()
+                        if expected_hex != actual_hex:
+                            invalidations.append(
+                                {
+                                    "type": "capability_tampered",
+                                    "capability": c_name,
+                                    "source": c_src,
+                                    "expected_pin": v_pin,
+                                    "observed_sha256": actual_hex,
+                                    "reason": f"Capability {c_name!r} SHA-256 digest mismatch at {c_src}: expected {expected_hex}, observed {actual_hex}",
+                                }
+                            )
 
         # Check runtime-supplied counterexamples matching this record or its obligations
         for cx in cx_list:

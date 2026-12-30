@@ -90,7 +90,7 @@ tasks:
   - id: T998
     milestone: W528
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/W528/GOAL.md
       - docs/research/w528-autonomous-capability-evidence.md
