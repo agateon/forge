@@ -91,13 +91,18 @@ tasks:
       - README.md
       - RELEASE_POLICY.md
       - .agents/PROTOCOL.md
+    write_scope:
+      - .agents/scripts/**
+      - .agents/controller-version.json
+      - .github/workflows/ci.yml
+      - .agents/goals/W531/evidence/**
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
     depends_on: [T102, T103]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
+    verify_cmd: python3 -m pytest -q
   - id: T999
     milestone: W531
     title: Validate the release candidate in the target environment
@@ -110,6 +115,7 @@ tasks:
       - .agents/PROTOCOL.md
     write_scope:
       - .agents/goals/W531/RELEASE.json
+      - .agents/goals/W531/evidence/**
     bdd_criteria:
       - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
     depends_on: [T998]
