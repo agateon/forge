@@ -1223,8 +1223,6 @@ def main(argv: list[str] | None = None) -> int:
             reason=args.reason,
             write_commit_msg=Path(args.write_commit_msg) if args.write_commit_msg else None,
             dry_run=args.dry_run,
-            scaffold_acceptance=bool(getattr(args, "scaffold_acceptance", False)),
-            check_release_ancestor=bool(getattr(args, "check_release_ancestor", False)),
         )
 
     if args.cmd == "init-goal":
@@ -1244,6 +1242,8 @@ def main(argv: list[str] | None = None) -> int:
             force_skip_kickoff_review=bool(args.force_skip_kickoff_review),
             write_commit_msg=Path(args.write_commit_msg) if args.write_commit_msg else None,
             dry_run=args.dry_run,
+            scaffold_acceptance=bool(getattr(args, "scaffold_acceptance", False)),
+            check_release_ancestor=bool(getattr(args, "check_release_ancestor", False)),
         )
 
     if args.cmd == "project-decide":
