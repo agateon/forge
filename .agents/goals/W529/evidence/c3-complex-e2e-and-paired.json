@@ -2,7 +2,7 @@
   "schema_version": 1,
   "goal_id": "W529",
   "obligation_id": "W529-C3",
-  "candidate_sha": "c8911eef952ce929f29588e311394f1fd7e5288a",
+  "candidate_sha": "a82c6f7fd654fc65836656d4330b1b12784c4cee",
   "frozen_target_repo": {
     "url": "https://github.com/agateon/agateon.github.io.git",
     "commit": "4b8f0000b8b87b58738898f88c64a0bf1e539388"
@@ -12,6 +12,7 @@
   "model": "xrouter/nx5",
   "group_d_e2e": {
     "run_id": "Group-D-Run-3-SIGKILL",
+    "spec_note": "Started from minimal F1 spec (write_scope: ['.vitepress/'], verify_cmd: 'npm run build'); T998 automatically caught missing F1-C1 contract test and appended T102.",
     "fault_injection": {
       "signal": "SIGKILL",
       "exit_code": -9,
@@ -32,7 +33,8 @@
     },
     "fifth_defect_caught_and_fixed": {
       "task_id": "T104",
-      "fix_commit": "41140b822eca",
+      "fix_commit": "96563039ec35963526b6fa306721712b4e3b3d51",
+      "review_commit": "41140b822eca",
       "symptom": "compute_product_tree_digest included untracked .tmp/ on host repos with untouched .gitignore, causing T999 digest mismatch",
       "regression_test": "tests/unit/test_w529_ld82dm_closure.py::test_compute_product_tree_digest_excludes_unignored_local_tmp"
     },
@@ -49,6 +51,11 @@
     "host_gitignore_untouched": true
   },
   "paired_comparison_c_vs_d": {
+    "methodology_disclosures": {
+      "spec_difference": "Group C Rep 2 used /tmp/w529_f1_spec.json (write_scope: ['.vitepress/'], verify_cmd: 'npm run build', no explicit contract-test requirement), whereas Group D-Clean Rep 2 used /tmp/w529_d_clean_spec.json (write_scope: ['.vitepress/', 'package.json', 'tests/**'], verify_cmd: 'npm run build && node --test tests/feed-contract.test.mjs', explicit F1-C1 contract test requirement). Contract-test presence is therefore not claimed as a like-for-like paired metric between C Rep 2 and D-Clean Rep 2; the like-for-like contract-test comparison is C Rep 1/2 vs Group D Run 3 (both started from minimal spec).",
+      "stale_c_rep2_probe_reconciliation": "/tmp/w529_c_rep2_result.json (13:14Z, rc=0, STOP_GOAL_COMPLETED/IDLE, missing TASKS.yaml, 0/4 hidden eval) was an earlier pre-init probe captured before F1 was initialized in /tmp/w529-exp-c-rep2; the actual initialized Group C Rep 2 run began at commit 5bd5fda (13:15:29Z).",
+      "d_clean_setup_provenance": "An initial 13:27Z launch failed at T000 settle (Transition violation on T000) because install.sh entrypoints (.claude/skills/autodev-protocol/SKILL.md, AGENTS.md, CLAUDE.md) were uncommitted; the repo was reset to d4e9ea3 and those entrypoints were committed in b791f98 at 2026-12-30T13:39:21Z (host .gitignore untouched) prior to the clean unattended 6-round run (13:39:38Z -> 14:01:48Z)."
+    },
     "historical_w528_preserved": {
       "group_a_bare_codex": {
         "wall_seconds": 381,
@@ -77,6 +84,8 @@
       }
     },
     "group_c_rep2_91315bd": {
+      "init_commit": "5bd5fda",
+      "spec_file": "/tmp/w529_f1_spec.json",
       "install_modified_host_gitignore": true,
       "unattended_forge_loop_probe": {
         "exit_code": 124,
@@ -93,27 +102,32 @@
         },
         "fencing_token": 0,
         "independent_review": false,
-        "contract_test": false,
+        "contract_test": "not_in_spec",
         "release_json": false,
         "check_require_release_exit": 1
       }
     },
     "group_d_clean_rep2_w529": {
+      "spec_file": "/tmp/w529_d_clean_spec.json",
+      "setup_commit_before_clean_run": "b791f98",
       "fault_injected": false,
       "host_gitignore_untouched": true,
       "start_utc": "2026-12-30T13:39:38Z",
       "end_utc": "2026-12-30T14:01:48Z",
       "total_wall_seconds": 1330,
-      "per_slice_seconds": {
+      "commit_span_seconds": 1329,
+      "per_slice_commit_delta_seconds": {
         "T000_done": 226,
-        "T101_implement": 403,
-        "T101_review_approve": 282,
-        "T998_done": 133,
-        "T999_done": 285,
-        "round6_stop": 1
+        "T101_implement": 421,
+        "T101_review_approve": 280,
+        "T998_done": 130,
+        "T999_done": 272
       },
-      "retries": 0,
-      "manual_interventions": 0,
+      "governance_overhead_commit_delta_seconds": 908,
+      "total_to_t101_impl_ratio": 3.16,
+      "rounds_executed": 6,
+      "retries_during_clean_run": 0,
+      "manual_interventions_during_clean_run": 0,
       "tasks_state": {
         "DONE": 4
       },
@@ -133,7 +147,8 @@
         "file": "tests/feed-contract.test.mjs",
         "marker": "// @contract F1-C1",
         "node_test_pass": 3,
-        "node_test_fail": 0
+        "node_test_fail": 0,
+        "in_spec": true
       },
       "release_json": {
         "verdict": "PASS",
@@ -163,13 +178,13 @@
     "repetitions_completed": 2,
     "group_c_runs": [
       "Group-C-Rep-1 (W528, 408s, 4/4 hidden eval, 0 governance)",
-      "Group-C-Rep-2 (W529, forge-loop timeout rc=124; single-session 420s timeout, 4/4 hidden eval, 0 governance)"
+      "Group-C-Rep-2 (W529, init 5bd5fda, forge-loop timeout rc=124; single-session 420s timeout, 4/4 hidden eval, 0 governance)"
     ],
     "group_d_runs": [
-      "Group-D-Run-3 (W529, real SIGKILL recovery, 5/5 tasks DONE + T102 auto-remediation, RELEASE.json PASS, 4/4 hidden eval)",
-      "Group-D-Clean-Rep-2 (W529, zero fault, 1330s wall, 0 retries, 4/4 tasks DONE, RELEASE.json PASS, STOP_GOAL_COMPLETED, 4/4 functional eval)"
+      "Group-D-Run-3 (W529, minimal spec, real SIGKILL recovery, 5/5 tasks DONE + T102 auto-remediation, RELEASE.json PASS, 4/4 hidden eval)",
+      "Group-D-Clean-Rep-2 (W529, d_clean spec, zero fault post-setup b791f98, 1330s wall / 1329s commit span, 0 retries, 4/4 tasks DONE, RELEASE.json PASS, STOP_GOAL_COMPLETED, 4/4 functional eval)"
     ],
-    "governance_overhead_note": "T101 implementation alone took 403s (comparable to bare Codex 381s and Group C 408s-420s); full unattended Forge governance (T000 + independent REVIEW + T998 + T999) added ~927s wall-clock in exchange for independent review, contract tests, candidate-bound RELEASE.json, untouched host .gitignore, and crash-recoverable convergence."
+    "governance_overhead_note": "Observed commit-to-commit T101 implementation took 421s (comparable to bare Codex 381s and Group C 408s-420s); full unattended Forge governance (T000 226s + independent REVIEW 280s + T998 130s + T999 272s) added 908s (~3.16x total wall-clock vs T101 impl) in exchange for independent review, candidate-bound RELEASE.json, untouched host .gitignore, and crash-recoverable convergence."
   },
   "report_path": "docs/research/w529-complex-e2e-and-paired-benchmark.md",
   "verdict": "PASS"
