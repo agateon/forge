@@ -100,7 +100,7 @@ tasks:
   - id: T105
     milestone: W531
     title: "W531 convergence remediation: register liveness_ops.py in runtime/manifest.json and fix cli_router init-goal/archive kwargs"
-    status: IN_REVIEW
+    status: DONE
     write_scope:
       - runtime/manifest.json
       - runtime/scripts/forge_lib/cli_router.py
