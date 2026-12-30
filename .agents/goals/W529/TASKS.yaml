@@ -50,7 +50,7 @@ tasks:
   - id: T104
     milestone: W529
     title: "Fix compute_product_tree_digest to exclude local_tmp_dir (.tmp/) on host repos with untouched .gitignore"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - W529-C1
       - W529-C3
