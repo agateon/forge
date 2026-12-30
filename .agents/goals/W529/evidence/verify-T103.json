@@ -5,14 +5,14 @@
   "task_id": "T103",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py",
   "exit_code": 0,
-  "head_sha": "69ede27d068f81bacfd0cf61e13319481d0c8e70",
-  "product_tree_digest": "5ceeb883f4a7405d955678f8489770c228d45f99d0db2c4e227d9a47244467be",
-  "executed_at": "2026-12-30T14:34:04Z",
-  "owner": "codex-reviewer-w529-t103-r2",
-  "fencing_token": 352,
-  "output_sha256": "da3f2239c3915c81ae759d838d4d7a183902c9d9496078a0bf682f95f065cfbf",
+  "head_sha": "c2a082c959aa8c4f38ca4f5ddaa196137169620b",
+  "product_tree_digest": "e36a37a1b2ba53c1b8ebb7aa00dacb6d90bd283abfe71ee6dc8ac897ef3eb7f4",
+  "executed_at": "2026-12-30T15:15:42Z",
+  "owner": "codex-eval-w529-t999",
+  "fencing_token": 359,
+  "output_sha256": "55df4fb34c511840b06132c3d691780351555acc2efcc097616ecef414e3639e",
   "output_truncated": false,
-  "stdout_tail": ".....                                                                    [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
+  "stdout_tail": ".......                                                                  [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
   "stderr_tail": "",
   "warnings_detected": [],
   "warnings_count": 0,
@@ -21,5 +21,5 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "0bff30f8e01faff0bc60ab7fef2a94d15c5abde7ff409d24b4d849a914c813a5"
+  "receipt_sha256": "63b3e3ce1b8b3e421a9e69d294f05d2d5e21ba4273e01171e6a61382f1091b52"
 }

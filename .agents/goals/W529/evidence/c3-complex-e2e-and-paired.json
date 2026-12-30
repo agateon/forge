@@ -2,7 +2,7 @@
   "schema_version": 1,
   "goal_id": "W529",
   "obligation_id": "W529-C3",
-  "candidate_sha": "a82c6f7fd654fc65836656d4330b1b12784c4cee",
+  "candidate_sha": "c2a082c959aa8c4f38ca4f5ddaa196137169620b",
   "frozen_target_repo": {
     "url": "https://github.com/agateon/agateon.github.io.git",
     "commit": "4b8f0000b8b87b58738898f88c64a0bf1e539388"
@@ -15,11 +15,11 @@
     "spec_note": "Started from minimal F1 spec (write_scope: ['.vitepress/'], verify_cmd: 'npm run build'); T998 automatically caught missing F1-C1 contract test and appended T102.",
     "fault_injection": {
       "signal": "SIGKILL",
-      "exit_code": -9,
       "initial_owner": "driver-d1",
       "initial_epoch": 1,
       "reclaim_owner": "driver-d2",
-      "reclaim_epoch": 2
+      "reclaim_epoch": 2,
+      "injected_termination": "SIGKILL (exit -9)"
     },
     "lifecycle_commits": {
       "T000_done": "7ffda40",
@@ -80,7 +80,7 @@
         "hidden_eval": "4/4 PASS",
         "sigkill_reclaimed": true,
         "t101_status": "TODO",
-        "reviewer_ran": false
+        "reviewer_state": "not_reached_within_720s_cap"
       }
     },
     "group_c_rep2_91315bd": {
@@ -88,10 +88,10 @@
       "spec_file": "/tmp/w529_f1_spec.json",
       "install_modified_host_gitignore": true,
       "unattended_forge_loop_probe": {
-        "exit_code": 124,
         "elapsed_seconds": 120.51,
         "tasks_completed": 0,
-        "error": "codex_core::tools::router: CreateProcess timeout"
+        "error": "codex_core::tools::router: CreateProcess timeout",
+        "probe_outcome": "timeout (exit 124)"
       },
       "single_session_codex_fallback": {
         "timeout_seconds": 420,
@@ -187,5 +187,6 @@
     "governance_overhead_note": "Observed commit-to-commit T101 implementation took 421s (comparable to bare Codex 381s and Group C 408s-420s); full unattended Forge governance (T000 226s + independent REVIEW 280s + T998 130s + T999 272s) added 908s (~3.16x total wall-clock vs T101 impl) in exchange for independent review, candidate-bound RELEASE.json, untouched host .gitignore, and crash-recoverable convergence."
   },
   "report_path": "docs/research/w529-complex-e2e-and-paired-benchmark.md",
-  "verdict": "PASS"
+  "verdict": "PASS",
+  "produced_at_sha": "a82c6f7fd654fc65836656d4330b1b12784c4cee"
 }
