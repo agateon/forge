@@ -14,6 +14,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -1414,3 +1415,300 @@ def validate_release_result_evidence(
                 f"does not record an explicit entry for {obligation_id} and no dedicated structured JSON proof is attached"
             )
     return errs
+
+
+def _extract_native_session_id(harness: str, stdout_text: str) -> str | None:
+    """Extract a native CLI session/thread ID from JSON or JSONL stdout (U6M8-C3)."""
+    text = (stdout_text or "").strip()
+    if not text:
+        return None
+    h = str(harness or "").strip().lower()
+
+    def _from_obj(obj: Any) -> str | None:
+        if not isinstance(obj, dict):
+            return None
+        if h == "codex":
+            for key in ("thread_id", "session_id"):
+                val = obj.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+            for nest in ("thread", "session"):
+                sub = obj.get(nest)
+                if isinstance(sub, dict):
+                    for key in ("id", "thread_id", "session_id"):
+                        val = sub.get(key)
+                        if isinstance(val, str) and val.strip():
+                            return val.strip()
+        elif h == "claude":
+            val = obj.get("session_id")
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+        elif h == "opencode":
+            for key in ("sessionID", "session_id"):
+                val = obj.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+            part = obj.get("part")
+            if isinstance(part, dict):
+                for key in ("sessionID", "session_id"):
+                    val = part.get(key)
+                    if isinstance(val, str) and val.strip():
+                        return val.strip()
+        else:
+            for key in ("session_id", "thread_id", "sessionID"):
+                val = obj.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+        return None
+
+    # Parse full JSON document first (e.g. claude --output-format json)
+    try:
+        full_obj = json.loads(text)
+        found = _from_obj(full_obj)
+        if found:
+            return found
+    except ValueError:
+        pass
+
+    # Fallback to JSONL event stream (e.g. codex --json, opencode --format json)
+    last_found: str | None = None
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        found = _from_obj(obj)
+        if found:
+            last_found = found
+    return last_found
+
+
+def _codex_sandbox_mode_for_slice(mode: str, task_id: str = "") -> str:
+    """Return conservative Codex sandbox mode for a slice role."""
+    tid = str(task_id or "").strip().upper()
+    m = str(mode or "").strip().upper()
+    if tid in {"T001", "T998", "T999"} or m == "REVIEW" or "AUDIT" in m:
+        return "read-only"
+    if m in {"IMPLEMENT", "REWORK"}:
+        return "workspace-write"
+    return "read-only"
+
+
+def _extract_json_object_from_text(text: str) -> dict[str, Any] | None:
+    """Extract a JSON object (dict) from raw JSON, a fenced ```json block, or the last top-level {...} object."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    try:
+        obj = json.loads(raw)
+        if isinstance(obj, dict):
+            return obj
+    except ValueError:
+        pass
+    fenced_matches = re.findall(r"```(?:json)?\s*(.*?)\s*```", raw, flags=re.IGNORECASE | re.DOTALL)
+    for block in reversed(fenced_matches):
+        try:
+            obj = json.loads(block.strip())
+            if isinstance(obj, dict):
+                return obj
+        except ValueError:
+            continue
+    decoder = json.JSONDecoder()
+    last_dict: dict[str, Any] | None = None
+    idx = 0
+    while idx < len(raw):
+        brace = raw.find("{", idx)
+        if brace < 0:
+            break
+        try:
+            obj, end_idx = decoder.raw_decode(raw, brace)
+            if isinstance(obj, dict):
+                last_dict = obj
+            idx = max(brace + 1, end_idx)
+        except ValueError:
+            idx = brace + 1
+    return last_dict
+
+
+def _build_harness_argv(
+    harness: str,
+    harness_cmd: str,
+    prompt: str,
+    *,
+    session_reuse: bool = False,
+    native_session_id: str | None = None,
+    cwd: Path | None = None,
+    sandbox_mode: str | None = None,
+    ephemeral: bool = False,
+    output_last_message: Path | None = None,
+) -> list[str] | str:
+    if harness_cmd.strip():
+        if is_windows():
+            return harness_cmd
+        return build_shell_argv(harness_cmd)
+    h = harness.strip().lower()
+    sid = str(native_session_id or "").strip() or None
+    if h == "codex":
+        cd_args = ["-C", str(cwd)] if cwd is not None else []
+        if session_reuse and sid:
+            # `codex exec resume` does not accept `-s`/`--sandbox`; never pass `--ephemeral` on resume.
+            return ["codex", "exec", *cd_args, "resume", sid, "--json", prompt]
+        extra_flags: list[str] = []
+        if sandbox_mode:
+            extra_flags.extend(["-s", sandbox_mode])
+        if ephemeral:
+            extra_flags.append("--ephemeral")
+        if output_last_message is not None:
+            extra_flags.extend(["-o", str(output_last_message)])
+        if session_reuse:
+            return ["codex", "exec", *cd_args, *extra_flags, "--json", prompt]
+        return ["codex", "exec", *cd_args, *extra_flags, prompt]
+    if h == "claude":
+        if session_reuse and sid:
+            return ["claude", "-p", "--resume", sid, "--output-format", "json", prompt]
+        if session_reuse:
+            return ["claude", "-p", "--output-format", "json", prompt]
+        return ["claude", "-p", prompt]
+    if h == "opencode":
+        if session_reuse and sid:
+            return ["opencode", "run", "--session", sid, "--format", "json", prompt]
+        if session_reuse:
+            return ["opencode", "run", "--format", "json", prompt]
+        return ["opencode", "run", prompt]
+    raise ValueError(f"Cannot build argv for harness '{harness}' without FORGE_HARNESS_CMD")
+
+
+_ALLOWED_BASE_ENV_KEYS = frozenset({
+    "PATH",
+    "LANG",
+    "TERM",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "SYSTEMROOT",
+    "COMSPEC",
+    "PATHEXT",
+    "WINDIR",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "REQUESTS_CA_BUNDLE",
+    "NODE_EXTRA_CA_CERTS",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "VIRTUAL_ENV",
+    "PYTHONPATH",
+})
+
+_ALLOWED_PROVIDER_API_KEY_ENV_KEYS = frozenset({
+    "OPENAI_API_KEY",
+    "XROUTER_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OPENROUTER_API_KEY",
+    "AZURE_OPENAI_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "OLLAMA_HOST",
+})
+
+_HARNESS_NON_CREDENTIAL_CONFIG_PATHS = (
+    (".codex", "config.toml"),
+    (".claude", "settings.json"),
+    (".config", "opencode", "opencode.json"),
+)
+
+_HARNESS_AUTH_CONFIG_PATHS = (
+    (".codex", "auth.json"),
+)
+
+
+def _session_worker_home_tag(repo_root: Path, goal_id: str, task_id: str, role: str) -> str:
+    """Return a deterministic safe directory tag for a persisted same-role session worker HOME."""
+    def _clean(val: str) -> str:
+        cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", str(val or "").strip()).strip("-.")
+        return cleaned or "default"
+
+    repo_tag = _clean(repo_root.name)[:24]
+    goal_tag = _clean(goal_id)[:24]
+    task_tag = _clean(task_id)[:24]
+    role_tag = _clean(role).lower()[:24]
+    return f"worker-session-{repo_tag}-{goal_tag}-{role_tag}-{task_tag}"
+
+
+def _alloc_isolated_worker_home(repo_root: Path, tag: str) -> Path:
+    """Allocate a per-slice isolated HOME outside system /tmp when possible (avoids CLI /tmp helper-binary blocks)."""
+    real_home = Path.home()
+    tmp_prefix = str(Path(tempfile.gettempdir()).resolve())
+    cand_base = real_home / ".cache" / "forge-worker-homes"
+    try:
+        cand_base_res = str(cand_base.resolve())
+        if not cand_base_res.startswith(tmp_prefix) and os.access(real_home, os.W_OK):
+            target = cand_base / tag
+            target.mkdir(parents=True, exist_ok=True)
+            return target
+    except OSError:
+        pass
+    target = repo_root / ".tmp" / tag
+    target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def build_isolated_worker_env(
+    base_env: dict[str, str],
+    *,
+    isolated_home: Path | None = None,
+    strip_driver_credentials: bool = True,
+    copy_auth: bool = False,
+    extra_allowlist: list[str] | tuple[str, ...] | set[str] | frozenset[str] | None = None,
+) -> dict[str, str]:
+    """Construct a least-privilege worker environment via an explicit allowlist."""
+    del strip_driver_credentials  # Kept for call-site compatibility; allowlist always excludes Driver/unknown secrets.
+    extra = {str(k) for k in (extra_allowlist or ()) if str(k)}
+    worker_env: dict[str, str] = {}
+    for key, val in base_env.items():
+        if key == "CODEX_HOME" or key == "GH_TOKEN" or key == "GITHUB_TOKEN" or key.startswith("FORGE_DRIVER_"):
+            continue
+        if (
+            key in _ALLOWED_BASE_ENV_KEYS
+            or key.startswith("LC_")
+            or key in _ALLOWED_PROVIDER_API_KEY_ENV_KEYS
+            or key in extra
+        ):
+            worker_env[key] = val
+    if isolated_home is not None:
+        real_home = Path(base_env.get("HOME", "")).expanduser() if base_env.get("HOME") else Path.home()
+        isolated_home.mkdir(parents=True, exist_ok=True)
+        config_paths = list(_HARNESS_NON_CREDENTIAL_CONFIG_PATHS)
+        if copy_auth:
+            config_paths.extend(_HARNESS_AUTH_CONFIG_PATHS)
+        for rel_parts in config_paths:
+            src = real_home.joinpath(*rel_parts)
+            if src.is_file():
+                dst = isolated_home.joinpath(*rel_parts)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    shutil.copy2(src, dst)
+                except OSError:
+                    pass
+        codex_home = isolated_home / ".codex"
+        codex_home.mkdir(parents=True, exist_ok=True)
+        worker_env["HOME"] = str(isolated_home)
+        worker_env["CODEX_HOME"] = str(codex_home)
+        worker_env["XDG_CONFIG_HOME"] = str(isolated_home / ".config")
+        worker_env["XDG_CACHE_HOME"] = str(isolated_home / ".cache")
+        worker_env["NPM_CONFIG_CACHE"] = str(isolated_home / ".npm-cache")
+        worker_env["PIP_CACHE_DIR"] = str(isolated_home / ".pip-cache")
+        worker_env["FORGE_ISOLATED_HOME"] = str(isolated_home)
+    return worker_env

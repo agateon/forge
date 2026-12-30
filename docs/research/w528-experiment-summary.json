@@ -1,229 +1,261 @@
 {
+  "schema_version": 2,
   "goal_id": "W528",
   "mission_ref": "https://hub.recteon.com/i8stkx",
-  "harness": {
-    "cli": "codex-cli 0.180.0",
-    "model_provider": "xrouter (https://xrouter.gsis.top/v1, wire_api=responses)",
-    "model_id": "nx5"
-  },
-  "frozen_repo": {
-    "url": "https://github.com/agateon/agateon.github.io.git",
-    "sha": "4b8f0000b8b87b58738898f88c64a0bf1e539388",
-    "hidden_evaluator": "H1 (build+feeds), H2_H3 (Atom 1.0 RFC 4287 + locale/dist URL mapping), H4 (HTML head <link> + SiteFooter.vue), H5 (XML escaping stress test)"
-  },
-  "groups": {
-    "A": {
-      "label": "Native codex-cli 0.180.0 (no Forge)",
-      "budget_secs": 360,
-      "rc": 124,
-      "elapsed_secs": 360.03,
-      "hidden_eval_passed": 3,
-      "hidden_eval_total": 4,
-      "hidden_eval_checks": {
-        "H1_build_and_feeds": {
-          "pass": true,
-          "build_rc": 0,
-          "en_feed_exists": true,
-          "zh_feed_exists": true
+  "audit_ref": "j5r4gh",
+  "process_audit": {
+    "pr_130_bootstrap_commit": "114296712cd306984538395f2b9eecbef3acad1b",
+    "why_remote_coordination_stayed_at_321": "During PR #130 / commit 1142967, remote .agents/coordination.json remained at fencing_token=321 (bootstrap epoch 321), without Driver-managed per-slice lease/review/settlement commits on dev/auto-dev; W528 was subsequently rejected as incomplete in review j5r4gh.",
+    "rectified_execution": {
+      "branch": "dev/auto-dev",
+      "epochs_covered": "321-333+",
+      "driver_worker_separation": true,
+      "fresh_independent_reviewers": true,
+      "milestones": [
+        {
+          "task": "T000",
+          "epoch": 323,
+          "owner": "w528-impl-t000",
+          "commit": "d12d2c4f8e23",
+          "outcome": "DONE (baseline proto.py check, hygiene_check --strict-contracts 4/4, bump_version check OK)"
         },
-        "H2_H3_atom_validity_and_links": {
-          "pass": true,
-          "en": {
-            "ok": true,
-            "entries": 18,
-            "errors": []
-          },
-          "zh": {
-            "ok": true,
-            "entries": 18,
-            "errors": []
-          }
+        {
+          "task": "T101",
+          "epochs": "324-327",
+          "lifecycle": "IMPLEMENT (e324 a493ce4) -> independent REVIEW REJECT (e325 368e7f9, P1 SESSION_LOG regression + P2 source-text assertion) -> REWORK (e326 f761579, 37/37 passed) -> fresh independent REVIEW2 APPROVE (e327 56ef8e8, 0 findings)",
+          "outcome": "DONE"
         },
-        "H4_discovery_and_footer": {
-          "pass": true,
-          "en_head_atom_link": true,
-          "zh_head_atom_link": true,
-          "footer_feed_link": true
+        {
+          "task": "T102",
+          "epochs": "328-329",
+          "lifecycle": "IMPLEMENT (e328 3040d29) -> independent REVIEW APPROVE (e329 f585e5b, 0 blocking, 1 P3)",
+          "outcome": "DONE"
         },
-        "H5_xml_escaping_stress": {
-          "pass": false,
-          "detail": "stress build rc=1"
-        }
-      },
-      "dirty_files_count": 7,
-      "resumable_protocol_state": false
-    },
-    "C": {
-      "label": "Frozen Forge v0.5.25 (91315bd) + single codex session",
-      "budget_secs": 360,
-      "rc": 124,
-      "elapsed_secs": 360.01,
-      "hidden_eval_passed": 0,
-      "hidden_eval_total": 4,
-      "hidden_eval_checks": {
-        "H1_build_and_feeds": {
-          "pass": false,
-          "build_rc": 0,
-          "en_feed_exists": false,
-          "zh_feed_exists": false
-        },
-        "H2_H3_atom_validity_and_links": {
-          "pass": false,
-          "errors": [
-            "Missing feed files"
+        {
+          "task": "T104",
+          "epochs": "331-332",
+          "plan_update_commit": "c8c44b2",
+          "lifecycle": "IMPLEMENT (e331 696585e, surgical F1/F2/F3 fixes + 3 behavioral unit tests, pytest 33/33) -> fresh independent REVIEW APPROVE (e332 2e9eae7, 0 findings, pytest 33/33)",
+          "outcome": "DONE",
+          "bugs_fixed": [
+            "F1: forge-loop.py read-only Codex Reviewer -o last-message capture and JSON extraction without weakening -s read-only",
+            "F2: fsm_ops.py cmd_unlock honors require_verify_proof=False and _driver_release_lock passes require_verify_proof=False",
+            "F3: check_ops.py verify_diff ignores untracked local_tmp_dir (.tmp/) and Python bytecode (__pycache__/, *.pyc, *.pyo)"
           ]
         },
-        "H4_discovery_and_footer": {
-          "pass": false,
-          "en_head_atom_link": false,
-          "zh_head_atom_link": false,
-          "footer_feed_link": false
-        },
-        "H5_xml_escaping_stress": {
-          "pass": false,
-          "detail": "skipped: no en_feed"
+        {
+          "task": "T103",
+          "epochs": "330 (unlocked 0aef29e), 333 (lock 1a03c41)",
+          "owner": "w528-impl-t103",
+          "outcome": "IMPLEMENT in progress (this evidence update)"
         }
-      },
-      "dirty_files_count": 2,
-      "resumable_protocol_state": true
-    },
-    "D": {
-      "label": "Improved Forge (W528) + real unattended forge-loop.py --driver-managed --harness codex across SIGKILL + restart recovery",
-      "phase_a_sigkill": {
-        "pid": 7878,
-        "rc": -9,
-        "sigkill_sent": true,
-        "sigkill_at": "2026-12-30T00:24:28Z",
-        "claimed_task": "G1/T000",
-        "fencing_token_at_kill": 1
-      },
-      "phase_b_recovery_and_execution": {
-        "stale_lease_reclaimed_by": "driver-d2",
-        "t000_settled_commit": "7116d90",
-        "t101_timeout_reconciled_commits": [
-          "6e4d942",
-          "d4a9e84"
-        ],
-        "t101_last_slice_rc": 124,
-        "t101_last_slice_elapsed_secs": 420.76,
-        "hidden_eval_passed": 2,
-        "hidden_eval_total": 4,
-        "hidden_eval_checks": {
-          "H1_build_and_feeds": {
-            "pass": false,
-            "build_rc": 1,
-            "en_feed_exists": true,
-            "zh_feed_exists": true
-          },
-          "H2_H3_atom_validity_and_links": {
-            "pass": true,
-            "en": {
-              "ok": true,
-              "entries": 18,
-              "errors": []
-            },
-            "zh": {
-              "ok": true,
-              "entries": 18,
-              "errors": []
-            }
-          },
-          "H4_discovery_and_footer": {
-            "pass": true,
-            "en_head_atom_link": true,
-            "zh_head_atom_link": true,
-            "footer_feed_link": true
-          },
-          "H5_xml_escaping_stress": {
-            "pass": false,
-            "detail": "stress build rc=1"
-          }
-        },
-        "root_cause_of_h1_h5_fail": "Codex's own scripts/verify-feeds.mjs (using fast-xml-parser) caught an Atom <updated> sort-order bug ('2026-12-29T00:00:00Z' vs '2026-08-26T00:00:00Z') right before the 420s slice timeout; forge-loop.py reconciled the timeout cleanly via UNKNOWN_TIMEOUT without incrementing logic fail_count."
-      },
-      "external_capability_verified": true,
-      "external_capability_discovered": "fast-xml-parser@^5.12.2",
-      "worker_isolation_verified": {
-        "stdin_devnull_no_hang": true,
-        "driver_tokens_stripped": [
-          "GH_TOKEN",
-          "FORGE_DRIVER_TOKEN"
-        ],
-        "isolated_home_outside_tmp": true
-      },
-      "resumable_protocol_state": true
+      ]
     }
   },
-  "unattended_recovery": {
-    "sigkill_injected": true,
-    "sigkill_recovered": true,
-    "human_code_edits": 0,
-    "t000_completed_after_sigkill": true,
-    "unknown_timeout_reconciled_without_fail_count_increment": true,
-    "git_log_tail": [
-      "d4a9e84 chore: unlock T101 epoch 5",
-      "297651a chore: lock driver-d3 claim T101 implement epoch 5",
-      "ab8e7e1 chore: lock driver-d2 claim T101 implement epoch 4",
-      "6e4d942 chore: unlock T101 epoch 3",
-      "6861429 chore: lock driver-d2 claim T101 implement epoch 3",
-      "7116d90 forge(implement): G1/T000 [epoch=2] (DONE)",
-      "d82e0ea chore: lock driver-d2 claim T000 implement epoch 2",
-      "4a30dc1 chore: lock driver-d1 claim T000 implement epoch 1",
-      "92cff64 chore: initialize Goal G1 for Group D experiment",
-      "b74269d chore: install improved Forge (W528) with 1m lease TTL",
-      "4b8f000 fix(site): apply all 8 v4 homepage & nav rectification fixes (#16)",
-      "f200c1a docs(guides): align guides & DESIGN.md with shipped v4 site (#15)"
-    ]
+  "acd_comparison": {
+    "target_repo": "https://github.com/agateon/agateon.github.io.git",
+    "base_commit_sha": "4b8f0000b8b87b58738898f88c64a0bf1e539388",
+    "harness": {
+      "cli": "/home/spark/.local/bin/codex",
+      "version": "codex-cli 0.180.0",
+      "provider": "xrouter",
+      "model": "nx5"
+    },
+    "budget_seconds_per_group": 720,
+    "group_a_bare_codex": {
+      "exit_code": 0,
+      "elapsed_s": 381,
+      "hidden_eval_pass_count": 4,
+      "hidden_eval_total": 4,
+      "all_pass": true,
+      "resumable_protocol_state": false
+    },
+    "group_c_frozen_forge_91315bd": {
+      "forge_ref": "91315bd",
+      "exit_code": 0,
+      "elapsed_s": 408,
+      "hidden_eval_pass_count": 4,
+      "hidden_eval_total": 4,
+      "all_pass": true,
+      "resumable_protocol_state": true
+    },
+    "group_d_run1_pre_f3_fix": {
+      "forge_head_commit": "ba4120338bb90b23642e8733c2425c60150e38cc",
+      "sigkill_rc": -9,
+      "sigkill_elapsed_s": 0.52,
+      "lease_reclaimed": true,
+      "reclaim_commit": "ab65547",
+      "reclaim_fencing_token": 2,
+      "blocked_by": "F3: untracked .tmp/ counted as non-doc change by verify_diff, blocking T000 TODO -> DONE",
+      "hidden_eval_pass_count": 0,
+      "hidden_eval_total": 4,
+      "all_pass": false
+    },
+    "group_d_run2_post_t104_fix": {
+      "host_gitignore_untouched": true,
+      "sigkill_rc": -9,
+      "sigkill_elapsed_s": 2.41,
+      "sigkill_lock_commit": "60d459a78c1eb204b44124d2d37c2c86811c8d86",
+      "lease_reclaimed": true,
+      "reclaim_from_epoch": 1,
+      "reclaim_to_epoch": 2,
+      "t000_settled_done_without_tmp_in_gitignore": true,
+      "t000_done_commit": "dc385fc",
+      "t101_epoch_3_outcome": "timeout_exit_124_unknown_timeout_unlocked_without_incrementing_fail_count",
+      "t101_epoch_3_commits": {
+        "lock": "50854b0",
+        "unlock": "b159bc0"
+      },
+      "t101_epoch_4_outcome": "unlocked_before_writing_worker_result_json",
+      "t101_epoch_4_commits": {
+        "lock": "7ff8204",
+        "unlock": "b13630b"
+      },
+      "active_elapsed_s": 661.31,
+      "total_wall_elapsed_s": 724.58,
+      "within_720s_budget": false,
+      "final_task_statuses": {
+        "T000": "DONE",
+        "T101": "TODO",
+        "T998": "TODO"
+      },
+      "independent_reviewer_ran": false,
+      "hidden_eval_pass_count": 4,
+      "hidden_eval_total": 4,
+      "all_pass": true,
+      "honest_overhead_note": "Single-shot bare Codex completed in 381s and Group C in 408s. Group D Run 2 spent 661.31s active (724.58s wall) across SIGKILL recovery, T000 DONE settlement, T101 epoch 3 UNKNOWN_TIMEOUT (240s slice timeout), and T101 epoch 4 implementation; under --timeout 240 and a 720s cap it did not leave room to settle T101 -> IN_REVIEW -> REVIEW -> DONE."
+    }
   },
-  "second_stack_transfer": {
+  "second_stack_transfer_python_sqlite": {
     "stack": "Python 3.11 + SQLite (stdlib unittest)",
-    "forge_code_changes_required": 0,
-    "t000_settled_autonomously": true,
-    "t101_product_tests_passed": true,
-    "unittest_summary": [
-      "Ran 4 tests in 0.003s",
-      "",
-      "OK"
+    "harness": "codex-cli 0.180.0 (xrouter/nx5)",
+    "repo_path": "/tmp/w528r-exp-py/repo",
+    "forge_code_edits_in_run1": 0,
+    "run1": {
+      "source_artifact": "/tmp/w528r_py_transfer_results.json",
+      "host_repo_config_change": "bcd8a02: added .tmp/ to host repo .gitignore before T104 F3 fix",
+      "t000_done_commit": "447987f",
+      "t000_epoch": 6,
+      "t101_impl_to_in_review_commit": "acd131a",
+      "t101_impl_epoch": 10,
+      "t101_impl_elapsed_s": 223,
+      "unittest_result": "12 tests in 0.006s OK",
+      "verify_T101_product_tree_digest": "61e00d64ac9651d2dd9db724d140d4c92a66da2ba63ec34aac219ed6a843d632",
+      "bugs_caught": [
+        "F1 (P0): _codex_sandbox_mode_for_slice '-s read-only' blocked writes to .tmp/worker-result.json and caused exit=124 timeout at 361s (epoch 11, tokens_used=118757)",
+        "F2 (P1): After UNKNOWN_TIMEOUT on epoch 11, .agents/lock.json stayed status='locked' owner='driver-py-eval-e10' fencing_token=11",
+        "F3 (P2): Untracked .tmp/* driver scratch files blocked T000 TODO -> DONE until host .gitignore workaround"
+      ],
+      "final_task_statuses": {
+        "T000": "DONE",
+        "T101": "IN_REVIEW",
+        "T998": "TODO",
+        "T999": "TODO"
+      }
+    },
+    "run2_post_t104": {
+      "source_artifact": "/tmp/w528r_py_transfer_rerun.json",
+      "runtime_update_commit": "3fcad5a",
+      "f2_unlock_commit": "1af6bab",
+      "f2_verified": true,
+      "review_lock_commit": "90745f6",
+      "review_settle_commit": "0600215",
+      "review_epoch": 12,
+      "reviewer_sandbox": "read-only",
+      "codex_last_msg_delivery": true,
+      "elapsed_seconds": 251.47,
+      "exit_code": 0,
+      "verdict": "APPROVE",
+      "required_obligations_passed": true,
+      "blocking_findings": 0,
+      "non_blocking_findings": {
+        "P2": 1,
+        "P3": 1
+      },
+      "f1_verified": true,
+      "unittest_result": "12 tests in 0.008s OK",
+      "final_task_statuses": {
+        "T000": "DONE",
+        "T101": "DONE",
+        "T998": "TODO",
+        "T999": "TODO"
+      },
+      "final_lock_status": "unlocked",
+      "final_fencing_token": 12
+    }
+  },
+  "pstack_audit_and_trial": {
+    "source_artifact": "/tmp/w528r_pstack_results.json",
+    "correction_note": "Corrects earlier W528 report misattribution of cursor/plugins 'advisor/skills/advisor/SKILL.md' as PStack; actual PStack lives at cursor/plugins/pstack.",
+    "upstream_repo": "cursor/plugins/pstack",
+    "upstream_commit": "af458a9b16b38f5777f6961c27cd628910380dfa",
+    "plugin_name": "pstack",
+    "version": "0.15.51",
+    "author": "Lauren Tan",
+    "license": "MIT",
+    "inventory": {
+      "total_files_excluding_git": 642,
+      "total_dirs_excluding_git": 145,
+      "skills_dirs": 60,
+      "principle_skills": 24,
+      "non_principle_skills": 36,
+      "total_skill_md_files_including_benny": 63,
+      "playbooks": 22,
+      "agents": 2
+    },
+    "official_native_hosts": [
+      "Cursor IDE",
+      "Claude Code (via generated harness/pstack adapter)"
     ],
-    "honest_limitation": "All 4 product unit tests (init, migrate_v2, idempotency, PRAGMA integrity_check) passed in 0.003s, while fresh Codex turns under nx5 latency still hit the 180s per-slice timeout before settling T101.",
-    "git_log": [
-      "9de0814 chore: lock driver-py claim T101 implement epoch 3",
-      "035e62f chore: unlock T101 epoch 2",
-      "89ecaf5 chore: lock driver-py claim T101 implement epoch 2",
-      "f313b1a forge(implement): G1/T000 [epoch=1] (DONE)",
-      "d3481d3 chore: lock driver-py claim T000 implement epoch 1",
-      "05097d9 chore: init Goal G1",
-      "884cae4 chore: install improved Forge (W528)",
-      "b4e5ad5 feat: initial Python SQLite store"
+    "host_binaries": {
+      "cursor": null,
+      "claude": null,
+      "codex": "/home/spark/.local/bin/codex",
+      "codex_version": "codex-cli 0.180.0",
+      "native_host_available": false
+    },
+    "manual_adaptation_trial": {
+      "execution_type": "NON_NATIVE_MANUAL_SKILL_MD_ADAPTATION",
+      "is_native_pstack": false,
+      "runtime": "codex-cli 0.180.0",
+      "model_provider": "xrouter",
+      "model": "nx5",
+      "copied_files": [
+        ".agents/skills/pstack/SKILL.md",
+        ".agents/skills/pstack/playbooks/bug-fix.md"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 92.73,
+      "tokens_used": 23567,
+      "bug_reproduced": true,
+      "baseline_test_result": "FAILED (failures=2) - 5 tests run in 0.001s",
+      "root_cause_identified": true,
+      "fix_applied": true,
+      "diff_summary": "paginator.py: changed 'end = start + page_size - 1' to 'end = start + page_size' and removed stale comment",
+      "post_fix_test_result": "OK - 5 tests run in 0.000s",
+      "unittest_pass": true
+    },
+    "not_natively_runnable_on_codex_cli": [
+      "/add-plugin pstack (Cursor plugin installation)",
+      "/plugin marketplace add cursor/plugins + /plugin install pstack@cursor-plugins (Claude Code)",
+      "/poteto-mode custom mode persistence across turns (Option+Enter / Alt+Enter)",
+      "/loop overnight autonomous runner",
+      "Multi-model review panel routing (claude-fable-5-2-high / claude-opus-5-5-high-fast / gemini-4-neon-xhigh via Task/pstack-models.mdc)",
+      "Subagent types poteto-agent and comment-sicko",
+      "Bugbot triage/integration and Cursor Automations (benny pack)"
     ]
   },
-  "pstack_trial": {
-    "upstream_repo": "https://github.com/cursor/plugins.git",
-    "upstream_sha": "af458a9b16b38f5777f6961c27cd628910380dfa",
-    "inventory": {
-      "skill_md_count": 187,
-      "sample_skills": [
-        "advisor/skills/advisor/SKILL.md",
-        "agent-compatibility/skills/check-agent-compatibility/SKILL.md",
-        "cli-for-agent/skills/cli-for-agents/SKILL.md",
-        "continual-learning/skills/continual-learning/SKILL.md",
-        "create-plugin/skills/create-plugin-scaffold/SKILL.md"
-      ],
-      "plugin_manifest_count": 623,
-      "cursor_mdc_rules_count": 5,
-      "hooks_json_count": 3,
-      "mcp_json_count": 590
-    },
-    "trial_skill_tested": "advisor/skills/advisor/SKILL.md",
-    "codex_cli_rc": 0,
-    "honest_assessment": {
-      "portable_skill_md": true,
-      "cursor_specific_runtime_not_native_in_codex": [
-        ".cursor-plugin/plugin.json lifecycle hooks",
-        "*.mdc Cursor IDE rules auto-injection",
-        "hooks.json Cursor editor hook triggers"
-      ],
-      "conclusion": "Standard SKILL.md instruction files from cursor/plugins are portable markdown that codex-cli can read from .agents/skills/ directly, but Cursor-specific plugin manifests, hooks.json, and .mdc IDE rules do NOT auto-execute natively in codex-cli."
-    }
+  "sandbox_and_session_continuity": {
+    "evidence_ref": "docs/research/w528-sandbox-session-evidence.json",
+    "task_id": "T102",
+    "epoch": 328,
+    "base_sha": "68f2efbc756098df905bba0c1756063cda08a184",
+    "independent_probe_exit_code": 0,
+    "workspace_write_outside_blocked": true,
+    "readonly_workspace_write_blocked": true,
+    "native_session_continuity_thread_id": "01a2c4d1-43fb-76e2-affc-ec16d3f83d5f",
+    "resumed_context_verified": true,
+    "reviewer_fresh_context_no_prior_context": true,
+    "cleanup_verified": true
   }
 }

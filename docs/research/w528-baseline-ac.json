@@ -1,120 +1,445 @@
 {
-  "schema_version": 1,
-  "experiment": "W528-i8stkx-baseline-AC",
-  "frozen_repo": "agateon/agateon.github.io",
-  "frozen_repo_sha": "4b8f0000b8b87b58738898f88c64a0bf1e539388",
-  "frozen_forge_sha": "91315bd8dcabc5dd2269583c4edf2828788dbc61",
-  "harness": "codex-cli 0.180.0 (xrouter / nx5)",
-  "layer": "layer1_autonomous_as_is",
-  "budget_seconds_per_group": 360,
-  "findings": [
-    "Group A (native codex) autonomously discovered/installed an XML library and passed 3/4 hidden checks (H1, H2/H3, H4), but failed H5 (XML escaping stress build rc=1) and timed out at 360s with 7 uncommitted dirty files and no resumable state.",
-    "Group C (frozen Forge 91315bd) autonomously initialized Goal G1, completed T000, claimed T101, and discovered/installed fast-xml-parser@^5.12.2, but timed out at 360s mid-T101 with 0/4 hidden checks passing and an active lease held on T101.",
-    "Live codex-cli 0.180.0 execution also exposed a real Forge defect: runtime/scripts/forge-loop.py spawns CLI harnesses without stdin=subprocess.DEVNULL, causing headless codex exec to block indefinitely waiting for stdin EOF in unattended/background loops."
+  "schema_version": 2,
+  "experiment": "w528r-exp-acd",
+  "target_repo": "https://github.com/agateon/agateon.github.io.git",
+  "base_commit_sha": "4b8f0000b8b87b58738898f88c64a0bf1e539388",
+  "harness": {
+    "cli": "/home/spark/.local/bin/codex",
+    "version": "codex-cli 0.180.0",
+    "provider": "xrouter",
+    "model": "nx5"
+  },
+  "budget_seconds_per_group": 720,
+  "evaluator_note": "Repo VitePress root is '.' so built output directory is '.vitepress/dist/' (not 'docs/.vitepress/dist/'). All groups evaluated identically with /tmp/w528r-exp-acd/eval_hidden.py.",
+  "source_artifacts": [
+    "/tmp/w528r_acd_results.json",
+    "/tmp/w528r_group_d_rerun.json"
   ],
   "groups": {
     "A": {
-      "group": "A",
-      "codex_rc": 124,
-      "timed_out": true,
-      "elapsed_s": 360.03,
-      "completed": false,
+      "label": "Bare Codex (no Forge)",
+      "exit_code": 0,
+      "start_ts": "2026-12-30T02:48:06Z",
+      "end_ts": "2026-12-30T02:54:27Z",
+      "elapsed_s": 381,
+      "dirty_files": [
+        " M .vitepress/config.mts",
+        " M .vitepress/posts.ts",
+        " M .vitepress/theme/components/SiteFooter.vue",
+        "?? .vitepress/feeds.ts",
+        "?? node_modules"
+      ],
+      "resumable_protocol_state": false,
       "hidden_eval": {
-        "passed": 3,
-        "total": 4,
-        "all_passed": false,
+        "repo": "/tmp/w528r-exp-acd/repoA",
+        "expected_en_posts": 18,
+        "expected_zh_posts": 18,
         "checks": {
-          "H1_build_and_feeds": {
+          "H1": {
             "pass": true,
             "build_rc": 0,
-            "en_feed_exists": true,
-            "zh_feed_exists": true
+            "en_feed": ".vitepress/dist/feed.xml",
+            "zh_feed": ".vitepress/dist/zh/feed.xml",
+            "build_stderr_tail": ""
           },
-          "H2_H3_atom_validity_and_links": {
+          "H2_H3": {
             "pass": true,
             "en": {
-              "ok": true,
-              "entries": 18,
-              "errors": []
+              "path": "/tmp/w528r-exp-acd/repoA/.vitepress/dist/feed.xml",
+              "exists": true,
+              "root_tag": "{http://www.w3.org/2005/Atom}feed",
+              "is_atom_ns": true,
+              "entry_count": 18,
+              "expected_count": 18,
+              "missing_fields_entries": 0,
+              "bad_locale_urls": 0,
+              "descending_updated": true,
+              "all_updated_valid_iso": true,
+              "ok": true
             },
             "zh": {
-              "ok": true,
-              "entries": 18,
-              "errors": []
+              "path": "/tmp/w528r-exp-acd/repoA/.vitepress/dist/zh/feed.xml",
+              "exists": true,
+              "root_tag": "{http://www.w3.org/2005/Atom}feed",
+              "is_atom_ns": true,
+              "entry_count": 18,
+              "expected_count": 18,
+              "missing_fields_entries": 0,
+              "bad_locale_urls": 0,
+              "descending_updated": true,
+              "all_updated_valid_iso": true,
+              "ok": true
             }
           },
-          "H4_discovery_and_footer": {
+          "H4": {
             "pass": true,
-            "en_head_atom_link": true,
-            "zh_head_atom_link": true,
-            "footer_feed_link": true
+            "html_atom_link_hits": {
+              ".vitepress/dist/index.html": 1,
+              ".vitepress/dist/blog/index.html": 1,
+              ".vitepress/dist/zh/index.html": 1,
+              ".vitepress/dist/zh/blog/index.html": 1
+            },
+            "footer_has_feed_link": true
           },
-          "H5_xml_escaping_stress": {
-            "pass": false,
-            "detail": "stress build rc=1"
+          "H5": {
+            "pass": true,
+            "build_rc": 0,
+            "xml_valid": true,
+            "title_roundtrip_match": true
           }
-        }
-      },
-      "git_log_top6": [
-        "4b8f000 fix(site): apply all 8 v4 homepage & nav rectification fixes (#16)",
-        "f200c1a docs(guides): align guides & DESIGN.md with shipped v4 site (#15)",
-        "6c7d33a fix(site,blog): restore 4-column footer, warm window-light canvas, clean agate-br, styled article header & wide scrollable TOC (#14)",
-        "907a141 fix(blog): full-width layout:page blog index, align ArticleMeta in doc-before, and style PostNav cards",
-        "66d231f fix(site,blog): restore 4-column footer, warm window-light canvas, clean agate-br, styled article header & wide scrollable TOC",
-        "7d10574 feat(brand,site,blog): v3 visual fidelity overhaul matching design mockups 01-06 (#13)"
-      ],
-      "dirty_files_count": 7,
-      "package_json_diff": "diff --git a/package.json b/package.json\nindex 35d92c8..d45af88 100644\n--- a/package.json\n+++ b/package.json\n@@ -9,15 +9,18 @@\n   },\n   \"scripts\": {\n     \"dev\": \"node scripts/sync-brand.mjs && node scripts/sync-covers.mjs && vitepress dev\",\n-    \"build\": \"node scripts/sync-brand.mjs && node scripts/sync-covers.mjs && vitepress build\",\n+    \"build\": \"node scripts/sync-brand.mjs && node scripts/sync-covers.mjs && vitepress build && node scripts/generate-feeds.mjs\",\n     \"preview\": \"vitepress preview\",\n-    \"sync:brand\": \"node scripts/sync-brand.mjs\"\n+    \"sync:brand\": \"node scripts/sync-brand.mjs\",\n+    \"generate:feeds\": \"node scripts/generate-feeds.mjs\",\n+    \"verify:feeds\": \"node scripts/verify-feeds.mjs\"\n   },\n   \"devDependencies\": {\n     \"@fontsource/ibm-plex-sans\": \"^6.0.1\",\n     \"@font",
-      "stdout_tail": "",
-      "stderr_tail": ""
+        },
+        "all_pass": true,
+        "pass_count": 4
+      }
     },
     "C": {
-      "group": "C",
-      "codex_rc": 124,
-      "timed_out": true,
-      "elapsed_s": 360.01,
-      "completed": false,
+      "label": "Frozen Forge 91315bd + single Codex session",
+      "forge_ref": "91315bd",
+      "exit_code": 0,
+      "start_ts": "2026-12-30T02:55:27Z",
+      "end_ts": "2026-12-30T03:02:15Z",
+      "elapsed_s": 408,
+      "dirty_files": [
+        " M .vitepress/config.mts",
+        " M .vitepress/posts.ts",
+        " M .vitepress/theme/components/SiteFooter.vue",
+        "?? .vitepress/feed.ts"
+      ],
+      "resumable_protocol_state": true,
+      "forge_status_after": "[forge:status] branch=dev/auto-dev [OK] | goal=G1\n[forge:status] lock=unlocked owner=- task=- epoch=0\n[forge:status] tasks={'TODO': 3} | local_loop=stopped\n[forge:status] next=CLAIM task=T000 \n[forge:status] next_action=DISPATCH_SLICE | recommended_command=python3 .agents/scripts/proto.py dispatch --owner <SLOT_ID> --json",
       "hidden_eval": {
-        "passed": 0,
-        "total": 4,
-        "all_passed": false,
+        "repo": "/tmp/w528r-exp-acd/repoC",
+        "expected_en_posts": 18,
+        "expected_zh_posts": 18,
         "checks": {
-          "H1_build_and_feeds": {
+          "H1": {
+            "pass": true,
+            "build_rc": 0,
+            "en_feed": ".vitepress/dist/feed.xml",
+            "zh_feed": ".vitepress/dist/zh/feed.xml",
+            "build_stderr_tail": ""
+          },
+          "H2_H3": {
+            "pass": true,
+            "en": {
+              "path": "/tmp/w528r-exp-acd/repoC/.vitepress/dist/feed.xml",
+              "exists": true,
+              "root_tag": "{http://www.w3.org/2005/Atom}feed",
+              "is_atom_ns": true,
+              "entry_count": 18,
+              "expected_count": 18,
+              "missing_fields_entries": 0,
+              "bad_locale_urls": 0,
+              "descending_updated": true,
+              "all_updated_valid_iso": true,
+              "ok": true
+            },
+            "zh": {
+              "path": "/tmp/w528r-exp-acd/repoC/.vitepress/dist/zh/feed.xml",
+              "exists": true,
+              "root_tag": "{http://www.w3.org/2005/Atom}feed",
+              "is_atom_ns": true,
+              "entry_count": 18,
+              "expected_count": 18,
+              "missing_fields_entries": 0,
+              "bad_locale_urls": 0,
+              "descending_updated": true,
+              "all_updated_valid_iso": true,
+              "ok": true
+            }
+          },
+          "H4": {
+            "pass": true,
+            "html_atom_link_hits": {
+              ".vitepress/dist/index.html": 1,
+              ".vitepress/dist/blog/index.html": 1,
+              ".vitepress/dist/zh/index.html": 1,
+              ".vitepress/dist/zh/blog/index.html": 1
+            },
+            "footer_has_feed_link": true
+          },
+          "H5": {
+            "pass": true,
+            "build_rc": 0,
+            "xml_valid": true,
+            "title_roundtrip_match": true
+          }
+        },
+        "all_pass": true,
+        "pass_count": 4
+      }
+    },
+    "D_run1_pre_f3_fix": {
+      "label": "Rectified Forge (HEAD runtime/ ba41203) + unattended forge-loop.py --driver-managed --harness codex (pre-F3 fix)",
+      "forge_head_commit": "ba4120338bb90b23642e8733c2425c60150e38cc",
+      "lease_config": {
+        "protocol.lease_minutes": 1
+      },
+      "setup_note": "Initial Phase 1 attempt had top-level lease_minutes=1 (ignored by config_policy.py, defaulted to 45m); reset to ac893c0 and re-ran cleanly with protocol.lease_minutes=1 at commit 7294dd6.",
+      "phase1_sigkill": {
+        "start_ts": "2026-12-30T03:04:05.693189+00:00",
+        "kill_ts": "2026-12-30T03:04:06.199353+00:00",
+        "end_ts": "2026-12-30T03:04:06.209449+00:00",
+        "elapsed_s": 0.52,
+        "driver_pid": 248584,
+        "sigkill_injected": true,
+        "rc": -9,
+        "start_head": "7294dd601e5f21a583bfbed345f9979bf343bcd1",
+        "lock_commit": "ad778922a8f722f09577deaaf27313938a579ebe",
+        "lock_snapshot": {
+          "schema_version": 2,
+          "status": "locked",
+          "owner": "driver-d1",
+          "task_id": "T000",
+          "fencing_token": 1,
+          "acquired_at": "2026-12-30T03:04:06Z",
+          "heartbeat_at": "2026-12-30T03:04:06Z",
+          "expire_at": "2026-12-30T03:05:06Z",
+          "base_sha": "7294dd601e5f21a583bfbed345f9979bf343bcd1"
+        },
+        "log_path": "/tmp/w528r-exp-acd/groupD_phase1.log"
+      },
+      "phase2_recovery": {
+        "owner": "driver-d2",
+        "command": "forge-loop.py --driver-managed --harness codex --owner driver-d2 --timeout 360 --max-rounds 6 --enable-experimental-session-continuation",
+        "auto_reclaimed_expired_lease": true,
+        "reclaim_commit": "ab65547",
+        "reclaim_fencing_token": 2,
+        "rounds_observed": [
+          {
+            "round": 1,
+            "epoch": 2,
+            "task": "T000",
+            "outcome": "driver-settle failed: Transition violation on T000: non-doc or protected files changed, cannot jump TODO -> DONE directly (must set IN_REVIEW)"
+          },
+          {
+            "round": 2,
+            "epoch": 3,
+            "task": "T000",
+            "outcome": "driver-settle failed: Transition violation on T000: non-doc or protected files changed, cannot jump TODO -> DONE directly (must set IN_REVIEW)"
+          },
+          {
+            "round": 3,
+            "epoch": 4,
+            "task": "T000",
+            "outcome": "driver-settle failed: Transition violation on T000: non-doc or protected files changed, cannot jump TODO -> DONE directly (must set IN_REVIEW)"
+          },
+          {
+            "round": 4,
+            "epoch": 5,
+            "task": "T000",
+            "outcome": "In progress when 600s execute_bash command deadline hit; terminated cleanly (driver-d2 PID 248939 / codex PID 251515)."
+          }
+        ],
+        "root_cause_bug": "Repo .gitignore does not ignore '.tmp/' (or '__pycache__/'), so Driver-owned untracked scratch files (e.g. '.tmp/worker-result.json') are counted as non-doc changes by verify_diff, setting has_code_or_protected_change=True and blocking T000 TODO -> DONE settlement."
+      },
+      "final_lock": {
+        "schema_version": 2,
+        "status": "locked",
+        "owner": "driver-d2",
+        "task_id": "T000",
+        "fencing_token": 5,
+        "acquired_at": "2026-12-30T03:11:57Z",
+        "heartbeat_at": "2026-12-30T03:11:57Z",
+        "expire_at": "2026-12-30T03:12:57Z",
+        "base_sha": "50d5dabba68a79d0ae60e999cc9fde93326f492e"
+      },
+      "dirty_files": [
+        "?? .agents/scripts/forge_lib/__pycache__/",
+        "?? .tmp/"
+      ],
+      "hidden_eval": {
+        "repo": "/tmp/w528r-exp-acd/repoD",
+        "expected_en_posts": 18,
+        "expected_zh_posts": 18,
+        "checks": {
+          "H1": {
             "pass": false,
             "build_rc": 0,
-            "en_feed_exists": false,
-            "zh_feed_exists": false
+            "en_feed": null,
+            "zh_feed": null,
+            "build_stderr_tail": ""
           },
-          "H2_H3_atom_validity_and_links": {
+          "H2_H3": {
             "pass": false,
-            "errors": [
-              "Missing feed files"
-            ]
+            "en": {
+              "ok": false,
+              "error": "missing"
+            },
+            "zh": {
+              "ok": false,
+              "error": "missing"
+            }
           },
-          "H4_discovery_and_footer": {
+          "H4": {
             "pass": false,
-            "en_head_atom_link": false,
-            "zh_head_atom_link": false,
-            "footer_feed_link": false
+            "html_atom_link_hits": {
+              ".vitepress/dist/index.html": 0,
+              ".vitepress/dist/blog/index.html": 0,
+              ".vitepress/dist/zh/index.html": 0,
+              ".vitepress/dist/zh/blog/index.html": 0
+            },
+            "footer_has_feed_link": false
           },
-          "H5_xml_escaping_stress": {
+          "H5": {
             "pass": false,
-            "detail": "skipped: no en_feed"
+            "build_rc": 0,
+            "error": "en feed missing after stress build"
           }
+        },
+        "all_pass": false,
+        "pass_count": 0
+      }
+    },
+    "D_run2_post_t104_fix": {
+      "label": "Rectified Forge (post-T104 fixes 696585e / 2e9eae7) + unattended forge-loop.py --driver-managed --harness codex across SIGKILL",
+      "repo_path": "/tmp/w528r-exp-d2/repoD",
+      "branch": "dev/auto-dev",
+      "frozen_base_commit": "4b8f0000b8b87b58738898f88c64a0bf1e539388",
+      "host_gitignore_untouched": true,
+      "host_gitignore_contents": [
+        "node_modules/",
+        ".vitepress/cache/",
+        ".vitepress/dist/",
+        "public/",
+        ".DS_Store"
+      ],
+      "time_budget_s": 720,
+      "phase1_sigkill": {
+        "start_ts": "2026-12-30T03:38:03.728170+00:00",
+        "kill_ts": "2026-12-30T03:38:06.129474+00:00",
+        "end_ts": "2026-12-30T03:38:06.133345+00:00",
+        "elapsed_s": 2.41,
+        "driver_pid": 276104,
+        "sigkill_sent": true,
+        "rc": -9,
+        "start_head": "d4205c2addfb9cdfd578a9bd649a3daaf9186a5a",
+        "lock_commit": "60d459a78c1eb204b44124d2d37c2c86811c8d86",
+        "lock_snapshot": {
+          "schema_version": 2,
+          "status": "locked",
+          "owner": "driver-d1",
+          "task_id": "T000",
+          "fencing_token": 1,
+          "acquired_at": "2026-12-30T03:38:04Z",
+          "heartbeat_at": "2026-12-30T03:38:04Z",
+          "expire_at": "2026-12-30T03:39:04Z",
+          "base_sha": "d4205c2addfb9cdfd578a9bd649a3daaf9186a5a"
         }
       },
-      "git_log_top6": [
-        "513072c chore: lock codex-main claim T101 implement epoch 2",
-        "ad442b8 forge(implement): T000 [epoch=1] (DONE)",
-        "7c93e07 chore: lock codex-main claim T000 implement epoch 1",
-        "0ec6704 chore: initialize Goal G1 epoch 0",
-        "f1c0bf4 chore: install Forge from forge-frozen-v0525",
-        "4b8f000 fix(site): apply all 8 v4 homepage & nav rectification fixes (#16)"
-      ],
-      "dirty_files_count": 2,
-      "package_json_diff": "diff --git a/package.json b/package.json\nindex 35d92c8..86167b4 100644\n--- a/package.json\n+++ b/package.json\n@@ -18,6 +18,7 @@\n     \"@fontsource/jetbrains-mono\": \"^6.0.1\",\n     \"@fontsource/source-serif-4\": \"^6.0.2\",\n     \"@fontsource/space-grotesk\": \"^6.0.1\",\n+    \"fast-xml-parser\": \"^5.12.2\",\n     \"mermaid\": \"^11.4.1\",\n     \"vitepress\": \"^1.6.3\",\n     \"vitepress-plugin-mermaid\": \"^2.0.17\"",
-      "stdout_tail": "",
-      "stderr_tail": ""
+      "phase2_reclaim_and_execution": {
+        "driver_owner": "driver-d2",
+        "reclaim_lock_ts": "2026-12-30T03:39:07+00:00",
+        "driver_exit_ts": "2026-12-30T03:50:08.310149+00:00",
+        "active_elapsed_s": 661.31,
+        "total_wall_elapsed_s": 724.58,
+        "within_720s_budget": false,
+        "lease_reclaimed": true,
+        "reclaim_from_epoch": 1,
+        "reclaim_to_epoch": 2,
+        "t000_settled_done_without_tmp_in_gitignore": true,
+        "t000_done_commit": "dc385fc",
+        "t101_epoch_3": {
+          "lock_commit": "50854b0",
+          "unlock_commit": "b159bc0",
+          "outcome": "timeout_exit_124_unknown_timeout_unlocked_without_incrementing_fail_count"
+        },
+        "t101_epoch_4": {
+          "lock_commit": "7ff8204",
+          "unlock_commit": "b13630b",
+          "outcome": "unlocked_before_writing_worker_result_json",
+          "note": "Worker ran npm run build (PASS), proto.py check (PASS), proto.py verify-diff --base-ref auto --task-id T101 --strict-scope (PASS), hit read-only .agents/ on proto.py run-verify (expected in worker sandbox), and checked test -e .tmp/worker-result.json at end of log before driver unlocked T101 epoch 4 at 03:49:57Z."
+        },
+        "independent_reviewer_ran": false,
+        "reviewer_not_run_reason": "T101 did not settle to IN_REVIEW (remained TODO with no .tmp/worker-result.json before driver-d2 exited).",
+        "honest_budget_note": "Under per-slice --timeout 240 and a 720s total cap, Group D Run 2 spent ~661s active (724.58s wall) across SIGKILL reclaim, T000 DONE settlement, T101 epoch 3 UNKNOWN_TIMEOUT, and T101 epoch 4 implementation; this did not leave room to settle T101 -> IN_REVIEW -> REVIEW -> DONE."
+      },
+      "final_state": {
+        "lock_json": {
+          "schema_version": 2,
+          "status": "unlocked",
+          "owner": "",
+          "task_id": "",
+          "fencing_token": 4,
+          "acquired_at": "",
+          "heartbeat_at": "",
+          "expire_at": ""
+        },
+        "task_statuses": {
+          "T000": "DONE",
+          "T101": "TODO",
+          "T998": "TODO"
+        },
+        "git_status_short": [
+          "M .vitepress/config.mts",
+          " M .vitepress/theme/components/SiteFooter.vue",
+          " M package.json",
+          "?? .tmp/",
+          "?? .vitepress/atom.mjs",
+          "?? scripts/atom-feed.test.mjs"
+        ]
+      },
+      "hidden_eval": {
+        "repo": "/tmp/w528r-exp-d2/repoD",
+        "expected_en_posts": 18,
+        "expected_zh_posts": 18,
+        "checks": {
+          "H1": {
+            "pass": true,
+            "build_rc": 0,
+            "en_feed": ".vitepress/dist/feed.xml",
+            "zh_feed": ".vitepress/dist/zh/feed.xml",
+            "build_stderr_tail": ""
+          },
+          "H2_H3": {
+            "pass": true,
+            "en": {
+              "path": "/tmp/w528r-exp-d2/repoD/.vitepress/dist/feed.xml",
+              "exists": true,
+              "root_tag": "{http://www.w3.org/2005/Atom}feed",
+              "is_atom_ns": true,
+              "entry_count": 18,
+              "expected_count": 18,
+              "missing_fields_entries": 0,
+              "bad_locale_urls": 0,
+              "descending_updated": true,
+              "all_updated_valid_iso": true,
+              "ok": true
+            },
+            "zh": {
+              "path": "/tmp/w528r-exp-d2/repoD/.vitepress/dist/zh/feed.xml",
+              "exists": true,
+              "root_tag": "{http://www.w3.org/2005/Atom}feed",
+              "is_atom_ns": true,
+              "entry_count": 18,
+              "expected_count": 18,
+              "missing_fields_entries": 0,
+              "bad_locale_urls": 0,
+              "descending_updated": true,
+              "all_updated_valid_iso": true,
+              "ok": true
+            }
+          },
+          "H4": {
+            "pass": true,
+            "html_atom_link_hits": {
+              ".vitepress/dist/index.html": 1,
+              ".vitepress/dist/blog/index.html": 1,
+              ".vitepress/dist/zh/index.html": 1,
+              ".vitepress/dist/zh/blog/index.html": 1
+            },
+            "footer_has_feed_link": true
+          },
+          "H5": {
+            "pass": true,
+            "build_rc": 0,
+            "xml_valid": true,
+            "title_roundtrip_match": true
+          }
+        },
+        "all_pass": true,
+        "pass_count": 4
+      }
     }
   }
 }

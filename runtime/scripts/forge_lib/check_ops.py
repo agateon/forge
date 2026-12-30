@@ -648,7 +648,8 @@ def verify_diff(
     require_verify_proof: bool = True,
 ) -> list[str]:
     """Blocking transition audit comparing current working tree/HEAD against `base_ref`."""
-    cfg = _PROTO.load_config(repo_root)["protocol"]
+    full_cfg = _PROTO.load_config(repo_root)
+    cfg = full_cfg["protocol"]
     errors: list[str] = []
     resolved_ref = _resolve_base_ref(repo_root, base_ref)
 
@@ -684,10 +685,35 @@ def verify_diff(
     )
     changed_files = {os.fsdecode(item) for item in diff_proc.stdout.split(b"\0") if item}
     if target_ref is None:
+        raw_tmp_dir = (
+            (full_cfg.get("paths") or {}).get("local_tmp_dir")
+            if isinstance(full_cfg.get("paths"), dict)
+            else None
+        ) or full_cfg.get("local_tmp_dir") or ".tmp"
+        tmp_norm = str(raw_tmp_dir).strip().replace("\\", "/")
+        while tmp_norm.startswith("./"):
+            tmp_norm = tmp_norm[2:]
+        tmp_norm = tmp_norm.strip("/")
+        tmp_prefix = f"{tmp_norm}/" if tmp_norm else ""
+
         untracked = _PROTO._release_git(repo_root, "ls-files", "--others", "--exclude-standard", "-z")
         if untracked.returncode:
             return ["Unable to list untracked files for transition audit"]
-        changed_files.update(os.fsdecode(item) for item in untracked.stdout.split(b"\0") if item)
+        for item in untracked.stdout.split(b"\0"):
+            if not item:
+                continue
+            rel = os.fsdecode(item).replace("\\", "/")
+            while rel.startswith("./"):
+                rel = rel[2:]
+            if tmp_norm and (rel == tmp_norm or rel.startswith(tmp_prefix)):
+                continue
+            if (
+                rel.startswith("__pycache__/")
+                or "/__pycache__/" in rel
+                or rel.endswith((".pyc", ".pyo"))
+            ):
+                continue
+            changed_files.add(rel)
     changed_files = sorted(changed_files)
 
     def read_file(path: str, ref: str | None) -> str:

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -822,46 +823,96 @@ def probe_capabilities(
         sched_matrix_detail = "Neither crontab nor systemctl binary found in PATH."
 
     harness_configured = forge_loop_available
+    harness_version_checked = False
     harness_live_verified = False
+    harness_usable = False
+    custom_cmd_exe = ""
+    if custom_cmd_configured:
+        try:
+            parts = shlex.split(custom_harness_cmd or "")
+            custom_cmd_exe = parts[0] if parts else ""
+        except ValueError:
+            custom_cmd_exe = ""
+    custom_cmd_present = bool(
+        custom_cmd_exe and (which_fn(custom_cmd_exe) is not None or Path(custom_cmd_exe).is_file())
+    )
+    harness_component_present = bool(cli_harnesses or custom_cmd_present)
     harness_names_label = ", ".join(cli_harnesses) if cli_harnesses else ("custom" if custom_cmd_configured else "none")
-    if has_cli_harness and harness_configured:
+    if cli_harnesses and harness_configured:
         if verify_harness:
-            probe_target = cli_harnesses[0] if cli_harnesses else "custom"
-            if cli_harnesses:
-                v_res = runner([probe_target, "--version"], repo_root, timeout=5.0)
-                if v_res is not None and v_res.returncode == 0:
-                    harness_live_verified = True
-                    harness_usable = True
-                    harness_matrix_status = "AVAILABLE"
-                    harness_matrix_detail = (
-                        f"CLI harness ({probe_target}) live-verified via version probe and {forge_loop_rel} installed."
-                    )
-                else:
-                    harness_usable = False
-                    harness_matrix_status = "BLOCKED"
-                    harness_matrix_detail = (
-                        f"CLI harness ({probe_target}) binary present, but live preflight (`{probe_target} --version`) failed."
-                    )
+            probe_target = cli_harnesses[0]
+            v_res = runner([probe_target, "--version"], repo_root, timeout=5.0)
+            if v_res is not None and v_res.returncode == 0:
+                harness_version_checked = True
+                harness_live_verified = False
+                harness_usable = False
+                harness_matrix_status = "VERSION_ONLY"
+                harness_matrix_detail = (
+                    f"CLI harness ({probe_target}) version check passed (`{probe_target} --version`), "
+                    f"and {forge_loop_rel} installed; live launch/auth not yet verified."
+                )
             else:
-                harness_live_verified = True
-                harness_usable = True
-                harness_matrix_status = "AVAILABLE"
-                harness_matrix_detail = f"Custom harness command configured and {forge_loop_rel} installed."
+                harness_version_checked = False
+                harness_live_verified = False
+                harness_usable = False
+                harness_matrix_status = "BLOCKED"
+                harness_matrix_detail = (
+                    f"CLI harness ({probe_target}) binary present, but version check (`{probe_target} --version`) failed."
+                )
         else:
-            harness_usable = False
             harness_matrix_status = "UNVERIFIED"
             harness_matrix_detail = (
                 f"CLI harness ({harness_names_label}) binary present and {forge_loop_rel} installed, "
                 "but live launch/auth is unverified (re-run with --verify-harness to check)."
             )
-    elif has_cli_harness and not harness_configured:
-        harness_usable = False
+    elif not cli_harnesses and custom_cmd_configured:
+        if not custom_cmd_present:
+            harness_component_present = False
+            harness_version_checked = False
+            harness_live_verified = False
+            harness_usable = False
+            harness_matrix_status = "BLOCKED"
+            harness_matrix_detail = (
+                f"Custom harness executable ({custom_cmd_exe or custom_harness_cmd!r}) not found in PATH or filesystem."
+            )
+        elif not harness_configured:
+            harness_matrix_status = "UNCONFIGURED"
+            harness_matrix_detail = f"Custom harness executable ({custom_cmd_exe}) found, but {forge_loop_rel} is missing."
+        else:
+            harness_component_present = True
+            harness_version_checked = False
+            harness_live_verified = False
+            harness_usable = False
+            harness_matrix_status = "UNVERIFIED"
+            harness_matrix_detail = (
+                f"Custom harness executable ({custom_cmd_exe}) found and {forge_loop_rel} installed, "
+                "but command has not been executed or live-verified."
+            )
+    elif cli_harnesses and not harness_configured:
         harness_matrix_status = "UNCONFIGURED"
         harness_matrix_detail = f"CLI harness ({harness_names_label}) present, but {forge_loop_rel} is missing."
     else:
-        harness_usable = False
         harness_matrix_status = "BLOCKED"
         harness_matrix_detail = "No local CLI harness (codex, claude, opencode) found in PATH."
+
+    if (
+        git_bin
+        and in_repo
+        and py_ok
+        and forge_loop_available
+        and gh_available
+        and github_configured
+        and github_usable
+        and harness_component_present
+        and event_trigger_configured
+    ):
+        current_runnable_tier = "tier_1"
+    elif git_bin and in_repo and py_ok and forge_loop_available and harness_component_present and scheduler_usable:
+        current_runnable_tier = "tier_2"
+    elif git_bin and in_repo and py_ok and forge_loop_available and (scheduler_usable or scheduled_workflow_configured):
+        current_runnable_tier = "tier_3"
+    else:
+        current_runnable_tier = "tier_4"
 
     capability_matrix = {
         "github": {
@@ -879,7 +930,8 @@ def probe_capabilities(
             "detail": sched_matrix_detail,
         },
         "harness": {
-            "component_present": has_cli_harness,
+            "component_present": harness_component_present,
+            "version_checked": harness_version_checked,
             "configured": harness_configured,
             "live_verified": harness_live_verified,
             "actually_usable": harness_usable,
@@ -1003,6 +1055,7 @@ def probe_capabilities(
 
     return {
         "highest_supported_tier": tier,
+        "current_runnable_tier": current_runnable_tier,
         "tier_label": label,
         "zero_idle_model_cost": zero_idle,
         "forge_protocol_ready": forge_protocol_ready,

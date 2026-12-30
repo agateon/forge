@@ -524,7 +524,7 @@ def test_probe_capabilities_3_layer_capability_matrix(tmp_path: Path) -> None:
     assert m2["harness"]["actually_usable"] is False
     assert m2["harness"]["status"] == "UNVERIFIED"
 
-    # 3. gh authenticated + configured + opt-in verify_harness=True -> actually_usable=True, status=AVAILABLE
+    # 3. gh authenticated + configured + opt-in verify_harness=True -> version check only (VERSION_ONLY, not live_verified)
     p3 = config_policy.probe_capabilities(
         host,
         which_fn=lambda name: f"/usr/bin/{name}" if name in {"git", "gh", "crontab", "codex"} else None,
@@ -537,6 +537,9 @@ def test_probe_capabilities_3_layer_capability_matrix(tmp_path: Path) -> None:
     assert m3["github"]["configured"] is True
     assert m3["github"]["actually_usable"] is True
     assert m3["github"]["status"] == "AVAILABLE"
-    assert m3["harness"]["live_verified"] is True
-    assert m3["harness"]["actually_usable"] is True
-    assert m3["harness"]["status"] == "AVAILABLE"
+    assert m3["harness"]["component_present"] is True
+    assert m3["harness"]["version_checked"] is True
+    assert m3["harness"]["live_verified"] is False
+    assert m3["harness"]["actually_usable"] is False
+    assert m3["harness"]["status"] == "VERSION_ONLY"
+    assert p3["current_runnable_tier"] == "tier_2"

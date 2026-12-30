@@ -1089,7 +1089,7 @@ def test_w527_c1_parallel_loop_c_cross_file_reverify_failure_preserves_work(tmp_
     worker = tmp_path / "c_worker.py"
     worker.write_text(
         r"""#!/usr/bin/env python3
-import json, os
+import json, os, sys
 from pathlib import Path
 
 tid = os.environ["FORGE_TASK_ID"]
@@ -1098,7 +1098,7 @@ epoch = int(os.environ["FORGE_CLAIMED_EPOCH"])
 base_sha = os.environ["FORGE_EXPECTED_BASE"]
 wt = Path(os.environ["FORGE_WORKTREE_DIR"])
 rf = Path(os.environ["FORGE_RESULT_FILE"])
-with Path(os.environ["TEST_CALLS_LOG"]).open("a", encoding="utf-8") as fh:
+with Path(sys.argv[1]).open("a", encoding="utf-8") as fh:
     fh.write(json.dumps({"tid": tid, "owner": owner}) + "\n")
 
 if tid == "T1":
@@ -1121,8 +1121,7 @@ rf.write_text(json.dumps({
     )
     worker.chmod(0o755)
     env = dict(os.environ)
-    env["FORGE_HARNESS_CMD"] = f"{sys.executable} {worker}"
-    env["TEST_CALLS_LOG"] = str(calls_log)
+    env["FORGE_HARNESS_CMD"] = f"{sys.executable} {worker} {calls_log}"
 
     p = subprocess.run(
         ["sh", str(repo / ".agents/scripts/forge-loop.sh"), "--parallel", "--max-workers", "2", "--max-rounds", "1", "--sleep", "0", "--owner", "c-driver"],
