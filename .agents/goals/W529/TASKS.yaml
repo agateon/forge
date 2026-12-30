@@ -87,10 +87,24 @@ tasks:
     fail_count: 0
     review_rounds: 1
     verify_cmd: python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py && python3 runtime/scripts/hygiene_check.py --strict-contracts
+  - id: T106
+    milestone: W529
+    title: Allow clean neutral-main sync-goal-branch merge commits in check_ops.verify_history with unit test
+    status: TODO
+    write_scope:
+      - runtime/scripts/forge_lib/check_ops.py
+      - tests/unit/test_w529_ld82dm_closure.py
+    bdd_criteria:
+      - check_ops.verify_history allows a 2-parent sync-goal-branch merge from dormant halted main into an active Goal branch when the merge preserves the active Goal branch coordination/goal state byte-for-byte with monotonic fencing_token
+      - Unit test in tests/unit/test_w529_ld82dm_closure.py verifies both the allowed neutral-main sync merge and rejects tampering with Goal state during merge
+    depends_on: [T101, T104, T105]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py && python3 runtime/scripts/hygiene_check.py --strict-contracts
   - id: T998
     milestone: W529
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: DONE
+    status: TODO
     clauses:
       - W529-C1
       - W529-C4
@@ -107,14 +121,14 @@ tasks:
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
-    depends_on: [T103, T104, T105]
+    depends_on: [T103, T104, T105, T106]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q -n auto --dist worksteal tests/unit
   - id: T999
     milestone: W529
     title: Validate the release candidate in the target environment
-    status: DONE
+    status: TODO
     context_files:
       - .agents/goals/W529/GOAL.md
       - .agents/RELEASE-ACCEPTANCE.md
