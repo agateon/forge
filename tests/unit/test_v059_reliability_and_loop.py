@@ -980,17 +980,17 @@ def test_forge_loop_driver_managed_wrapper_and_session_lifecycle(tmp_path: Path)
     log_file.parent.mkdir(parents=True, exist_ok=True)
     fake_worker = host / ".tmp/fake_worker.py"
     fake_worker.write_text(
-        """import json, os, sys
+        f"""import json, os, sys
 from pathlib import Path
-log_p = Path(os.environ["SESSION_LOG"])
+log_p = Path({str(log_file)!r})
 with log_p.open("a", encoding="utf-8") as fh:
-    fh.write(json.dumps({
+    fh.write(json.dumps({{
         "task_id": os.environ["FORGE_TASK_ID"],
         "mode": os.environ["FORGE_MODE"],
         "owner": os.environ["FORGE_OWNER"],
         "session_key": os.environ.get("FORGE_SESSION_KEY", ""),
         "session_reuse": os.environ.get("FORGE_SESSION_REUSE", ""),
-    }) + "\\n")
+    }}) + "\\n")
 ec = json.loads(os.environ["FORGE_EXECUTION_CONTRACT"])
 tmpl = dict(ec["delivery_contract"]["result_template"])
 if os.environ["FORGE_MODE"] == "IMPLEMENT":
@@ -1008,7 +1008,6 @@ Path(os.environ["FORGE_RESULT_FILE"]).write_text(json.dumps(tmpl, indent=2), enc
     )
     env = _clean_env(
         FORGE_HARNESS_CMD=f"{sys.executable} {fake_worker}",
-        SESSION_LOG=str(log_file),
     )
     run_loop = subprocess.run(
         [

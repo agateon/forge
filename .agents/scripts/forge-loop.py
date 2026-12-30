@@ -470,110 +470,10 @@ def run_with_harness_failover(
 
 
 
-def _extract_native_session_id(harness: str, stdout_text: str) -> str | None:
-    """Extract a native CLI session/thread ID from JSON or JSONL stdout (U6M8-C3)."""
-    text = (stdout_text or "").strip()
-    if not text:
-        return None
-    h = str(harness or "").strip().lower()
-
-    def _from_obj(obj: Any) -> str | None:
-        if not isinstance(obj, dict):
-            return None
-        if h == "codex":
-            for key in ("thread_id", "session_id"):
-                val = obj.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
-            for nest in ("thread", "session"):
-                sub = obj.get(nest)
-                if isinstance(sub, dict):
-                    for key in ("id", "thread_id", "session_id"):
-                        val = sub.get(key)
-                        if isinstance(val, str) and val.strip():
-                            return val.strip()
-        elif h == "claude":
-            val = obj.get("session_id")
-            if isinstance(val, str) and val.strip():
-                return val.strip()
-        elif h == "opencode":
-            for key in ("sessionID", "session_id"):
-                val = obj.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
-            part = obj.get("part")
-            if isinstance(part, dict):
-                for key in ("sessionID", "session_id"):
-                    val = part.get(key)
-                    if isinstance(val, str) and val.strip():
-                        return val.strip()
-        else:
-            for key in ("session_id", "thread_id", "sessionID"):
-                val = obj.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
-        return None
-
-    # Parse full JSON document first (e.g. claude --output-format json)
-    try:
-        full_obj = json.loads(text)
-        found = _from_obj(full_obj)
-        if found:
-            return found
-    except ValueError:
-        pass
-
-    # Fallback to JSONL event stream (e.g. codex --json, opencode --format json)
-    last_found: str | None = None
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or not line.startswith("{"):
-            continue
-        try:
-            obj = json.loads(line)
-        except ValueError:
-            continue
-        found = _from_obj(obj)
-        if found:
-            last_found = found
-    return last_found
-
-
-def _build_harness_argv(
-    harness: str,
-    harness_cmd: str,
-    prompt: str,
-    *,
-    session_reuse: bool = False,
-    native_session_id: str | None = None,
-    cwd: Path | None = None,
-) -> list[str] | str:
-    if harness_cmd.strip():
-        if verify_signals.is_windows():
-            return harness_cmd
-        return verify_signals.build_shell_argv(harness_cmd)
-    h = harness.strip().lower()
-    sid = str(native_session_id or "").strip() or None
-    if h == "codex":
-        cd_args = ["-C", str(cwd)] if cwd is not None else []
-        if session_reuse and sid:
-            return ["codex", "exec", *cd_args, "resume", sid, "--json", prompt]
-        if session_reuse:
-            return ["codex", "exec", *cd_args, "--json", prompt]
-        return ["codex", "exec", *cd_args, prompt]
-    if h == "claude":
-        if session_reuse and sid:
-            return ["claude", "-p", "--resume", sid, "--output-format", "json", prompt]
-        if session_reuse:
-            return ["claude", "-p", "--output-format", "json", prompt]
-        return ["claude", "-p", prompt]
-    if h == "opencode":
-        if session_reuse and sid:
-            return ["opencode", "run", "--session", sid, "--format", "json", prompt]
-        if session_reuse:
-            return ["opencode", "run", "--format", "json", prompt]
-        return ["opencode", "run", prompt]
-    raise ValueError(f"Cannot build argv for harness '{harness}' without FORGE_HARNESS_CMD")
+_extract_native_session_id = verify_signals._extract_native_session_id
+_codex_sandbox_mode_for_slice = verify_signals._codex_sandbox_mode_for_slice
+_extract_json_object_from_text = verify_signals._extract_json_object_from_text
+_build_harness_argv = verify_signals._build_harness_argv
 
 
 def _terminate_process_group(proc: subprocess.Popen[Any], grace_secs: float = 5.0) -> None:
@@ -582,74 +482,13 @@ def _terminate_process_group(proc: subprocess.Popen[Any], grace_secs: float = 5.
 
 _MAX_CAPTURED_STDOUT_BYTES = 4 * 1024 * 1024
 
-_STRIPPED_DRIVER_ENV_KEYS = (
-    "GH_TOKEN",
-    "GITHUB_TOKEN",
-    "GH_ENTERPRISE_TOKEN",
-    "GITHUB_API_TOKEN",
-    "FORGE_DRIVER_TOKEN",
-    "FORGE_GITHUB_TOKEN",
-)
-
-_HARNESS_READONLY_CONFIG_PATHS = (
-    (".codex", "config.toml"),
-    (".codex", "auth.json"),
-    (".claude", "settings.json"),
-    (".config", "opencode", "opencode.json"),
-)
-
-
-def _alloc_isolated_worker_home(repo_root: Path, tag: str) -> Path:
-    """Allocate a per-slice isolated HOME outside system /tmp when possible (avoids CLI /tmp helper-binary blocks)."""
-    real_home = Path.home()
-    tmp_prefix = str(Path(tempfile.gettempdir()).resolve())
-    cand_base = real_home / ".cache" / "forge-worker-homes"
-    try:
-        cand_base_res = str(cand_base.resolve())
-        if not cand_base_res.startswith(tmp_prefix) and os.access(real_home, os.W_OK):
-            target = cand_base / tag
-            target.mkdir(parents=True, exist_ok=True)
-            return target
-    except OSError:
-        pass
-    target = repo_root / ".tmp" / tag
-    target.mkdir(parents=True, exist_ok=True)
-    return target
-
-
-def build_isolated_worker_env(
-    base_env: dict[str, str],
-    *,
-    isolated_home: Path | None = None,
-    strip_driver_credentials: bool = True,
-) -> dict[str, str]:
-    """Construct a least-privilege worker environment without Driver tokens or writable real HOME."""
-    worker_env = dict(base_env)
-    if strip_driver_credentials:
-        for key in _STRIPPED_DRIVER_ENV_KEYS:
-            worker_env.pop(key, None)
-        for key in list(worker_env.keys()):
-            if key.startswith("FORGE_DRIVER_SECRET"):
-                worker_env.pop(key, None)
-    if isolated_home is not None:
-        real_home = Path(base_env.get("HOME", "")).expanduser() if base_env.get("HOME") else Path.home()
-        isolated_home.mkdir(parents=True, exist_ok=True)
-        for rel_parts in _HARNESS_READONLY_CONFIG_PATHS:
-            src = real_home.joinpath(*rel_parts)
-            if src.is_file():
-                dst = isolated_home.joinpath(*rel_parts)
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                try:
-                    shutil.copy2(src, dst)
-                except OSError:
-                    pass
-        worker_env["HOME"] = str(isolated_home)
-        worker_env["XDG_CONFIG_HOME"] = str(isolated_home / ".config")
-        worker_env["XDG_CACHE_HOME"] = str(isolated_home / ".cache")
-        worker_env["NPM_CONFIG_CACHE"] = str(isolated_home / ".npm-cache")
-        worker_env["PIP_CACHE_DIR"] = str(isolated_home / ".pip-cache")
-        worker_env["FORGE_ISOLATED_HOME"] = str(isolated_home)
-    return worker_env
+_ALLOWED_BASE_ENV_KEYS = verify_signals._ALLOWED_BASE_ENV_KEYS
+_ALLOWED_PROVIDER_API_KEY_ENV_KEYS = verify_signals._ALLOWED_PROVIDER_API_KEY_ENV_KEYS
+_HARNESS_NON_CREDENTIAL_CONFIG_PATHS = verify_signals._HARNESS_NON_CREDENTIAL_CONFIG_PATHS
+_HARNESS_AUTH_CONFIG_PATHS = verify_signals._HARNESS_AUTH_CONFIG_PATHS
+_session_worker_home_tag = verify_signals._session_worker_home_tag
+_alloc_isolated_worker_home = verify_signals._alloc_isolated_worker_home
+build_isolated_worker_env = verify_signals.build_isolated_worker_env
 
 
 def _run_harness_subprocess(
@@ -766,7 +605,7 @@ def _driver_release_lock(repo_root: Path, *, goal_id: str | None = None, push: b
     tmp_dir.mkdir(parents=True, exist_ok=True)
     unlock_msg = tmp_dir / "driver-failure-unlock-msg.txt"
     with _STDOUT_LOCK, contextlib.redirect_stdout(io.StringIO()):
-        proto.cmd_unlock(repo_root, write_commit_msg=unlock_msg)
+        proto.cmd_unlock(repo_root, write_commit_msg=unlock_msg, require_verify_proof=False)
     state_rel = _state_lock_file(repo_root)
     subprocess.run(["git", "add", "--", state_rel], cwd=repo_root, capture_output=True, check=False)
     if unlock_msg.is_file():
@@ -1056,7 +895,14 @@ def _run_parallel_batch(
                         "FORGE_PROMPT": w_prompt,
                     }
                 )
-                argv = _build_harness_argv(harness, harness_cmd, w_prompt, cwd=wt)
+                argv = _build_harness_argv(
+                    harness,
+                    harness_cmd,
+                    w_prompt,
+                    cwd=wt,
+                    sandbox_mode=_codex_sandbox_mode_for_slice(mode, tid),
+                    ephemeral=True,
+                )
                 wrc, _, _ = _run_harness_subprocess(
                     argv,
                     cwd=wt,
@@ -1376,6 +1222,8 @@ def main(argv: list[str] | None = None) -> int:
     old_sigterm = signal.signal(signal.SIGTERM, _handle_sig)
 
     active_session: dict[str, str] | None = None
+    active_session_home: Path | None = None
+    active_session_role: str = ""
     last_harness_rc = 0
     consecutive_failures = 0
     prev_round_fingerprint, consecutive_stalls = _load_stall_state(REPO_ROOT)
@@ -1689,7 +1537,32 @@ def main(argv: list[str] | None = None) -> int:
                 else None
             )
 
-            worker_home = _alloc_isolated_worker_home(REPO_ROOT, f"worker-home-{os.getpid()}-r{round_num}")
+            slice_role = config_policy.classify_harness_routing_role(mode, task_id=task_id, project_action=project_action)
+            slice_sandbox_mode = _codex_sandbox_mode_for_slice(mode, task_id)
+            slice_ephemeral = not is_session_reuse
+            if is_session_reuse:
+                if (
+                    active_session_home is None
+                    or active_session_role != slice_role
+                    or not active_session_home.exists()
+                ):
+                    if active_session_home is not None:
+                        shutil.rmtree(active_session_home, ignore_errors=True)
+                    session_home_tag = _session_worker_home_tag(
+                        REPO_ROOT,
+                        claimed_goal_id or active_goal_id,
+                        task_id,
+                        slice_role,
+                    )
+                    active_session_home = _alloc_isolated_worker_home(REPO_ROOT, session_home_tag)
+                    active_session_role = slice_role
+                worker_home = active_session_home
+            else:
+                if active_session_home is not None:
+                    shutil.rmtree(active_session_home, ignore_errors=True)
+                    active_session_home = None
+                    active_session_role = ""
+                worker_home = _alloc_isolated_worker_home(REPO_ROOT, f"worker-home-{os.getpid()}-r{round_num}")
             env = build_isolated_worker_env(dict(os.environ), isolated_home=worker_home)
             env.update(
                 {
@@ -1719,8 +1592,19 @@ def main(argv: list[str] | None = None) -> int:
             )
 
             print(f"[forge:driver] AGENT {project_action}")
+            codex_last_msg_file: Path | None = None
+            codex_prompt = prompt
+            if args.driver_managed and slice_sandbox_mode == "read-only" and not harness_cmd.strip():
+                codex_last_msg_file = tmp_dir / f"codex-last-message-{task_id or 'slice'}-{os.getpid()}.txt"
+                codex_last_msg_file.unlink(missing_ok=True)
+                codex_prompt = (
+                    prompt
+                    + "\n\nRead-only sandbox delivery note: the repository is mounted read-only, so do NOT attempt to write "
+                    ".tmp/worker-result.json; instead output ONLY the exact structured JSON delivery object as your final "
+                    "response message so the Driver can capture it via -o."
+                )
             if routing_enabled:
-                r_role = config_policy.classify_harness_routing_role(mode, task_id=task_id, project_action=project_action)
+                r_role = slice_role
                 r_candidates = config_policy.resolve_harness_queue(
                     harness_routing,
                     r_role,
@@ -1736,13 +1620,17 @@ def main(argv: list[str] | None = None) -> int:
                     c_env = dict(env)
                     c_env["FORGE_SELECTED_HARNESS"] = c_harness
                     c_env["FORGE_ROUTING_ROLE"] = r_role
+                    is_codex_ro = codex_last_msg_file is not None and c_harness.strip().lower() == "codex" and not c_cmd.strip()
                     c_argv = _build_harness_argv(
                         c_harness,
                         c_cmd,
-                        prompt,
+                        codex_prompt if is_codex_ro else prompt,
                         session_reuse=(is_session_reuse and c_harness == harness),
                         native_session_id=(used_native_sid if c_harness == harness else None),
                         cwd=REPO_ROOT,
+                        sandbox_mode=slice_sandbox_mode,
+                        ephemeral=slice_ephemeral,
+                        output_last_message=(codex_last_msg_file if is_codex_ro else None),
                     )
                     return _run_harness_subprocess(
                         c_argv,
@@ -1777,13 +1665,17 @@ def main(argv: list[str] | None = None) -> int:
                     f"reason={routing_audit['failover_reason'] or 'none'}"
                 )
             else:
+                is_codex_ro = codex_last_msg_file is not None and harness.strip().lower() == "codex" and not harness_cmd.strip()
                 argv_run = _build_harness_argv(
                     harness,
                     harness_cmd,
-                    prompt,
+                    codex_prompt if is_codex_ro else prompt,
                     session_reuse=is_session_reuse,
                     native_session_id=used_native_sid,
                     cwd=REPO_ROOT,
+                    sandbox_mode=slice_sandbox_mode,
+                    ephemeral=slice_ephemeral,
+                    output_last_message=(codex_last_msg_file if is_codex_ro else None),
                 )
                 h_rc, timed_out, captured_stdout = _run_harness_subprocess(
                     argv_run,
@@ -1796,18 +1688,27 @@ def main(argv: list[str] | None = None) -> int:
                     capture_stdout=is_session_reuse,
                 )
             contract_file.unlink(missing_ok=True)
-            shutil.rmtree(worker_home, ignore_errors=True)
+            if not is_session_reuse:
+                shutil.rmtree(worker_home, ignore_errors=True)
 
             if interrupted:
+                if codex_last_msg_file is not None:
+                    codex_last_msg_file.unlink(missing_ok=True)
                 return 130
 
             if h_rc != 0:
+                if codex_last_msg_file is not None:
+                    codex_last_msg_file.unlink(missing_ok=True)
                 if used_native_sid and active_session is not None:
                     active_session.pop("native_session_id", None)
                     print(
                         f"[forge:loop] WARN: Native session resume failed (harness={harness}, session_id={used_native_sid}, exit={h_rc}); cleared native_session_id for fresh recovery on next round.",
                         file=sys.stderr,
                     )
+                if active_session_home is not None:
+                    shutil.rmtree(active_session_home, ignore_errors=True)
+                    active_session_home = None
+                    active_session_role = ""
                 _, cls_data, _ = _capture_json_call(
                     proto.cmd_classify_failure,
                     exit_code=h_rc,
@@ -1846,6 +1747,25 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"[forge:loop] ERROR: Reached max consecutive harness failures ({max_failures}). Stopping.", file=sys.stderr)
                     return 1
             else:
+                if (
+                    not result_file.is_file()
+                    and codex_last_msg_file is not None
+                    and codex_last_msg_file.is_file()
+                ):
+                    try:
+                        parsed_last_msg = _extract_json_object_from_text(
+                            codex_last_msg_file.read_text(encoding="utf-8", errors="replace")
+                        )
+                        if isinstance(parsed_last_msg, dict):
+                            result_file.parent.mkdir(parents=True, exist_ok=True)
+                            result_file.write_text(
+                                json.dumps(parsed_last_msg, ensure_ascii=False, indent=2) + "\n",
+                                encoding="utf-8",
+                            )
+                    except OSError:
+                        pass
+                if codex_last_msg_file is not None:
+                    codex_last_msg_file.unlink(missing_ok=True)
                 if native_sc_enabled and is_session_reuse and active_session is not None and captured_stdout:
                     extracted_sid = _extract_native_session_id("custom" if harness_cmd.strip() else harness, captured_stdout)
                     if extracted_sid:
@@ -1915,6 +1835,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[forge:loop] Reached max rounds ({args.max_rounds}).")
         return 0
     finally:
+        if active_session_home is not None:
+            shutil.rmtree(active_session_home, ignore_errors=True)
+            active_session_home = None
         if driver_claimed:
             _driver_release_lock(REPO_ROOT, goal_id=claimed_goal_id)
         pid_file.unlink(missing_ok=True)
