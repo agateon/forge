@@ -53,7 +53,7 @@ tasks:
   - id: T102
     milestone: W531
     title: Conservative stack-neutral verification reuse and product_tree_digest evidence binding
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - W531-C2
     write_scope:

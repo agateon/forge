@@ -1486,6 +1486,24 @@ def compute_product_tree_digest(repo_root: Path, ref: str | None = None) -> str:
             hasher.update(b"D\0" + rel.encode("utf-8") + b"\0")
     return hasher.hexdigest()
 
+
+def compute_verify_env_fingerprint(repo_root: Path) -> str:
+    """Compute a conservative, stack-neutral environment fingerprint for verification reuse."""
+    import platform
+    payload = {
+        "schema_version": 1,
+        "platform": sys.platform,
+        "machine": platform.machine().lower(),
+        "python_mm": f"{sys.version_info.major}.{sys.version_info.minor}",
+        "path_sha256": hashlib.sha256(os.environ.get("PATH", "").encode("utf-8", errors="ignore")).hexdigest(),
+        "virtual_env": os.environ.get("VIRTUAL_ENV", ""),
+        "verify_env_salt": os.environ.get("FORGE_VERIFY_ENV_SALT", ""),
+        "repo_root": str(repo_root.resolve()),
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
 def compute_verify_receipt_digest(receipt: dict[str, Any]) -> str:
     """Compute canonical SHA-256 over all receipt fields except `receipt_sha256`."""
     canonical = json.dumps(
