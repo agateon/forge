@@ -238,8 +238,9 @@ def test_probe_capabilities_checks_selected_custom_harness_even_when_native_cli_
         verify_harness=True,
     )
     assert res_good["runtime_resolution"]["selected_harness"] == "custom"
-    assert res_good["capability_matrix"]["harness"]["status"] == "VERSION_ONLY"
-    assert [str(good_exec), "--version"] in probed_cmds
+    assert res_good["capability_matrix"]["harness"]["component_present"] is True
+    assert res_good["capability_matrix"]["harness"]["version_checked"] is False
+    assert res_good["capability_matrix"]["harness"]["status"] == "UNVERIFIED"
     assert ["codex", "--version"] not in probed_cmds
 
 

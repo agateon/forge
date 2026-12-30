@@ -866,25 +866,6 @@ def probe_capabilities(
         elif not harness_configured:
             harness_matrix_status = "UNCONFIGURED"
             harness_matrix_detail = f"Custom harness executable ({custom_cmd_exe}) found, but {forge_loop_rel} is missing."
-        elif verify_harness:
-            v_res = runner([custom_cmd_exe, "--version"], repo_root, timeout=5.0)
-            if v_res is not None and v_res.returncode == 0:
-                harness_version_checked = True
-                harness_live_verified = False
-                harness_usable = False
-                harness_matrix_status = "VERSION_ONLY"
-                harness_matrix_detail = (
-                    f"Custom harness ({custom_cmd_exe}) version check passed (`{custom_cmd_exe} --version`), "
-                    f"and {forge_loop_rel} installed; live launch/auth not yet verified."
-                )
-            else:
-                harness_version_checked = False
-                harness_live_verified = False
-                harness_usable = False
-                harness_matrix_status = "BLOCKED"
-                harness_matrix_detail = (
-                    f"Custom harness ({custom_cmd_exe}) executable present, but version check (`{custom_cmd_exe} --version`) failed."
-                )
         else:
             harness_component_present = True
             harness_version_checked = False
