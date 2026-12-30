@@ -1,0 +1,118 @@
+goal_id: W531
+tasks:
+  - id: T000
+    milestone: W531
+    title: Verify baseline environment and test suite
+    status: TODO
+    context_files:
+      - .agents/PLAYBOOK.md
+      - README.md
+      - RELEASE_POLICY.md
+      - .agents/PROTOCOL.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: W531
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: TODO
+    context_files:
+      - .agents/goals/W531/GOAL.md
+      - .agents/goals/W531/TASKS.yaml
+      - README.md
+      - RELEASE_POLICY.md
+      - .agents/PROTOCOL.md
+    write_scope:
+      - .agents/goals/W531/GOAL.md
+      - .agents/goals/W531/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T101
+    milestone: W531
+    title: "Deterministic control-plane offload (0-LLM T000, init-goal precheck/scaffold, in-lease plan-update, zero-gap seal)"
+    status: TODO
+    clauses:
+      - W531-C1
+    write_scope:
+      - runtime/scripts/forge_lib/init_goal_ops.py
+      - runtime/scripts/forge_lib/delivery_ops.py
+      - runtime/scripts/forge_lib/cli_router.py
+      - runtime/scripts/forge-loop.py
+      - tests/unit/test_w531_control_plane.py
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w531_control_plane.py
+  - id: T102
+    milestone: W531
+    title: Conservative stack-neutral verification reuse and product_tree_digest evidence binding
+    status: TODO
+    clauses:
+      - W531-C2
+    write_scope:
+      - runtime/scripts/forge_lib/driver_ops.py
+      - runtime/scripts/forge_lib/fsm_ops.py
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/verify_signals.py
+      - runtime/scripts/forge_lib/release_ops.py
+      - tests/unit/test_w531_verify_reuse.py
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w531_verify_reuse.py tests/unit/test_w530_hardening.py
+  - id: T103
+    milestone: W531
+    title: Multi-signal real stall detection and recoverable workspace execution
+    status: TODO
+    clauses:
+      - W531-C3
+    write_scope:
+      - runtime/scripts/forge_lib/liveness_ops.py
+      - runtime/scripts/forge-loop.py
+      - runtime/scripts/forge_lib/config_policy.py
+      - tests/unit/test_w531_liveness.py
+    depends_on: [T101]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w531_liveness.py
+  - id: T998
+    milestone: W531
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: TODO
+    context_files:
+      - .agents/goals/W531/GOAL.md
+      - README.md
+      - RELEASE_POLICY.md
+      - .agents/PROTOCOL.md
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T102, T103]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
+  - id: T999
+    milestone: W531
+    title: Validate the release candidate in the target environment
+    status: TODO
+    context_files:
+      - .agents/goals/W531/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+      - README.md
+      - RELEASE_POLICY.md
+      - .agents/PROTOCOL.md
+    write_scope:
+      - .agents/goals/W531/RELEASE.json
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
