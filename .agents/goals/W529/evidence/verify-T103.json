@@ -5,11 +5,11 @@
   "task_id": "T103",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py",
   "exit_code": 0,
-  "head_sha": "c8911eef952ce929f29588e311394f1fd7e5288a",
-  "product_tree_digest": "b32d9bebb02f4a82b942771a35aeb08110b0b8325bda0e5baeecbde00274b6af",
-  "executed_at": "2026-12-30T14:04:33Z",
+  "head_sha": "a82c6f7fd654fc65836656d4330b1b12784c4cee",
+  "product_tree_digest": "5ceeb883f4a7405d955678f8489770c228d45f99d0db2c4e227d9a47244467be",
+  "executed_at": "2026-12-30T14:30:20Z",
   "owner": "forge-driver",
-  "fencing_token": 349,
+  "fencing_token": 351,
   "output_sha256": "da3f2239c3915c81ae759d838d4d7a183902c9d9496078a0bf682f95f065cfbf",
   "output_truncated": false,
   "stdout_tail": ".....                                                                    [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
@@ -21,5 +21,5 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "aae43f537a87c7e6601c05095a30220b32f1a08075471e5caeba8bb20f6fed35"
+  "receipt_sha256": "d31bdde335a4013a52fbbded620d01defcdac753510f5f3578e2249926493cec"
 }
