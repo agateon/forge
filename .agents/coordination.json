@@ -16,7 +16,7 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 4,
+  "plan_revision": 5,
   "plan_revisions": [
     {
       "goal_id": "W528",
@@ -38,6 +38,13 @@
       "reason": "Full unfiltered pytest caught forge-loop.py 2131>2000 line redline and 2 parallel tests relying on stripped TEST_CALLS_LOG env var",
       "recorded_at": "2026-12-30T04:02:35Z",
       "revision": 4
+    },
+    {
+      "goal_id": "W528",
+      "previous_revision": 4,
+      "reason": "Sync runtime/ -> .agents/ in T998 only after all T101-T105 independent reviews passed, and enforce full unfiltered pytest + hygiene in T998 verify_cmd",
+      "recorded_at": "2026-12-30T04:09:43Z",
+      "revision": 5
     }
   ],
   "resources": {},
