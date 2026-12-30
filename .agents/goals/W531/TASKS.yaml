@@ -53,7 +53,7 @@ tasks:
   - id: T102
     milestone: W531
     title: Conservative stack-neutral verification reuse and product_tree_digest evidence binding
-    status: IN_REVIEW
+    status: TODO
     clauses:
       - W531-C2
     write_scope:
@@ -65,7 +65,7 @@ tasks:
       - tests/unit/test_w531_verify_reuse.py
     depends_on: [T001]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 -m pytest -q tests/unit/test_w531_verify_reuse.py tests/unit/test_w530_hardening.py
   - id: T103
     milestone: W531
