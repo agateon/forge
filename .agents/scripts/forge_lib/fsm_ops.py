@@ -1476,7 +1476,7 @@ def cmd_unlock(
     # Candidate-bound verify_cmd proof enforcement on completion advancement (IN_REVIEW/DONE),
     # while preserving safe unlock when the task moved to BLOCKED or stayed/returned to TODO/IN_PROGRESS.
     tasks_path = _resolve_goal_dir(repo_root) / "TASKS.yaml"
-    if raw_task_id and raw_task_id != "acquiring" and tasks_path.is_file():
+    if require_verify_proof and raw_task_id and raw_task_id != "acquiring" and tasks_path.is_file():
         parsed = parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
         goal_id = str(parsed.get("goal_id", "") or "").strip()
         task_obj = next(

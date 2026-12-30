@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "execution_source": "proto.run-verify",
+  "goal_id": "W528",
+  "task_id": "T998",
+  "verify_cmd": "pytest -q -n auto --dist worksteal tests/unit && python3 .agents/scripts/hygiene_check.py --strict-contracts",
+  "exit_code": 0,
+  "head_sha": "a6498b16b7773c02d2f458ef964e1fb0b0aa9454",
+  "product_tree_digest": "422a6befc8d1c443b504fa1e38bb2b1d17034ebc743abbe7b1f8fb17ad6ffd28",
+  "executed_at": "2026-12-30T04:28:56Z",
+  "owner": "w528-t998-sync",
+  "fencing_token": 338,
+  "output_sha256": "2b69b66ce576f7404cd916504757420e3b11368ce20ff9aca2d5e83ebf9bf357",
+  "output_truncated": false,
+  "stdout_tail": "bringing up nodes...\nbringing up nodes...\n\n........................................................................ [ 13%]\n........................................................................ [ 26%]\n........................................................................ [ 39%]\n........................................................................ [ 52%]\n........................................................................ [ 65%]\n..................s..................................................... [ 79%]\n........................................................................ [ 92%]\n..........................................                               [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n[hygiene] Goal contract clauses: 4/4 mapped to contract tests\n[hygiene] OK (187 Markdown files checked, 0 broken links, 0 stale claims, 0 platform assumptions).\n",
+  "stderr_tail": "",
+  "warnings_detected": [],
+  "warnings_count": 0,
+  "warning_gate_failed": false,
+  "warning_config_sha256": "86512d0fa6ffad3e6040a2437bb6e0b03164a6a79dad767458b54bc782d8207f",
+  "invariant_results": [],
+  "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
+  "blast_radius_hits": [
+    ".github/workflows/ci.yml"
+  ],
+  "receipt_sha256": "02d24d2b207ab090be49f6c575484639497f4c49ee442e701e72ea17d13bd94a"
+}
