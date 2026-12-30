@@ -16,7 +16,7 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 7,
+  "plan_revision": 8,
   "plan_revisions": [
     {
       "goal_id": "W528",
@@ -59,6 +59,13 @@
       "reason": "plan_updates by codex-eval-w529-t998: appended=['T105'] updated=[]",
       "recorded_at": "2026-12-30T14:49:20Z",
       "revision": 7
+    },
+    {
+      "goal_id": "W529",
+      "previous_revision": 7,
+      "reason": "Include .github/workflows/ci.yml in T998 write_scope so sync_controller.py TRUSTED_CONTROLLER_SHA pin stays aligned with .agents/controller-version.json",
+      "recorded_at": "2026-12-30T15:01:32Z",
+      "revision": 8
     }
   ],
   "resources": {},
