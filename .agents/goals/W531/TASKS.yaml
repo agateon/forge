@@ -37,7 +37,7 @@ tasks:
   - id: T101
     milestone: W531
     title: "Deterministic control-plane offload (0-LLM T000, init-goal precheck/scaffold, in-lease plan-update, zero-gap seal)"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - W531-C1
     write_scope:
