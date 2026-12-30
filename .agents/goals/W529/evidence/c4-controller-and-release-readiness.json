@@ -2,7 +2,7 @@
   "schema_version": 1,
   "goal_id": "W529",
   "obligation_id": "W529-C4",
-  "candidate_sha": "8d4b74a03dda584f9e8ad7a6bdfac775357534fe",
+  "candidate_sha": "dd628d1c084a488157518166d4dc6bcad3d4cfae",
   "version": "0.5.25",
   "delivery_intent": "source_delivery",
   "controller_synced": {
