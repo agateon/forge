@@ -14,23 +14,9 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "W530/T103": {
-      "acquired_at": "2026-12-30T16:37:31Z",
-      "base_sha": "a2c5463640c812c4aae6cd738ed81812e2aef071",
-      "expires_at": "2026-12-30T17:22:31Z",
-      "goal_id": "W530",
-      "heartbeat_at": "2026-12-30T16:37:31Z",
-      "lease_epoch": 372,
-      "owner": "forge-driver",
-      "plan_revision": 11,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T103"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 11,
+  "plan_revision": 12,
   "plan_revisions": [
     {
       "goal_id": "W528",
@@ -101,6 +87,13 @@
       "reason": "T998 convergence audit remediation: align v0.5.26 docs links and custom_harness_cmd probe behavior",
       "recorded_at": "2026-12-30T16:37:07Z",
       "revision": 11
+    },
+    {
+      "goal_id": "W530",
+      "previous_revision": 11,
+      "reason": "Defer controller-sync test_v054_parallel_driver_hardening.py to T998 post-review sync",
+      "recorded_at": "2026-12-30T16:39:23Z",
+      "revision": 12
     }
   ],
   "resources": {},
