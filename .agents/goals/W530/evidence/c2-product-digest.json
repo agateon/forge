@@ -1,7 +1,7 @@
 {
   "goal_id": "W530",
   "obligation_id": "W530-C2",
-  "candidate_sha": "d601b92aa74f0b73787c35d9949b54d592fa720d",
+  "candidate_sha": "78dd2ba82c6ff75097c096aa341e94fd647c7f98",
   "verdict": "PASS",
   "counterexamples": [
     {
