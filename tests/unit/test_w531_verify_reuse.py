@@ -1,3 +1,4 @@
+# contract: W531-C2
 """W531-C2: Conservative stack-neutral verification reuse and product_tree_digest evidence binding tests."""
 from __future__ import annotations
 

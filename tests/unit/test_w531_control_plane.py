@@ -1,3 +1,4 @@
+# contract: W531-C1
 """W531-C1: Deterministic control-plane offload tests (positive & negative counterexamples)."""
 from __future__ import annotations
 
@@ -276,3 +277,62 @@ def test_zero_gap_seal_eligibility_never_bypasses_t999(tmp_path: Path):
     assert res_ok["eligible"] is True
     assert res_ok["reason"] == "ZERO_GAP_CONVERGED"
     assert res_ok["requires_independent_t999"] is True
+
+
+def test_in_lease_plan_update_unified_state_lease_epoch_and_no_legacy_fallthrough(tmp_path: Path):
+    """W531-C1: unified coordination.json uses lease_epoch and never falls through to legacy lock.json."""
+    from datetime import UTC, datetime, timedelta
+
+    from forge_lib import coordination, delivery_ops
+
+    agents = tmp_path / ".agents"
+    agents.mkdir(parents=True)
+    future = (datetime.now(UTC) + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    coord = {
+        "schema_version": 2,
+        "fencing_token": 390,
+        "leases": {
+            "W531/T998": {
+                "goal_id": "W531",
+                "task_id": "T998",
+                "owner": "worker-unified",
+                "lease_epoch": 390,
+                "state": "ACTIVE",
+                "expires_at": future,
+            }
+        },
+    }
+    (agents / "coordination.json").write_text(json.dumps(coord), encoding="utf-8")
+    # Put a spoofed legacy lock.json that must NOT be trusted in unified state
+    (agents / "lock.json").write_text(
+        json.dumps(
+            {
+                "status": "locked",
+                "owner": "legacy-spoof",
+                "fencing_token": 999,
+                "task_id": "T998",
+                "expire_at": future,
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert coordination.is_unified_state(tmp_path)
+
+    ok, err, leased = delivery_ops._verify_active_lease_for_plan_update(
+        tmp_path,
+        goal_id="W531",
+        lease_owner="worker-unified",
+        expected_epoch=390,
+    )
+    assert ok, err
+    assert leased == {"T998"}
+
+    ok_bad, err_bad, leased_bad = delivery_ops._verify_active_lease_for_plan_update(
+        tmp_path,
+        goal_id="W531",
+        lease_owner="legacy-spoof",
+        expected_epoch=999,
+    )
+    assert not ok_bad
+    assert "IN_LEASE_AUTH_FAILED" in err_bad
+    assert leased_bad == set()

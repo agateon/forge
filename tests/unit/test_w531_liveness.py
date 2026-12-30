@@ -1,3 +1,4 @@
+# contract: W531-C3
 """W531-C3: Multi-signal real stall detection & recoverable execution tests."""
 from __future__ import annotations
 

@@ -291,18 +291,26 @@ def _verify_active_lease_for_plan_update(
             if not isinstance(lobj, dict) or not coordination._is_lease_active(lobj, now_utc):
                 continue
             l_owner = str(lobj.get("owner") or "").strip()
-            l_epoch = int(lobj.get("fencing_token") or lobj.get("epoch") or 0)
+            l_epoch = int(lobj.get("lease_epoch") or lobj.get("fencing_token") or lobj.get("epoch") or 0)
             l_gid = str(lobj.get("goal_id") or "").strip()
             if goal_id and l_gid and l_gid != goal_id:
                 continue
             if l_owner == owner_clean and l_epoch == int(expected_epoch):
                 tid = str(lobj.get("task_id") or "").strip()
-                if not tid and ":" in str(uk):
-                    tid = str(uk).split(":", 1)[1].strip()
+                if not tid:
+                    for sep in ("/", ":"):
+                        if sep in str(uk):
+                            tid = str(uk).split(sep, 1)[1].strip()
+                            break
                 if tid:
                     leased_tasks.add(tid)
         if leased_tasks:
             return True, "", leased_tasks
+        return (
+            False,
+            f"IN_LEASE_AUTH_FAILED: no active lease matching owner={owner_clean!r} epoch={expected_epoch}",
+            set(),
+        )
     lock_path = repo_root / ".agents/lock.json"
     if lock_path.is_file():
         try:

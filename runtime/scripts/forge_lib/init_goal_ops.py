@@ -548,6 +548,8 @@ def _check_release_branch_ancestor(repo_root: Path, release_branch: str = "main"
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if chk.returncode != 0:
@@ -557,6 +559,8 @@ def _check_release_branch_ancestor(repo_root: Path, release_branch: str = "main"
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if anc.returncode == 0:
