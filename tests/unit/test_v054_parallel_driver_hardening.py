@@ -230,7 +230,7 @@ def test_u6m2_c1_parallel_trusted_implement_and_independent_review_cycle(tmp_pat
     worker_script = tmp_path / "trusted_worker.py"
     worker_script.write_text(
         r'''#!/usr/bin/env python3
-import json, os
+import json, os, sys
 from pathlib import Path
 
 assert os.environ.get("FORGE_DRIVER_MANAGED") == "1"
@@ -242,7 +242,7 @@ epoch = int(os.environ["FORGE_CLAIMED_EPOCH"])
 base_sha = os.environ["FORGE_EXPECTED_BASE"]
 wt = Path(os.environ["FORGE_WORKTREE_DIR"])
 rf = Path(os.environ["FORGE_RESULT_FILE"])
-log_p = Path(os.environ["TEST_CALLS_LOG"])
+log_p = Path(sys.argv[1])
 with log_p.open("a", encoding="utf-8") as fh:
     fh.write(json.dumps({"mode": mode, "gid": gid, "tid": tid, "owner": owner}) + "\n")
 
@@ -282,8 +282,7 @@ rf.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     )
     worker_script.chmod(0o755)
     env = dict(os.environ)
-    env["FORGE_HARNESS_CMD"] = f"{sys.executable} {worker_script}"
-    env["TEST_CALLS_LOG"] = str(calls_log)
+    env["FORGE_HARNESS_CMD"] = f"{sys.executable} {worker_script} {calls_log}"
 
     # Round 1: both independent IMPLEMENT workers land -> IN_REVIEW (T2 re-verified on T1's new base without re-running implementer)
     p1 = subprocess.run(
