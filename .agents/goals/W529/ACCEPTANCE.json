@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "goal_id": "W529",
+  "goal_obligation_digest": "dad106f1ab830e005d7cb0789a0b9138cad65cf33da27dc139bcac32b16ca310",
+  "obligations": {
+    "W529-C1": {
+      "criterion": "Fix all 4 ld82dm code defects (P0 acceptance/evidence validation loophole in release_ops/verify_signals; P1 parallel read-only Codex Reviewer -o result delivery in forge-loop.py; P1 current_runnable_tier consistency when harness is BLOCKED in config_policy.py; P1 T001/T998/T999 sandbox & Driver-controlled RELEASE.json ordering in verify_signals/delivery_ops/auto_metrics) and prove via targeted counterexample unit tests.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "evidence_contract": {
+        "format": "json",
+        "required_keys": [
+          "goal_id",
+          "obligation_id",
+          "candidate_sha",
+          "defects_fixed",
+          "counterexamples_verified",
+          "pytest_summary",
+          "verdict"
+        ]
+      }
+    },
+    "W529-C2": {
+      "criterion": "Live codex-cli 0.180.0 + xrouter/nx5 runtime proofs: (a) parallel read-only Codex Reviewer batch completing submission, settlement, and integration; (b) live end-to-end kickoff-to-T999 run without pre-generated RELEASE.json; (c) real non-PStack external capability discovery, acquisition, use, independent verification, crash/restart recovery, and remaining security counterexamples (pre-install, isolation, revocation invalidation, native-first, offline boundary).",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "evidence_contract": {
+        "format": "json",
+        "required_keys": [
+          "goal_id",
+          "obligation_id",
+          "candidate_sha",
+          "parallel_readonly_review",
+          "e2e_no_pregenerated_release",
+          "external_capability",
+          "security_counterexamples",
+          "verdict"
+        ]
+      }
+    },
+    "W529-C3": {
+      "criterion": "Complete Group D real complex goal on agateon/agateon.github.io @ 4b8f0000b8b87b58738898f88c64a0bf1e539388 end-to-end under unattended forge-loop.py with real SIGKILL recovery, independent Codex Reviewer APPROVE, T998, T999 (RELEASE.json -> STOP_GOAL_COMPLETED), and 4/4 hidden eval PASS, plus fair pre-frozen C vs D paired comparison and independent repetition.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "evidence_contract": {
+        "format": "json",
+        "required_keys": [
+          "goal_id",
+          "obligation_id",
+          "candidate_sha",
+          "group_d_e2e",
+          "paired_comparison_c_vs_d",
+          "independent_repetition",
+          "verdict"
+        ]
+      }
+    },
+    "W529-C4": {
+      "criterion": "Independent final review, post-review controller sync (scripts/sync_controller.py), VERSION=0.5.25 unchanged (source_delivery, no public release), full unfiltered pytest + strict hygiene pass, clean Forge-Delivery-Projection v1 PR to main with green CI, and clean archive on dev/auto-dev.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "evidence_contract": {
+        "format": "json",
+        "required_keys": [
+          "goal_id",
+          "obligation_id",
+          "candidate_sha",
+          "version",
+          "delivery_intent",
+          "controller_synced",
+          "hygiene_rc",
+          "pytest_rc",
+          "verdict"
+        ]
+      }
+    }
+  }
+}
