@@ -90,7 +90,7 @@ tasks:
   - id: T998
     milestone: W529
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: TODO
+    status: DONE
     clauses:
       - W529-C1
       - W529-C4

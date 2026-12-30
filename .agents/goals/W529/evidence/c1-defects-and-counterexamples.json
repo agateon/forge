@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "goal_id": "W529",
+  "obligation_id": "W529-C1",
+  "candidate_sha": "522507ce0685165f740960b4e030fe3c215dd53a",
+  "defects_fixed": [
+    {
+      "id": "ld82dm-P0-acceptance-validation",
+      "task_id": "T101",
+      "review_commit": "4f95647e0c8f",
+      "files": [
+        "runtime/scripts/forge_lib/release_ops.py",
+        "runtime/scripts/forge_lib/verify_signals.py"
+      ],
+      "fix_summary": "Enforced required_keys validation and distinct obligation evidence verification in release_ops/verify_signals, rejecting empty JSON ({}), missing required_keys, and cross-obligation placeholder reuse."
+    },
+    {
+      "id": "ld82dm-P1-parallel-readonly-codex-reviewer",
+      "task_id": "T101",
+      "review_commit": "4f95647e0c8f",
+      "files": [
+        "runtime/scripts/forge-loop.py"
+      ],
+      "fix_summary": "Passed -o <result_file> to read-only Codex Reviewer workers in parallel worktree batches so workers deliver structured review JSON without needing workspace write permissions."
+    },
+    {
+      "id": "ld82dm-P1-current-runnable-tier-blocked-harness",
+      "task_id": "T101",
+      "review_commit": "4f95647e0c8f",
+      "files": [
+        "runtime/scripts/forge_lib/config_policy.py"
+      ],
+      "fix_summary": "Aligned current_runnable_tier with BLOCKED harness/auth preflight status so probe-capabilities never advertises a runnable tier when harness execution is blocked."
+    },
+    {
+      "id": "ld82dm-P1-t999-sandbox-and-driver-release-ordering",
+      "task_id": "T101",
+      "review_commit": "4f95647e0c8f",
+      "files": [
+        "runtime/scripts/forge_lib/verify_signals.py",
+        "runtime/scripts/forge_lib/delivery_ops.py",
+        "runtime/scripts/forge_lib/auto_metrics.py"
+      ],
+      "fix_summary": "Fixed T001/T998/T999 read-only sandbox ordering and Driver-controlled RELEASE.json materialization during driver-settle without requiring pre-generated RELEASE.json."
+    },
+    {
+      "id": "w529-e2e-P1-product-tree-digest-local-tmp",
+      "task_id": "T104",
+      "fix_commit": "96563039ec35963526b6fa306721712b4e3b3d51",
+      "review_commit": "41140b822eca",
+      "files": [
+        "runtime/scripts/forge_lib/auto_exec.py"
+      ],
+      "fix_summary": "Excluded configured local_tmp_dir (.tmp/ by default) from compute_product_tree_digest so host repositories with untouched .gitignore do not trigger false T999 worktree-vs-HEAD digest mismatches."
+    }
+  ],
+  "counterexamples_verified": [
+    "tests/unit/test_w529_ld82dm_closure.py::test_release_gate_rejects_empty_and_incomplete_evidence_artifacts",
+    "tests/unit/test_w529_ld82dm_closure.py::test_probe_capabilities_current_runnable_tier_none_when_harness_blocked",
+    "tests/unit/test_w529_ld82dm_closure.py::test_t999_driver_materializes_release_json_without_pregenerated_file",
+    "tests/unit/test_w529_ld82dm_closure.py::test_parallel_readonly_codex_reviewer_uses_output_last_message_flag",
+    "tests/unit/test_w529_ld82dm_closure.py::test_compute_product_tree_digest_excludes_unignored_local_tmp"
+  ],
+  "pytest_summary": {
+    "targeted_closure_suite": "7 passed in tests/unit/test_w529_ld82dm_closure.py",
+    "full_unit_suite_command": "python3 -m pytest -q -n auto --dist worksteal tests/unit",
+    "full_unit_suite_rc": 0,
+    "failed": 0
+  },
+  "verdict": "PASS"
+}
