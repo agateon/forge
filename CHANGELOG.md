@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.26] - 2026-12-30
+### Fixed & Hardened (`W530` Acceptance Reliability, Digest Integrity, Harness Probe & Cleanup)
+- **Unified Structured Evidence Contract Enforcement (`W530-C1`)**: Updated `validate_structured_evidence_contract` in `runtime/scripts/forge_lib/verify_signals.py` to merge `evidence_contract` and `required_evidence` (unioning `required_keys` and treating `format == "json"` as requiring a structured JSON artifact), rejecting empty JSON (`{}`), missing/empty `required_keys`, non-JSON artifacts, missing/escaping paths, `verify-*.json` proxy substitution, and non-PASS/contradictory verdicts.
+- **Tracked-File Product Digest Integrity (`W530-C2`)**: Fixed `compute_product_tree_digest` in `runtime/scripts/forge_lib/auto_exec.py` so Git-tracked files under `.tmp/` or custom `local_tmp_dir` are never excluded from `ref` or `WORKTREE` digests while untracked local scratch remains excluded; hardened `_excluded_product_prefixes` to reject unsafe `local_tmp_dir` prefixes (`.`, `..`, absolute paths, Windows drive paths, `.git`).
+- **Selected-Harness Capability Probe Accuracy (`W530-C3`)**: Updated `probe_capabilities` in `runtime/scripts/forge_lib/config_policy.py` to resolve and probe the actually selected harness—including custom `FORGE_HARNESS_CMD` / `custom_harness_cmd` (checking POSIX executable bit and running `--version` under `--verify-harness`) even when native CLI harnesses exist in `PATH`—and accurately report `harness_matrix_status` and `current_runnable_tier`.
+- **Engineering Cleanup (`W530-C4`)**: Removed one-off hardcoded `VERSION == "0.5.25"` assertion and duplicate controller-sync loop from `tests/unit/test_w529_ld82dm_closure.py` (retaining SemVer and `controller-version.json` invariants), and added independent counterexample tests in `tests/unit/test_w530_hardening.py`.
+### Improved & Verified (`W528` / `W529` Real-Mechanics Hardening & Live E2E Validation)
+- **Real Runtime & Multi-Harness Closure (`W528` / `W529`, PR #131 & PR #132)**: Hardened `forge-loop.py`, `release_ops.py`, `delivery_ops.py`, `auto_metrics.py`, `config_policy.py`, and `verify_signals.py` for end-to-end driver-managed execution, real candidate-bound evidence, and paired benchmark / live multi-harness verification (`docs/research/w529-complex-e2e-and-paired-benchmark.md`, `docs/research/w529-live-mechanics-and-capability-evidence.md`).
+
 ## [0.5.25] - 2026-12-29
 ### Improved (New-User Onboarding Flow & Pre-Release Repository Governance)
 - **New-User Onboarding Path & CLI Guidance**: Restructured `README.md`, `README.zh-CN.md`, and `docs/ADOPTION-GUIDE.md` around a clear decision table and linear starting flow (`forge guard` 2-minute tryout, full repo adoption via AI agent / pure-Python `forge install` / `install.sh --with-ci`, 4-step first-run checklist, and air-gapped / non-GitHub hosting); added actionable `next_steps` guidance to `forge install` output and JSON receipt in `src/agateon_forge/cli.py`.
@@ -434,7 +443,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.25...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.26...HEAD
+[0.5.26]: https://github.com/agateon/forge/compare/v0.5.25...v0.5.26
 [0.5.25]: https://github.com/agateon/forge/compare/v0.5.24...v0.5.25
 [0.5.24]: https://github.com/agateon/forge/compare/v0.5.23...v0.5.24
 [0.5.23]: https://github.com/agateon/forge/compare/v0.5.22...v0.5.23
