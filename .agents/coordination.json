@@ -10,11 +10,25 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 383,
+  "fencing_token": 384,
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {},
+  "leases": {
+    "W531/T102": {
+      "acquired_at": "2026-12-30T23:13:16Z",
+      "base_sha": "acf5ffc35297e6b5e15aa1d06ed3984e333fbab3",
+      "expires_at": "2026-12-30T23:58:16Z",
+      "goal_id": "W531",
+      "heartbeat_at": "2026-12-30T23:13:16Z",
+      "lease_epoch": 384,
+      "owner": "gemini-w531-t102-rework",
+      "plan_revision": 13,
+      "resources": [],
+      "state": "ACTIVE",
+      "task_id": "T102"
+    }
+  },
   "max_concurrency": 1,
   "plan_revision": 13,
   "plan_revisions": [
