@@ -227,6 +227,8 @@ def probe_process_tree_activity(root_pid: int) -> ProcessTreeSample:
                 ["ps", "-eo", "pid=,ppid=,time="],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=2.0,
                 check=False,
             )
@@ -267,6 +269,8 @@ def probe_workspace_fingerprint(cwd: Path) -> str:
             cwd=cwd,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=2.0,
             check=False,
         )
