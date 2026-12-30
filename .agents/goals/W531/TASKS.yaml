@@ -85,7 +85,7 @@ tasks:
   - id: T104
     milestone: W531
     title: "W531 convergence remediation: unified-state --in-lease lease_epoch fix, R6 encoding, and W531 contract markers"
-    status: IN_REVIEW
+    status: DONE
     write_scope:
       - runtime/scripts/forge_lib/delivery_ops.py
       - runtime/scripts/forge_lib/init_goal_ops.py
