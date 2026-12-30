@@ -833,14 +833,71 @@ def probe_capabilities(
             custom_cmd_exe = parts[0] if parts else ""
         except ValueError:
             custom_cmd_exe = ""
-    custom_cmd_present = bool(
-        custom_cmd_exe and (which_fn(custom_cmd_exe) is not None or Path(custom_cmd_exe).is_file())
+    custom_cmd_path_obj = Path(custom_cmd_exe) if custom_cmd_exe else None
+    custom_cmd_on_fs = bool(
+        custom_cmd_path_obj is not None
+        and custom_cmd_path_obj.is_file()
+        and (eff_win or os.access(custom_cmd_path_obj, os.X_OK))
     )
-    harness_component_present = bool(cli_harnesses or custom_cmd_present)
-    harness_names_label = ", ".join(cli_harnesses) if cli_harnesses else ("custom" if custom_cmd_configured else "none")
-    if cli_harnesses and harness_configured:
+    custom_cmd_present = bool(
+        custom_cmd_exe and (which_fn(custom_cmd_exe) is not None or custom_cmd_on_fs)
+    )
+    selected_harness = ""
+    if custom_cmd_configured:
+        selected_harness = "custom"
+    elif cli_harnesses:
+        selected_harness = cli_harnesses[0]
+    harness_component_present = custom_cmd_present if selected_harness == "custom" else bool(cli_harnesses)
+    harness_names_label = (
+        "custom"
+        if selected_harness == "custom"
+        else (", ".join(cli_harnesses) if cli_harnesses else "none")
+    )
+    if selected_harness == "custom":
+        if not custom_cmd_present:
+            harness_component_present = False
+            harness_version_checked = False
+            harness_live_verified = False
+            harness_usable = False
+            harness_matrix_status = "BLOCKED"
+            harness_matrix_detail = (
+                f"Custom harness executable ({custom_cmd_exe or custom_harness_cmd!r}) not found or not executable."
+            )
+        elif not harness_configured:
+            harness_matrix_status = "UNCONFIGURED"
+            harness_matrix_detail = f"Custom harness executable ({custom_cmd_exe}) found, but {forge_loop_rel} is missing."
+        elif verify_harness:
+            v_res = runner([custom_cmd_exe, "--version"], repo_root, timeout=5.0)
+            if v_res is not None and v_res.returncode == 0:
+                harness_version_checked = True
+                harness_live_verified = False
+                harness_usable = False
+                harness_matrix_status = "VERSION_ONLY"
+                harness_matrix_detail = (
+                    f"Custom harness ({custom_cmd_exe}) version check passed (`{custom_cmd_exe} --version`), "
+                    f"and {forge_loop_rel} installed; live launch/auth not yet verified."
+                )
+            else:
+                harness_version_checked = False
+                harness_live_verified = False
+                harness_usable = False
+                harness_matrix_status = "BLOCKED"
+                harness_matrix_detail = (
+                    f"Custom harness ({custom_cmd_exe}) executable present, but version check (`{custom_cmd_exe} --version`) failed."
+                )
+        else:
+            harness_component_present = True
+            harness_version_checked = False
+            harness_live_verified = False
+            harness_usable = False
+            harness_matrix_status = "UNVERIFIED"
+            harness_matrix_detail = (
+                f"Custom harness executable ({custom_cmd_exe}) found and {forge_loop_rel} installed, "
+                "but command has not been executed or live-verified."
+            )
+    elif selected_harness and harness_configured:
         if verify_harness:
-            probe_target = cli_harnesses[0]
+            probe_target = selected_harness
             v_res = runner([probe_target, "--version"], repo_root, timeout=5.0)
             if v_res is not None and v_res.returncode == 0:
                 harness_version_checked = True
@@ -864,29 +921,6 @@ def probe_capabilities(
             harness_matrix_detail = (
                 f"CLI harness ({harness_names_label}) binary present and {forge_loop_rel} installed, "
                 "but live launch/auth is unverified (re-run with --verify-harness to check)."
-            )
-    elif not cli_harnesses and custom_cmd_configured:
-        if not custom_cmd_present:
-            harness_component_present = False
-            harness_version_checked = False
-            harness_live_verified = False
-            harness_usable = False
-            harness_matrix_status = "BLOCKED"
-            harness_matrix_detail = (
-                f"Custom harness executable ({custom_cmd_exe or custom_harness_cmd!r}) not found in PATH or filesystem."
-            )
-        elif not harness_configured:
-            harness_matrix_status = "UNCONFIGURED"
-            harness_matrix_detail = f"Custom harness executable ({custom_cmd_exe}) found, but {forge_loop_rel} is missing."
-        else:
-            harness_component_present = True
-            harness_version_checked = False
-            harness_live_verified = False
-            harness_usable = False
-            harness_matrix_status = "UNVERIFIED"
-            harness_matrix_detail = (
-                f"Custom harness executable ({custom_cmd_exe}) found and {forge_loop_rel} installed, "
-                "but command has not been executed or live-verified."
             )
     elif cli_harnesses and not harness_configured:
         harness_matrix_status = "UNCONFIGURED"
@@ -965,12 +999,6 @@ def probe_capabilities(
         resolved_transport = "connector_3d" if default_adapter_cfg == "connector-3d" else "native_git"
     else:
         resolved_transport = "native_git"
-
-    selected_harness = ""
-    if custom_cmd_configured:
-        selected_harness = "custom"
-    elif cli_harnesses:
-        selected_harness = cli_harnesses[0]
 
     if eff_win:
         exe = str(sys.executable or "").strip()

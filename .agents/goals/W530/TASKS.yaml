@@ -37,7 +37,7 @@ tasks:
   - id: T101
     milestone: W530
     title: Fix W530-C1/C2/C3 runtime defects and clean W530-C4 hardcoded version test with independent counterexample tests
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - W530-C1
       - W530-C2
