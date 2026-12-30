@@ -16,7 +16,7 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 2,
+  "plan_revision": 3,
   "plan_revisions": [
     {
       "goal_id": "W528",
@@ -24,6 +24,13 @@
       "reason": "Add test_v059_reliability_and_loop.py to T101 scope per independent review P1 finding",
       "recorded_at": "2026-12-30T02:27:37Z",
       "revision": 2
+    },
+    {
+      "goal_id": "W528",
+      "previous_revision": 2,
+      "reason": "Dogfooding T103 uncovered 3 real Forge bugs (F1 read-only review result write, F2 timeout unlock on IN_REVIEW, F3 untracked .tmp/__pycache__ in verify_diff)",
+      "recorded_at": "2026-12-30T03:25:15Z",
+      "revision": 3
     }
   ],
   "resources": {},

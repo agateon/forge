@@ -49,10 +49,27 @@ tasks:
       - docs/research/w528-experiment-summary.json
       - docs/research/w528-autonomous-capability-evidence.md
       - docs/research/README.md
-    depends_on: [T102]
+    depends_on: [T102, T104]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts
+  - id: T104
+    milestone: W528
+    title: "Fix 3 real-harness dogfooding bugs: verify_diff untracked .tmp/__pycache__ filter (F3), read-only Codex REVIEW -o result delivery (F1), and cmd_unlock require_verify_proof on timeout release (F2)"
+    status: TODO
+    write_scope:
+      - runtime/scripts/forge-loop.py
+      - runtime/scripts/forge_lib/check_ops.py
+      - runtime/scripts/forge_lib/fsm_ops.py
+      - tests/unit/test_w528_i8stkx_hardening.py
+    bdd_criteria:
+      - "verify_diff ignores untracked local_tmp_dir (.tmp/) and Python bytecode (__pycache__/, *.pyc, *.pyo) even when host repo .gitignore omits them"
+      - forge-loop.py passes -o <last_msg_file> on native Codex read-only slices and materializes valid JSON delivery payloads into result_file without weakening -s read-only
+      - fsm_ops.cmd_unlock honors require_verify_proof=False and forge-loop._driver_release_lock unlocks IN_REVIEW leases cleanly on UNKNOWN_TIMEOUT without leaving lock.json stuck
+    depends_on: [T102]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_w528_i8stkx_hardening.py tests/unit/test_v059_reliability_and_loop.py
   - id: T998
     milestone: W528
     title: "Goal convergence audit, integration review, and repository hygiene"
@@ -64,7 +81,7 @@ tasks:
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
-    depends_on: [T101, T102, T103]
+    depends_on: [T101, T102, T103, T104]
     fail_count: 0
     review_rounds: 0
     verify_cmd: pytest -q tests/unit/test_w528_i8stkx_hardening.py tests/unit/test_v04_intent_and_config.py && python3 .agents/scripts/hygiene_check.py --strict-contracts
