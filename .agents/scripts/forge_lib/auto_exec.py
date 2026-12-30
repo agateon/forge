@@ -1349,9 +1349,18 @@ def _excluded_product_prefixes(repo_root: Path) -> tuple[str, ...]:
                     or raw_cfg.get("local_tmp_dir")
                 )
                 if isinstance(custom, str):
-                    norm = re.sub(r"^(?:\./)+", "", custom.strip().replace("\\", "/")).rstrip("/")
-                    if norm and norm not in prefixes:
-                        prefixes.append(norm)
+                    raw_custom = custom.strip().replace("\\", "/")
+                    if raw_custom and not raw_custom.startswith("/") and not re.match(r"^[A-Za-z]:", raw_custom):
+                        norm = re.sub(r"^(?:\./)+", "", raw_custom).rstrip("/")
+                        parts = [seg for seg in norm.split("/") if seg]
+                        if (
+                            norm
+                            and norm not in {".", ".git"}
+                            and ".." not in parts
+                            and parts[0] != ".git"
+                            and norm not in prefixes
+                        ):
+                            prefixes.append(norm)
         except (OSError, ValueError):
             pass
     return tuple(prefixes)
@@ -1399,7 +1408,7 @@ def compute_product_tree_digest(repo_root: Path, ref: str | None = None) -> str:
                 continue
             mode, obj_type, obj_sha = meta
             rel = os.fsdecode(raw[tab_idx + 1 :])
-            if _is_excluded_product_path(rel, excluded_prefixes):
+            if _is_excluded_product_path(rel, (".agents",)):
                 continue
             if obj_type != "blob":
                 continue
@@ -1438,9 +1447,9 @@ def compute_product_tree_digest(repo_root: Path, ref: str | None = None) -> str:
 
     rel_paths: set[str] = set()
     if (repo_root / ".git").exists():
-        for git_args in (
-            ("ls-files", "-z"),
-            ("ls-files", "--others", "--exclude-standard", "-z"),
+        for git_args, active_excludes in (
+            (("ls-files", "-z"), (".agents",)),
+            (("ls-files", "--others", "--exclude-standard", "-z"), excluded_prefixes),
         ):
             proc = subprocess.run(
                 ["git", *git_args],
@@ -1453,7 +1462,7 @@ def compute_product_tree_digest(repo_root: Path, ref: str | None = None) -> str:
                     if not raw:
                         continue
                     rel = os.fsdecode(raw)
-                    if _is_excluded_product_path(rel, excluded_prefixes):
+                    if _is_excluded_product_path(rel, active_excludes):
                         continue
                     rel_paths.add(rel)
     else:

@@ -1251,7 +1251,31 @@ def validate_structured_evidence_contract(
 ) -> str | None:
     """Validate OBSERVED/PASS against structured evidence schema and obligation contract (no prose regex matching)."""
     req_ev = obligation.get("required_evidence")
-    req_ev_dict = req_ev if isinstance(req_ev, dict) else {}
+    ev_contract = obligation.get("evidence_contract")
+    req_ev_dict: dict[str, Any] = {}
+    if isinstance(req_ev, dict):
+        req_ev_dict.update(req_ev)
+    if isinstance(ev_contract, dict):
+        for ck, cv in ev_contract.items():
+            if ck == "required_keys" and isinstance(cv, list):
+                existing_rk = req_ev_dict.get("required_keys")
+                merged_rk: list[str] = []
+                for src_list in (existing_rk if isinstance(existing_rk, list) else [], cv):
+                    for item in src_list:
+                        s_item = str(item)
+                        if s_item not in merged_rk:
+                            merged_rk.append(s_item)
+                req_ev_dict["required_keys"] = merged_rk
+            elif ck not in req_ev_dict or req_ev_dict[ck] in (None, "", [], {}):
+                req_ev_dict[ck] = cv
+    ev_format = str(req_ev_dict.get("format") or "").strip().lower()
+    require_json_artifact = bool(
+        req_ev_dict.get("require_structured_artifact") is True or ev_format == "json"
+    )
+    has_required_keys = isinstance(req_ev_dict.get("required_keys"), list) and len(req_ev_dict["required_keys"]) > 0
+    has_structured_contract = bool(req_ev_dict) and (
+        require_json_artifact or has_required_keys or bool(req_ev_dict.get("min_distinct_harnesses"))
+    )
 
     art_rel = str(result.get("artifact") or "").strip()
     if not art_rel:
@@ -1261,13 +1285,19 @@ def validate_structured_evidence_contract(
     try:
         art_path.relative_to(repo_root.resolve())
     except ValueError:
-        return None
+        return "evidence artifact path escapes repository root" if has_structured_contract else None
     if not art_path.is_file():
-        return None
+        return f"cited evidence artifact {art_rel!r} does not exist" if has_structured_contract else None
 
     suffix = art_path.suffix.lower()
-    if req_ev_dict.get("require_structured_artifact") is True and suffix != ".json":
+    if require_json_artifact and suffix != ".json":
         return f"obligation requires structured JSON evidence artifact, got {art_rel!r}"
+
+    if has_structured_contract and art_path.name.startswith("verify-"):
+        return (
+            f"obligation requires structured obligation evidence artifact, "
+            f"cannot substitute verify receipt proxy {art_rel!r}"
+        )
 
     if suffix != ".json" or art_path.name.startswith("verify-"):
         return None
@@ -1278,6 +1308,8 @@ def validate_structured_evidence_contract(
         return f"cited JSON artifact {art_rel} is unreadable/invalid JSON: {exc}"
     if not isinstance(doc, dict):
         return f"cited JSON artifact {art_rel} must be a JSON object"
+    if not doc and req_ev_dict:
+        return f"cited JSON artifact {art_rel} is empty ({{}}), cannot satisfy structured evidence contract"
 
     for key in _STRUCTURED_STATE_KEYS:
         val = doc.get(key)

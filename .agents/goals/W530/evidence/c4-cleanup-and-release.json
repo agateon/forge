@@ -1,0 +1,16 @@
+{
+  "goal_id": "W530",
+  "obligation_id": "W530-C4",
+  "candidate_sha": "d601b92aa74f0b73787c35d9949b54d592fa720d",
+  "version": "0.5.26",
+  "release_tag": "v0.5.26",
+  "verdict": "PASS",
+  "checks": {
+    "hardcoded_0525_removed": true,
+    "bump_version_check_rc": 0,
+    "sync_controller_assets": 41,
+    "hygiene_strict_contracts_rc": 0,
+    "full_unfiltered_pytest_rc": 0
+  },
+  "verified_by": "tests/unit/test_w530_hardening.py::test_w530_c4_no_hardcoded_0525_pin_in_w529_closure_tests"
+}
