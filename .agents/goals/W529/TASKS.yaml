@@ -47,6 +47,20 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py
+  - id: T104
+    milestone: W529
+    title: "Fix compute_product_tree_digest to exclude local_tmp_dir (.tmp/) on host repos with untouched .gitignore"
+    status: TODO
+    clauses:
+      - W529-C1
+      - W529-C3
+    write_scope:
+      - runtime/scripts/forge_lib/auto_exec.py
+      - tests/unit/test_w529_ld82dm_closure.py
+    depends_on: [T102]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py
   - id: T103
     milestone: W529
     title: Complete Group D real complex goal end-to-end on agateon.github.io @ 4b8f0000 + fair C vs D paired comparison & independent repetition
@@ -72,7 +86,7 @@ tasks:
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
-    depends_on: [T103]
+    depends_on: [T103, T104]
     fail_count: 0
     review_rounds: 0
     clauses:
