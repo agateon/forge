@@ -82,6 +82,21 @@ tasks:
     fail_count: 0
     review_rounds: 1
     verify_cmd: python3 -m pytest -q tests/unit/test_w531_liveness.py
+  - id: T104
+    milestone: W531
+    title: "W531 convergence remediation: unified-state --in-lease lease_epoch fix, R6 encoding, and W531 contract markers"
+    status: TODO
+    write_scope:
+      - runtime/scripts/forge_lib/delivery_ops.py
+      - runtime/scripts/forge_lib/init_goal_ops.py
+      - runtime/scripts/forge_lib/liveness_ops.py
+      - tests/unit/test_w531_control_plane.py
+      - tests/unit/test_w531_verify_reuse.py
+      - tests/unit/test_w531_liveness.py
+    depends_on: [T101, T102, T103]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w531_control_plane.py tests/unit/test_w531_verify_reuse.py tests/unit/test_w531_liveness.py
   - id: T998
     milestone: W531
     title: "Goal convergence audit, integration review, and repository hygiene"
@@ -99,7 +114,7 @@ tasks:
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
-    depends_on: [T102, T103]
+    depends_on: [T101, T102, T103, T104]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q
