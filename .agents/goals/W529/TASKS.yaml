@@ -37,7 +37,7 @@ tasks:
   - id: T102
     milestone: W529
     title: "Live runtime proofs: parallel read-only Reviewer, kickoff-to-T999 without pre-generated RELEASE.json, and non-PStack external capability discovery/acquisition/use/recovery + security counterexamples"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - W529-C2
     write_scope:
