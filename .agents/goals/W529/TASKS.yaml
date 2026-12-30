@@ -71,7 +71,7 @@ tasks:
       - docs/research/w529-complex-e2e-and-paired-benchmark.md
       - .agents/goals/W529/evidence/c3-complex-e2e-and-paired.json
     depends_on: [T102]
-    fail_count: 0
+    fail_count: 1
     review_rounds: 0
     verify_cmd: python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py
   - id: T998
