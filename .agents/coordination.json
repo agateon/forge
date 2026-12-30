@@ -16,7 +16,7 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 12,
+  "plan_revision": 13,
   "plan_revisions": [
     {
       "goal_id": "W528",
@@ -94,6 +94,13 @@
       "reason": "Defer controller-sync test_v054_parallel_driver_hardening.py to T998 post-review sync",
       "recorded_at": "2026-12-30T16:39:23Z",
       "revision": 12
+    },
+    {
+      "goal_id": "W530",
+      "previous_revision": 12,
+      "reason": "Allow T999 to rebind evidence candidate_sha to T999 release candidate SHA",
+      "recorded_at": "2026-12-30T16:52:42Z",
+      "revision": 13
     }
   ],
   "resources": {},
