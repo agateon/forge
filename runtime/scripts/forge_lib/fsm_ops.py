@@ -1344,7 +1344,9 @@ def cmd_run_verify(
                 receipt["reused_from_task"] = tid
                 receipt["reused_same_task"] = True
                 receipt["reused_from_receipt"] = f"{goal_rel}/evidence/verify-{tid}.json"
-                receipt["reused_from_receipt_sha256"] = str(prev_rec.get("receipt_sha256") or "")
+                receipt["reused_from_receipt_sha256"] = str(
+                    prev_rec.get("reused_from_receipt_sha256") or prev_rec.get("receipt_sha256") or ""
+                )
                 receipt["receipt_sha256"] = compute_verify_receipt_digest(receipt)
                 receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                 if as_json:
