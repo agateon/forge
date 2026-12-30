@@ -1,0 +1,145 @@
+goal_id: W529
+tasks:
+  - id: T000
+    milestone: W529
+    title: Verify baseline environment and test suite
+    status: DONE
+    context_files:
+      - .agents/PLAYBOOK.md
+      - VERSION
+      - RELEASE_POLICY.md
+      - README.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T101
+    milestone: W529
+    title: "Fix P0 acceptance/evidence validation and 3 P1 defects (parallel -o reviewer, probe tier, T001/T998/T999 sandbox & RELEASE.json ordering) with counterexample unit tests"
+    status: DONE
+    clauses:
+      - W529-C1
+    write_scope:
+      - runtime/scripts/forge-loop.py
+      - runtime/scripts/forge_lib/release_ops.py
+      - runtime/scripts/forge_lib/verify_signals.py
+      - runtime/scripts/forge_lib/config_policy.py
+      - runtime/scripts/forge_lib/delivery_ops.py
+      - runtime/scripts/forge_lib/auto_metrics.py
+      - tests/unit/test_w528_i8stkx_hardening.py
+      - tests/unit/test_w529_ld82dm_closure.py
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py tests/unit/test_w528_i8stkx_hardening.py
+  - id: T102
+    milestone: W529
+    title: "Live runtime proofs: parallel read-only Reviewer, kickoff-to-T999 without pre-generated RELEASE.json, and non-PStack external capability discovery/acquisition/use/recovery + security counterexamples"
+    status: DONE
+    clauses:
+      - W529-C2
+    write_scope:
+      - docs/research/w529-live-mechanics-and-capability-evidence.md
+      - .agents/goals/W529/evidence/c2-live-mechanics-and-capability.json
+    depends_on: [T101]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py
+  - id: T104
+    milestone: W529
+    title: Fix compute_product_tree_digest to exclude local_tmp_dir (.tmp/) on host repos with untouched .gitignore
+    status: DONE
+    clauses:
+      - W529-C1
+      - W529-C3
+    write_scope:
+      - runtime/scripts/forge_lib/auto_exec.py
+      - tests/unit/test_w529_ld82dm_closure.py
+    depends_on: [T102]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py
+  - id: T103
+    milestone: W529
+    title: Complete Group D real complex goal end-to-end on agateon.github.io @ 4b8f0000 + fair C vs D paired comparison & independent repetition
+    status: DONE
+    clauses:
+      - W529-C3
+    write_scope:
+      - docs/research/w529-complex-e2e-and-paired-benchmark.md
+      - .agents/goals/W529/evidence/c3-complex-e2e-and-paired.json
+    depends_on: [T102]
+    fail_count: 1
+    review_rounds: 1
+    verify_cmd: python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py
+  - id: T105
+    milestone: W529
+    title: Add deterministic W529-C2 and W529-C4 contract tests to satisfy hygiene_check.py --strict-contracts
+    status: DONE
+    write_scope:
+      - tests/unit/test_w529_ld82dm_closure.py
+    bdd_criteria:
+      - "tests/unit/test_w529_ld82dm_closure.py contains deterministic contract tests with # contract: W529-C2 and # contract: W529-C4 markers verifying W529-C2 evidence schema/invariants and W529-C4 VERSION=0.5.25 + source_delivery invariants"
+      - python3 runtime/scripts/hygiene_check.py --strict-contracts exits 0 with 4/4 Goal contract clauses mapped
+    depends_on: [T101, T102, T103, T104]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py && python3 runtime/scripts/hygiene_check.py --strict-contracts
+  - id: T106
+    milestone: W529
+    title: Allow clean neutral-main sync-goal-branch merge commits in check_ops.verify_history with unit test
+    status: DONE
+    write_scope:
+      - runtime/scripts/forge_lib/check_ops.py
+      - tests/unit/test_w529_ld82dm_closure.py
+    bdd_criteria:
+      - check_ops.verify_history allows a 2-parent sync-goal-branch merge from dormant halted main into an active Goal branch when the merge preserves the active Goal branch coordination/goal state byte-for-byte with monotonic fencing_token
+      - Unit test in tests/unit/test_w529_ld82dm_closure.py verifies both the allowed neutral-main sync merge and rejects tampering with Goal state during merge
+    depends_on: [T101, T104, T105]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py && python3 runtime/scripts/hygiene_check.py --strict-contracts
+  - id: T998
+    milestone: W529
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: DONE
+    clauses:
+      - W529-C1
+      - W529-C4
+    context_files:
+      - .agents/goals/W529/GOAL.md
+      - VERSION
+      - RELEASE_POLICY.md
+      - README.md
+    write_scope:
+      - .agents/scripts/
+      - .agents/controller-version.json
+      - .github/workflows/ci.yml
+      - .agents/goals/W529/evidence/
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T103, T104, T105, T106]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q -n auto --dist worksteal tests/unit
+  - id: T999
+    milestone: W529
+    title: Validate the release candidate in the target environment
+    status: DONE
+    context_files:
+      - .agents/goals/W529/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+      - VERSION
+      - RELEASE_POLICY.md
+      - README.md
+    write_scope:
+      - .agents/goals/W529/RELEASE.json
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
