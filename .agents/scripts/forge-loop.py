@@ -546,6 +546,7 @@ def _build_harness_argv(
     *,
     session_reuse: bool = False,
     native_session_id: str | None = None,
+    cwd: Path | None = None,
 ) -> list[str] | str:
     if harness_cmd.strip():
         if verify_signals.is_windows():
@@ -554,11 +555,12 @@ def _build_harness_argv(
     h = harness.strip().lower()
     sid = str(native_session_id or "").strip() or None
     if h == "codex":
+        cd_args = ["-C", str(cwd)] if cwd is not None else []
         if session_reuse and sid:
-            return ["codex", "exec", "resume", sid, "--json", prompt]
+            return ["codex", "exec", *cd_args, "resume", sid, "--json", prompt]
         if session_reuse:
-            return ["codex", "exec", "--json", prompt]
-        return ["codex", "exec", prompt]
+            return ["codex", "exec", *cd_args, "--json", prompt]
+        return ["codex", "exec", *cd_args, prompt]
     if h == "claude":
         if session_reuse and sid:
             return ["claude", "-p", "--resume", sid, "--output-format", "json", prompt]
@@ -580,6 +582,75 @@ def _terminate_process_group(proc: subprocess.Popen[Any], grace_secs: float = 5.
 
 _MAX_CAPTURED_STDOUT_BYTES = 4 * 1024 * 1024
 
+_STRIPPED_DRIVER_ENV_KEYS = (
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_API_TOKEN",
+    "FORGE_DRIVER_TOKEN",
+    "FORGE_GITHUB_TOKEN",
+)
+
+_HARNESS_READONLY_CONFIG_PATHS = (
+    (".codex", "config.toml"),
+    (".codex", "auth.json"),
+    (".claude", "settings.json"),
+    (".config", "opencode", "opencode.json"),
+)
+
+
+def _alloc_isolated_worker_home(repo_root: Path, tag: str) -> Path:
+    """Allocate a per-slice isolated HOME outside system /tmp when possible (avoids CLI /tmp helper-binary blocks)."""
+    real_home = Path.home()
+    tmp_prefix = str(Path(tempfile.gettempdir()).resolve())
+    cand_base = real_home / ".cache" / "forge-worker-homes"
+    try:
+        cand_base_res = str(cand_base.resolve())
+        if not cand_base_res.startswith(tmp_prefix) and os.access(real_home, os.W_OK):
+            target = cand_base / tag
+            target.mkdir(parents=True, exist_ok=True)
+            return target
+    except OSError:
+        pass
+    target = repo_root / ".tmp" / tag
+    target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def build_isolated_worker_env(
+    base_env: dict[str, str],
+    *,
+    isolated_home: Path | None = None,
+    strip_driver_credentials: bool = True,
+) -> dict[str, str]:
+    """Construct a least-privilege worker environment without Driver tokens or writable real HOME."""
+    worker_env = dict(base_env)
+    if strip_driver_credentials:
+        for key in _STRIPPED_DRIVER_ENV_KEYS:
+            worker_env.pop(key, None)
+        for key in list(worker_env.keys()):
+            if key.startswith("FORGE_DRIVER_SECRET"):
+                worker_env.pop(key, None)
+    if isolated_home is not None:
+        real_home = Path(base_env.get("HOME", "")).expanduser() if base_env.get("HOME") else Path.home()
+        isolated_home.mkdir(parents=True, exist_ok=True)
+        for rel_parts in _HARNESS_READONLY_CONFIG_PATHS:
+            src = real_home.joinpath(*rel_parts)
+            if src.is_file():
+                dst = isolated_home.joinpath(*rel_parts)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    shutil.copy2(src, dst)
+                except OSError:
+                    pass
+        worker_env["HOME"] = str(isolated_home)
+        worker_env["XDG_CONFIG_HOME"] = str(isolated_home / ".config")
+        worker_env["XDG_CACHE_HOME"] = str(isolated_home / ".cache")
+        worker_env["NPM_CONFIG_CACHE"] = str(isolated_home / ".npm-cache")
+        worker_env["PIP_CACHE_DIR"] = str(isolated_home / ".pip-cache")
+        worker_env["FORGE_ISOLATED_HOME"] = str(isolated_home)
+    return worker_env
+
 
 def _run_harness_subprocess(
     argv: list[str] | str,
@@ -598,9 +669,11 @@ def _run_harness_subprocess(
     eff_win = verify_signals.is_windows()
     child_env = dict(env)
     child_env.setdefault("PYTHONIOENCODING", "utf-8")
+    child_env["PWD"] = str(cwd)
     popen_kwargs: dict[str, Any] = {
         "cwd": cwd,
         "env": child_env,
+        "stdin": subprocess.DEVNULL,
         "stdout": subprocess.PIPE if capture_stdout else None,
         "stderr": subprocess.STDOUT if (capture_stdout and merge_stderr) else None,
         "text": True if capture_stdout else False,
@@ -956,13 +1029,14 @@ def _run_parallel_batch(
             (wt / ".tmp").mkdir(parents=True, exist_ok=True)
             result_file = wt / ".tmp/worker-result.json"
             contract_file = wt / f".tmp/execution-contract-{gid}-{tid}.json"
+            worker_home = _alloc_isolated_worker_home(wt, f"worker-home-{gid}-{tid}-{pid_tag}")
             for p in (result_file, contract_file):
                 p.unlink(missing_ok=True)
             try:
                 w_prompt, w_ec_json = _build_parallel_prompt(
                     wt, gid, tid, uk, mode, scope_csv, w_owner, lease_epoch, branch, result_file, contract_file
                 )
-                w_env = dict(os.environ)
+                w_env = build_isolated_worker_env(dict(os.environ), isolated_home=worker_home)
                 w_env.update(
                     {
                         "FORGE_DRIVER_MANAGED": "1",
@@ -982,7 +1056,7 @@ def _run_parallel_batch(
                         "FORGE_PROMPT": w_prompt,
                     }
                 )
-                argv = _build_harness_argv(harness, harness_cmd, w_prompt)
+                argv = _build_harness_argv(harness, harness_cmd, w_prompt, cwd=wt)
                 wrc, _, _ = _run_harness_subprocess(
                     argv,
                     cwd=wt,
@@ -1057,6 +1131,7 @@ def _run_parallel_batch(
                     results[uk] = 1
             finally:
                 contract_file.unlink(missing_ok=True)
+                shutil.rmtree(worker_home, ignore_errors=True)
 
         threads = [threading.Thread(target=_worker_thread, args=(s,), daemon=True) for s in specs]
         for t in threads:
@@ -1614,7 +1689,8 @@ def main(argv: list[str] | None = None) -> int:
                 else None
             )
 
-            env = dict(os.environ)
+            worker_home = _alloc_isolated_worker_home(REPO_ROOT, f"worker-home-{os.getpid()}-r{round_num}")
+            env = build_isolated_worker_env(dict(os.environ), isolated_home=worker_home)
             env.update(
                 {
                     "FORGE_PROMPT": prompt,
@@ -1666,6 +1742,7 @@ def main(argv: list[str] | None = None) -> int:
                         prompt,
                         session_reuse=(is_session_reuse and c_harness == harness),
                         native_session_id=(used_native_sid if c_harness == harness else None),
+                        cwd=REPO_ROOT,
                     )
                     return _run_harness_subprocess(
                         c_argv,
@@ -1706,6 +1783,7 @@ def main(argv: list[str] | None = None) -> int:
                     prompt,
                     session_reuse=is_session_reuse,
                     native_session_id=used_native_sid,
+                    cwd=REPO_ROOT,
                 )
                 h_rc, timed_out, captured_stdout = _run_harness_subprocess(
                     argv_run,
@@ -1718,6 +1796,7 @@ def main(argv: list[str] | None = None) -> int:
                     capture_stdout=is_session_reuse,
                 )
             contract_file.unlink(missing_ok=True)
+            shutil.rmtree(worker_home, ignore_errors=True)
 
             if interrupted:
                 return 130

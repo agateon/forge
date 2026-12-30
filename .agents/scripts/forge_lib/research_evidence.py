@@ -653,6 +653,39 @@ def record_research_evidence(
     if supersedes:
         record["supersedes"] = supersedes
 
+    raw_capabilities = payload.get("capabilities")
+    if raw_capabilities is not None:
+        if not isinstance(raw_capabilities, list):
+            raise ValueError("`capabilities` must be a list of capability provenance objects.")
+        cleaned_caps: list[dict[str, Any]] = []
+        for idx, cap in enumerate(raw_capabilities):
+            if not isinstance(cap, dict):
+                raise ValueError(f"capabilities[{idx}] must be an object.")
+            c_name = str(cap.get("name") or "").strip()
+            c_source = str(cap.get("source") or "").strip()
+            c_pin = str(cap.get("version_pin") or "").strip()
+            c_purpose = str(cap.get("purpose") or "").strip()
+            c_tier = str(cap.get("trust_tier") or "untrusted_external").strip()
+            if not c_name or not c_source or not c_pin or not c_purpose:
+                raise ValueError(
+                    f"capabilities[{idx}] requires non-empty `name`, `source`, `version_pin`, and `purpose`."
+                )
+            if c_tier not in VALID_TRUST_TIERS:
+                raise ValueError(f"Invalid capabilities[{idx}].trust_tier {c_tier!r}")
+            cap_entry: dict[str, Any] = {
+                "name": c_name,
+                "source": c_source,
+                "version_pin": c_pin,
+                "purpose": c_purpose,
+                "trust_tier": c_tier,
+                "revoked": bool(cap.get("revoked", False)),
+                "offline_preset": bool(cap.get("offline_preset", False)),
+            }
+            if cap.get("invocation_proof"):
+                cap_entry["invocation_proof"] = str(cap["invocation_proof"]).strip()
+            cleaned_caps.append(cap_entry)
+        record["capabilities"] = cleaned_caps
+
     raw_ext_artifacts = payload.get("external_artifacts")
     if raw_ext_artifacts is not None:
         if not isinstance(raw_ext_artifacts, list):
@@ -829,6 +862,33 @@ def check_research_freshness(
                             "reason": f"Observed counterexample: {trig.get('description', '')}",
                         }
                     )
+
+        # Check recorded capability provenance for revocation or missing offline preset
+        for cap in rec.get("capabilities") or []:
+            if not isinstance(cap, dict):
+                continue
+            c_name = str(cap.get("name") or "unknown")
+            if cap.get("revoked") is True:
+                invalidations.append(
+                    {
+                        "type": "capability_revoked",
+                        "capability": c_name,
+                        "reason": f"External capability {c_name!r} is marked revoked",
+                    }
+                )
+            elif cap.get("offline_preset") is True:
+                c_src = str(cap.get("source") or "").strip()
+                if c_src:
+                    cand_path = Path(c_src) if Path(c_src).is_absolute() else (repo_root / c_src)
+                    if not cand_path.exists():
+                        invalidations.append(
+                            {
+                                "type": "capability_missing",
+                                "capability": c_name,
+                                "source": c_src,
+                                "reason": f"Authorized offline preset {c_name!r} not found at {c_src}",
+                            }
+                        )
 
         # Check runtime-supplied counterexamples matching this record or its obligations
         for cx in cx_list:

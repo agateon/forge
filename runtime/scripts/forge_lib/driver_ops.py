@@ -224,11 +224,13 @@ def cmd_probe_capabilities(
     *,
     as_json: bool = False,
     check_remote: bool = True,
+    verify_harness: bool = False,
 ) -> int:
     report = config_policy.probe_capabilities(
         repo_root,
         check_remote=check_remote,
         custom_harness_cmd=os.environ.get("FORGE_HARNESS_CMD", ""),
+        verify_harness=verify_harness,
     )
     if as_json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
