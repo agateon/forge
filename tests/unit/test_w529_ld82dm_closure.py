@@ -517,3 +517,38 @@ def test_p1_parallel_readonly_codex_reviewer_uses_output_last_message(monkeypatc
     assert len(delivered_payloads) == 1
     assert delivered_payloads[0]["verdict"] == "APPROVE"
     assert delivered_payloads[0]["delivery_type"] == "review"
+
+
+@pytest.mark.contract("W529-C1")
+@pytest.mark.contract("W529-C3")
+def test_compute_product_tree_digest_excludes_unignored_local_tmp(tmp_path: Path) -> None:
+    """Host repos whose .gitignore does not list .tmp/ must still match ref vs WORKTREE digest."""
+    repo = tmp_path / "host-repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+    (repo / "app.txt").write_text("hello\n", encoding="utf-8")
+    subprocess.run(["git", "add", "app.txt"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+    # Create untracked Forge scratch files under .tmp/ without touching host .gitignore
+    tmp_dir = repo / ".tmp"
+    tmp_dir.mkdir()
+    (tmp_dir / "worker-result.json").write_text('{"verdict":"DONE"}\n', encoding="utf-8")
+    (tmp_dir / "execution-contract-T102.json").write_text("{}\n", encoding="utf-8")
+
+    ref_digest = auto_exec.compute_product_tree_digest(repo, "HEAD")
+    worktree_digest = auto_exec.compute_product_tree_digest(repo)
+    assert worktree_digest == ref_digest
+
+    # Custom configured local_tmp_dir is also excluded
+    (repo / ".agents").mkdir()
+    (repo / ".agents" / "config.json").write_text(
+        json.dumps({"local_tmp_dir": ".forge-scratch"}) + "\n",
+        encoding="utf-8",
+    )
+    scratch = repo / ".forge-scratch"
+    scratch.mkdir()
+    (scratch / "ephemeral.log").write_text("transient\n", encoding="utf-8")
+    assert auto_exec.compute_product_tree_digest(repo) == ref_digest
