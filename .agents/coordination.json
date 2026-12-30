@@ -10,27 +10,27 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 390,
+  "fencing_token": 391,
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
   "leases": {
-    "W531/T998": {
-      "acquired_at": "2026-12-30T23:25:17Z",
-      "base_sha": "2166b854a2550f2047a13391d8272ddcbc8558c7",
-      "expires_at": "2026-12-31T00:10:17Z",
+    "W531/T104": {
+      "acquired_at": "2026-12-30T23:30:30Z",
+      "base_sha": "47328bba67e0b7baeff20f46843ee2263e83d477",
+      "expires_at": "2026-12-31T00:15:30Z",
       "goal_id": "W531",
-      "heartbeat_at": "2026-12-30T23:25:17Z",
-      "lease_epoch": 390,
-      "owner": "gemini-w531-t998",
-      "plan_revision": 14,
+      "heartbeat_at": "2026-12-30T23:30:30Z",
+      "lease_epoch": 391,
+      "owner": "gemini-w531-t104",
+      "plan_revision": 15,
       "resources": [],
       "state": "ACTIVE",
-      "task_id": "T998"
+      "task_id": "T104"
     }
   },
   "max_concurrency": 1,
-  "plan_revision": 14,
+  "plan_revision": 15,
   "plan_revisions": [
     {
       "goal_id": "W528",
@@ -122,6 +122,13 @@
       "reason": "Configure T998 controller sync/CI pin/evidence write_scope + full pytest verify_cmd and T999 evidence write_scope",
       "recorded_at": "2026-12-30T23:24:43Z",
       "revision": 14
+    },
+    {
+      "goal_id": "W531",
+      "previous_revision": 14,
+      "reason": "plan_updates by driver: appended=['T104'] updated=['T998']",
+      "recorded_at": "2026-12-30T23:29:56Z",
+      "revision": 15
     }
   ],
   "resources": {},
