@@ -24,10 +24,11 @@ tasks:
       - runtime/scripts/forge_lib/research_evidence.py
       - tests/unit/test_w528_i8stkx_hardening.py
       - tests/unit/test_v04_intent_and_config.py
+      - tests/unit/test_v059_reliability_and_loop.py
     depends_on: [T000]
     fail_count: 0
     review_rounds: 1
-    verify_cmd: pytest -q tests/unit/test_w528_i8stkx_hardening.py tests/unit/test_v04_intent_and_config.py
+    verify_cmd: pytest -q tests/unit/test_w528_i8stkx_hardening.py tests/unit/test_v04_intent_and_config.py tests/unit/test_v059_reliability_and_loop.py
   - id: T102
     milestone: W528
     title: "Run real-harness sandbox, session-continuity, and independent_probe verification + record evidence"
