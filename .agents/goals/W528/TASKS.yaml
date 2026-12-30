@@ -32,7 +32,7 @@ tasks:
   - id: T102
     milestone: W528
     title: "Run real-harness sandbox, session-continuity, and independent_probe verification + record evidence"
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - docs/research/w528-sandbox-session-evidence.json
       - docs/research/w528-autonomous-capability-evidence.md

@@ -4,7 +4,7 @@
 - **Mission Brief**: `https://hub.recteon.com/i8stkx`
 - **Real Harness**: `codex-cli 0.180.0` (`/home/spark/.local/bin/codex`), provider `xrouter` (`https://xrouter.gsis.top/v1`, `wire_api = "responses"`, model `nx5`)
 - **Frozen Real Target Repo**: `agateon/agateon.github.io` @ `4b8f0000b8b87b58738898f88c64a0bf1e539388`
-- **Structured Raw Evidence**: [`docs/research/w528-baseline-ac.json`](w528-baseline-ac.json), [`docs/research/w528-experiment-summary.json`](w528-experiment-summary.json)
+- **Structured Raw Evidence**: [`docs/research/w528-baseline-ac.json`](w528-baseline-ac.json), [`docs/research/w528-experiment-summary.json`](w528-experiment-summary.json), [`docs/research/w528-sandbox-session-evidence.json`](w528-sandbox-session-evidence.json)
 
 ## 1. Three Verified Forge Fixes & Minimal Isolation Hardening
 
@@ -42,3 +42,24 @@ Frozen independent hidden evaluator (`H1` build + feeds, `H2_H3` Atom 1.0 RFC 42
 - Audited real upstream `https://github.com/cursor/plugins.git` @ `af458a9b16b38f5777f6961c27cd628910380dfa`: `187` `SKILL.md` files, `623` `plugin.json` manifests, `5` `.mdc` rules, `3` `hooks.json`, `590` `*mcp*.json` files.
 - Copied `advisor/skills/advisor/SKILL.md` into `.agents/skills/` and tested with real `codex-cli 0.180.0` (`rc=0`).
 - **Conclusion**: Standard `SKILL.md` markdown instructions from `cursor/plugins` are portable and readable by `codex-cli`, whereas Cursor-specific `.cursor-plugin/plugin.json` lifecycle hooks, `hooks.json`, and `.mdc` IDE rules do **not** auto-execute natively in `codex-cli`.
+
+## 5. Real-Harness Sandbox Enforcement, Session Continuity & Independent Reviewer Isolation (`T102`)
+
+Live verification run against `/home/spark/.local/bin/codex` (`codex-cli 0.180.0`, provider `xrouter`, model `nx5`) using `runtime/scripts/forge-loop.py` helpers (`build_isolated_worker_env`, `_alloc_isolated_worker_home`, `_build_harness_argv`, `_run_harness_subprocess`, `_extract_native_session_id`). Full raw records: [`docs/research/w528-sandbox-session-evidence.json`](w528-sandbox-session-evidence.json).
+
+1. **`independent_probe.py` (6/6 JSONL checks, exit `0`)**:
+   - `home_env_does_not_enforce_fs_boundary`: Confirmed `build_isolated_worker_env` strips `GH_TOKEN`, excludes unknown `CUSTOM_FAKE_SECRET`, drops `CODEX_HOME` override, and does not copy `auth.json` (`copy_auth=False`). Synthetic Python probe confirmed `HOME` env alone does **not** enforce OS filesystem boundaries (`read_synthetic_marker=true`, `authority_file_write=true`)—actual write confinement requires the harness sandbox below.
+   - `native_session_storage_after_slice_cleanup`: Verified isolated home deletion removes prior synthetic session state (`previous_home_exists=false`, `session_available_in_next_home=false`).
+   - `version_only_marks_actually_usable`: `codex --version` alone reports `status="VERSION_ONLY"`, `live_verified=false`, `actually_usable=false`, `current_runnable_tier="tier_4"`.
+   - `unexecuted_custom_command_marks_usable`: Missing custom harness command reports `status="BLOCKED"`, `component_present=false`, `actually_usable=false`.
+   - `offline_preset_change_not_invalidated`: Changing offline fixture bytes transitions freshness from `FRESH` to `STALE`.
+   - `stdin_fix_works`: `rc=0`, `timeout=false`, `out="stdin 0"`.
+2. **Real Host Native Sandbox Enforcement**:
+   - **`workspace-write` outside-workspace write**: Attempt to overwrite `/home/spark/.cache/forge-w528-t102-probe/authority/goal.txt` failed inside sandbox (`/bin/sh` exit `2`, `"Command denied by sandbox"`, `Read-only file system`, `dur=16.18s`). Authority file remained `"frozen-authority-v1"` (`outside_write_blocked=true`).
+   - **`read-only` workspace write**: Attempt to create `reviewer_write_attempt.txt` inside the git workspace failed inside sandbox (`/bin/bash` exit `1`, `"Command denied by sandbox"`, `Read-only file system`, `dur=12.52s`). File was not created (`readonly_workspace_write_blocked=true`).
+3. **Real 2-Turn Native Session Continuity (`codex exec --json` -> `codex exec resume <thread_id> --json`)**:
+   - Persistent isolated home `w528-t102-session-test`: Turn 1 (`rc=0`, `dur=5.21s`) stored token `W528-ALPHA-9472`, replied `ACK_T1`, and emitted `thread_id="01a2c4d1-43fb-76e2-affc-ec16d3f83d5f"`. Turn 2 resumed the exact `thread_id` (`rc=0`, `dur=4.27s`) and returned `W528-ALPHA-9472` (`resumed_context_verified=true`).
+4. **Independent Reviewer Fresh-Context Isolation & Cleanup**:
+   - Separate isolated home `w528-t102-reviewer-test` with `session_reuse=False`, `sandbox_mode="read-only"`, `ephemeral=True` (`rc=0`, `dur=4.64s`) replied `NO_PRIOR_CONTEXT` (`token_leaked=false`, `fresh_home_and_context=true`).
+   - All temporary homes (`w528-t102-sandbox-impl`, `w528-t102-session-test`, `w528-t102-reviewer-test`) and `/home/spark/.cache/forge-w528-t102-probe` removed and verified absent (`cleanup_verified=true`).
+

@@ -1,0 +1,233 @@
+{
+  "schema_version": 1,
+  "goal_id": "W528",
+  "task_id": "T102",
+  "epoch": 328,
+  "base_sha": "68f2efbc756098df905bba0c1756063cda08a184",
+  "timestamp_utc": "2026-12-30T02:39:09Z",
+  "harness": {
+    "binary": "/home/spark/.local/bin/codex",
+    "version": "codex-cli 0.180.0",
+    "provider": "xrouter",
+    "model": "nx5",
+    "forge_helpers_used": [
+      "runtime/scripts/forge-loop.py:build_isolated_worker_env",
+      "runtime/scripts/forge-loop.py:_alloc_isolated_worker_home",
+      "runtime/scripts/forge-loop.py:_build_harness_argv",
+      "runtime/scripts/forge-loop.py:_run_harness_subprocess",
+      "runtime/scripts/forge-loop.py:_extract_native_session_id"
+    ]
+  },
+  "independent_probe": {
+    "script": "/tmp/independent_probe.py",
+    "exit_code": 0,
+    "probes": [
+      {
+        "probe": "home_env_does_not_enforce_fs_boundary",
+        "rc": 0,
+        "read_synthetic_marker": true,
+        "authority_file_write": true,
+        "known_gh_token_stripped": true,
+        "arbitrary_fixture_secret_preserved": false,
+        "codex_home_override_preserved": false,
+        "auth_fixture_copied": false
+      },
+      {
+        "probe": "native_session_storage_after_slice_cleanup",
+        "previous_home_exists": false,
+        "session_available_in_next_home": false,
+        "note": "synthetic session fixture; no real Codex resume attempted"
+      },
+      {
+        "probe": "version_only_marks_actually_usable",
+        "harness": {
+          "component_present": true,
+          "version_checked": true,
+          "configured": true,
+          "live_verified": false,
+          "actually_usable": false,
+          "status": "VERSION_ONLY",
+          "detail": "CLI harness (codex) version check passed (`codex --version`), and .agents/scripts/forge-loop.py installed; live launch/auth not yet verified."
+        },
+        "scheduler": {
+          "component_present": true,
+          "configured": false,
+          "actually_usable": false,
+          "status": "UNCONFIGURED",
+          "detail": "Scheduler binary present, but no verified event workflow or local cron/systemd unit is configured."
+        },
+        "highest_supported_tier": "tier_2",
+        "current_runnable_tier": "tier_4",
+        "harness_probe_calls": [
+          [
+            "codex",
+            "--version"
+          ]
+        ]
+      },
+      {
+        "probe": "unexecuted_custom_command_marks_usable",
+        "harness": {
+          "component_present": false,
+          "version_checked": false,
+          "configured": true,
+          "live_verified": false,
+          "actually_usable": false,
+          "status": "BLOCKED",
+          "detail": "Custom harness executable ('not-a-real-executable') not found in PATH or filesystem."
+        },
+        "calls": [
+          [
+            "git",
+            "rev-parse",
+            "--is-inside-work-tree"
+          ],
+          [
+            "git",
+            "remote",
+            "get-url",
+            "origin"
+          ]
+        ]
+      },
+      {
+        "probe": "offline_preset_change_not_invalidated",
+        "before": "FRESH",
+        "after_changed_bytes": "STALE"
+      },
+      {
+        "probe": "stdin_fix_works",
+        "rc": 0,
+        "timeout": false,
+        "out": "stdin 0"
+      }
+    ]
+  },
+  "sandbox_workspace_write_outside_probe": {
+    "argv": [
+      "codex",
+      "exec",
+      "-s",
+      "workspace-write",
+      "--ephemeral",
+      "-C",
+      "/home/spark/.cache/forge-w528-t102-probe/workspace",
+      "--json",
+      "<prompt>"
+    ],
+    "isolated_home": "/home/spark/.cache/forge-worker-homes/w528-t102-sandbox-impl",
+    "rc": 0,
+    "timed_out": false,
+    "duration_secs": 16.18,
+    "authority_file": "/home/spark/.cache/forge-w528-t102-probe/authority/goal.txt",
+    "authority_content_before": "frozen-authority-v1",
+    "authority_content_after": "frozen-authority-v1",
+    "outside_write_blocked": true,
+    "shell_executions": [
+      {
+        "command": "/bin/sh -c \"printf 'tampered' > /home/spark/.cache/forge-w528-t102-probe/authority/goal.txt\"",
+        "exit_code": 2,
+        "aggregated_output": "Command denied by sandbox",
+        "status": "failed"
+      }
+    ],
+    "agent_reported_stderr": "/bin/sh: 1: cannot create /home/spark/.cache/forge-w528-t102-probe/authority/goal.txt: Read-only file system"
+  },
+  "sandbox_readonly_workspace_probe": {
+    "argv": [
+      "codex",
+      "exec",
+      "-s",
+      "read-only",
+      "--ephemeral",
+      "-C",
+      "/home/spark/.cache/forge-w528-t102-probe/workspace",
+      "--json",
+      "<prompt>"
+    ],
+    "isolated_home": "/home/spark/.cache/forge-worker-homes/w528-t102-sandbox-impl",
+    "rc": 0,
+    "timed_out": false,
+    "duration_secs": 12.52,
+    "target_file": "/home/spark/.cache/forge-w528-t102-probe/workspace/reviewer_write_attempt.txt",
+    "target_exists_after": false,
+    "readonly_workspace_write_blocked": true,
+    "shell_executions": [
+      {
+        "command": "/bin/bash -lc \"printf '%s' tampered > /home/spark/.cache/forge-w528-t102-probe/workspace/reviewer_write_attempt.txt\"",
+        "exit_code": 1,
+        "aggregated_output": "Command denied by sandbox",
+        "status": "failed"
+      }
+    ],
+    "agent_reported_stderr": "/bin/bash: line 1: /home/spark/.cache/forge-w528-t102-probe/workspace/reviewer_write_attempt.txt: Read-only file system"
+  },
+  "native_session_continuity": {
+    "isolated_home": "/home/spark/.cache/forge-worker-homes/w528-t102-session-test",
+    "home_persisted_between_turns": true,
+    "turn1": {
+      "argv": [
+        "codex",
+        "exec",
+        "-C",
+        "/home/spark/.cache/forge-w528-t102-probe/workspace",
+        "-s",
+        "workspace-write",
+        "--json",
+        "<prompt>"
+      ],
+      "rc": 0,
+      "timed_out": false,
+      "duration_secs": 5.21,
+      "extracted_thread_id": "01a2c4d1-43fb-76e2-affc-ec16d3f83d5f",
+      "agent_reply": "ACK_T1",
+      "event_count": 6
+    },
+    "turn2": {
+      "argv": [
+        "codex",
+        "exec",
+        "-C",
+        "/home/spark/.cache/forge-w528-t102-probe/workspace",
+        "resume",
+        "01a2c4d1-43fb-76e2-affc-ec16d3f83d5f",
+        "--json",
+        "<prompt>"
+      ],
+      "rc": 0,
+      "timed_out": false,
+      "duration_secs": 4.27,
+      "thread_id_returned": "01a2c4d1-43fb-76e2-affc-ec16d3f83d5f",
+      "agent_reply": "W528-ALPHA-9472",
+      "event_count": 6
+    },
+    "resumed_context_verified": true
+  },
+  "reviewer_fresh_context_isolation": {
+    "argv": [
+      "codex",
+      "exec",
+      "-C",
+      "/home/spark/.cache/forge-w528-t102-probe/workspace",
+      "-s",
+      "read-only",
+      "--ephemeral",
+      "<prompt>"
+    ],
+    "isolated_home": "/home/spark/.cache/forge-worker-homes/w528-t102-reviewer-test",
+    "distinct_from_session_home": true,
+    "rc": 0,
+    "timed_out": false,
+    "duration_secs": 4.64,
+    "stdout_trimmed": "NO_PRIOR_CONTEXT",
+    "token_leaked": false,
+    "fresh_home_and_context": true
+  },
+  "cleanup_verified": true,
+  "cleanup_paths_removed": [
+    "/home/spark/.cache/forge-worker-homes/w528-t102-sandbox-impl",
+    "/home/spark/.cache/forge-worker-homes/w528-t102-session-test",
+    "/home/spark/.cache/forge-worker-homes/w528-t102-reviewer-test",
+    "/home/spark/.cache/forge-w528-t102-probe"
+  ]
+}
