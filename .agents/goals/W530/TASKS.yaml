@@ -77,7 +77,7 @@ tasks:
   - id: T103
     milestone: W530
     title: Align v0.5.26 install links in docs and avoid unsafe --version exec on custom_harness_cmd in config_policy.py
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - W530-C3
       - W530-C4
