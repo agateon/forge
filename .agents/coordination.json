@@ -16,7 +16,7 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 5,
+  "plan_revision": 6,
   "plan_revisions": [
     {
       "goal_id": "W528",
@@ -45,6 +45,13 @@
       "reason": "Sync runtime/ -> .agents/ in T998 only after all T101-T105 independent reviews passed, and enforce full unfiltered pytest + hygiene in T998 verify_cmd",
       "recorded_at": "2026-12-30T04:09:43Z",
       "revision": 5
+    },
+    {
+      "goal_id": "W528",
+      "previous_revision": 5,
+      "reason": "Include .agents/controller-version.json and .github/workflows/ci.yml in T998 write_scope so scripts/sync_controller.py updates digests and TRUSTED_CONTROLLER_SHA cleanly",
+      "recorded_at": "2026-12-30T04:17:28Z",
+      "revision": 6
     }
   ],
   "resources": {},
