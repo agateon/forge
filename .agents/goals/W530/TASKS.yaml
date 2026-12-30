@@ -99,7 +99,7 @@ tasks:
   - id: T998
     milestone: W530
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/W530/GOAL.md
       - VERSION
