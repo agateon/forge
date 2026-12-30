@@ -129,6 +129,7 @@ tasks:
       - README.md
     write_scope:
       - .agents/goals/W530/RELEASE.json
+      - .agents/goals/W530/evidence/
     bdd_criteria:
       - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
     depends_on: [T998]
