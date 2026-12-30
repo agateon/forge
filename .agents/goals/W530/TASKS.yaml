@@ -61,7 +61,7 @@ tasks:
   - id: T102
     milestone: W530
     title: Prepare v0.5.26 release version and CHANGELOG promotion
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - W530-C4
     write_scope:
