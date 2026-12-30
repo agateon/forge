@@ -5,11 +5,11 @@
   "task_id": "T105",
   "verify_cmd": "pytest -q tests/unit/test_v0513_harness_routing_and_auto.py tests/unit/test_v054_parallel_driver_hardening.py tests/unit/test_w527_correctness_and_neutrality.py tests/unit/test_w528_i8stkx_hardening.py",
   "exit_code": 0,
-  "head_sha": "bdb3e5f1be58d8e0514513a4f770721d02bb9343",
-  "product_tree_digest": "c6f2cb9dad4339616427c671ccf8e0aa4c4ca6f113ac8efe72d54d837da0b22b",
-  "executed_at": "2026-12-30T04:08:40Z",
-  "owner": "w528-rev-t105",
-  "fencing_token": 336,
+  "head_sha": "3fb543d4d825de52a1433148af552b88c1254361",
+  "product_tree_digest": "422a6befc8d1c443b504fa1e38bb2b1d17034ebc743abbe7b1f8fb17ad6ffd28",
+  "executed_at": "2026-12-30T04:34:01Z",
+  "owner": "w528-t999-accept",
+  "fencing_token": 339,
   "output_sha256": "5a9d1497431b1b9d2929797d2854f410910d96b6a74bc5a2187813771a5029b6",
   "output_truncated": false,
   "stdout_tail": ".............................................                            [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
@@ -21,5 +21,5 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "3e4d03c2ce73baa5e0f660f353440024899d5a0f9b846d0aa814af2555e2b634"
+  "receipt_sha256": "df667e4c8dd2edac1e84064c62895b6ba58d54e3423308327a656bf0d0a81cd8"
 }

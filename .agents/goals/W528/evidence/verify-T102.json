@@ -5,11 +5,11 @@
   "task_id": "T102",
   "verify_cmd": "python3 .agents/scripts/hygiene_check.py --repo-root . --strict-contracts",
   "exit_code": 0,
-  "head_sha": "9f0b5c9424c0b26d11d0c666850941e24c884a8f",
-  "product_tree_digest": "0734e02dfc2f46fba8dd71a0d6579640fe7fb1ce729872573e8818f53bc91f25",
-  "executed_at": "2026-12-30T02:43:21Z",
-  "owner": "w528-rev-t102",
-  "fencing_token": 329,
+  "head_sha": "3fb543d4d825de52a1433148af552b88c1254361",
+  "product_tree_digest": "422a6befc8d1c443b504fa1e38bb2b1d17034ebc743abbe7b1f8fb17ad6ffd28",
+  "executed_at": "2026-12-30T04:32:55Z",
+  "owner": "w528-t999-accept",
+  "fencing_token": 339,
   "output_sha256": "59b834f78245bc914d4131f1be7ca7c5ff5deae27a96c0ec344e87fa4d5d9989",
   "output_truncated": false,
   "stdout_tail": "[hygiene] Goal contract clauses: 4/4 mapped to contract tests\n[hygiene] OK (187 Markdown files checked, 0 broken links, 0 stale claims, 0 platform assumptions).\n",
@@ -21,5 +21,5 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "1f14401e11e552469221fb3fc35eda5e6292844ac44d339d5ec45b241eb406ed"
+  "receipt_sha256": "a61788ef7165be2a8c5b3238f0740a78b4105dd2b95e968d6eafedef3c31c372"
 }
