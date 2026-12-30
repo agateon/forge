@@ -10,11 +10,25 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 368,
+  "fencing_token": 369,
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {},
+  "leases": {
+    "W530/T102": {
+      "acquired_at": "2026-12-30T16:27:50Z",
+      "base_sha": "438aaed37cbe1698c562bcb8ac2e97dc1ae09130",
+      "expires_at": "2026-12-30T17:12:50Z",
+      "goal_id": "W530",
+      "heartbeat_at": "2026-12-30T16:27:50Z",
+      "lease_epoch": 369,
+      "owner": "forge-driver",
+      "plan_revision": 10,
+      "resources": [],
+      "state": "ACTIVE",
+      "task_id": "T102"
+    }
+  },
   "max_concurrency": 1,
   "plan_revision": 10,
   "plan_revisions": [
