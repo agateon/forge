@@ -1335,6 +1335,36 @@ _HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
+def _excluded_product_prefixes(repo_root: Path) -> tuple[str, ...]:
+    """Return normalized top-level/relative directory prefixes excluded from product tree digests."""
+    prefixes: list[str] = [".agents", ".tmp"]
+    cfg_path = repo_root / ".agents" / "config.json"
+    if cfg_path.is_file():
+        try:
+            raw_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(raw_cfg, dict):
+                paths_cfg = raw_cfg.get("paths")
+                custom = (
+                    (paths_cfg.get("local_tmp_dir") if isinstance(paths_cfg, dict) else None)
+                    or raw_cfg.get("local_tmp_dir")
+                )
+                if isinstance(custom, str):
+                    norm = re.sub(r"^(?:\./)+", "", custom.strip().replace("\\", "/")).rstrip("/")
+                    if norm and norm not in prefixes:
+                        prefixes.append(norm)
+        except (OSError, ValueError):
+            pass
+    return tuple(prefixes)
+
+
+def _is_excluded_product_path(rel: str, prefixes: tuple[str, ...]) -> bool:
+    norm = re.sub(r"^(?:\./)+", "", rel.replace("\\", "/"))
+    for prefix in prefixes:
+        if norm == prefix or norm.startswith(prefix + "/"):
+            return True
+    return False
+
+
 def compute_product_tree_digest(repo_root: Path, ref: str | None = None) -> str:
     """Compute a deterministic SHA-256 digest over all non-.agents/ product files.
 
@@ -1345,6 +1375,7 @@ def compute_product_tree_digest(repo_root: Path, ref: str | None = None) -> str:
     """
     _bin_ext = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".zip", ".gz", ".tar", ".whl", ".pyc", ".so", ".dll", ".exe"}
     _norm_lf = lambda data, p: data if (Path(p).suffix.lower() in _bin_ext or b"\x00" in data) else data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    excluded_prefixes = _excluded_product_prefixes(repo_root)
     hasher = hashlib.sha256()
     if ref is not None and str(ref).strip().upper() != "WORKTREE":
         ref_str = str(ref).strip()
@@ -1368,7 +1399,7 @@ def compute_product_tree_digest(repo_root: Path, ref: str | None = None) -> str:
                 continue
             mode, obj_type, obj_sha = meta
             rel = os.fsdecode(raw[tab_idx + 1 :])
-            if rel == ".agents" or rel.startswith(".agents/"):
+            if _is_excluded_product_path(rel, excluded_prefixes):
                 continue
             if obj_type != "blob":
                 continue
@@ -1422,16 +1453,16 @@ def compute_product_tree_digest(repo_root: Path, ref: str | None = None) -> str:
                     if not raw:
                         continue
                     rel = os.fsdecode(raw)
-                    if rel == ".agents" or rel.startswith(".agents/"):
+                    if _is_excluded_product_path(rel, excluded_prefixes):
                         continue
                     rel_paths.add(rel)
     else:
         for dirpath, dirnames, filenames in os.walk(repo_root):
-            dirnames[:] = sorted(d for d in dirnames if d not in {".git", ".agents"})
+            dirnames[:] = sorted(d for d in dirnames if d not in {".git", ".agents", ".tmp"} and not _is_excluded_product_path((Path(dirpath) / d).relative_to(repo_root).as_posix(), excluded_prefixes))
             for fname in sorted(filenames):
                 full = Path(dirpath) / fname
                 rel = full.relative_to(repo_root).as_posix()
-                if rel == ".agents" or rel.startswith(".agents/"):
+                if _is_excluded_product_path(rel, excluded_prefixes):
                     continue
                 rel_paths.add(rel)
 

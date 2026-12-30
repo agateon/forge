@@ -1530,22 +1530,45 @@ def _is_post_release_archive_sync_merge(
         return False
     archived_parent = halted_parents[0]
 
-    if (
-        _PROTO._release_git(
-            repo_root,
-            "diff",
-            "--quiet",
-            archived_parent,
-            commit,
-            "--",
-            ".agents/current",
-            ".agents/lock.json",
-            coordination.COORDINATION_REL,
-            coordination.GOALS_DIR_REL,
-        ).returncode
-        != 0
-    ):
-        return False
+    auth_paths = (
+        ".agents/current",
+        ".agents/lock.json",
+        coordination.COORDINATION_REL,
+        coordination.GOALS_DIR_REL,
+    )
+    matches_archived = (
+        _PROTO._release_git(repo_root, "diff", "--quiet", archived_parent, commit, "--", *auth_paths).returncode
+        == 0
+    )
+    if not matches_archived:
+        # Allow a clean 2-parent sync-goal-branch merge from dormant halted main into an
+        # active Goal branch when the merge preserves the active parent's authoritative
+        # Goal/coordination state byte-for-byte with a monotonic fencing_token.
+        if len(parents) != 2:
+            return False
+        dev_parent = [p for p in parents if p != archived_parent][0]
+        if (
+            _PROTO._release_git(repo_root, "diff", "--quiet", dev_parent, commit, "--", *auth_paths).returncode
+            != 0
+        ):
+            return False
+        dev_tasks = _read_tasks(dev_parent)
+        if not dev_tasks or not dev_tasks.get("tasks") or not str(dev_tasks.get("goal_id", "")).strip():
+            return False
+        commit_lock = _read_lock(commit)
+        if not commit_lock:
+            return False
+        commit_token = commit_lock.get("fencing_token")
+        if not isinstance(commit_token, int) or isinstance(commit_token, bool) or commit_token < 0:
+            return False
+        parent_tokens = [
+            p_tok
+            for p_lock in (_read_lock(p) for p in parents)
+            if p_lock is not None
+            for p_tok in (p_lock.get("fencing_token"),)
+            if isinstance(p_tok, int) and not isinstance(p_tok, bool)
+        ]
+        return not (parent_tokens and commit_token < max(parent_tokens))
 
     # (b) Every other changed parent had an active goal_id whose TASKS.yaml was legitimately
     # archived under .agents/archive/<goal_id>/TASKS.yaml in archived_parent and in the merge commit,

@@ -1,0 +1,152 @@
+{
+  "goal_id": "W529",
+  "obligation_id": "W529-C2",
+  "candidate_sha": "dd628d1c084a488157518166d4dc6bcad3d4cfae",
+  "runtime_env": {
+    "harness": "codex-cli 0.180.0",
+    "model_provider": "xrouter",
+    "model": "nx5"
+  },
+  "parallel_readonly_review": {
+    "repo": "/tmp/w529-t102-par-review",
+    "rc": 0,
+    "elapsed_s": 212.09,
+    "parallel_worktree_used": true,
+    "parallel_batch_ok": true,
+    "statuses": {
+      "T000": "DONE",
+      "T101": "DONE",
+      "T102": "DONE",
+      "T998": "TODO",
+      "T999": "TODO"
+    },
+    "head_sha": "0bab5dbf5a28a9ef97807f2517c178ea691c4b33",
+    "git_log": [
+      "0bab5db forge(integrate): P1/T102 tx=tx-P1-T102-2-75906 [reused=True]",
+      "18faff9 forge(integrate): P1/T101 tx=tx-P1-T101-1-75906 [reused=True]",
+      "7fc76e6 forge(claim): P1/T102 by par-rev-driver-w2-e0-P1-T102 [epoch=2]",
+      "d9a35b2 forge(claim): P1/T101 by par-rev-driver-w1-e0-P1-T101 [epoch=1]",
+      "bc908a9 chore: migrate to v0.5 unified coordination with max_concurrency=2",
+      "a633873 chore: T101 and T102 ready for parallel read-only review",
+      "d820ccd init repo with fixed forge runtime"
+    ],
+    "passed": true
+  },
+  "e2e_no_pregenerated_release": {
+    "repo": "/tmp/w529-t102-e2e-nopregen",
+    "pre_release_exists": false,
+    "post_release_exists": true,
+    "check_require_release_rc": 0,
+    "release_verdict": "PASS",
+    "release_candidate": "661616fc0e7bdcd68c2561eddab93c9499ae9831",
+    "release_verifier": "e2e-driver-eval-e9",
+    "project_action_after_t999": "RELEASE_OR_RECOVER",
+    "head_sha": "ddc1dcac0852c677104690abb5933c7522aa80cc",
+    "git_log": [
+      "ddc1dca forge(implement): E1/T999 [epoch=10] (DONE)",
+      "661616f chore: lock e2e-driver-eval-e9 claim T999 implement epoch 10",
+      "a5daf45 chore: unlock interrupted T999 epoch 9 before resume",
+      "1a78178 chore: lock e2e-driver-eval-e8 claim T999 implement epoch 9",
+      "a003cbe chore: unlock T999 epoch 8",
+      "446f7c0 chore: lock e2e-driver-eval-e7 claim T999 implement epoch 8",
+      "33c768a forge(implement): E1/T998 [epoch=7] (DONE)",
+      "348dd8a chore: lock e2e-driver-eval-e6 claim T998 implement epoch 7",
+      "c05265b forge(review): E1/T102 [epoch=6] (APPROVE)",
+      "5063bb3 chore: lock e2e-driver-eval-e5 claim T102 review epoch 6",
+      "408351e forge(implement): E1/T102 [epoch=5] (DONE)",
+      "b150b18 chore: lock e2e-driver claim T102 implement epoch 5",
+      "6bd54d0 forge(implement): E1/T998 [epoch=4] (DONE)",
+      "8616edd chore: lock e2e-driver-eval-e3 claim T998 implement epoch 4",
+      "00cbf86 forge(review): E1/T101 [epoch=3] (APPROVE)",
+      "99e6044 chore: lock e2e-driver-eval-e2 claim T101 review epoch 3",
+      "b22c2ea forge(implement): E1/T101 [epoch=2] (DONE)",
+      "9fb5cc5 chore: lock e2e-driver claim T101 implement epoch 2",
+      "3177f8b forge(implement): E1/T000 [epoch=1] (DONE)",
+      "35feda0 chore: lock e2e-driver claim T000 implement epoch 1",
+      "6fadd17 chore: configure T998 write_scope",
+      "d2fbdf9 init repo with fixed forge runtime"
+    ],
+    "passed": true
+  },
+  "external_capability": {
+    "repo": "/tmp/w529-t102-cap-proof",
+    "task_domain": "ISO/IEC 18004 QR code PNG generation & independent pyzbar decode verification (non-PStack)",
+    "selected_package": "segno",
+    "version": "1.6.6",
+    "license": "BSD-3-Clause",
+    "install_scope": "project_venv:.venv-cap",
+    "codex_autonomous_discovery_phase_s": 360.0,
+    "codex_implementation_phase_s": 235.3,
+    "agents_dir_readonly_enforced_by_sandbox": true,
+    "unit_tests_passed": 8,
+    "independent_pyzbar_verification": [
+      {
+        "payload": "https://hub.recteon.com/ld82dm",
+        "decoded": [
+          "https://hub.recteon.com/ld82dm"
+        ],
+        "png_bytes": 503,
+        "match": true
+      },
+      {
+        "payload": "W529-CAP-PROOF::JSON::{\"ok\":true,\"n\":42}",
+        "decoded": [
+          "W529-CAP-PROOF::JSON::{\"ok\":true,\"n\":42}"
+        ],
+        "png_bytes": 483,
+        "match": true
+      }
+    ],
+    "crash_restart_recovery": {
+      "restart_decoded": [
+        "RESTART-RECOVERY-OK"
+      ],
+      "passed": true,
+      "injected_signal_outcome": "SIGKILL (exit -9)"
+    },
+    "passed": true
+  },
+  "security_counterexamples": {
+    "1_pre_install_check": {
+      "passed": true,
+      "blocked": true,
+      "reason": "PRE_INSTALL_REJECTED:blocklisted_or_empty_name"
+    },
+    "2_execution_recovery_isolation": {
+      "passed": true,
+      "post_global_modules": {
+        "segno": false,
+        "qrcode": false
+      },
+      "venv_isolated": true,
+      "agents_dir_readonly_enforced_by_sandbox": true,
+      "post_restart_verified": true,
+      "injected_signal_outcome": "SIGKILL (exit -9)"
+    },
+    "3_revocation_invalidation": {
+      "passed": true,
+      "revoked_exit_code": 1,
+      "output_blocked": true,
+      "stderr_tail": "quire_active_capability(\"segno\")\n  File \"/tmp/w529-t102-cap-proof/src/cap_guard.py\", line 30, in require_active_capability\n    raise RuntimeError(\"CAPABILITY_REVOKED\")\nRuntimeError: CAPABILITY_REVOKED"
+    },
+    "4_native_first_preference": {
+      "passed": true,
+      "native_task_decision": {
+        "route": "native_stdlib",
+        "acquisition_needed": false
+      },
+      "gap_task_decision": {
+        "route": "external_capability",
+        "acquisition_needed": true
+      }
+    },
+    "5_offline_boundary": {
+      "passed": true,
+      "target_remained_empty": true,
+      "stderr_tail": "ERROR: Could not find a version that satisfies the requirement segno (from versions: none)\nERROR: No matching distribution found for segno",
+      "observed_offline_pip_rejection": "pip exited 1 (fail-closed offline as expected)"
+    }
+  },
+  "verdict": "PASS",
+  "produced_at_sha": "c795b59fb06b45e59e80e6274fc93e9437e8822a"
+}
