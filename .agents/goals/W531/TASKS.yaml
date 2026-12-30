@@ -97,6 +97,18 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q tests/unit/test_w531_control_plane.py tests/unit/test_w531_verify_reuse.py tests/unit/test_w531_liveness.py
+  - id: T105
+    milestone: W531
+    title: "W531 convergence remediation: register liveness_ops.py in runtime/manifest.json and fix cli_router init-goal/archive kwargs"
+    status: TODO
+    write_scope:
+      - runtime/manifest.json
+      - runtime/scripts/forge_lib/cli_router.py
+      - tests/unit/test_w531_control_plane.py
+    depends_on: [T104]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_v0513_modular_kernel.py tests/unit/test_v057_low_friction_and_tx.py tests/unit/test_w531_control_plane.py
   - id: T998
     milestone: W531
     title: "Goal convergence audit, integration review, and repository hygiene"
@@ -114,7 +126,7 @@ tasks:
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
-    depends_on: [T101, T102, T103, T104]
+    depends_on: [T101, T102, T103, T104, T105]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q
