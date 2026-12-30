@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "goal_id": "W529",
+  "candidate": "dd628d1c084a488157518166d4dc6bcad3d4cfae",
+  "verifier_node": "codex-eval-w529-t999-r2",
+  "verified_at": "2026-12-30T15:35:01Z",
+  "verdict": "PASS",
+  "results": {
+    "W529-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py && python3 -m pytest -q -n auto --dist worksteal tests/unit",
+      "observation": "All 4 ld82dm defects + T104 product_tree_digest local_tmp_dir fix + T106 sync-goal-branch verify-history fix implemented, independently reviewed APPROVE, and verified by 8/8 closure tests and full unfiltered unit suite (0 failed).",
+      "producer": "forge-driver",
+      "verifier": "codex-eval-w529-t999-r2",
+      "artifact": ".agents/goals/W529/evidence/c1-defects-and-counterexamples.json",
+      "sha256": "d27e6b7575b6c663d16ab2d27d4ec0d7753569f80cc998a9849428ac598e7702"
+    },
+    "W529-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "codex-cli 0.180.0 + xrouter/nx5 live parallel_worktree review, kickoff-to-T999 without pre-generated RELEASE.json, and non-PStack segno 1.6.6 capability + 5 security counterexamples",
+      "observation": "Live parallel read-only Codex Reviewer (spawned_workers=2, 212.09s), live kickoff-to-T999 without pre-generated RELEASE.json, and non-PStack external capability discovery/acquisition/use/SIGKILL recovery + 5/5 security counterexamples verified and independently reviewed APPROVE (T102 df3a23650ade).",
+      "producer": "forge-driver",
+      "verifier": "codex-eval-w529-t999-r2",
+      "artifact": ".agents/goals/W529/evidence/c2-live-mechanics-and-capability.json",
+      "sha256": "3f101a5aa26ba38b5466dec541798ea60062f6a9e2504f53d17adb4fa11679e6"
+    },
+    "W529-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "forge-loop.py --harness codex --driver-managed on agateon/agateon.github.io @ 4b8f0000b8b87b58738898f88c64a0bf1e539388 (Group D Run 3 SIGKILL + Group C Rep 2 vs Group D-Clean Rep 2)",
+      "observation": "Group D Run 3 completed end-to-end with real SIGKILL recovery, T998 auto-remediation (T102), T104 bugfix, T999 DONE (5b95f71), and 4/4 hidden eval PASS; Group D-Clean Rep 2 completed unattended in 1330s (0 retries, STOP_GOAL_COMPLETED, 4/4 functional PASS) vs pre-frozen 91315bd Group C Rep 2. Independently reviewed APPROVE (T103 79fdc7ba4341).",
+      "producer": "forge-driver",
+      "verifier": "codex-eval-w529-t999-r2",
+      "artifact": ".agents/goals/W529/evidence/c3-complex-e2e-and-paired.json",
+      "sha256": "b505e41e9aa5722c111de8c11e9de5f573ab34413ea4b2c3d829bf9bfe567fad"
+    },
+    "W529-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 scripts/sync_controller.py --from-ref HEAD && python3 scripts/bump_version.py check && python3 runtime/scripts/hygiene_check.py --strict-contracts && python3 -m pytest -q -n auto --dist worksteal tests/unit",
+      "observation": "All tasks T101-T106 independently reviewed APPROVE; 41 controller assets synced and CI TRUSTED_CONTROLLER_SHA aligned to 8d4b74a03dda584f9e8ad7a6bdfac775357534fe; VERSION=0.5.25 unchanged (source_delivery); strict hygiene exits 0 (4/4 mapped); full unfiltered pytest exits 0.",
+      "producer": "codex-eval-w529-t998-r2",
+      "verifier": "codex-eval-w529-t999-r2",
+      "artifact": ".agents/goals/W529/evidence/c4-controller-and-release-readiness.json",
+      "sha256": "afc0990ef667458905a11cbe676915f4862a2cc6ac5ab60265b25e5b5ce68f73"
+    }
+  }
+}
