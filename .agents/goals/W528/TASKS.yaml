@@ -43,7 +43,7 @@ tasks:
   - id: T103
     milestone: W528
     title: "Run fair end-to-end A/C/D + SIGKILL completion on agateon.github.io, Python/SQLite transfer completion, and real PStack trial"
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - docs/research/w528-baseline-ac.json
       - docs/research/w528-experiment-summary.json
