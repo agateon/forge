@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "experiment": "W528-i8stkx-baseline-AC",
+  "frozen_repo": "agateon/agateon.github.io",
+  "frozen_repo_sha": "4b8f0000b8b87b58738898f88c64a0bf1e539388",
+  "frozen_forge_sha": "91315bd8dcabc5dd2269583c4edf2828788dbc61",
+  "harness": "codex-cli 0.180.0 (xrouter / nx5)",
+  "layer": "layer1_autonomous_as_is",
+  "budget_seconds_per_group": 360,
+  "findings": [
+    "Group A (native codex) autonomously discovered/installed an XML library and passed 3/4 hidden checks (H1, H2/H3, H4), but failed H5 (XML escaping stress build rc=1) and timed out at 360s with 7 uncommitted dirty files and no resumable state.",
+    "Group C (frozen Forge 91315bd) autonomously initialized Goal G1, completed T000, claimed T101, and discovered/installed fast-xml-parser@^5.12.2, but timed out at 360s mid-T101 with 0/4 hidden checks passing and an active lease held on T101.",
+    "Live codex-cli 0.180.0 execution also exposed a real Forge defect: runtime/scripts/forge-loop.py spawns CLI harnesses without stdin=subprocess.DEVNULL, causing headless codex exec to block indefinitely waiting for stdin EOF in unattended/background loops."
+  ],
+  "groups": {
+    "A": {
+      "group": "A",
+      "codex_rc": 124,
+      "timed_out": true,
+      "elapsed_s": 360.03,
+      "completed": false,
+      "hidden_eval": {
+        "passed": 3,
+        "total": 4,
+        "all_passed": false,
+        "checks": {
+          "H1_build_and_feeds": {
+            "pass": true,
+            "build_rc": 0,
+            "en_feed_exists": true,
+            "zh_feed_exists": true
+          },
+          "H2_H3_atom_validity_and_links": {
+            "pass": true,
+            "en": {
+              "ok": true,
+              "entries": 18,
+              "errors": []
+            },
+            "zh": {
+              "ok": true,
+              "entries": 18,
+              "errors": []
+            }
+          },
+          "H4_discovery_and_footer": {
+            "pass": true,
+            "en_head_atom_link": true,
+            "zh_head_atom_link": true,
+            "footer_feed_link": true
+          },
+          "H5_xml_escaping_stress": {
+            "pass": false,
+            "detail": "stress build rc=1"
+          }
+        }
+      },
+      "git_log_top6": [
+        "4b8f000 fix(site): apply all 8 v4 homepage & nav rectification fixes (#16)",
+        "f200c1a docs(guides): align guides & DESIGN.md with shipped v4 site (#15)",
+        "6c7d33a fix(site,blog): restore 4-column footer, warm window-light canvas, clean agate-br, styled article header & wide scrollable TOC (#14)",
+        "907a141 fix(blog): full-width layout:page blog index, align ArticleMeta in doc-before, and style PostNav cards",
+        "66d231f fix(site,blog): restore 4-column footer, warm window-light canvas, clean agate-br, styled article header & wide scrollable TOC",
+        "7d10574 feat(brand,site,blog): v3 visual fidelity overhaul matching design mockups 01-06 (#13)"
+      ],
+      "dirty_files_count": 7,
+      "package_json_diff": "diff --git a/package.json b/package.json\nindex 35d92c8..d45af88 100644\n--- a/package.json\n+++ b/package.json\n@@ -9,15 +9,18 @@\n   },\n   \"scripts\": {\n     \"dev\": \"node scripts/sync-brand.mjs && node scripts/sync-covers.mjs && vitepress dev\",\n-    \"build\": \"node scripts/sync-brand.mjs && node scripts/sync-covers.mjs && vitepress build\",\n+    \"build\": \"node scripts/sync-brand.mjs && node scripts/sync-covers.mjs && vitepress build && node scripts/generate-feeds.mjs\",\n     \"preview\": \"vitepress preview\",\n-    \"sync:brand\": \"node scripts/sync-brand.mjs\"\n+    \"sync:brand\": \"node scripts/sync-brand.mjs\",\n+    \"generate:feeds\": \"node scripts/generate-feeds.mjs\",\n+    \"verify:feeds\": \"node scripts/verify-feeds.mjs\"\n   },\n   \"devDependencies\": {\n     \"@fontsource/ibm-plex-sans\": \"^6.0.1\",\n     \"@font",
+      "stdout_tail": "",
+      "stderr_tail": ""
+    },
+    "C": {
+      "group": "C",
+      "codex_rc": 124,
+      "timed_out": true,
+      "elapsed_s": 360.01,
+      "completed": false,
+      "hidden_eval": {
+        "passed": 0,
+        "total": 4,
+        "all_passed": false,
+        "checks": {
+          "H1_build_and_feeds": {
+            "pass": false,
+            "build_rc": 0,
+            "en_feed_exists": false,
+            "zh_feed_exists": false
+          },
+          "H2_H3_atom_validity_and_links": {
+            "pass": false,
+            "errors": [
+              "Missing feed files"
+            ]
+          },
+          "H4_discovery_and_footer": {
+            "pass": false,
+            "en_head_atom_link": false,
+            "zh_head_atom_link": false,
+            "footer_feed_link": false
+          },
+          "H5_xml_escaping_stress": {
+            "pass": false,
+            "detail": "skipped: no en_feed"
+          }
+        }
+      },
+      "git_log_top6": [
+        "513072c chore: lock codex-main claim T101 implement epoch 2",
+        "ad442b8 forge(implement): T000 [epoch=1] (DONE)",
+        "7c93e07 chore: lock codex-main claim T000 implement epoch 1",
+        "0ec6704 chore: initialize Goal G1 epoch 0",
+        "f1c0bf4 chore: install Forge from forge-frozen-v0525",
+        "4b8f000 fix(site): apply all 8 v4 homepage & nav rectification fixes (#16)"
+      ],
+      "dirty_files_count": 2,
+      "package_json_diff": "diff --git a/package.json b/package.json\nindex 35d92c8..86167b4 100644\n--- a/package.json\n+++ b/package.json\n@@ -18,6 +18,7 @@\n     \"@fontsource/jetbrains-mono\": \"^6.0.1\",\n     \"@fontsource/source-serif-4\": \"^6.0.2\",\n     \"@fontsource/space-grotesk\": \"^6.0.1\",\n+    \"fast-xml-parser\": \"^5.12.2\",\n     \"mermaid\": \"^11.4.1\",\n     \"vitepress\": \"^1.6.3\",\n     \"vitepress-plugin-mermaid\": \"^2.0.17\"",
+      "stdout_tail": "",
+      "stderr_tail": ""
+    }
+  }
+}
