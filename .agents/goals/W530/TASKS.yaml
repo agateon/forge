@@ -83,6 +83,11 @@ tasks:
       - VERSION
       - RELEASE_POLICY.md
       - README.md
+    write_scope:
+      - .agents/scripts/
+      - .agents/controller-version.json
+      - .github/workflows/ci.yml
+      - .agents/goals/W530/evidence/
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
