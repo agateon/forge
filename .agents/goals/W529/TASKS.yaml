@@ -77,7 +77,7 @@ tasks:
   - id: T105
     milestone: W529
     title: Add deterministic W529-C2 and W529-C4 contract tests to satisfy hygiene_check.py --strict-contracts
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - tests/unit/test_w529_ld82dm_closure.py
     bdd_criteria:
