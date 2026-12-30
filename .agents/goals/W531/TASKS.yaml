@@ -70,7 +70,7 @@ tasks:
   - id: T103
     milestone: W531
     title: Multi-signal real stall detection and recoverable workspace execution
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - W531-C3
     write_scope:
