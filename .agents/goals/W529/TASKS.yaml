@@ -64,7 +64,7 @@ tasks:
   - id: T103
     milestone: W529
     title: Complete Group D real complex goal end-to-end on agateon.github.io @ 4b8f0000 + fair C vs D paired comparison & independent repetition
-    status: IN_REVIEW
+    status: TODO
     clauses:
       - W529-C3
     write_scope:
@@ -72,7 +72,7 @@ tasks:
       - .agents/goals/W529/evidence/c3-complex-e2e-and-paired.json
     depends_on: [T102]
     fail_count: 1
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py
   - id: T998
     milestone: W529
