@@ -591,6 +591,44 @@ def _run_harness_subprocess(
     return int(rc), timed_out, ("".join(captured_chunks) if capture_stdout else "")
 
 
+
+def execute_deterministic_t000_slice(
+    repo_root: Path,
+    *,
+    result_file: Path,
+    owner: str,
+    epoch: int,
+    base_sha: str,
+    goal_id: str | None,
+    no_push: bool,
+) -> tuple[int, dict[str, Any], str]:
+    """Execute T000 baseline verification deterministically inside the Driver with 0 LLM calls."""
+    result_file.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schema_version": 1,
+        "delivery_type": "implement",
+        "task_id": "T000",
+        "owner": owner,
+        "epoch": int(epoch),
+        "base_sha": base_sha,
+        "verdict": "DONE",
+        "summary": "Deterministic driver T000 baseline verification (0-LLM).",
+        "evidence_refs": [],
+    }
+    result_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return _capture_json_call(
+        proto.cmd_driver_settle,
+        repo_root,
+        result_file=str(result_file),
+        owner=owner,
+        expected_epoch=int(epoch),
+        task_id="T000",
+        goal_id=goal_id,
+        no_push=no_push,
+        as_json=True,
+    )
+
+
 def _driver_release_lock(repo_root: Path, *, goal_id: str | None = None, push: bool = True) -> None:
     try:
         gdir = proto._resolve_goal_dir(repo_root, goal_id=goal_id)
@@ -1586,6 +1624,40 @@ def main(argv: list[str] | None = None) -> int:
                         slice_write_scope = [str(p).strip() for p in _tobj["write_scope"] if str(p).strip()]
             except Exception:
                 slice_write_scope = []
+            if (
+                args.driver_managed
+                and project_action == "EXECUTE_SLICE"
+                and task_id == "T000"
+                and mode == "IMPLEMENT"
+                and not slice_write_scope
+                and driver_claimed
+            ):
+                s_rc, s_data, s_raw = execute_deterministic_t000_slice(
+                    REPO_ROOT,
+                    result_file=result_file,
+                    owner=eff_worker_owner,
+                    epoch=claimed_epoch,
+                    base_sha=dispatch_base,
+                    goal_id=claimed_goal_id,
+                    no_push=not _has_origin(REPO_ROOT),
+                )
+                result_file.unlink(missing_ok=True)
+                if s_rc != 0 or not s_data.get("ok"):
+                    print(f"[forge:loop] ERROR: Deterministic T000 settle failed: {s_raw}", file=sys.stderr)
+                    _driver_release_lock(REPO_ROOT, goal_id=claimed_goal_id)
+                    driver_claimed = False
+                    claimed_goal_id = None
+                    last_harness_rc = 4
+                    consecutive_failures += 1
+                    if args.max_rounds == 1:
+                        return 4
+                    continue
+                print("[forge:driver] DETERMINISTIC_T000_DONE (0-LLM)")
+                driver_claimed = False
+                claimed_goal_id = None
+                consecutive_failures = 0
+                last_harness_rc = 0
+                continue
             slice_sandbox_mode = _codex_sandbox_mode_for_slice(mode, task_id, write_scope=slice_write_scope)
             slice_ephemeral = not is_session_reuse
             if is_session_reuse:

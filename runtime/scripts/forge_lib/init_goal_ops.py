@@ -539,6 +539,69 @@ _INIT_GOAL_SPEC_SCHEMA_EXAMPLE: dict[str, Any] = {
 
 _INIT_GOAL_SCHEMA_HINT = "Hint: run `python3 .agents/scripts/proto.py init-goal --schema` to print a minimal valid JSON spec template."
 
+
+def _check_release_branch_ancestor(repo_root: Path, release_branch: str = "main") -> tuple[bool, str]:
+    """Verify whether origin/<release_branch> (when present) is an ancestor of HEAD."""
+    ref = f"origin/{release_branch}"
+    chk = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", ref],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if chk.returncode != 0:
+        return True, ""
+    anc = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", ref, "HEAD"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if anc.returncode == 0:
+        return True, ""
+    return (
+        False,
+        f"ANCESTOR_DRIFT: {ref} ({chk.stdout.strip()[:12]}) is not an ancestor of current HEAD; "
+        f"sync with {ref} before initializing a new Goal to avoid late delivery-projection conflicts.",
+    )
+
+
+def _build_acceptance_scaffold(
+    goal_id: str,
+    goal_obligation_digest: str,
+    clauses: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Deterministically compile ACCEPTANCE.json obligations and digest from Goal clauses."""
+    obligations: dict[str, Any] = {}
+    for c in clauses:
+        app_val = str(c.get("applicability") or "REQUIRED").upper()
+        env_val = str(c.get("environment") or "TARGET").upper()
+        ob: dict[str, Any] = {
+            "criterion": str(c["text"]).strip(),
+            "applicability": app_val,
+        }
+        if app_val == "NOT_APPLICABLE":
+            ob["reason"] = str(c.get("reason") or "Declared non-applicable in Goal").strip()
+            ob["authority_ref"] = str(c.get("authority_ref") or "Goal authorization").strip()
+        else:
+            ob["environment"] = env_val
+            if "independent" in c:
+                ob["independent"] = bool(c["independent"])
+            if isinstance(c.get("evidence_contract"), dict):
+                ob["evidence_contract"] = dict(c["evidence_contract"])
+            if isinstance(c.get("required_evidence"), dict):
+                ob["required_evidence"] = dict(c["required_evidence"])
+        obligations[str(c["id"])] = ob
+    return {
+        "schema_version": 1,
+        "goal_id": goal_id,
+        "goal_obligation_digest": goal_obligation_digest,
+        "obligations": obligations,
+    }
+
+
 def cmd_init_goal(
     repo_root: Path,
     *,
@@ -549,6 +612,8 @@ def cmd_init_goal(
     force_skip_kickoff_review: bool | None = None,
     write_commit_msg: Path | None = None,
     dry_run: bool = False,
+    scaffold_acceptance: bool = False,
+    check_release_ancestor: bool = False,
     now: datetime | None = None,
 ) -> int:
     now_utc = (now or datetime.now(UTC)).astimezone(UTC)
@@ -560,6 +625,13 @@ def cmd_init_goal(
             "project operation is stopped."
         )
         return 1
+    rel_branch = str(policy.get("release_branch") or "main").strip() or "main"
+    anc_ok, anc_msg = _check_release_branch_ancestor(repo_root, release_branch=rel_branch)
+    if not anc_ok:
+        if check_release_ancestor:
+            print(f"[proto] FAIL: {anc_msg}")
+            return 1
+        print(f"[proto] WARN: {anc_msg}")
     is_unified = coordination.is_unified_state(repo_root)
     lock_path = repo_root / ".agents/lock.json"
     coord_path = repo_root / coordination.COORDINATION_REL
@@ -976,29 +1048,11 @@ def cmd_init_goal(
 
     tasks_yaml = _render_tasks_yaml(goal_id, all_tasks)
     bootstrap_acceptance: dict[str, Any] | None = None
-    if acceptance_mode == "bootstrap":
-        obligations: dict[str, Any] = {}
-        for c in clauses:
-            app_val = str(c.get("applicability") or "REQUIRED").upper()
-            env_val = str(c.get("environment") or "TARGET").upper()
-            ob: dict[str, Any] = {
-                "criterion": str(c["text"]).strip(),
-                "applicability": app_val,
-            }
-            if app_val == "NOT_APPLICABLE":
-                ob["reason"] = str(c.get("reason") or "Declared non-applicable in Goal").strip()
-                ob["authority_ref"] = str(c.get("authority_ref") or "Goal authorization").strip()
-            else:
-                ob["environment"] = env_val
-                if "independent" in c:
-                    ob["independent"] = bool(c["independent"])
-            obligations[str(c["id"])] = ob
-        bootstrap_acceptance = {
-            "schema_version": 1,
-            "goal_id": goal_id,
-            "goal_obligation_digest": goal_obligation_digest,
-            "obligations": obligations,
-        }
+    should_scaffold = acceptance_mode == "bootstrap" or (
+        acceptance_mode == "task" and (scaffold_acceptance or bool(spec.get("scaffold_acceptance")))
+    )
+    if should_scaffold:
+        bootstrap_acceptance = _build_acceptance_scaffold(goal_id, goal_obligation_digest, clauses)
 
     if dry_run:
         print(
