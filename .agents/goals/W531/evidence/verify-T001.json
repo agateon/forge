@@ -5,11 +5,11 @@
   "task_id": "T001",
   "verify_cmd": "python3 .agents/scripts/proto.py check",
   "exit_code": 0,
-  "head_sha": "440e9389fc2295da08681296b2a7379b5df0f685",
+  "head_sha": "d785678dd090f9add55da501aa3b105b6791f59b",
   "product_tree_digest": "8b85e25658d0154fc44d47a7b56b2b3afdfd05671876ee2940c7337d1b826b1c",
-  "executed_at": "2026-12-30T22:57:59Z",
-  "owner": "gemini-w531-t001",
-  "fencing_token": 378,
+  "executed_at": "2026-12-30T22:59:55Z",
+  "owner": "gemini-w531-t001-rev",
+  "fencing_token": 379,
   "output_sha256": "3977aab68063508f821eaedf34cf2420c8370cee3df55d82ec4f2f59df639374",
   "output_truncated": false,
   "stdout_tail": "[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.\n",
@@ -21,5 +21,5 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "3fa427f50ef1d48623bd6090642c60e0b6cf713b5af1b7e651b0fdec27b647fa"
+  "receipt_sha256": "29e0e6c22ac84bf262e0e462e39fb09c9630c6d1c7bdd3f2bf473501488cced3"
 }
