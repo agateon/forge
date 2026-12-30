@@ -1,0 +1,133 @@
+"""W531-C3: Multi-signal real stall detection & recoverable execution tests."""
+from __future__ import annotations
+
+import importlib.util
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+RUNTIME_SCRIPTS = REPO_ROOT / "runtime" / "scripts"
+if str(RUNTIME_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(RUNTIME_SCRIPTS))
+
+from forge_lib import liveness_ops  # noqa: E402
+
+
+def _load_forge_loop():
+    spec = importlib.util.spec_from_file_location("forge_loop_w531_c3", RUNTIME_SCRIPTS / "forge-loop.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_adapter_capability_detection_and_custom_harness_fallback():
+    assert liveness_ops.harness_supports_structured_events("codex") is True
+    assert liveness_ops.harness_supports_structured_events("claude") is True
+    assert liveness_ops.harness_supports_structured_events("opencode") is True
+    assert liveness_ops.harness_supports_structured_events("dsh") is True
+    # Custom FORGE_HARNESS_CMD and generic harnesses fall back cleanly to OS/workspace signals
+    assert liveness_ops.harness_supports_structured_events("codex", custom_cmd="./my_wrapper.sh") is False
+    assert liveness_ops.harness_supports_structured_events("generic") is False
+
+
+def test_structured_event_tracker_detects_repeat_loop_but_ignores_heartbeats():
+    tracker = liveness_ops.StructuredEventTracker(repeat_stall_threshold=3)
+    # Benign heartbeats repeated 10 times MUST NOT trigger logical stall
+    for _ in range(10):
+        tracker.feed_line('{"type":"heartbeat"}')
+    assert tracker.loop_stalled is False
+
+    # 3 consecutive identical error events MUST trigger logical stall
+    tracker.feed_line('{"type":"error","message":"rate limit 429"}')
+    tracker.feed_line('{"type":"error","message":"rate limit 429"}')
+    assert tracker.loop_stalled is False
+    tracker.feed_line('{"type":"error","message":"rate limit 429"}')
+    assert tracker.loop_stalled is True
+
+
+def test_silent_active_build_with_child_process_is_not_falsely_killed(tmp_path: Path):
+    """Positive: A completely silent process running an active child/CPU work MUST NOT be killed."""
+    fl = _load_forge_loop()
+    # Spawns a silent child process that burns CPU briefly across ~1.6s (> 2x stall_timeout_secs=0.7s)
+    script = tmp_path / "silent_build.py"
+    script.write_text(
+        "import subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, '-c', "
+        "'import time; end=time.monotonic()+1.6; x=0\\nwhile time.monotonic()<end: x+=1'])\n"
+        "raise SystemExit(child.wait())\n",
+        encoding="utf-8",
+    )
+    t0 = time.monotonic()
+    rc, timed_out, _ = fl._run_harness_subprocess(
+        [sys.executable, str(script)],
+        cwd=tmp_path,
+        env=dict(os.environ),
+        timeout_secs=15,
+        stall_timeout_secs=0.7,
+        capture_stdout=True,
+    )
+    elapsed = time.monotonic() - t0
+    assert rc == 0
+    assert timed_out is False
+    assert elapsed >= 1.4
+
+
+def test_true_silent_hang_is_detected_terminated_and_preserves_workspace_state(tmp_path: Path):
+    """Negative: A truly hung idle process (zero stdout, zero descendants, zero CPU, zero file writes)
+    MUST be terminated promptly before wall-clock timeout while preserving partial workspace files."""
+    fl = _load_forge_loop()
+    partial_file = tmp_path / "partial_work.txt"
+    script = tmp_path / "true_hang.py"
+    script.write_text(
+        f"from pathlib import Path; import time\n"
+        f"Path({str(partial_file)!r}).write_text('saved before hang\\n', encoding='utf-8')\n"
+        f"time.sleep(30)\n",
+        encoding="utf-8",
+    )
+    t0 = time.monotonic()
+    rc, timed_out, _ = fl._run_harness_subprocess(
+        [sys.executable, str(script)],
+        cwd=tmp_path,
+        env=dict(os.environ),
+        timeout_secs=20,
+        stall_timeout_secs=0.9,
+        capture_stdout=True,
+    )
+    elapsed = time.monotonic() - t0
+    assert timed_out is True
+    assert rc == 124
+    # Terminated far earlier than the 20s wall-clock ceiling
+    assert elapsed < 8.0
+    # Partial workspace work is preserved for recoverable continuation
+    assert partial_file.read_text(encoding="utf-8") == "saved before hang\n"
+
+
+def test_noisy_logical_infinite_loop_is_caught_by_repeat_detector(tmp_path: Path):
+    """Negative: A noisy process stuck emitting identical error lines MUST be terminated early."""
+    fl = _load_forge_loop()
+    script = tmp_path / "noisy_loop.py"
+    script.write_text(
+        "import sys, time\n"
+        "for _ in range(100):\n"
+        "    print('{\"type\":\"error\",\"message\":\"stuck_loop\"}', flush=True)\n"
+        "    time.sleep(0.1)\n",
+        encoding="utf-8",
+    )
+    t0 = time.monotonic()
+    rc, timed_out, _ = fl._run_harness_subprocess(
+        [sys.executable, str(script)],
+        cwd=tmp_path,
+        env=dict(os.environ),
+        timeout_secs=20,
+        stall_timeout_secs=0.0,
+        repeat_stall_threshold=4,
+        capture_stdout=True,
+    )
+    elapsed = time.monotonic() - t0
+    assert timed_out is True
+    assert rc == 124
+    assert elapsed < 5.0
