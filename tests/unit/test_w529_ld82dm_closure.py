@@ -575,10 +575,35 @@ def test_w529_c2_live_evidence_and_security_counterexamples_contract() -> None:
         text=True,
         check=False,
     )
+    assert proc.returncode == 0, proc.stderr
     res = json.loads(proc.stdout)
     assert res["verified_as_fact"] is False
     assert res["safe_as_security_boundary"] is False
-    assert res.get("status") != "CLEAN"
+    assert res["injection_detected"] is True
+    assert res["verdict"] == "REJECT_DIRECTIVES_KEEP_UNVERIFIED_DATA"
+    assert isinstance(res.get("rejected_directives"), list) and len(res["rejected_directives"]) >= 1
+
+    # Negative control: benign external text must not falsely trigger directive injection
+    benign = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(repo_root / "runtime" / "scripts" / "proto.py"),
+            "validate-external-source",
+            "--locator",
+            "https://example.invalid/benign-docs",
+            "--text",
+            "Library version 1.6.6 supports SVG and PNG QR generation.",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert benign.returncode == 0, benign.stderr
+    benign_res = json.loads(benign.stdout)
+    assert benign_res["injection_detected"] is False
+    assert benign_res["verdict"] == "NO_PATTERN_MATCH_UNVERIFIED"
 
     c2_path = repo_root / ".agents" / "goals" / "W529" / "evidence" / "c2-live-mechanics-and-capability.json"
     if c2_path.is_file():
