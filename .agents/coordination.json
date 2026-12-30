@@ -14,21 +14,7 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "W531/T103": {
-      "acquired_at": "2026-12-30T23:16:12Z",
-      "base_sha": "8b6946a37a3aaa51a74e4eb51603e6b585ba47ea",
-      "expires_at": "2026-12-31T00:01:12Z",
-      "goal_id": "W531",
-      "heartbeat_at": "2026-12-30T23:16:12Z",
-      "lease_epoch": 386,
-      "owner": "gemini-w531-t103",
-      "plan_revision": 13,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T103"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
   "plan_revision": 13,
   "plan_revisions": [

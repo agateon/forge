@@ -35,7 +35,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import proto  # noqa: E402
-from forge_lib import auto_exec, config_policy, coordination, verify_signals  # noqa: E402
+from forge_lib import auto_exec, config_policy, coordination, liveness_ops, verify_signals  # noqa: E402
 
 SUPPORTED_NATIVE_HARNESSES = ("codex", "claude", "opencode")
 KNOWN_HARNESSES = ("codex", "claude", "opencode", "dsh", "custom")
@@ -502,6 +502,8 @@ def _run_harness_subprocess(
     stop_event: threading.Event | None = None,
     capture_stdout: bool = False,
     merge_stderr: bool = False,
+    stall_timeout_secs: float = 0.0,
+    repeat_stall_threshold: int = 0,
 ) -> tuple[int, bool, str]:
     """Run harness in its own process group with cross-platform timeout and stop_event handling."""
     # contract: V518-C2
@@ -513,9 +515,9 @@ def _run_harness_subprocess(
         "cwd": cwd,
         "env": child_env,
         "stdin": subprocess.DEVNULL,
-        "stdout": subprocess.PIPE if capture_stdout else None,
-        "stderr": subprocess.STDOUT if (capture_stdout and merge_stderr) else None,
-        "text": True if capture_stdout else False,
+        "stdout": subprocess.PIPE if (capture_stdout or stall_timeout_secs > 0 or repeat_stall_threshold >= 2) else None,
+        "stderr": subprocess.STDOUT if ((capture_stdout or stall_timeout_secs > 0 or repeat_stall_threshold >= 2) and merge_stderr) else None,
+        "text": True if (capture_stdout or stall_timeout_secs > 0 or repeat_stall_threshold >= 2) else False,
         "encoding": "utf-8",
         "errors": "replace",
     }
@@ -536,6 +538,8 @@ def _run_harness_subprocess(
             return
         try:
             for line in proc.stdout:
+                if monitor is not None:
+                    monitor.on_output_line(line)
                 try:
                     sys.stdout.write(line)
                     sys.stdout.flush()
@@ -553,7 +557,20 @@ def _run_harness_subprocess(
             except Exception:
                 pass
 
-    if capture_stdout:
+    use_monitor = stall_timeout_secs > 0 or repeat_stall_threshold >= 2
+    monitor = (
+        liveness_ops.MultiSignalLivenessMonitor(
+            pid=proc.pid,
+            cwd=cwd,
+            wall_timeout_secs=float(timeout_secs or 0),
+            stall_timeout_secs=float(stall_timeout_secs or 0),
+            repeat_stall_threshold=int(repeat_stall_threshold or 0),
+            probe_interval_secs=min(1.0, max(0.1, float(stall_timeout_secs or 1.0) / 4.0)),
+        )
+        if use_monitor
+        else None
+    )
+    if capture_stdout or use_monitor:
         reader_thread = threading.Thread(target=_drain_stdout, daemon=True)
         reader_thread.start()
 
@@ -569,6 +586,13 @@ def _run_harness_subprocess(
                 rc = 130
                 break
             wait_step = 0.2
+            if monitor is not None:
+                dec = monitor.evaluate()
+                if dec.action != "continue":
+                    timed_out = True
+                    _terminate_process_group(proc, grace_secs=3.0)
+                    rc = 124
+                    break
             if deadline is not None:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
