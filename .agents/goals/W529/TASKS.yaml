@@ -77,7 +77,7 @@ tasks:
   - id: T105
     milestone: W529
     title: Add deterministic W529-C2 and W529-C4 contract tests to satisfy hygiene_check.py --strict-contracts
-    status: IN_REVIEW
+    status: TODO
     write_scope:
       - tests/unit/test_w529_ld82dm_closure.py
     bdd_criteria:
@@ -85,7 +85,7 @@ tasks:
       - python3 runtime/scripts/hygiene_check.py --strict-contracts exits 0 with 4/4 Goal contract clauses mapped
     depends_on: [T101, T102, T103, T104]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py && python3 runtime/scripts/hygiene_check.py --strict-contracts
   - id: T998
     milestone: W529
