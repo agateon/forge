@@ -864,6 +864,12 @@ def cmd_init_goal(
 
     default_include_t999 = acceptance_mode != "none"
     include_t999 = bool(spec.get("include_t999", default_include_t999))
+    if not include_t999 and acceptance_mode != "none" and "T999" not in provided_ids:
+        print(
+            f"[proto] FAIL: include_t999=false conflicts with acceptance_mode={acceptance_mode!r}. "
+            "Set acceptance_mode='none' or keep T999 enabled."
+        )
+        return 1
     if include_t999 and "T999" not in provided_ids:
         all_tasks.append({
             "id": "T999",

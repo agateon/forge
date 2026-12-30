@@ -457,6 +457,8 @@ def test_probe_capabilities_3_layer_capability_matrix(tmp_path: Path) -> None:
                 return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="no origin")
             if cmd[:3] == ["gh", "auth", "status"]:
                 return subprocess.CompletedProcess(cmd, 0 if auth_ok else 1, stdout="", stderr="" if auth_ok else "not logged in")
+            if len(cmd) == 2 and cmd[1] == "--version":
+                return subprocess.CompletedProcess(cmd, 0, stdout=f"{cmd[0]} 0.1.0\n", stderr="")
             if cmd[:2] == ["crontab", "-l"]:
                 return subprocess.CompletedProcess(
                     cmd,
@@ -518,18 +520,23 @@ def test_probe_capabilities_3_layer_capability_matrix(tmp_path: Path) -> None:
     assert m2["scheduler"]["status"] == "AVAILABLE"
     assert m2["harness"]["component_present"] is True
     assert m2["harness"]["configured"] is True
-    assert m2["harness"]["actually_usable"] is True
-    assert m2["harness"]["status"] == "AVAILABLE"
+    assert m2["harness"]["live_verified"] is False
+    assert m2["harness"]["actually_usable"] is False
+    assert m2["harness"]["status"] == "UNVERIFIED"
 
-    # 3. gh authenticated + configured -> actually_usable=True, status=AVAILABLE
+    # 3. gh authenticated + configured + opt-in verify_harness=True -> actually_usable=True, status=AVAILABLE
     p3 = config_policy.probe_capabilities(
         host,
         which_fn=lambda name: f"/usr/bin/{name}" if name in {"git", "gh", "crontab", "codex"} else None,
         check_remote=True,
         run_cmd_fn=fake_run(auth_ok=True, cron_ok=True),
+        verify_harness=True,
     )
     m3 = p3["capability_matrix"]
     assert m3["github"]["component_present"] is True
     assert m3["github"]["configured"] is True
     assert m3["github"]["actually_usable"] is True
     assert m3["github"]["status"] == "AVAILABLE"
+    assert m3["harness"]["live_verified"] is True
+    assert m3["harness"]["actually_usable"] is True
+    assert m3["harness"]["status"] == "AVAILABLE"
