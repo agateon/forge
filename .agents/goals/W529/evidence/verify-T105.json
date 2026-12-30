@@ -5,11 +5,11 @@
   "task_id": "T105",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py && python3 runtime/scripts/hygiene_check.py --strict-contracts",
   "exit_code": 0,
-  "head_sha": "42a89422d8f3ca60af0b53f6af7e4fe2bf0e5fba",
+  "head_sha": "ed89955ddeaeecdefe0fe092322554c2bb37a1e8",
   "product_tree_digest": "7489b3215edb15b0b10d7eb758f444f7b4ee4360ccf7fe34f6bdd5441aae248a",
-  "executed_at": "2026-12-30T14:58:44Z",
-  "owner": "forge-driver",
-  "fencing_token": 356,
+  "executed_at": "2026-12-30T15:00:33Z",
+  "owner": "codex-reviewer-w529-t105-r2",
+  "fencing_token": 357,
   "output_sha256": "4d0afdf5201cc2a3159638948a6efd3e865aa2e9b2749f6512a4c5aa219a91bd",
   "output_truncated": false,
   "stdout_tail": ".......                                                                  [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n[hygiene] Goal contract clauses: 4/4 mapped to contract tests\n[hygiene] OK (192 Markdown files checked, 0 broken links, 0 stale claims, 0 platform assumptions).\n",
@@ -21,5 +21,5 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "29f469e7a8eac7e731895757819439da6025dfb242dd492702120951e070630b"
+  "receipt_sha256": "d04f6ae47c88e4e2ff3f3a7a373eeac8e78381f7fbdf8f36b09a3790a2f56d73"
 }
