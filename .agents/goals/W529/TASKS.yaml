@@ -49,7 +49,7 @@ tasks:
     verify_cmd: python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py
   - id: T104
     milestone: W529
-    title: "Fix compute_product_tree_digest to exclude local_tmp_dir (.tmp/) on host repos with untouched .gitignore"
+    title: Fix compute_product_tree_digest to exclude local_tmp_dir (.tmp/) on host repos with untouched .gitignore
     status: DONE
     clauses:
       - W529-C1
@@ -74,28 +74,41 @@ tasks:
     fail_count: 1
     review_rounds: 1
     verify_cmd: python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py
+  - id: T105
+    milestone: W529
+    title: Add deterministic W529-C2 and W529-C4 contract tests to satisfy hygiene_check.py --strict-contracts
+    status: TODO
+    write_scope:
+      - tests/unit/test_w529_ld82dm_closure.py
+    bdd_criteria:
+      - "tests/unit/test_w529_ld82dm_closure.py contains deterministic contract tests with # contract: W529-C2 and # contract: W529-C4 markers verifying W529-C2 evidence schema/invariants and W529-C4 VERSION=0.5.25 + source_delivery invariants"
+      - python3 runtime/scripts/hygiene_check.py --strict-contracts exits 0 with 4/4 Goal contract clauses mapped
+    depends_on: [T101, T102, T103, T104]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w529_ld82dm_closure.py && python3 runtime/scripts/hygiene_check.py --strict-contracts
   - id: T998
     milestone: W529
     title: "Goal convergence audit, integration review, and repository hygiene"
     status: TODO
+    clauses:
+      - W529-C1
+      - W529-C4
     context_files:
       - .agents/goals/W529/GOAL.md
       - VERSION
       - RELEASE_POLICY.md
       - README.md
-    bdd_criteria:
-      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
-      - hygiene_check.py --strict-contracts passes
-    depends_on: [T103, T104]
-    fail_count: 0
-    review_rounds: 0
-    clauses:
-      - W529-C1
-      - W529-C4
     write_scope:
       - .agents/scripts/
       - .agents/controller-version.json
       - .agents/goals/W529/evidence/
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T103, T104, T105]
+    fail_count: 0
+    review_rounds: 0
     verify_cmd: python3 -m pytest -q -n auto --dist worksteal tests/unit
   - id: T999
     milestone: W529

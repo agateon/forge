@@ -1291,6 +1291,15 @@ def validate_structured_evidence_contract(
             if isinstance(val, str) and val.strip().upper() in _NON_PASS_STRUCTURED_STATES:
                 return f"cited artifact {art_rel} declares summary.{key}={val!r}, which contradicts OBSERVED/PASS"
 
+    _FALSE_COMPLETION_BOOL_KEYS = frozenset({
+        "completed",
+        "passed",
+        "all_passed",
+        "verified",
+        "reviewer_ran",
+        "independent_review_ran",
+    })
+
     def _failing_rc_signals(obj: Any, prefix: str = "") -> list[str]:
         bad: list[str] = []
         if isinstance(obj, dict):
@@ -1299,7 +1308,10 @@ def validate_structured_evidence_contract(
             for k, v in obj.items():
                 ks = str(k)
                 p = f"{prefix}.{ks}" if prefix else ks
-                if isinstance(v, int) and not isinstance(v, bool):
+                if isinstance(v, bool):
+                    if ks in _FALSE_COMPLETION_BOOL_KEYS and v is False:
+                        bad.append(f"{p}=false")
+                elif isinstance(v, int):
                     if (ks.endswith("_rc") or ks in {"exit_code", "returncode", "rc"}) and v != 0:
                         bad.append(f"{p}={v}")
                     elif ks == "failed" and v > 0:
@@ -1365,6 +1377,12 @@ def validate_structured_evidence_contract(
     return None
 
 
+_OBSERVATION_CONTRADICTION_RE = re.compile(
+    r"(?:\b(?:never\s+ran|did\s+not\s+run|not\s+executed|not\s+completed|remained\s+todo|stayed\s+todo|was\s+not\s+reviewed|reviewer\s+(?:never|did\s+not)\s+run)\b|未完成|未运行|未执行|未审查|停留在\s*TODO|尚未完成)",
+    re.IGNORECASE,
+)
+
+
 def validate_release_result_evidence(
     repo_root: Path,
     obligation_id: str,
@@ -1373,10 +1391,36 @@ def validate_release_result_evidence(
     *,
     expected_candidate_sha: str,
     shared_non_json_counts: dict[str, int],
+    expected_goal_id: str = "",
 ) -> list[str]:
     """Check structured evidence contracts and reject unattributed shared non-JSON rubber-stamp logs."""
     prefix = f"release: {obligation_id}"
     errs: list[str] = []
+    obs_text = str(result.get("observation") or "")
+    m_contra = _OBSERVATION_CONTRADICTION_RE.search(obs_text)
+    if m_contra:
+        errs.append(
+            f"{prefix}: observation contradicts OBSERVED/PASS ({m_contra.group(0)!r})"
+        )
+    art_rel_check = str(result.get("artifact") or "").strip()
+    if art_rel_check and Path(art_rel_check).suffix.lower() == ".json":
+        art_p_check = (repo_root / art_rel_check).resolve()
+        if art_p_check.is_file() and not art_p_check.is_symlink():
+            try:
+                art_doc_check = json.loads(art_p_check.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                art_doc_check = None
+            if isinstance(art_doc_check, dict):
+                ev_gid = str(art_doc_check.get("goal_id") or "").strip()
+                if expected_goal_id and ev_gid and ev_gid != expected_goal_id:
+                    errs.append(
+                        f"{prefix}: cited artifact {art_rel_check} goal_id={ev_gid!r} != {expected_goal_id!r}"
+                    )
+                ev_oid = str(art_doc_check.get("obligation_id") or "").strip()
+                if ev_oid and ev_oid != obligation_id:
+                    errs.append(
+                        f"{prefix}: cited artifact {art_rel_check} obligation_id={ev_oid!r} != {obligation_id!r}"
+                    )
     contract_err = validate_structured_evidence_contract(
         repo_root, obligation, result, expected_candidate_sha=expected_candidate_sha
     )
@@ -1486,11 +1530,19 @@ def _extract_native_session_id(harness: str, stdout_text: str) -> str | None:
     return last_found
 
 
-def _codex_sandbox_mode_for_slice(mode: str, task_id: str = "") -> str:
-    """Return conservative Codex sandbox mode for a slice role."""
+def _codex_sandbox_mode_for_slice(
+    mode: str,
+    task_id: str = "",
+    write_scope: list[str] | tuple[str, ...] | None = None,
+) -> str:
+    """Return conservative Codex sandbox mode for a slice role (W529-C1)."""
     tid = str(task_id or "").strip().upper()
     m = str(mode or "").strip().upper()
-    if tid in {"T001", "T998", "T999"} or m == "REVIEW" or "AUDIT" in m:
+    if m == "REVIEW" or "AUDIT" in m or tid == "T999":
+        return "read-only"
+    if tid in {"T001", "T998"}:
+        if m in {"IMPLEMENT", "REWORK"} and write_scope and any(str(p).strip() for p in write_scope):
+            return "workspace-write"
         return "read-only"
     if m in {"IMPLEMENT", "REWORK"}:
         return "workspace-write"

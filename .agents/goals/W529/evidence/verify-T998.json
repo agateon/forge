@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "execution_source": "proto.run-verify",
+  "goal_id": "W529",
+  "task_id": "T998",
+  "verify_cmd": "python3 -m pytest -q -n auto --dist worksteal tests/unit",
+  "exit_code": 0,
+  "head_sha": "6bd829db7c24146de0d9dcb6dfe6b86d5e88a0eb",
+  "product_tree_digest": "f98f6f014d0e2d7245a0c1840f7b458acd69ac87405b7a0a2366901e8409a53b",
+  "executed_at": "2026-12-30T14:49:20Z",
+  "owner": "codex-eval-w529-t998",
+  "fencing_token": 353,
+  "output_sha256": "37bf43f02fe599cbbdd5596e912d4b451ff1b0a0ca6563c7075fa70bc135cd24",
+  "output_truncated": false,
+  "stdout_tail": "bringing up nodes...\nbringing up nodes...\n\n........................................................................ [ 13%]\n........................................................................ [ 26%]\n........................................................................ [ 39%]\n........................................................................ [ 52%]\n........................................................................ [ 65%]\n..................................s..................................... [ 78%]\n........................................................................ [ 91%]\n...............................................                          [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
+  "stderr_tail": "",
+  "warnings_detected": [],
+  "warnings_count": 0,
+  "warning_gate_failed": false,
+  "warning_config_sha256": "86512d0fa6ffad3e6040a2437bb6e0b03164a6a79dad767458b54bc782d8207f",
+  "invariant_results": [],
+  "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
+  "blast_radius_hits": [
+    ".github/workflows/ci.yml"
+  ],
+  "receipt_sha256": "34ae84eede8181a46151226b93b58a3ae7a449285daad07e40450881da31d4b9"
+}
