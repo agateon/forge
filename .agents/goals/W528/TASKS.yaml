@@ -95,13 +95,15 @@ tasks:
       - .agents/goals/W528/GOAL.md
       - docs/research/w528-autonomous-capability-evidence.md
       - VERSION
+    write_scope:
+      - .agents/scripts/**
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
     depends_on: [T101, T102, T103, T104, T105]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: pytest -q tests/unit/test_w528_i8stkx_hardening.py tests/unit/test_v04_intent_and_config.py && python3 .agents/scripts/hygiene_check.py --strict-contracts
+    verify_cmd: pytest -q -n auto --dist worksteal tests/unit && python3 .agents/scripts/hygiene_check.py --strict-contracts
   - id: T999
     milestone: W528
     title: Validate the release candidate in the target environment
