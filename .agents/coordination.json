@@ -1,8 +1,14 @@
 {
   "active_goals": {
     "W530": {
+      "completed_at": "2026-12-30T17:12:54Z",
+      "delivery_provider": "github",
+      "delivery_ref": "refs/remotes/origin/main",
+      "delivery_sha": "a6c4f6aeba6208b49c59cdddd62b4d1b453e9764",
+      "delivery_verification": "ancestry",
       "goal_dir": ".agents/goals/W530",
-      "status": "ACCEPTED",
+      "merge_sha": "a6c4f6aeba6208b49c59cdddd62b4d1b453e9764",
+      "status": "COMPLETED",
       "umbrella_ref": null
     }
   },
