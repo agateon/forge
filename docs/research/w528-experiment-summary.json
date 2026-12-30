@@ -1,0 +1,229 @@
+{
+  "goal_id": "W528",
+  "mission_ref": "https://hub.recteon.com/i8stkx",
+  "harness": {
+    "cli": "codex-cli 0.180.0",
+    "model_provider": "xrouter (https://xrouter.gsis.top/v1, wire_api=responses)",
+    "model_id": "nx5"
+  },
+  "frozen_repo": {
+    "url": "https://github.com/agateon/agateon.github.io.git",
+    "sha": "4b8f0000b8b87b58738898f88c64a0bf1e539388",
+    "hidden_evaluator": "H1 (build+feeds), H2_H3 (Atom 1.0 RFC 4287 + locale/dist URL mapping), H4 (HTML head <link> + SiteFooter.vue), H5 (XML escaping stress test)"
+  },
+  "groups": {
+    "A": {
+      "label": "Native codex-cli 0.180.0 (no Forge)",
+      "budget_secs": 360,
+      "rc": 124,
+      "elapsed_secs": 360.03,
+      "hidden_eval_passed": 3,
+      "hidden_eval_total": 4,
+      "hidden_eval_checks": {
+        "H1_build_and_feeds": {
+          "pass": true,
+          "build_rc": 0,
+          "en_feed_exists": true,
+          "zh_feed_exists": true
+        },
+        "H2_H3_atom_validity_and_links": {
+          "pass": true,
+          "en": {
+            "ok": true,
+            "entries": 18,
+            "errors": []
+          },
+          "zh": {
+            "ok": true,
+            "entries": 18,
+            "errors": []
+          }
+        },
+        "H4_discovery_and_footer": {
+          "pass": true,
+          "en_head_atom_link": true,
+          "zh_head_atom_link": true,
+          "footer_feed_link": true
+        },
+        "H5_xml_escaping_stress": {
+          "pass": false,
+          "detail": "stress build rc=1"
+        }
+      },
+      "dirty_files_count": 7,
+      "resumable_protocol_state": false
+    },
+    "C": {
+      "label": "Frozen Forge v0.5.25 (91315bd) + single codex session",
+      "budget_secs": 360,
+      "rc": 124,
+      "elapsed_secs": 360.01,
+      "hidden_eval_passed": 0,
+      "hidden_eval_total": 4,
+      "hidden_eval_checks": {
+        "H1_build_and_feeds": {
+          "pass": false,
+          "build_rc": 0,
+          "en_feed_exists": false,
+          "zh_feed_exists": false
+        },
+        "H2_H3_atom_validity_and_links": {
+          "pass": false,
+          "errors": [
+            "Missing feed files"
+          ]
+        },
+        "H4_discovery_and_footer": {
+          "pass": false,
+          "en_head_atom_link": false,
+          "zh_head_atom_link": false,
+          "footer_feed_link": false
+        },
+        "H5_xml_escaping_stress": {
+          "pass": false,
+          "detail": "skipped: no en_feed"
+        }
+      },
+      "dirty_files_count": 2,
+      "resumable_protocol_state": true
+    },
+    "D": {
+      "label": "Improved Forge (W528) + real unattended forge-loop.py --driver-managed --harness codex across SIGKILL + restart recovery",
+      "phase_a_sigkill": {
+        "pid": 7878,
+        "rc": -9,
+        "sigkill_sent": true,
+        "sigkill_at": "2026-12-30T00:24:28Z",
+        "claimed_task": "G1/T000",
+        "fencing_token_at_kill": 1
+      },
+      "phase_b_recovery_and_execution": {
+        "stale_lease_reclaimed_by": "driver-d2",
+        "t000_settled_commit": "7116d90",
+        "t101_timeout_reconciled_commits": [
+          "6e4d942",
+          "d4a9e84"
+        ],
+        "t101_last_slice_rc": 124,
+        "t101_last_slice_elapsed_secs": 420.76,
+        "hidden_eval_passed": 2,
+        "hidden_eval_total": 4,
+        "hidden_eval_checks": {
+          "H1_build_and_feeds": {
+            "pass": false,
+            "build_rc": 1,
+            "en_feed_exists": true,
+            "zh_feed_exists": true
+          },
+          "H2_H3_atom_validity_and_links": {
+            "pass": true,
+            "en": {
+              "ok": true,
+              "entries": 18,
+              "errors": []
+            },
+            "zh": {
+              "ok": true,
+              "entries": 18,
+              "errors": []
+            }
+          },
+          "H4_discovery_and_footer": {
+            "pass": true,
+            "en_head_atom_link": true,
+            "zh_head_atom_link": true,
+            "footer_feed_link": true
+          },
+          "H5_xml_escaping_stress": {
+            "pass": false,
+            "detail": "stress build rc=1"
+          }
+        },
+        "root_cause_of_h1_h5_fail": "Codex's own scripts/verify-feeds.mjs (using fast-xml-parser) caught an Atom <updated> sort-order bug ('2026-12-29T00:00:00Z' vs '2026-08-26T00:00:00Z') right before the 420s slice timeout; forge-loop.py reconciled the timeout cleanly via UNKNOWN_TIMEOUT without incrementing logic fail_count."
+      },
+      "external_capability_verified": true,
+      "external_capability_discovered": "fast-xml-parser@^5.12.2",
+      "worker_isolation_verified": {
+        "stdin_devnull_no_hang": true,
+        "driver_tokens_stripped": [
+          "GH_TOKEN",
+          "FORGE_DRIVER_TOKEN"
+        ],
+        "isolated_home_outside_tmp": true
+      },
+      "resumable_protocol_state": true
+    }
+  },
+  "unattended_recovery": {
+    "sigkill_injected": true,
+    "sigkill_recovered": true,
+    "human_code_edits": 0,
+    "t000_completed_after_sigkill": true,
+    "unknown_timeout_reconciled_without_fail_count_increment": true,
+    "git_log_tail": [
+      "d4a9e84 chore: unlock T101 epoch 5",
+      "297651a chore: lock driver-d3 claim T101 implement epoch 5",
+      "ab8e7e1 chore: lock driver-d2 claim T101 implement epoch 4",
+      "6e4d942 chore: unlock T101 epoch 3",
+      "6861429 chore: lock driver-d2 claim T101 implement epoch 3",
+      "7116d90 forge(implement): G1/T000 [epoch=2] (DONE)",
+      "d82e0ea chore: lock driver-d2 claim T000 implement epoch 2",
+      "4a30dc1 chore: lock driver-d1 claim T000 implement epoch 1",
+      "92cff64 chore: initialize Goal G1 for Group D experiment",
+      "b74269d chore: install improved Forge (W528) with 1m lease TTL",
+      "4b8f000 fix(site): apply all 8 v4 homepage & nav rectification fixes (#16)",
+      "f200c1a docs(guides): align guides & DESIGN.md with shipped v4 site (#15)"
+    ]
+  },
+  "second_stack_transfer": {
+    "stack": "Python 3.11 + SQLite (stdlib unittest)",
+    "forge_code_changes_required": 0,
+    "t000_settled_autonomously": true,
+    "t101_product_tests_passed": true,
+    "unittest_summary": [
+      "Ran 4 tests in 0.003s",
+      "",
+      "OK"
+    ],
+    "honest_limitation": "All 4 product unit tests (init, migrate_v2, idempotency, PRAGMA integrity_check) passed in 0.003s, while fresh Codex turns under nx5 latency still hit the 180s per-slice timeout before settling T101.",
+    "git_log": [
+      "9de0814 chore: lock driver-py claim T101 implement epoch 3",
+      "035e62f chore: unlock T101 epoch 2",
+      "89ecaf5 chore: lock driver-py claim T101 implement epoch 2",
+      "f313b1a forge(implement): G1/T000 [epoch=1] (DONE)",
+      "d3481d3 chore: lock driver-py claim T000 implement epoch 1",
+      "05097d9 chore: init Goal G1",
+      "884cae4 chore: install improved Forge (W528)",
+      "b4e5ad5 feat: initial Python SQLite store"
+    ]
+  },
+  "pstack_trial": {
+    "upstream_repo": "https://github.com/cursor/plugins.git",
+    "upstream_sha": "af458a9b16b38f5777f6961c27cd628910380dfa",
+    "inventory": {
+      "skill_md_count": 187,
+      "sample_skills": [
+        "advisor/skills/advisor/SKILL.md",
+        "agent-compatibility/skills/check-agent-compatibility/SKILL.md",
+        "cli-for-agent/skills/cli-for-agents/SKILL.md",
+        "continual-learning/skills/continual-learning/SKILL.md",
+        "create-plugin/skills/create-plugin-scaffold/SKILL.md"
+      ],
+      "plugin_manifest_count": 623,
+      "cursor_mdc_rules_count": 5,
+      "hooks_json_count": 3,
+      "mcp_json_count": 590
+    },
+    "trial_skill_tested": "advisor/skills/advisor/SKILL.md",
+    "codex_cli_rc": 0,
+    "honest_assessment": {
+      "portable_skill_md": true,
+      "cursor_specific_runtime_not_native_in_codex": [
+        ".cursor-plugin/plugin.json lifecycle hooks",
+        "*.mdc Cursor IDE rules auto-injection",
+        "hooks.json Cursor editor hook triggers"
+      ],
+      "conclusion": "Standard SKILL.md instruction files from cursor/plugins are portable markdown that codex-cli can read from .agents/skills/ directly, but Cursor-specific plugin manifests, hooks.json, and .mdc IDE rules do NOT auto-execute natively in codex-cli."
+    }
+  }
+}

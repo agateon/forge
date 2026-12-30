@@ -604,6 +604,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_probe = sub.add_parser("probe-capabilities", help="Probe local host trigger & execution capabilities honestly")
     p_probe.add_argument("--no-remote", action="store_true", help="Skip network git ls-remote / gh auth checks")
+    p_probe.add_argument("--verify-harness", action="store_true", help="Run opt-in live CLI harness preflight check")
     p_probe.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_rrev = sub.add_parser("record-review", help="Evaluate P0-P3 review findings and record structured verdict in PROGRESS.jsonl")
@@ -1365,7 +1366,12 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     if args.cmd == "probe-capabilities":
-        return _PROTO.cmd_probe_capabilities(repo_root, as_json=args.as_json, check_remote=not args.no_remote)
+        return _PROTO.cmd_probe_capabilities(
+            repo_root,
+            as_json=args.as_json,
+            check_remote=not args.no_remote,
+            verify_harness=bool(getattr(args, "verify_harness", False)),
+        )
 
     if args.cmd == "record-review":
         return _PROTO.cmd_record_review(
