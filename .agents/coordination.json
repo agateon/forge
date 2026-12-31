@@ -14,21 +14,7 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "W531/T107": {
-      "acquired_at": "2026-12-31T00:23:26Z",
-      "base_sha": "28f369234c4b749f8eb8cfc5e34fd2462fcba17a",
-      "expires_at": "2026-12-31T01:08:26Z",
-      "goal_id": "W531",
-      "heartbeat_at": "2026-12-31T00:23:26Z",
-      "lease_epoch": 402,
-      "owner": "reviewer-w531-t107",
-      "plan_revision": 20,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T107"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
   "plan_revision": 20,
   "plan_revisions": [
