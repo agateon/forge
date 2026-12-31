@@ -420,6 +420,25 @@ def _run_harness_subprocess(
 
 
 
+def _read_lease_claimed_goal_revision(repo_root: Path, goal_id: str | None, task_id: str) -> int | None:
+    """Read program-owned claimed_goal_revision strictly from the authoritative claim lease (never live goal rev)."""
+    if not coordination.is_unified_state(repo_root):
+        return None
+    try:
+        cdoc = coordination.load_coordination(repo_root)
+        gid = str(goal_id or "").strip()
+        for lobj in (cdoc.get("leases") or {}).values():
+            if not isinstance(lobj, dict):
+                continue
+            if (not gid or str(lobj.get("goal_id") or "") == gid) and str(lobj.get("task_id") or "") == task_id:
+                raw = lobj.get("claimed_goal_revision")
+                if raw is not None and not isinstance(raw, bool):
+                    return int(raw)
+    except (OSError, ValueError, TypeError):
+        return None
+    return None
+
+
 def execute_deterministic_t000_slice(
     repo_root: Path,
     *,
@@ -429,24 +448,24 @@ def execute_deterministic_t000_slice(
     base_sha: str,
     goal_id: str | None,
     no_push: bool,
+    claimed_goal_revision: int | None = None,
 ) -> tuple[int, dict[str, Any], str]:
     """Execute T000 baseline verification deterministically inside the Driver with 0 LLM calls."""
     result_file.parent.mkdir(parents=True, exist_ok=True)
-    from forge_lib import intent_control as _ic_t000
-
-    _t000_rev = _ic_t000.get_current_goal_revision(repo_root, str(goal_id or ""))
-    payload = {
+    _t000_rev = claimed_goal_revision if claimed_goal_revision is not None else _read_lease_claimed_goal_revision(repo_root, goal_id, "T000")
+    payload: dict[str, Any] = {
         "schema_version": 1,
         "delivery_type": "implement",
         "task_id": "T000",
         "owner": owner,
         "epoch": int(epoch),
         "base_sha": base_sha,
-        "goal_revision": _t000_rev,
         "verdict": "DONE",
         "summary": "Deterministic driver T000 baseline verification (0-LLM).",
         "evidence_refs": [],
     }
+    if _t000_rev is not None:
+        payload["goal_revision"] = int(_t000_rev)
     result_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return _capture_json_call(
         proto.cmd_driver_settle,
@@ -1468,6 +1487,11 @@ def main(argv: list[str] | None = None) -> int:
                 and not slice_write_scope
                 and driver_claimed
             ):
+                _t000_claimed_rev = (
+                    exec_contract.get("delivery_contract", {}).get("result_template", {}).get("goal_revision")
+                    if isinstance(exec_contract, dict)
+                    else None
+                )
                 s_rc, s_data, s_raw = execute_deterministic_t000_slice(
                     REPO_ROOT,
                     result_file=result_file,
@@ -1476,6 +1500,7 @@ def main(argv: list[str] | None = None) -> int:
                     base_sha=dispatch_base,
                     goal_id=claimed_goal_id,
                     no_push=not _has_origin(REPO_ROOT),
+                    claimed_goal_revision=int(_t000_claimed_rev) if _t000_claimed_rev is not None else None,
                 )
                 result_file.unlink(missing_ok=True)
                 if s_rc != 0 or not s_data.get("ok"):
@@ -1524,11 +1549,9 @@ def main(argv: list[str] | None = None) -> int:
                 if isinstance(exec_contract, dict)
                 else None
             )
-            if _claimed_goal_rev is None:
-                from forge_lib import intent_control as _ic_loop
-
-                _claimed_goal_rev = _ic_loop.get_current_goal_revision(REPO_ROOT, claimed_goal_id or active_goal_id)
-            if args.driver_managed and "goal_revision" not in prompt:
+            if _claimed_goal_rev is None and task_id:
+                _claimed_goal_rev = _read_lease_claimed_goal_revision(REPO_ROOT, claimed_goal_id or active_goal_id, task_id)
+            if args.driver_managed and _claimed_goal_rev is not None and "goal_revision" not in prompt:
                 _rel_rf = result_file.relative_to(REPO_ROOT).as_posix() if result_file.is_relative_to(REPO_ROOT) else str(result_file)
                 prompt = (
                     f"{prompt}\n"
@@ -1540,7 +1563,7 @@ def main(argv: list[str] | None = None) -> int:
             env.update(
                 {
                     "FORGE_PROMPT": prompt,
-                    "FORGE_GOAL_REVISION": str(int(_claimed_goal_rev)),
+                    **({"FORGE_GOAL_REVISION": str(int(_claimed_goal_rev))} if _claimed_goal_rev is not None else {}),
                     "FORGE_PROJECT_ACTION": project_action,
                     "FORGE_DECISION": decision,
                     "FORGE_GOAL_ID": active_goal_id,
