@@ -854,7 +854,7 @@ def cmd_init_goal(
             "review_rounds": 0,
             "verify_cmd": (
                 f"{verify_signals.default_python_cmd()} .agents/scripts/proto.py check"
-                if (repo_root / ".agents/scripts/proto.py").is_file()
+                if not ((repo_root / ".agents/.gitattributes").is_file() and not (repo_root / ".agents/scripts/proto.py").is_file())
                 else "forge proto check"
             ),
         })
@@ -882,7 +882,7 @@ def cmd_init_goal(
                 "review_rounds": 0,
                 "verify_cmd": (
                 f"{verify_signals.default_python_cmd()} .agents/scripts/proto.py check"
-                if (repo_root / ".agents/scripts/proto.py").is_file()
+                if not ((repo_root / ".agents/.gitattributes").is_file() and not (repo_root / ".agents/scripts/proto.py").is_file())
                 else "forge proto check"
             ),
             })
@@ -911,7 +911,7 @@ def cmd_init_goal(
     if "T998" not in provided_ids:
         default_hygiene_cmd = (
             f"{verify_signals.default_python_cmd()} .agents/scripts/hygiene_check.py --strict-contracts"
-            if (repo_root / ".agents/scripts/hygiene_check.py").is_file()
+            if not ((repo_root / ".agents/.gitattributes").is_file() and not (repo_root / ".agents/scripts/hygiene_check.py").is_file())
             else "forge hygiene --strict-contracts"
         )
         explicit_t998_cmd = str(spec.get("t998_verify_cmd") or "").strip()
@@ -974,7 +974,7 @@ def cmd_init_goal(
             "review_rounds": 0,
             "verify_cmd": (
                 f"{verify_signals.default_python_cmd()} .agents/scripts/proto.py check --require-release"
-                if (repo_root / ".agents/scripts/proto.py").is_file()
+                if not ((repo_root / ".agents/.gitattributes").is_file() and not (repo_root / ".agents/scripts/proto.py").is_file())
                 else "forge proto check --require-release"
             ),
         })

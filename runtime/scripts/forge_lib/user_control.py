@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import importlib
 import json
 import os
 import re
@@ -296,7 +297,7 @@ def _inspect_goal_completion(repo_root: Path, goal_id: str) -> dict[str, Any]:
             scripts_dir = str(Path(__file__).resolve().parents[1])
             if scripts_dir not in sys.path:
                 sys.path.insert(0, scripts_dir)
-            import proto  # noqa: E402
+            proto = importlib.import_module("proto")
 
             parsed = proto.parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
             tasks = parsed.get("tasks") or []
@@ -378,7 +379,7 @@ def _bootstrap_autonomous_goal(
     scripts_dir = str(Path(__file__).resolve().parents[1])
     if scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)
-    import proto  # noqa: E402
+    proto = importlib.import_module("proto")
 
     clause_text = (
         f"Satisfy controlled intent ref {controlled_ref or 'controlled-local-intent'} with verified evidence"
@@ -821,7 +822,7 @@ def _build_trusted_loop_cmd(
     """Build the trusted continuous target-repo program loop command (`--driver-managed`, never `--once`)."""
     cmd: list[str]
     try:
-        import agateon_forge.cli  # noqa: F401
+        importlib.import_module("agateon_forge.cli")
 
         cmd = [sys.executable, "-m", "agateon_forge.cli", "--repo-root", str(repo_root), "loop", "--driver-managed"]
     except ImportError:
