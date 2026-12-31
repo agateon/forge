@@ -270,6 +270,12 @@
       "dst": ".agents/scripts/forge_lib/intent_control.py",
       "overwrite": true,
       "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/user_control.py",
+      "dst": ".agents/scripts/forge_lib/user_control.py",
+      "overwrite": true,
+      "executable": false
     }
   ],
   "init_templates": [
