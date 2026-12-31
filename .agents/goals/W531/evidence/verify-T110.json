@@ -5,7 +5,7 @@
   "task_id": "T110",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_w531_verify_reuse.py tests/unit/test_v0513_modular_kernel.py tests/unit/test_w527_correctness_and_neutrality.py",
   "exit_code": 0,
-  "head_sha": "4501ed2b806bf307cd0baf67ad06af8f06e56610",
+  "head_sha": "dcd0b0ff413aed9a992986068872031a44e40b6c",
   "product_tree_digest": "ad24f9a001962dc759f5fc284eb84e723c547393e8f50a8d957cda9f015c06f4",
   "env_fingerprint": "c64cafb2646ea02789e7c845e8cc37f8ce7d073c81c1cdd17b825d525e1dd859",
   "executed_at": "2026-12-31T01:39:43Z",
@@ -22,5 +22,12 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "df15a95a35a1fdb7cce110ead0a0b3723313928e593d5e010a15699a5b593c54"
+  "reused_at": "2026-12-31T01:42:14Z",
+  "reused_by": "gemini-w531-t110-rev",
+  "reused_fencing_token": 412,
+  "reused_from_task": "T110",
+  "reused_same_task": true,
+  "reused_from_receipt": ".agents/goals/W531/evidence/verify-T110.json",
+  "reused_from_receipt_sha256": "df15a95a35a1fdb7cce110ead0a0b3723313928e593d5e010a15699a5b593c54",
+  "receipt_sha256": "21c60273eee1c9b3b83849c447700e3328ce305d7cc06ef4c67f098c94e91ea6"
 }

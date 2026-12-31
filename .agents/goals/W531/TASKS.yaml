@@ -160,7 +160,7 @@ tasks:
   - id: T110
     milestone: W531
     title: Move compute_verify_env_fingerprint to verify_signals.py and re-export from auto_exec.py to keep auto_exec.py <= 2000 lines
-    status: IN_REVIEW
+    status: DONE
     write_scope:
       - runtime/scripts/forge_lib/auto_exec.py
       - runtime/scripts/forge_lib/verify_signals.py
