@@ -244,3 +244,68 @@ def test_structured_evidence_product_tree_equivalence_across_governance_head_dri
         repo, obligation, {"status": "OBSERVED", "verdict": "PASS", "artifact": forged_bogus_rel}, expected_candidate_sha=sha3
     )
     assert err_forged_bogus is not None
+
+
+def test_p1_1_project_env_change_invalidates_reuse_without_leaking_secrets(tmp_path: Path, monkeypatch):
+    """W531-C2 / P1-1: Changing arbitrary project env vars (e.g. APP_MODE) must never falsely reuse PASS or leak secrets."""
+    import sys
+
+    repo = tmp_path / "repo_p1_1"
+    repo.mkdir()
+    _git(repo, "init", "-b", "dev/auto-dev")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "Test")
+    (repo / "check_env.py").write_text(
+        "import os, sys\nsys.exit(0 if os.environ.get('APP_MODE') == 'pass' else 9)\n",
+        encoding="utf-8",
+    )
+    (repo / ".agents/current").mkdir(parents=True)
+    cmd = f"{sys.executable} check_env.py"
+    (repo / ".agents/current/TASKS.yaml").write_text(
+        f"""schema_version: 1
+goal_id: W531
+tasks:
+  - id: T101
+    title: Env sensitivity check
+    phase: IMPLEMENTATION
+    status: IN_PROGRESS
+    depends_on: []
+    write_scope: ["check_env.py"]
+    verify_cmd: "{cmd}"
+""",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init")
+
+    monkeypatch.setenv("APP_MODE", "pass")
+    monkeypatch.setenv("MY_API_SECRET", "super_secret_token_987654")
+    monkeypatch.delenv("FORGE_FORCE_VERIFY", raising=False)
+
+    # First run: passes and writes receipt
+    rc1 = proto.cmd_run_verify(repo, task_id="T101", as_json=False)
+    assert rc1 == 0
+    receipt_path = repo / ".agents/current/evidence/verify-T101.json"
+    assert receipt_path.is_file()
+    raw1 = receipt_path.read_text(encoding="utf-8")
+    # Zero credential/env leakage in receipt
+    assert "super_secret_token_987654" not in raw1
+    assert "MY_API_SECRET" not in raw1
+    assert "APP_MODE" not in raw1
+
+    # Second run with identical env (even with different volatile FORGE_EPOCH): safely reuses PASS
+    monkeypatch.setenv("FORGE_EPOCH", "999")
+    rc2 = proto.cmd_run_verify(repo, task_id="T101", as_json=False)
+    assert rc2 == 0
+    rec2 = json.loads(receipt_path.read_text(encoding="utf-8"))
+    assert rec2.get("reused_same_task") is True
+
+    # Third run: flip APP_MODE=fail on identical product tree & verify_cmd -> MUST NOT reuse, MUST return 9
+    monkeypatch.setenv("APP_MODE", "fail")
+    rc3 = proto.cmd_run_verify(repo, task_id="T101", as_json=False)
+    assert rc3 == 9
+    rec3 = json.loads(receipt_path.read_text(encoding="utf-8"))
+    assert rec3.get("exit_code") == 9
+    assert rec3.get("reused_same_task") is not True
+    raw3 = receipt_path.read_text(encoding="utf-8")
+    assert "super_secret_token_987654" not in raw3
