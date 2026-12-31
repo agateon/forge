@@ -123,7 +123,7 @@ tasks:
   - id: T107
     milestone: W531
     title: Fix release_ops.py Goal clause extraction to prefer current goal_id prefix over historical cross-goal references in GOAL.md prose
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - runtime/scripts/forge_lib/release_ops.py
       - .agents/scripts/forge_lib/release_ops.py
