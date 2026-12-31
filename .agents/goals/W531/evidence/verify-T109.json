@@ -5,7 +5,7 @@
   "task_id": "T109",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_w531_liveness.py tests/unit/test_w528_i8stkx_hardening.py tests/unit/test_v0510_targeted_closure.py",
   "exit_code": 0,
-  "head_sha": "95509925e81c4e6f576a8ebfbb53f9266d8dd2d5",
+  "head_sha": "bbd87aecc6a38a06d145761b64358b48b4ba07bc",
   "product_tree_digest": "cbb47183d69ce63d082517971377d0df3ad8aee781b9509acd19f2977093eb65",
   "env_fingerprint": "c64cafb2646ea02789e7c845e8cc37f8ce7d073c81c1cdd17b825d525e1dd859",
   "executed_at": "2026-12-31T01:20:23Z",
@@ -22,5 +22,12 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "8344fb4b85ecb494a03724c0a3b33b9fe2a7b3282ce506dae7b595717b88acfa"
+  "reused_at": "2026-12-31T01:22:31Z",
+  "reused_by": "reviewer-w531-t109",
+  "reused_fencing_token": 409,
+  "reused_from_task": "T109",
+  "reused_same_task": true,
+  "reused_from_receipt": ".agents/goals/W531/evidence/verify-T109.json",
+  "reused_from_receipt_sha256": "8344fb4b85ecb494a03724c0a3b33b9fe2a7b3282ce506dae7b595717b88acfa",
+  "receipt_sha256": "de5c0543e714fbb6053725cc42c5afd5ccbdf93b690d6ce07aa61be08775c60a"
 }
