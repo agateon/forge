@@ -242,6 +242,12 @@
       "executable": false
     },
     {
+      "src": "runtime/scripts/forge_lib/liveness_ops.py",
+      "dst": ".agents/scripts/forge_lib/liveness_ops.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
       "src": "runtime/scripts/forge_lib/branch_ops.py",
       "dst": ".agents/scripts/forge_lib/branch_ops.py",
       "overwrite": true,

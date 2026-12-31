@@ -478,6 +478,9 @@ def main(argv: list[str] | None = None) -> int:
     p_pupdate.add_argument("--goal-id", default=None, help="Target Goal ID (default: active primary goal)")
     p_pupdate.add_argument("--from-json", required=True, help="Path to plan_updates JSON file")
     p_pupdate.add_argument("--reason", default="", help="Audit reason for plan revision bump")
+    p_pupdate.add_argument("--in-lease", action="store_true", dest="in_lease", help="Allow updating caller's own leased IN_PROGRESS task without unlock/relock")
+    p_pupdate.add_argument("--owner", default="", help="Active lease owner (required with --in-lease)")
+    p_pupdate.add_argument("--expected-epoch", type=int, default=None, help="Active lease epoch (required with --in-lease)")
     p_pupdate.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_vdiff = sub.add_parser("verify-diff", help="Blocking transition & write_scope audit")
@@ -515,6 +518,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Explicitly override KICKOFF_REVIEW_REQUIRED when combining --acceptance-mode task with --unlock",
     )
     p_init.add_argument("--write-commit-msg", default=None, help="Optional path to write commit message for `git commit -F`")
+    p_init.add_argument("--scaffold-acceptance", action="store_true", help="Deterministically scaffold ACCEPTANCE.json with goal_obligation_digest even in task mode")
+    p_init.add_argument("--check-release-ancestor", action="store_true", help="Fail init-goal if origin/<release_branch> is not an ancestor of HEAD")
     p_init.add_argument("--dry-run", action="store_true", help="Validate spec without modifying files")
 
     p_pdecide = sub.add_parser("project-decide", help="Compute project-level operational decision (v0.3 §5A)")
@@ -1177,6 +1182,9 @@ def main(argv: list[str] | None = None) -> int:
             from_json=Path(args.from_json),
             goal_id=args.goal_id,
             reason=args.reason,
+            in_lease=bool(getattr(args, "in_lease", False)),
+            lease_owner=str(getattr(args, "owner", "") or ""),
+            expected_epoch=getattr(args, "expected_epoch", None),
             as_json=args.as_json,
         )
 
@@ -1234,6 +1242,8 @@ def main(argv: list[str] | None = None) -> int:
             force_skip_kickoff_review=bool(args.force_skip_kickoff_review),
             write_commit_msg=Path(args.write_commit_msg) if args.write_commit_msg else None,
             dry_run=args.dry_run,
+            scaffold_acceptance=bool(getattr(args, "scaffold_acceptance", False)),
+            check_release_ancestor=bool(getattr(args, "check_release_ancestor", False)),
         )
 
     if args.cmd == "project-decide":
