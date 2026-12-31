@@ -37,7 +37,7 @@ tasks:
   - id: T101
     milestone: V6B1R1
     title: "P0-1 & P0-2: Unify forge run/status/pause/stop/resume onto authoritative coordination.json, init-goal, and target-repo forge loop --driver-managed"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V6B1R1-C1
       - V6B1R1-C2
