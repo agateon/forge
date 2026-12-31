@@ -1,0 +1,6 @@
+# Handoff
+
+- Goal: `V6B1R1` — Forge v0.6.0-beta.1 P0 Remediation (tbs6v3): Unified Run Loop, Authoritative Control Plane, Fail-Closed Revision & Thin-Install Proof
+- Verified clauses: none yet
+- Unverified clauses: V6B1R1-C1, V6B1R1-C2, V6B1R1-C3, V6B1R1-C4
+- Next step: run `T000` baseline check then `T001` holistic kickoff quality review.
