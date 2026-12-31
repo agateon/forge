@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0-alpha.2] - 2026-12-31
+### Fixed (`W532` Alpha.1 Independent Review Gap Closure)
+- **Strict Digest-Verified Lossless Migration (`forge upgrade --to-thin`)**: Replaced path-only deletion with SHA-256 ownership verification against `.agents/forge-install.json` and bundled runtime digests. Locally modified or unverified managed paths now fail-closed (exit 2) before touching any file, and every migration writes a recoverable backup snapshot (`.tmp/forge-migration-backup-<ts>` or `--backup-dir`).
+- **Thin-Repo Capability Probing & Autonomous Dispatch**: Added `config_policy.resolve_program_runtime` so `probe_capabilities`, `dispatch_ops`, `writeback_ops`, and `init_goal_ops` resolve the genuinely available `forge` CLI / `agateon_forge` module on Thin-Repo hosts without requiring `.agents/scripts/` and without faking readiness when no CLI exists.
+- **Thin CI Split-Privilege Parity**: Extended `.github/workflows/protocol-gate.yml` with `forge connector prepare/verify` for Connector staging branches and upgraded `templates/.github/workflows/ci-thin.yml` with full `workflow_call`/`candidate_sha`, `project-tests`, `connector-seal`, and `trusted-tx-writeback` using a pinned trusted `FORGE_REF`.
+
 ## [0.6.0-alpha.1] - 2026-12-31
 ### Added (`W532` Thin-Repo Program/Data Separation & Canonical SemVer Prerelease Pipeline)
 - **Canonical SemVer 2.0.0 + PEP 440 Prerelease Pipeline (`W532-C1`)**: Extended `scripts/bump_version.py`, `scripts/build_release_artifacts.py`, and `.github/workflows/release.yml` to support `MAJOR.MINOR.PATCH-(alpha|beta|rc).N` versions, automatic PEP 440 wheel mapping (`0.6.0-alpha.1` -> `agateon_forge-0.6.0a1-py3-none-any.whl`), and automatic GitHub `--prerelease` release marking.
@@ -464,7 +470,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.6.0-alpha.1...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.6.0-alpha.2...HEAD
+[0.6.0-alpha.2]: https://github.com/agateon/forge/compare/v0.6.0-alpha.1...v0.6.0-alpha.2
 [0.6.0-alpha.1]: https://github.com/agateon/forge/compare/v0.5.28...v0.6.0-alpha.1
 [0.5.28]: https://github.com/agateon/forge/compare/v0.5.27...v0.5.28
 [0.5.27]: https://github.com/agateon/forge/compare/v0.5.26...v0.5.27
