@@ -83,7 +83,7 @@ tasks:
   - id: T104
     milestone: V6B1
     title: "C4: Automatic session telemetry & compact program-driven dispatch"
-    status: IN_REVIEW
+    status: TODO
     write_scope:
       - runtime/scripts/forge_lib/session_telemetry.py
       - runtime/scripts/forge_lib/loop_helpers.py
@@ -92,7 +92,7 @@ tasks:
       - tests/unit/test_v6b1_telemetry_and_dispatch.py
     depends_on: [T001]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 -m pytest -q tests/unit/test_v6b1_telemetry_and_dispatch.py
   - id: T105
     milestone: V6B1
