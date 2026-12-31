@@ -1,9 +1,16 @@
-"""Console entrypoint for the ``forge`` CLI (Goal V513-C5, W525-C4).
+"""Console entrypoint for the ``forge`` CLI (Goals V513-C5, W525-C4, W532-C2/C3).
 
-Loads the bundled ``runtime/scripts/proto.py`` privately without polluting
-global ``site-packages`` with top-level ``proto`` or ``forge_lib`` modules,
-and provides a pure-Python cross-platform ``forge install`` (alias:
-``forge init runtime``) installer that requires zero Bash or WSL on Windows.
+Provides the unified ``forge`` program binary that separates Forge program logic
+from project-local data (Thin-Repo mode by default, with ``--mode vendored`` /
+``forge vendor`` retained for air-gapped or bare sandboxes):
+
+- Operational subcommands: ``proto``, ``hygiene``, ``loop``, ``connector`` (plus
+  direct top-level passthrough to ``proto`` subcommands for backward compatibility).
+- Knowledge & host setup: ``skill``, ``protocol``, ``setup-host``.
+- Lifecycle & migration: ``install [--mode thin|vendored]``, ``init runtime``,
+  ``vendor``, ``upgrade [--to VER] [--to-thin] [--dry-run]``, ``doctor``.
+- Startup ``forge_version`` compatibility guard (fail-closed if local CLI is older
+  than the repository's declared ``forge_version`` or has a major mismatch).
 """
 
 from __future__ import annotations
@@ -14,11 +21,80 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
 
 from . import __version__, get_runtime_dir, get_scripts_dir
+
+FORGE_POINTER_BEGIN = "<!-- FORGE:BEGIN -->"
+FORGE_POINTER_END = "<!-- FORGE:END -->"
+HOST_ENTRYPOINT_PATHS = ("AGENTS.md", "CLAUDE.md", ".agents/PLAYBOOK.md", ".agents/config.json")
+
+_DEFAULT_HOST_ENTRYPOINT_MD = """# Forge Autonomous Engineering Entrypoint
+
+This repository uses **Forge** autonomous engineering (unified state under `.agents/coordination.json` and `.agents/goals/<gid>/`).
+
+- **Single deterministic entrypoint (any engineering/development goal)**: Sync `integration_branch`, run `python3 .agents/scripts/proto.py project-decide --json`, and execute the returned `next_action.driver_command` (or `next_action.recommended_command` / `runtime_resolution`) directly. Do **not** bypass Forge by ad-hoc planning, editing product code, or hand-maintaining task state outside a Forge Goal/lease.
+- **Active workflow & intent routing**: `.agents/skills/autodev-protocol/SKILL.md`.
+- **Full protocol reference**: `.agents/PROTOCOL.md` (state machine, CAS leases, independent review, release acceptance).
+- **Project-local conventions**: `.agents/PLAYBOOK.md` and `.agents/config.json`.
+"""
+
+_DEFAULT_THIN_HOST_ENTRYPOINT_MD = """# Forge Autonomous Engineering Entrypoint (Thin-Repo)
+
+This repository uses **Forge** in **Thin-Repo** mode (program lives in the installed `forge` CLI; only project data lives under `.agents/`).
+
+- **Single deterministic entrypoint (any engineering/development goal)**: Sync `integration_branch`, run `forge project-decide --json`, and execute the returned `next_action.driver_command` (or `next_action.recommended_command` / `runtime_resolution`) directly. Do **not** bypass Forge by ad-hoc planning, editing product code, or hand-maintaining task state outside a Forge Goal/lease.
+- **Active workflow & intent routing**: run `forge skill` (or read your global `~/.claude/skills/autodev-protocol/SKILL.md` installed via `forge setup-host`).
+- **Full protocol reference**: run `forge protocol` (and `forge protocol --list` for release acceptance, templates, and adapters).
+- **Project-local conventions & state**: `.agents/PLAYBOOK.md`, `.agents/config.json`, `.agents/coordination.json`, and `.agents/goals/<gid>/`.
+"""
+
+_DEFAULT_PLAYBOOK_MD = """# Project Playbook
+
+- **Tech Stack**: <fill in language / framework>
+- **Test Command**: `<fill in test command>`
+- **Hard Invariants**:
+  - <fill in project-specific rules>
+- **Workspace 3-Zone Boundary** *(will the product or a future teammate still need this in 6 months?)*:
+  - **Product truth** (your existing code/test/doc layout): update long-lived assets in place; never drop per-Goal/per-Task scratch files here. If existing standalone docs or special folders trigger `forge hygiene`, whitelist them in `.agents/config.json` (`hygiene.ignore_globs` / `hygiene.standard_entrypoints`).
+  - **Active Goal box** (`.agents/goals/<gid>/` & `.agents/goals/<gid>/evidence/`, with backward-compatible read support for legacy v0.4.8 layouts): keep all Goal-scoped state and sanitized evidence here (no per-task `.md`); archive intact via `forge archive`.
+  - **Scratch** (`$TMPDIR` or `.tmp/`): temporary logs, probes, commit messages (`.tmp/commit_msg.txt`); never commit to Git.
+"""
+
+_WORKFLOW_GATE_REF_RE = re.compile(
+    r"(agateon/forge/\.github/workflows/protocol-gate\.yml@)v?[0-9A-Za-z._-]+"
+)
+
+_MANAGED_EXTRA_FILES = (
+    ".agents/forge-install.json",
+    ".agents/controller-version.json",
+    ".claude/skills/autodev-protocol/SKILL.md",
+)
+
+_PRUNABLE_MANAGED_DIRS = (
+    ".agents/scripts/forge_lib",
+    ".agents/scripts",
+    ".agents/adapters",
+    ".agents/skills/autodev-protocol",
+    ".agents/skills",
+    ".claude/skills/autodev-protocol",
+    ".claude/skills",
+    ".claude",
+)
+
+_PROTOCOL_TOPICS: dict[str, str] = {
+    "protocol": "PROTOCOL.md",
+    "release-acceptance": "RELEASE-ACCEPTANCE.md",
+    "templates": "TEMPLATES.md",
+    "adapters": "adapters/README.md",
+    "adapters/dsh": "adapters/dsh.md",
+    "adapters/local-cli": "adapters/local-cli.md",
+    "adapters/connector-3d": "adapters/connector-3d.md",
+    "adapters/gemini-task-sandbox": "adapters/gemini-task-sandbox.md",
+}
 
 
 def _has_repo_root_flag(argv: list[str]) -> bool:
@@ -26,6 +102,16 @@ def _has_repo_root_flag(argv: list[str]) -> bool:
         if tok == "--repo-root" or tok.startswith("--repo-root="):
             return True
     return False
+
+
+def _extract_repo_root_from_argv(argv: list[str], fallback: str | None = None) -> Path:
+    """Find ``--repo-root`` anywhere in ``argv`` (or fall back to ``fallback`` / cwd)."""
+    for idx, tok in enumerate(argv):
+        if tok == "--repo-root" and idx + 1 < len(argv):
+            return Path(argv[idx + 1]).resolve()
+        if tok.startswith("--repo-root="):
+            return Path(tok.split("=", 1)[1]).resolve()
+    return Path(fallback or os.getcwd()).resolve()
 
 
 def _extract_leading_repo_root(argv: list[str]) -> tuple[str | None, list[str]]:
@@ -44,9 +130,17 @@ def _safe_rel(raw: str, label: str) -> str:
     return norm
 
 
-def _load_private_module(name: str, path: Path) -> Any:
+def _load_private_module(name: str, path: Path, *, with_scripts_path: bool = False) -> Any:
+    scripts_str = str(get_scripts_dir())
+    added_path = False
+    if with_scripts_path and scripts_str not in sys.path:
+        sys.path.insert(0, scripts_str)
+        added_path = True
+
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
+        if added_path and scripts_str in sys.path:
+            sys.path.remove(scripts_str)
         raise ImportError(f"Unable to load spec for {path}")
     mod = importlib.util.module_from_spec(spec)
     prev_dont_write = sys.dont_write_bytecode
@@ -56,6 +150,16 @@ def _load_private_module(name: str, path: Path) -> Any:
         return mod
     finally:
         sys.dont_write_bytecode = prev_dont_write
+        if added_path and scripts_str in sys.path:
+            try:
+                sys.path.remove(scripts_str)
+            except ValueError:
+                pass
+
+
+def _load_schema_compat() -> Any:
+    sc_path = get_scripts_dir() / "forge_lib" / "schema_compat.py"
+    return _load_private_module("_agateon_forge_schema_compat", sc_path)
 
 
 def _default_coordination_payload() -> dict[str, Any]:
@@ -79,33 +183,6 @@ def _default_coordination_payload() -> dict[str, Any]:
     }
 
 
-FORGE_POINTER_BEGIN = "<!-- FORGE:BEGIN -->"
-FORGE_POINTER_END = "<!-- FORGE:END -->"
-HOST_ENTRYPOINT_PATHS = ("AGENTS.md", "CLAUDE.md", ".agents/PLAYBOOK.md", ".agents/config.json")
-
-_DEFAULT_HOST_ENTRYPOINT_MD = """# Forge Autonomous Engineering Entrypoint
-
-This repository uses **Forge** autonomous engineering (unified state under `.agents/coordination.json` and `.agents/goals/<gid>/`).
-
-- **Single deterministic entrypoint (any engineering/development goal)**: Sync `integration_branch`, run `python3 .agents/scripts/proto.py project-decide --json`, and execute the returned `next_action.driver_command` (or `next_action.recommended_command` / `runtime_resolution`) directly. Do **not** bypass Forge by ad-hoc planning, editing product code, or hand-maintaining task state outside a Forge Goal/lease.
-- **Active workflow & intent routing**: `.agents/skills/autodev-protocol/SKILL.md`.
-- **Full protocol reference**: `.agents/PROTOCOL.md` (state machine, CAS leases, independent review, release acceptance).
-- **Project-local conventions**: `.agents/PLAYBOOK.md` and `.agents/config.json`.
-"""
-
-_DEFAULT_PLAYBOOK_MD = """# Project Playbook
-
-- **Tech Stack**: <fill in language / framework>
-- **Test Command**: `<fill in test command>`
-- **Hard Invariants**:
-  - <fill in project-specific rules>
-- **Workspace 3-Zone Boundary** *(will the product or a future teammate still need this in 6 months?)*:
-  - **Product truth** (your existing code/test/doc layout): update long-lived assets in place; never drop per-Goal/per-Task scratch files here. If existing standalone docs or special folders trigger `hygiene_check.py`, whitelist them in `.agents/config.json` (`hygiene.ignore_globs` / `hygiene.standard_entrypoints`).
-  - **Active Goal box** (`.agents/goals/<gid>/` & `.agents/goals/<gid>/evidence/`, with backward-compatible read support for legacy v0.4.8 layouts): keep all Goal-scoped state and sanitized evidence here (no per-task `.md`); archive intact via `proto.py archive`.
-  - **Scratch** (`$TMPDIR` or `.tmp/`): temporary logs, probes, commit messages (`.tmp/commit_msg.txt`); never commit to Git.
-"""
-
-
 def _load_template_text(rel_path: str, fallback: str) -> str:
     """Load template text from a repo checkout if available, otherwise use the bundled default."""
     candidate = Path(__file__).resolve().parents[2] / "templates" / rel_path
@@ -119,7 +196,12 @@ def _build_pointer_block(template_text: str) -> str:
     return f"{FORGE_POINTER_BEGIN}\n{body}\n{FORGE_POINTER_END}\n"
 
 
-def _merge_forge_pointer_block(existing_text: str, template_text: str) -> str:
+def _merge_forge_pointer_block(
+    existing_text: str,
+    template_text: str,
+    *,
+    force_update_existing: bool = False,
+) -> str:
     """Non-destructively merge or update the delimited Forge pointer block in AGENTS.md / CLAUDE.md."""
     block = _build_pointer_block(template_text)
     begin_idx = existing_text.find(FORGE_POINTER_BEGIN)
@@ -129,8 +211,9 @@ def _merge_forge_pointer_block(existing_text: str, template_text: str) -> str:
         if after_end < len(existing_text) and existing_text[after_end] == "\n":
             after_end += 1
         return existing_text[:begin_idx] + block + existing_text[after_end:]
-    if (
+    if not force_update_existing and (
         "proto.py project-decide" in existing_text
+        or "forge project-decide" in existing_text
         or ".agents/skills/autodev-protocol/SKILL.md" in existing_text
     ):
         return existing_text
@@ -142,8 +225,166 @@ def _merge_forge_pointer_block(existing_text: str, template_text: str) -> str:
     return existing_text + sep + block
 
 
-def _install_runtime(repo_root: Path, *, json_out: bool = False, runtime_only: bool = False) -> int:
-    """Install bundled Forge runtime assets (and optionally full host entrypoints) into ``<repo_root>``."""
+def _load_manifest() -> tuple[dict[str, Any], str]:
+    runtime_dir = get_runtime_dir()
+    manifest_path = runtime_dir / "manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"Bundled runtime manifest not found at {manifest_path}")
+    manifest_bytes = manifest_path.read_bytes()
+    manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
+    manifest = json.loads(manifest_bytes.decode("utf-8"))
+    return manifest, manifest_sha256
+
+
+def _render_initial_config(repo_name: str, *, install_mode: str, forge_version: str) -> str:
+    cfg_mod_path = get_scripts_dir() / "forge_lib" / "config_policy.py"
+    if cfg_mod_path.is_file():
+        cfg_mod = _load_private_module("_agateon_forge_install_cfg", cfg_mod_path)
+        return cfg_mod.render_default_config_json(
+            project_name=repo_name or "YourProject",
+            install_mode=install_mode,
+            forge_version=forge_version,
+        )
+    return (
+        json.dumps(
+            {
+                "schema_version": 1,
+                "project_name": repo_name or "YourProject",
+                "install_mode": install_mode,
+                "forge_version": forge_version,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+
+
+def _init_coordination_if_absent(target_dir: Path) -> bool:
+    """Initialize unified empty coordination state only when absent and not a legacy v0.4 host."""
+    coord_path = target_dir / ".agents" / "coordination.json"
+    is_legacy = (target_dir / ".agents" / "lock.json").exists() or (target_dir / ".agents" / "current").exists()
+    if coord_path.exists() or is_legacy:
+        return False
+    coord_mod_path = get_scripts_dir() / "forge_lib" / "coordination.py"
+    if coord_mod_path.is_file():
+        coord_mod = _load_private_module(
+            "_agateon_forge_install_coord", coord_mod_path, with_scripts_path=True
+        )
+        coord_payload = coord_mod._ensure_coord_defaults({})
+    else:
+        coord_payload = _default_coordination_payload()
+    coord_path.parent.mkdir(parents=True, exist_ok=True)
+    coord_path.write_bytes((json.dumps(coord_payload, indent=2) + "\n").encode("utf-8"))
+    goals_gitkeep = target_dir / ".agents" / "goals" / ".gitkeep"
+    if not goals_gitkeep.exists():
+        goals_gitkeep.parent.mkdir(parents=True, exist_ok=True)
+        goals_gitkeep.write_bytes(b"")
+    return True
+
+
+def _install_thin(repo_root: Path, *, json_out: bool = False) -> int:
+    """Install Forge in Thin-Repo mode (0 scripts vendored; project data only)."""
+    target_dir = repo_root.resolve()
+    if not target_dir.is_dir():
+        msg = f"Target repository root does not exist or is not a directory: {target_dir}"
+        if json_out:
+            print(json.dumps({"ok": False, "error": msg}, indent=2))
+        else:
+            print(f"ERROR: {msg}", file=sys.stderr)
+        return 2
+
+    coord_initialized = _init_coordination_if_absent(target_dir)
+    preserved_existing: list[str] = []
+    config_initialized = False
+    playbook_initialized = False
+
+    # Non-destructively create or merge AGENTS.md and CLAUDE.md thin pointer blocks.
+    for doc_rel in ("AGENTS.md", "CLAUDE.md"):
+        doc_path = target_dir / doc_rel
+        if doc_path.is_file():
+            existing = doc_path.read_text(encoding="utf-8")
+            merged = _merge_forge_pointer_block(existing, _DEFAULT_THIN_HOST_ENTRYPOINT_MD)
+            preserved_existing.append(doc_rel)
+            if merged != existing:
+                doc_path.write_bytes(merged.replace("\r\n", "\n").encode("utf-8"))
+        else:
+            doc_path.write_bytes(
+                _build_pointer_block(_DEFAULT_THIN_HOST_ENTRYPOINT_MD).replace("\r\n", "\n").encode("utf-8")
+            )
+
+    # Initialize .agents/PLAYBOOK.md only when absent.
+    playbook_path = target_dir / ".agents" / "PLAYBOOK.md"
+    if playbook_path.is_file():
+        preserved_existing.append(".agents/PLAYBOOK.md")
+    else:
+        pb_tmpl = _load_template_text(".agents/PLAYBOOK.md", _DEFAULT_PLAYBOOK_MD)
+        playbook_path.parent.mkdir(parents=True, exist_ok=True)
+        playbook_path.write_bytes(pb_tmpl.replace("\r\n", "\n").encode("utf-8"))
+        playbook_initialized = True
+
+    # Initialize .agents/config.json only when absent (never clobber host config).
+    cfg_path = target_dir / ".agents" / "config.json"
+    if cfg_path.is_file():
+        preserved_existing.append(".agents/config.json")
+    else:
+        default_cfg_json = _render_initial_config(
+            target_dir.name or "YourProject",
+            install_mode="thin",
+            forge_version=__version__,
+        )
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        cfg_path.write_bytes(default_cfg_json.replace("\r\n", "\n").encode("utf-8"))
+        config_initialized = True
+
+    next_steps = [
+        "Edit .agents/PLAYBOOK.md with your tech stack and test command.",
+        "Configure policy and probe capabilities: forge configure --mode single_goal --json && forge probe-capabilities --json",
+        "Optional: run 'forge setup-host' once on this machine to register global agent skills (~/.claude/skills, ~/.codex/skills).",
+        "Commit installed Forge project files and create your integration branch (e.g. git checkout -b dev/auto-dev && git push -u origin dev/auto-dev).",
+        "Check readiness with 'forge doctor' or 'forge status --brief'.",
+    ]
+    receipt: dict[str, Any] = {
+        "ok": True,
+        "mode": "thin",
+        "install_mode": "thin",
+        "repo_root": str(target_dir),
+        "version": __version__,
+        "installed_assets_count": 0,
+        "runtime_assets_count": 0,
+        "config_initialized": config_initialized,
+        "coordination_initialized": coord_initialized,
+        "playbook_initialized": playbook_initialized,
+        "host_entrypoints": list(HOST_ENTRYPOINT_PATHS),
+        "preserved_existing": preserved_existing,
+        "source_origin": "agateon-forge",
+        "next_steps": next_steps,
+    }
+    if json_out:
+        print(json.dumps(receipt, indent=2))
+    else:
+        print(
+            f"[forge install] mode=thin (0 scripts vendored, v{__version__}) "
+            f"initialized project data in {target_dir / '.agents'}"
+        )
+        print(
+            f"[forge install] config_initialized={config_initialized} "
+            f"playbook_initialized={playbook_initialized} "
+            f"coordination_initialized={coord_initialized}"
+        )
+        print("[forge install] Next steps:")
+        for idx, step in enumerate(next_steps, start=1):
+            print(f"  {idx}. {step}")
+    return 0
+
+
+def _install_runtime(
+    repo_root: Path,
+    *,
+    json_out: bool = False,
+    runtime_only: bool = False,
+    update_config_mode: bool = False,
+) -> int:
+    """Install bundled Forge runtime assets (vendored mode) into ``<repo_root>``."""
     target_dir = repo_root.resolve()
     if not target_dir.is_dir():
         msg = f"Target repository root does not exist or is not a directory: {target_dir}"
@@ -154,18 +395,14 @@ def _install_runtime(repo_root: Path, *, json_out: bool = False, runtime_only: b
         return 2
 
     runtime_dir = get_runtime_dir()
-    manifest_path = runtime_dir / "manifest.json"
-    if not manifest_path.is_file():
-        msg = f"Bundled runtime manifest not found at {manifest_path}"
+    try:
+        manifest, manifest_sha256 = _load_manifest()
+    except FileNotFoundError as exc:
         if json_out:
-            print(json.dumps({"ok": False, "error": msg}, indent=2))
+            print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
         else:
-            print(f"ERROR: {msg}", file=sys.stderr)
+            print(f"ERROR: {exc}", file=sys.stderr)
         return 2
-
-    manifest_bytes = manifest_path.read_bytes()
-    manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
-    manifest = json.loads(manifest_bytes.decode("utf-8"))
 
     runtime_assets = manifest.get("runtime_assets", [])
     if not isinstance(runtime_assets, list) or not runtime_assets:
@@ -200,24 +437,7 @@ def _install_runtime(repo_root: Path, *, json_out: bool = False, runtime_only: b
             dst_path.chmod(0o755)
         runtime_digests[dst_rel] = hashlib.sha256(data).hexdigest()
 
-    # Initialize unified empty coordination state only when absent and not a legacy v0.4 host.
-    coord_initialized = False
-    coord_path = target_dir / ".agents" / "coordination.json"
-    is_legacy = (target_dir / ".agents" / "lock.json").exists() or (target_dir / ".agents" / "current").exists()
-    if not coord_path.exists() and not is_legacy:
-        coord_mod_path = target_dir / ".agents" / "scripts" / "forge_lib" / "coordination.py"
-        if coord_mod_path.is_file():
-            coord_mod = _load_private_module("_agateon_forge_install_coord", coord_mod_path)
-            coord_payload = coord_mod._ensure_coord_defaults({})
-        else:
-            coord_payload = _default_coordination_payload()
-        coord_path.parent.mkdir(parents=True, exist_ok=True)
-        coord_path.write_bytes((json.dumps(coord_payload, indent=2) + "\n").encode("utf-8"))
-        goals_gitkeep = target_dir / ".agents" / "goals" / ".gitkeep"
-        if not goals_gitkeep.exists():
-            goals_gitkeep.parent.mkdir(parents=True, exist_ok=True)
-            goals_gitkeep.write_bytes(b"")
-        coord_initialized = True
+    coord_initialized = _init_coordination_if_absent(target_dir)
 
     installed_at = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     controller_rel = ".agents/controller-version.json"
@@ -272,22 +492,20 @@ def _install_runtime(repo_root: Path, *, json_out: bool = False, runtime_only: b
             if doc_path.is_file():
                 existing = doc_path.read_text(encoding="utf-8")
                 merged = _merge_forge_pointer_block(existing, tmpl)
-                if merged == existing:
-                    preserved_existing.append(doc_rel)
-                else:
-                    preserved_existing.append(doc_rel)
+                preserved_existing.append(doc_rel)
+                if merged != existing:
                     doc_path.write_bytes(merged.replace("\r\n", "\n").encode("utf-8"))
             else:
                 doc_path.write_bytes(_build_pointer_block(tmpl).replace("\r\n", "\n").encode("utf-8"))
 
-        # Mirror SKILL.md into .claude/skills/ for Claude Code auto-discovery (matching install.sh).
+        # Mirror SKILL.md into .claude/skills/ for Claude Code auto-discovery.
         src_skill = target_dir / ".agents" / "skills" / "autodev-protocol" / "SKILL.md"
         if src_skill.is_file():
             claude_skill = target_dir / ".claude" / "skills" / "autodev-protocol" / "SKILL.md"
             claude_skill.parent.mkdir(parents=True, exist_ok=True)
             claude_skill.write_bytes(src_skill.read_bytes())
 
-        # Initialize .agents/PLAYBOOK.md only when absent (never overwrite user edits).
+        # Initialize .agents/PLAYBOOK.md only when absent.
         playbook_path = target_dir / ".agents" / "PLAYBOOK.md"
         if playbook_path.is_file():
             preserved_existing.append(".agents/PLAYBOOK.md")
@@ -302,20 +520,28 @@ def _install_runtime(repo_root: Path, *, json_out: bool = False, runtime_only: b
         if cfg_path.is_file():
             preserved_existing.append(".agents/config.json")
         else:
-            cfg_mod_path = target_dir / ".agents" / "scripts" / "forge_lib" / "config_policy.py"
-            if cfg_mod_path.is_file():
-                cfg_mod = _load_private_module("_agateon_forge_install_cfg", cfg_mod_path)
-                default_cfg_json = cfg_mod.render_default_config_json(project_name=target_dir.name or "YourProject")
-            else:
-                default_cfg_json = json.dumps({"schema_version": 1, "project_name": target_dir.name or "YourProject"}, indent=2) + "\n"
+            default_cfg_json = _render_initial_config(
+                target_dir.name or "YourProject",
+                install_mode="vendored",
+                forge_version=__version__,
+            )
             cfg_path.parent.mkdir(parents=True, exist_ok=True)
             cfg_path.write_bytes(default_cfg_json.replace("\r\n", "\n").encode("utf-8"))
             config_initialized = True
+
+    if update_config_mode:
+        cfg_path = target_dir / ".agents" / "config.json"
+        if cfg_path.is_file():
+            cfg_data = json.loads(cfg_path.read_text(encoding="utf-8"))
+            cfg_data["install_mode"] = "vendored"
+            cfg_data["forge_version"] = __version__
+            cfg_path.write_bytes((json.dumps(cfg_data, indent=2) + "\n").encode("utf-8"))
 
     mode = "runtime_only" if runtime_only else "full"
     receipt: dict[str, Any] = {
         "ok": True,
         "mode": mode,
+        "install_mode": "vendored",
         "repo_root": str(target_dir),
         "version": __version__,
         "installed_assets_count": len(runtime_digests),
@@ -367,9 +593,9 @@ def _install_runtime(repo_root: Path, *, json_out: bool = False, runtime_only: b
 def _handle_install_command(args: list[str], leading_repo_root: str | None, *, runtime_only: bool = False) -> int:
     prog = "forge init runtime" if runtime_only else "forge install"
     desc = (
-        "Install bundled Forge runtime assets only (cross-platform, no Bash/WSL required)."
+        "Install bundled Forge runtime assets only (vendored, cross-platform, no Bash/WSL required)."
         if runtime_only
-        else "Full non-destructive Forge host onboarding (runtime assets + AGENTS.md/CLAUDE.md/PLAYBOOK.md/config.json)."
+        else "Initialize Forge in a repository (Thin-Repo by default; use --mode vendored for air-gapped sandboxes)."
     )
     parser = argparse.ArgumentParser(prog=prog, description=desc)
     parser.add_argument(
@@ -377,13 +603,578 @@ def _handle_install_command(args: list[str], leading_repo_root: str | None, *, r
         default=leading_repo_root or os.getcwd(),
         help="Target repository root directory (defaults to current working directory).",
     )
+    if not runtime_only:
+        parser.add_argument(
+            "--mode",
+            choices=("thin", "vendored"),
+            default="thin",
+            help="Install mode: 'thin' (default, 0 scripts vendored) or 'vendored' (copies runtime scripts into .agents/).",
+        )
     parser.add_argument(
         "--json",
         action="store_true",
         help="Emit a JSON setup receipt.",
     )
     ns = parser.parse_args(args)
-    return _install_runtime(Path(ns.repo_root), json_out=bool(ns.json), runtime_only=runtime_only)
+    if runtime_only:
+        return _install_runtime(Path(ns.repo_root), json_out=bool(ns.json), runtime_only=True)
+    if ns.mode == "thin":
+        return _install_thin(Path(ns.repo_root), json_out=bool(ns.json))
+    return _install_runtime(Path(ns.repo_root), json_out=bool(ns.json), runtime_only=False)
+
+
+def _handle_vendor_command(args: list[str], leading_repo_root: str | None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="forge vendor",
+        description="Vendor bundled Forge runtime scripts into .agents/ for air-gapped or bare-sandbox repos.",
+    )
+    parser.add_argument(
+        "--repo-root",
+        default=leading_repo_root or os.getcwd(),
+        help="Target repository root directory (defaults to current working directory).",
+    )
+    parser.add_argument("--json", action="store_true", help="Emit a JSON receipt.")
+    ns = parser.parse_args(args)
+    return _install_runtime(
+        Path(ns.repo_root),
+        json_out=bool(ns.json),
+        runtime_only=False,
+        update_config_mode=True,
+    )
+
+
+def _handle_skill_command(args: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="forge skill",
+        description="Print the bundled Forge autodev-protocol SKILL.md (or its file path).",
+    )
+    parser.add_argument("--path", action="store_true", help="Print only the bundled SKILL.md path.")
+    parser.add_argument("--json", action="store_true", help="Emit JSON metadata and content.")
+    ns = parser.parse_args(args)
+    skill_path = get_runtime_dir() / "skills" / "autodev-protocol" / "SKILL.md"
+    if not skill_path.is_file():
+        print(f"ERROR: Bundled SKILL.md not found at {skill_path}", file=sys.stderr)
+        return 2
+    if ns.path:
+        print(str(skill_path))
+        return 0
+    content = skill_path.read_text(encoding="utf-8")
+    if ns.json:
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "version": __version__,
+                    "path": str(skill_path),
+                    "bytes": len(content.encode("utf-8")),
+                    "content": content,
+                },
+                indent=2,
+            )
+        )
+        return 0
+    sys.stdout.write(content)
+    if not content.endswith("\n"):
+        sys.stdout.write("\n")
+    return 0
+
+
+def _handle_protocol_command(args: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="forge protocol",
+        description="Print bundled Forge protocol documentation (PROTOCOL.md, RELEASE-ACCEPTANCE.md, templates, adapters).",
+    )
+    parser.add_argument(
+        "--topic",
+        default="protocol",
+        help="Documentation topic (default: protocol; use --list to see all topics).",
+    )
+    parser.add_argument("--list", action="store_true", help="List available protocol documentation topics.")
+    parser.add_argument("--path", action="store_true", help="Print only the bundled document path.")
+    parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    ns = parser.parse_args(args)
+
+    if ns.list:
+        topics = sorted(_PROTOCOL_TOPICS.keys())
+        if ns.json:
+            print(json.dumps({"ok": True, "version": __version__, "topics": topics}, indent=2))
+        else:
+            for t in topics:
+                print(t)
+        return 0
+
+    topic = str(ns.topic or "protocol").strip().lower()
+    rel = _PROTOCOL_TOPICS.get(topic)
+    if rel is None:
+        msg = f"Unknown protocol topic {topic!r}. Available: {', '.join(sorted(_PROTOCOL_TOPICS))}"
+        if ns.json:
+            print(json.dumps({"ok": False, "error": msg}, indent=2))
+        else:
+            print(f"ERROR: {msg}", file=sys.stderr)
+        return 2
+
+    doc_path = get_runtime_dir() / rel
+    if not doc_path.is_file():
+        print(f"ERROR: Bundled protocol doc not found at {doc_path}", file=sys.stderr)
+        return 2
+    if ns.path:
+        print(str(doc_path))
+        return 0
+    content = doc_path.read_text(encoding="utf-8")
+    if ns.json:
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "version": __version__,
+                    "topic": topic,
+                    "path": str(doc_path),
+                    "content": content,
+                },
+                indent=2,
+            )
+        )
+        return 0
+    sys.stdout.write(content)
+    if not content.endswith("\n"):
+        sys.stdout.write("\n")
+    return 0
+
+
+def _handle_setup_host_command(args: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="forge setup-host",
+        description="Install global user-level Forge skill files (~/.claude/skills, ~/.codex/skills) for Thin-Repo auto-discovery.",
+    )
+    parser.add_argument(
+        "--home",
+        default="",
+        help="Override user home directory (defaults to Path.home()).",
+    )
+    parser.add_argument(
+        "--agent",
+        choices=("all", "claude", "codex"),
+        default="all",
+        help="Target agent home skill directory (default: all).",
+    )
+    parser.add_argument("--json", action="store_true", help="Emit a JSON receipt.")
+    ns = parser.parse_args(args)
+
+    home_dir = Path(ns.home).resolve() if ns.home else Path.home().resolve()
+    skill_src = get_runtime_dir() / "skills" / "autodev-protocol" / "SKILL.md"
+    if not skill_src.is_file():
+        msg = f"Bundled SKILL.md not found at {skill_src}"
+        if ns.json:
+            print(json.dumps({"ok": False, "error": msg}, indent=2))
+        else:
+            print(f"ERROR: {msg}", file=sys.stderr)
+        return 2
+
+    data = skill_src.read_bytes()
+    targets: list[Path] = []
+    if ns.agent in ("all", "claude"):
+        targets.append(home_dir / ".claude" / "skills" / "autodev-protocol" / "SKILL.md")
+    if ns.agent in ("all", "codex"):
+        targets.append(home_dir / ".codex" / "skills" / "autodev-protocol" / "SKILL.md")
+
+    written: list[str] = []
+    for dst in targets:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(data)
+        written.append(str(dst))
+
+    receipt = {
+        "ok": True,
+        "version": __version__,
+        "home": str(home_dir),
+        "installed_skills": written,
+    }
+    if ns.json:
+        print(json.dumps(receipt, indent=2))
+    else:
+        print(f"[forge setup-host] installed global Forge skill (v{__version__}):")
+        for p in written:
+            print(f"  - {p}")
+    return 0
+
+
+def _collect_managed_runtime_paths(manifest: dict[str, Any]) -> tuple[list[str], dict[str, str]]:
+    """Return (all_managed_rel_paths, asset_src_by_dst) verified against manifest.json."""
+    preserved = {
+        str(p).replace("\\", "/").rstrip("/")
+        for p in manifest.get("preserved_host_paths", [])
+    }
+    managed: list[str] = []
+    src_by_dst: dict[str, str] = {}
+    for item in manifest.get("runtime_assets", []):
+        dst = _safe_rel(str(item.get("dst", "")), "runtime_assets.dst")
+        src = _safe_rel(str(item.get("src", "")), "runtime_assets.src")
+        if dst in preserved or any(dst.startswith(p + "/") for p in preserved):
+            continue
+        managed.append(dst)
+        src_by_dst[dst] = src
+    for extra in _MANAGED_EXTRA_FILES:
+        if extra not in managed:
+            managed.append(extra)
+    return managed, src_by_dst
+
+
+def _detect_repo_mode(target_dir: Path, manifest: dict[str, Any]) -> dict[str, Any]:
+    """Inspect a repository to determine its install_mode, vendored files, and drift."""
+    managed, src_by_dst = _collect_managed_runtime_paths(manifest)
+    runtime_dir = get_runtime_dir()
+    present_managed: list[str] = []
+    drifted_files: list[str] = []
+    for rel in managed:
+        p = target_dir / rel
+        if p.is_file():
+            present_managed.append(rel)
+            src_rel = src_by_dst.get(rel)
+            if src_rel:
+                src_p = runtime_dir / src_rel.removeprefix("runtime/")
+                if src_p.is_file():
+                    if hashlib.sha256(p.read_bytes()).hexdigest() != hashlib.sha256(src_p.read_bytes()).hexdigest():
+                        drifted_files.append(rel)
+
+    cfg_path = target_dir / ".agents" / "config.json"
+    cfg_data: dict[str, Any] = {}
+    if cfg_path.is_file():
+        try:
+            cfg_data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            cfg_data = {}
+
+    declared_mode = str(cfg_data.get("install_mode") or "").strip().lower()
+    has_scripts = (target_dir / ".agents" / "scripts" / "proto.py").is_file()
+    if not cfg_path.is_file() and not present_managed:
+        inferred_mode = "uninitialized"
+    elif has_scripts and declared_mode == "thin":
+        inferred_mode = "hybrid"
+    elif has_scripts or len(present_managed) > 0:
+        inferred_mode = "vendored"
+    else:
+        inferred_mode = "thin"
+
+    return {
+        "inferred_mode": inferred_mode,
+        "declared_mode": declared_mode or None,
+        "config": cfg_data,
+        "present_managed": present_managed,
+        "drifted_files": drifted_files,
+    }
+
+
+def _update_ci_workflow_refs(target_dir: Path, target_version: str, *, dry_run: bool = False) -> list[str]:
+    """Update ``agateon/forge/.github/workflows/protocol-gate.yml@v...`` refs in host workflows."""
+    wf_dir = target_dir / ".github" / "workflows"
+    if not wf_dir.is_dir():
+        return []
+    tag = f"v{target_version.lstrip('v')}"
+    updated: list[str] = []
+    for yml in sorted(wf_dir.glob("*.yml")) + sorted(wf_dir.glob("*.yaml")):
+        if not yml.is_file():
+            continue
+        text = yml.read_text(encoding="utf-8")
+        new_text = _WORKFLOW_GATE_REF_RE.sub(rf"\g<1>{tag}", text)
+        if new_text != text:
+            rel = yml.relative_to(target_dir).as_posix()
+            updated.append(rel)
+            if not dry_run:
+                yml.write_bytes(new_text.replace("\r\n", "\n").encode("utf-8"))
+    return updated
+
+
+def _handle_doctor_command(args: list[str], leading_repo_root: str | None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="forge doctor",
+        description="Inspect Forge installation mode, version compatibility, vendored drift, and host health.",
+    )
+    parser.add_argument(
+        "--repo-root",
+        default=leading_repo_root or os.getcwd(),
+        help="Target repository root directory (defaults to current working directory).",
+    )
+    parser.add_argument("--json", action="store_true", help="Emit JSON report.")
+    ns = parser.parse_args(args)
+
+    target_dir = Path(ns.repo_root).resolve()
+    manifest, _ = _load_manifest()
+    sc_mod = _load_schema_compat()
+    info = _detect_repo_mode(target_dir, manifest)
+    cfg = info["config"]
+    req_ver = str(cfg.get("forge_version") or "").strip()
+    compat = sc_mod.check_forge_version_compat(__version__, req_ver)
+
+    host_files = {
+        rel: (target_dir / rel).is_file()
+        for rel in (
+            ".agents/config.json",
+            ".agents/coordination.json",
+            ".agents/PLAYBOOK.md",
+            "AGENTS.md",
+            "CLAUDE.md",
+        )
+    }
+    archive_present = (target_dir / ".agents" / "archive").is_dir()
+
+    recommendations: list[str] = []
+    if info["inferred_mode"] == "uninitialized":
+        recommendations.append("Run 'forge install' to initialize Thin-Repo Forge project files.")
+    elif info["inferred_mode"] == "vendored":
+        recommendations.append(
+            "Repository uses vendored scripts. Run 'forge upgrade --to-thin --dry-run' to preview lossless migration to Thin-Repo mode."
+        )
+    elif info["inferred_mode"] == "hybrid":
+        recommendations.append(
+            "Config declares install_mode='thin' but vendored scripts remain. Run 'forge upgrade --to-thin' to clean managed runtime files."
+        )
+    if not compat["ok"]:
+        recommendations.append(compat["remediation"])
+    if info["drifted_files"]:
+        recommendations.append(
+            f"{len(info['drifted_files'])} vendored runtime file(s) differ from CLI v{__version__}; run 'forge upgrade' or 'forge upgrade --to-thin'."
+        )
+
+    report: dict[str, Any] = {
+        "ok": bool(compat["ok"]) and info["inferred_mode"] != "uninitialized",
+        "repo_root": str(target_dir),
+        "cli_version": __version__,
+        "install_mode": info["inferred_mode"],
+        "declared_install_mode": info["declared_mode"],
+        "project_forge_version": req_ver,
+        "version_compat": compat,
+        "vendored_files_count": len(info["present_managed"]),
+        "drifted_files_count": len(info["drifted_files"]),
+        "drifted_files": info["drifted_files"],
+        "archive_present": archive_present,
+        "host_files": host_files,
+        "recommendations": recommendations,
+    }
+    if ns.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(f"[forge doctor] repo={target_dir}")
+        print(f"  cli_version:           {__version__}")
+        print(f"  install_mode:          {info['inferred_mode']} (declared={info['declared_mode'] or 'none'})")
+        print(f"  project_forge_version: {req_ver or '(unset)'}")
+        print(f"  version_compat:        {compat['level']} ({compat['reason']})")
+        print(f"  vendored_files_count:  {len(info['present_managed'])} (drifted={len(info['drifted_files'])})")
+        print(f"  archive_present:       {archive_present} (untouched exemption active)")
+        if recommendations:
+            print("  recommendations:")
+            for rec in recommendations:
+                print(f"    - {rec}")
+    return 0 if report["ok"] else 1
+
+
+def _handle_upgrade_command(args: list[str], leading_repo_root: str | None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="forge upgrade",
+        description="Upgrade Forge project metadata/CI refs, or migrate vendored repos losslessly to Thin-Repo (--to-thin).",
+    )
+    parser.add_argument(
+        "--repo-root",
+        default=leading_repo_root or os.getcwd(),
+        help="Target repository root directory (defaults to current working directory).",
+    )
+    parser.add_argument(
+        "--to",
+        dest="target_version",
+        default="",
+        help="Target Forge version to pin in .agents/config.json and CI workflow refs (defaults to active CLI version).",
+    )
+    parser.add_argument(
+        "--to-thin",
+        action="store_true",
+        help="Migrate a vendored repository to Thin-Repo mode by removing ownership-verified managed runtime files while preserving all project data.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview changes without writing or removing any files.",
+    )
+    parser.add_argument("--json", action="store_true", help="Emit a JSON receipt.")
+    ns = parser.parse_args(args)
+
+    target_dir = Path(ns.repo_root).resolve()
+    if not target_dir.is_dir():
+        msg = f"Target repository root does not exist or is not a directory: {target_dir}"
+        if ns.json:
+            print(json.dumps({"ok": False, "error": msg}, indent=2))
+        else:
+            print(f"ERROR: {msg}", file=sys.stderr)
+        return 2
+
+    sc_mod = _load_schema_compat()
+    target_ver_raw = str(ns.target_version or __version__).strip().lstrip("v")
+    try:
+        target_ver = sc_mod.format_canonical_semver(target_ver_raw)
+    except ValueError as exc:
+        if ns.json:
+            print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+        else:
+            print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    manifest, _ = _load_manifest()
+    info = _detect_repo_mode(target_dir, manifest)
+    cfg_path = target_dir / ".agents" / "config.json"
+
+    preserved_list: list[str] = []
+    for p in manifest.get("preserved_host_paths", []):
+        rel = str(p).replace("\\", "/")
+        if (target_dir / rel.rstrip("/")).exists():
+            preserved_list.append(rel)
+
+    removed_files: list[str] = []
+    updated_files: list[str] = []
+
+    if ns.to_thin:
+        # Ownership-verified removal: ONLY files explicitly listed in manifest.json runtime_assets
+        # plus managed metadata/mirror files. Never touches preserved host paths or user files.
+        for rel in info["present_managed"]:
+            if sc_mod.is_archived_path(rel):
+                continue
+            removed_files.append(rel)
+            if not ns.dry_run:
+                fp = target_dir / rel
+                if fp.is_file():
+                    fp.unlink()
+
+        if not ns.dry_run:
+            for d_rel in _PRUNABLE_MANAGED_DIRS:
+                dp = target_dir / d_rel
+                if dp.is_dir():
+                    try:
+                        # Only remove if completely empty (never deletes user files).
+                        next(dp.iterdir())
+                    except StopIteration:
+                        dp.rmdir()
+
+        # Update config.json -> install_mode="thin", forge_version=target_ver
+        if cfg_path.is_file():
+            cfg_data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        else:
+            cfg_data = json.loads(
+                _render_initial_config(
+                    target_dir.name or "YourProject",
+                    install_mode="thin",
+                    forge_version=target_ver,
+                )
+            )
+        cfg_data["install_mode"] = "thin"
+        cfg_data["forge_version"] = target_ver
+        updated_files.append(".agents/config.json")
+        if not ns.dry_run:
+            cfg_path.parent.mkdir(parents=True, exist_ok=True)
+            cfg_path.write_bytes((json.dumps(cfg_data, indent=2) + "\n").encode("utf-8"))
+
+        # Update AGENTS.md / CLAUDE.md pointer blocks to Thin-Repo pointers
+        for doc_rel in ("AGENTS.md", "CLAUDE.md"):
+            doc_path = target_dir / doc_rel
+            if doc_path.is_file():
+                existing = doc_path.read_text(encoding="utf-8")
+                merged = _merge_forge_pointer_block(
+                    existing, _DEFAULT_THIN_HOST_ENTRYPOINT_MD, force_update_existing=False
+                )
+                if merged != existing:
+                    updated_files.append(doc_rel)
+                    if not ns.dry_run:
+                        doc_path.write_bytes(merged.replace("\r\n", "\n").encode("utf-8"))
+
+        updated_files.extend(_update_ci_workflow_refs(target_dir, target_ver, dry_run=bool(ns.dry_run)))
+        target_mode = "thin"
+    elif info["inferred_mode"] == "vendored":
+        # Vendored -> Vendored upgrade
+        target_mode = "vendored"
+        if not ns.dry_run:
+            _install_runtime(target_dir, json_out=False, runtime_only=True, update_config_mode=False)
+        if cfg_path.is_file():
+            cfg_data = json.loads(cfg_path.read_text(encoding="utf-8"))
+            cfg_data["install_mode"] = "vendored"
+            cfg_data["forge_version"] = target_ver
+            updated_files.append(".agents/config.json")
+            if not ns.dry_run:
+                cfg_path.write_bytes((json.dumps(cfg_data, indent=2) + "\n").encode("utf-8"))
+        updated_files.extend(_update_ci_workflow_refs(target_dir, target_ver, dry_run=bool(ns.dry_run)))
+    else:
+        # Thin -> Thin upgrade (minimal 2-line diff: config.json forge_version + CI ref)
+        target_mode = "thin"
+        if cfg_path.is_file():
+            cfg_data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        else:
+            cfg_data = json.loads(
+                _render_initial_config(
+                    target_dir.name or "YourProject",
+                    install_mode="thin",
+                    forge_version=target_ver,
+                )
+            )
+        cfg_data["install_mode"] = "thin"
+        cfg_data["forge_version"] = target_ver
+        updated_files.append(".agents/config.json")
+        if not ns.dry_run:
+            cfg_path.parent.mkdir(parents=True, exist_ok=True)
+            cfg_path.write_bytes((json.dumps(cfg_data, indent=2) + "\n").encode("utf-8"))
+        updated_files.extend(_update_ci_workflow_refs(target_dir, target_ver, dry_run=bool(ns.dry_run)))
+
+    receipt: dict[str, Any] = {
+        "ok": True,
+        "dry_run": bool(ns.dry_run),
+        "repo_root": str(target_dir),
+        "previous_mode": info["inferred_mode"],
+        "target_mode": target_mode,
+        "target_version": target_ver,
+        "removed_files_count": len(removed_files),
+        "removed_files": removed_files,
+        "updated_files": updated_files,
+        "preserved_host_paths": preserved_list,
+    }
+    if ns.json:
+        print(json.dumps(receipt, indent=2))
+    else:
+        prefix = "[forge upgrade --dry-run]" if ns.dry_run else "[forge upgrade]"
+        print(
+            f"{prefix} mode: {info['inferred_mode']} -> {target_mode}, "
+            f"forge_version={target_ver}, removed={len(removed_files)}, updated={len(updated_files)}"
+        )
+        if updated_files:
+            print(f"{prefix} updated: {', '.join(updated_files)}")
+        if removed_files:
+            print(f"{prefix} removed {len(removed_files)} ownership-verified managed runtime file(s).")
+        if preserved_list:
+            print(f"{prefix} preserved untouched: {', '.join(preserved_list)}")
+    return 0
+
+
+def _enforce_project_version_compat(repo_root: Path, argv: list[str]) -> int | None:
+    """Fail-closed if the repository's ``.agents/config.json`` requires a newer/incompatible CLI."""
+    if os.environ.get("FORGE_SKIP_VERSION_CHECK", "").strip() in ("1", "true", "yes"):
+        return None
+    if any(tok in ("-h", "--help", "--help-all") for tok in argv):
+        return None
+    cfg_path = repo_root / ".agents" / "config.json"
+    if not cfg_path.is_file():
+        return None
+    try:
+        cfg_data = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    req_ver = str(cfg_data.get("forge_version") or "").strip()
+    if not req_ver:
+        return None
+    sc_mod = _load_schema_compat()
+    compat = sc_mod.check_forge_version_compat(__version__, req_ver)
+    if compat["ok"]:
+        return None
+
+    if "--json" in argv:
+        print(json.dumps({"ok": False, "error": "forge_version_incompatible", **compat}, indent=2))
+    else:
+        print(f"ERROR: {compat['reason']}", file=sys.stderr)
+        if compat.get("remediation"):
+            print(f"HINT:  {compat['remediation']}", file=sys.stderr)
+    return 2
 
 
 def _load_proto_module() -> Any:
@@ -398,8 +1189,6 @@ def _load_proto_module() -> Any:
     if cached is not None:
         return cached
 
-    # Ensure scripts_dir is temporarily on sys.path so proto.py can resolve its
-    # sibling forge_lib package from the bundled runtime tree.
     scripts_str = str(scripts_dir)
     added_path = False
     if scripts_str not in sys.path:
@@ -422,31 +1211,104 @@ def _load_proto_module() -> Any:
     finally:
         sys.dont_write_bytecode = prev_dont_write
         if added_path and scripts_str in sys.path:
-            # Remove scripts_dir from global sys.path after private loading?
-            # Keep it only if proto's lazy imports (like guard_ops/report_ops) need it.
-            # Actually proto's submodules load siblings relative to __file__, so
-            # we can safely remove scripts_str from sys.path to avoid namespace leaks.
             try:
                 sys.path.remove(scripts_str)
             except ValueError:
                 pass
 
 
+def _run_hygiene(args: list[str], leading_root: str | None) -> int:
+    hygiene_path = get_scripts_dir() / "hygiene_check.py"
+    effective_args = list(args)
+    if not _has_repo_root_flag(effective_args) and not any(t in ("-h", "--help") for t in effective_args):
+        effective_args = ["--repo-root", leading_root or os.getcwd(), *effective_args]
+    repo_root = _extract_repo_root_from_argv(effective_args, leading_root)
+    compat_rc = _enforce_project_version_compat(repo_root, effective_args)
+    if compat_rc is not None:
+        return compat_rc
+    mod = _load_private_module("_agateon_forge_bundled_hygiene", hygiene_path, with_scripts_path=True)
+    return int(mod.main(effective_args))
+
+
+def _run_loop(args: list[str], leading_root: str | None) -> int:
+    loop_path = get_scripts_dir() / "forge-loop.py"
+    repo_root = Path(leading_root or os.getcwd()).resolve()
+    compat_rc = _enforce_project_version_compat(repo_root, args)
+    if compat_rc is not None:
+        return compat_rc
+    mod = _load_private_module("_agateon_forge_bundled_loop", loop_path, with_scripts_path=True)
+    if hasattr(mod, "REPO_ROOT"):
+        mod.REPO_ROOT = repo_root
+    return int(mod.main(args))
+
+
+def _run_connector(args: list[str], leading_root: str | None) -> int:
+    conn_path = get_scripts_dir() / "connector_turn.py"
+    effective_args = list(args)
+    if not _has_repo_root_flag(effective_args) and not any(t in ("-h", "--help") for t in effective_args):
+        effective_args = ["--repo-root", leading_root or os.getcwd(), *effective_args]
+    repo_root = _extract_repo_root_from_argv(effective_args, leading_root)
+    compat_rc = _enforce_project_version_compat(repo_root, effective_args)
+    if compat_rc is not None:
+        return compat_rc
+    mod = _load_private_module("_agateon_forge_bundled_connector", conn_path, with_scripts_path=True)
+    prev_argv = sys.argv
+    sys.argv = ["forge connector", *effective_args]
+    try:
+        return int(mod.main())
+    finally:
+        sys.argv = prev_argv
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Invoke the bundled Agateon Forge CLI."""
+    """Invoke the unified Agateon Forge CLI."""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
 
-    # Pure-Python cross-platform host onboarding / runtime-only installer:
-    #   forge install [--repo-root PATH] [--json]        (full non-destructive onboarding)
-    #   forge init runtime [--repo-root PATH] [--json]   (runtime-only)
-    leading_root, rest = _extract_leading_repo_root(raw_argv)
-    if rest and rest[0] == "install":
-        return _handle_install_command(rest[1:], leading_root, runtime_only=False)
-    if len(rest) >= 2 and rest[0] == "init" and rest[1] == "runtime":
-        return _handle_install_command(rest[2:], leading_root, runtime_only=True)
+    if raw_argv and raw_argv[0] in ("--version", "-V"):
+        print(f"agateon-forge {__version__}")
+        return 0
 
-    # When run from a wheel outside a Forge checkout, default --repo-root to cwd
-    # instead of site-packages/agateon_forge/.
+    leading_root, rest = _extract_leading_repo_root(raw_argv)
+
+    # Lifecycle, knowledge, and host setup subcommands (bypass startup version lock)
+    if rest:
+        cmd = rest[0]
+        if cmd == "install":
+            return _handle_install_command(rest[1:], leading_root, runtime_only=False)
+        if len(rest) >= 2 and cmd == "init" and rest[1] == "runtime":
+            return _handle_install_command(rest[2:], leading_root, runtime_only=True)
+        if cmd == "vendor":
+            return _handle_vendor_command(rest[1:], leading_root)
+        if cmd == "upgrade":
+            return _handle_upgrade_command(rest[1:], leading_root)
+        if cmd == "doctor":
+            return _handle_doctor_command(rest[1:], leading_root)
+        if cmd == "skill":
+            return _handle_skill_command(rest[1:])
+        if cmd == "protocol":
+            return _handle_protocol_command(rest[1:])
+        if cmd == "setup-host":
+            return _handle_setup_host_command(rest[1:])
+        if cmd == "hygiene":
+            return _run_hygiene(rest[1:], leading_root)
+        if cmd == "loop":
+            return _run_loop(rest[1:], leading_root)
+        if cmd == "connector":
+            return _run_connector(rest[1:], leading_root)
+        if cmd == "proto":
+            proto_args = rest[1:]
+            if leading_root and not _has_repo_root_flag(proto_args):
+                proto_args = ["--repo-root", leading_root, *proto_args]
+            elif not _has_repo_root_flag(proto_args) and proto_args and proto_args[0] not in ("-h", "--help", "--help-all"):
+                proto_args = ["--repo-root", os.getcwd(), *proto_args]
+            repo_root = _extract_repo_root_from_argv(proto_args, leading_root)
+            compat_rc = _enforce_project_version_compat(repo_root, proto_args)
+            if compat_rc is not None:
+                return compat_rc
+            proto_mod = _load_proto_module()
+            return int(proto_mod.main(proto_args))
+
+    # Backward-compatible top-level passthrough to bundled proto.py
     effective_argv = list(raw_argv)
     if not _has_repo_root_flag(effective_argv):
         if effective_argv and effective_argv[0] in ("-h", "--help", "--help-all"):
@@ -455,6 +1317,12 @@ def main(argv: list[str] | None = None) -> int:
             pass
         else:
             effective_argv = ["--repo-root", os.getcwd(), *effective_argv]
+
+    if effective_argv and effective_argv[0] not in ("-h", "--help", "--help-all"):
+        repo_root = _extract_repo_root_from_argv(effective_argv, leading_root)
+        compat_rc = _enforce_project_version_compat(repo_root, effective_argv)
+        if compat_rc is not None:
+            return compat_rc
 
     proto_mod = _load_proto_module()
     return int(proto_mod.main(effective_argv))
