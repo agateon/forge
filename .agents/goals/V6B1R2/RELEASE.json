@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "goal_id": "V6B1R2",
+  "candidate": "03008ffb78951759fe189bab412d323bcd120c66",
+  "verifier_node": "opencode-nx5-t999",
+  "verified_at": "2026-12-31T23:22:23Z",
+  "verdict": "PASS",
+  "results": {
+    "V6B1R2-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q tests/unit/test_v6b1_user_control.py tests/unit/test_v6b1_intent_and_revision.py tests/unit/test_v0513_modular_kernel.py tests/unit/test_v04_auto_and_modules.py",
+      "observation": "Verified one-click forge run remote Git CAS bootstrap push/rollback and detached-worktree Git CAS cross-node pause/stop/resume/revise in user_control.py (independent opencode 1.19.6 PASS review, two-clone unit tests and live 2-node remote E2E GFINAL1).",
+      "verifier": "opencode-nx5-t999",
+      "artifact": ".agents/goals/V6B1R2/evidence/verify-T101.json",
+      "sha256": "ef8a431b94124c39ea3e7089502df3d6d042424f65eeb26d63316201cc9d381c"
+    },
+    "V6B1R2-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "pytest -q tests/unit/test_v6b1_user_control.py tests/unit/test_v6b1_intent_and_revision.py tests/unit/test_v0513_modular_kernel.py tests/unit/test_v04_auto_and_modules.py && python3 .agents/scripts/hygiene_check.py --strict-contracts",
+      "observation": "Verified complete live 2-node thin-install remote E2E (GFINAL1: forge run -> T000 -> T001 -> cross-node pause/revise/resume & stale interception -> T101 -> T998 -> T999 DONE, ACCEPTED, RELEASE.json PASS, 4/4 pytest on both nodes), plus 3 thin-mode settlement fixes independently reviewed PASS by opencode 1.19.6 and documented in docs/research/v0.6-beta1-net-gain-and-verification.md.",
+      "verifier": "opencode-nx5-t999",
+      "artifact": ".agents/goals/V6B1R2/evidence/verify-T998.json",
+      "sha256": "3a6da011e309db40c2969bc83875b44056f64e97b0754d8bfd6de9b2e412dc39"
+    }
+  }
+}
