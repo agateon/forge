@@ -3,7 +3,7 @@ tasks:
   - id: T000
     milestone: V6B1R2
     title: Verify baseline environment and test suite
-    status: TODO
+    status: DONE
     context_files:
       - .agents/PLAYBOOK.md
     bdd_criteria:
@@ -15,7 +15,7 @@ tasks:
   - id: T001
     milestone: V6B1R2
     title: Holistic Goal kickoff quality review and acceptance baseline
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/V6B1R2/GOAL.md
       - .agents/goals/V6B1R2/TASKS.yaml
