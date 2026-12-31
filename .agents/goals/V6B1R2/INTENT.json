@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "goal_id": "V6B1R2",
+  "goal_revision": 1,
+  "source_type": "natural_language",
+  "sensitive": false,
+  "original_intent": "依据 Recteon 整改意见单 tbs6v3 的最新独立复审，完成 Forge v0.6.0-beta.1 最终收口：解决远端 Git 自主运行与跨节点用户控制（一键立项同步远端、pause/stop/resume/revise 复用现有 Git CAS/租约/fencing/可信事务同步远端），并在真实验证工程中完成从一次输入到完整目标达成、最终验收与交付及跨节点暂停/纠正/恢复/旧执行拦截实证。",
+  "controlled_ref": "",
+  "authorization_boundary": "",
+  "must_preserve": [],
+  "delegated_decisions": [],
+  "revisions": [],
+  "invalidated_evidence": [],
+  "created_at": "2026-12-31T21:00:51Z",
+  "updated_at": "2026-12-31T21:00:51Z"
+}
