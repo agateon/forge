@@ -498,7 +498,7 @@ def test_u6m2_c2_parallel_timeout_and_release_unit_idempotency(tmp_path: Path) -
 def test_u6m2_c3_v054_version_changelog_docs_immutability_and_controller_sync() -> None:
     """v0.5.4 VERSION/CHANGELOG.md validate cleanly, v0.5 baseline is immutable, and .agents/ matches runtime/."""
     current_ver = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    assert tuple(int(p) for p in current_ver.split(".")) >= (0, 5, 4), f"Unexpected VERSION: {current_ver}"
+    assert tuple(int(p) for p in current_ver.split("-", 1)[0].split(".")) >= (0, 5, 4), f"Unexpected VERSION: {current_ver}"
     errs = bump_version.validate_repo(REPO_ROOT, expected_tag=f"v{current_ver}")
     assert errs == [], f"bump_version.validate_repo errors: {errs}"
 

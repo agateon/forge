@@ -26,7 +26,7 @@ PROTO_SCRIPT = REPO_ROOT / ".agents" / "scripts" / "proto.py"
 
 EXPECTED_CLAUSES = tuple(f"U5-C{i}" for i in range(1, 7))
 CLAUSE_LINE_RE = re.compile(r"^- \*\*(U5-C\d+)\*\*:\s*(.+)$")
-SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-(?:alpha|beta|rc)\.\d+)?$")
 
 
 def _resolve_u5_goal_dir() -> tuple[str, Path | None]:

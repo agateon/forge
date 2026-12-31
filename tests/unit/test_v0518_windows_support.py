@@ -702,7 +702,7 @@ def test_v0518_c5_v0524_release_contract_guard() -> None:
 
     assert (REPO_ROOT / "RELEASE_POLICY.md").is_file()
     version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    assert tuple(int(p) for p in version.split(".")) >= (0, 5, 24), f"Unexpected VERSION for V518+: {version!r}"
+    assert tuple(int(p) for p in version.split("-", 1)[0].split(".")) >= (0, 5, 24), f"Unexpected VERSION for V518+: {version!r}"
 
     changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     if version == "0.5.23":
