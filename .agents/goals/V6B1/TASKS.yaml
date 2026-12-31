@@ -70,7 +70,7 @@ tasks:
   - id: T103
     milestone: V6B1
     title: "C3: Unified user entrypoint (forge run/status/pause/stop/resume/revise) and control surface"
-    status: IN_REVIEW
+    status: TODO
     write_scope:
       - runtime/scripts/forge_lib/user_control.py
       - runtime/manifest.json
@@ -78,7 +78,7 @@ tasks:
       - tests/unit/test_v6b1_user_control.py
     depends_on: [T001]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 -m pytest -q tests/unit/test_v6b1_user_control.py
   - id: T104
     milestone: V6B1
