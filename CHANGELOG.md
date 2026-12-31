@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.28] - 2026-12-31
+### Changed
+- **Repository & Documentation Governance**: Pruned 17 obsolete v0.4.x template files, superseded pre-v0.5 research notes, and throwaway prototype scripts; aligned `docs/research/` indexes and `RELEASE_POLICY.md` with code-is-truth pointers.
+- **Onboarding & Multi-Mode Journeys**: Added upgrade (`v0.4.x` -> `v0.5.x` via `migrate-v05`) and AI Agent cold-start paths plus a 6-mode operating matrix across `README.md`, `README.zh-CN.md`, `docs/ADOPTION-GUIDE.md`, `CLAUDE.md`, and runtime adapters; added `[project.urls]` to `pyproject.toml`.
+
+### Fixed
+- **CLI & Guard Fallbacks**: Mirrored `.agents/skills/autodev-protocol/SKILL.md` to `.claude/skills/autodev-protocol/SKILL.md` during `forge install` (matching `install.sh`), replaced the broken PyPI `pip install agateon-forge` fallback in `guard_ops.py` and `templates/.github/workflows/forge-guard.yml` with `git+https://github.com/agateon/forge.git`, and fixed legacy `.agents/current/` help text in `cli_router.py`.
+
 ## [0.5.27] - 2026-12-31
 ### Added & Improved (`W531` Autonomous Engineering Efficiency & Final Remediation)
 - **Deterministic Control-Plane Offload (`W531-C1`)**: Executed `T000` baseline checks deterministically in-driver with zero LLM invocations, automated `ACCEPTANCE.json` scaffolding and `origin/main` ancestor prechecks in `init-goal`, added safe `--in-lease plan-update` mutations, registered `liveness_ops.py` in `runtime/manifest.json` (42 synced runtime assets), and refined `release_ops.py` Goal-clause prefix resolution.
@@ -449,7 +457,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.27...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.28...HEAD
+[0.5.28]: https://github.com/agateon/forge/compare/v0.5.27...v0.5.28
 [0.5.27]: https://github.com/agateon/forge/compare/v0.5.26...v0.5.27
 [0.5.26]: https://github.com/agateon/forge/compare/v0.5.25...v0.5.26
 [0.5.25]: https://github.com/agateon/forge/compare/v0.5.24...v0.5.25
