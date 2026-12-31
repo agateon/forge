@@ -1,39 +1,26 @@
 {
   "goal_id": "W531",
   "obligation_id": "W531-C2",
-  "candidate_sha": "9dca429c5afa30453c458110dcd28b89b7f5052c",
-  "product_tree_digest": "e50ebf6df09febede5efd55c68a9f4f30aad2403f773d937f1ff4cefde1f65f4",
-  "verdict": "PASS",
-  "verifier": "reviewer-w531-t999",
+  "candidate_sha": "3269c347c3d828de44437b821af66d291232e179",
+  "product_tree_digest": "e42be43be1d08c9aafe5c5db5125c4b7c9d9ff09900e5774795c6f66630230f1",
+  "verifier": "subagent-w531-t999",
   "commands_run": [
-    "python3 -m pytest -v --no-header tests/unit/test_w531_control_plane.py tests/unit/test_w531_verify_reuse.py tests/unit/test_w531_liveness.py tests/unit/test_w530_hardening.py",
-    "python3 -c 'import sys; sys.path.insert(0, \".agents/scripts\"); from pathlib import Path; from forge_lib import auto_exec; print(auto_exec.compute_product_tree_digest(Path(\".\")))'"
+    "python3 -m pytest -q tests/unit/test_w531_verify_reuse.py tests/unit/test_w530_hardening.py",
+    "live P1-1 subprocess probe using forge_lib.auto_exec.compute_verify_env_fingerprint"
   ],
   "counterexamples": [
     {
       "id": "C2-CE1",
-      "test": "tests/unit/test_w531_verify_reuse.py::test_same_task_verify_reuse_positive_and_all_negative_invalidations",
-      "case": "Reuses run-verify receipts only when (product_tree_digest, verify_cmd, env_fingerprint) match and rejects reuse when any tuple field differs or --force-verify is set.",
+      "test": "tests/unit/test_w531_verify_reuse.py + tests/unit/test_w530_hardening.py",
+      "case": "7/7 pytest cases passed covering reuse tuple matching, --force-verify invalidation, governance HEAD drift equivalence via product_tree_digest, and W530-C1/C2 negative-case rejections.",
       "result": "PASSED"
     },
     {
-      "id": "C2-CE2",
-      "test": "tests/unit/test_w531_verify_reuse.py::test_structured_evidence_product_tree_equivalence_across_governance_head_drift",
-      "case": "Decouples evidence validity from volatile governance lock HEAD moves while binding to product_tree_digest.",
-      "result": "PASSED"
-    },
-    {
-      "id": "C2-CE3",
-      "test": "tests/unit/test_w530_hardening.py::test_evidence_contract_enforces_empty_missing_format_and_verify_proxy",
-      "case": "Rejects empty, malformed, missing-key, non-PASS evidence and verify-proxy misuse (W530-C1 regression check).",
-      "result": "PASSED"
-    },
-    {
-      "id": "C2-CE4",
-      "test": "tests/unit/test_w530_hardening.py::test_compute_product_tree_digest_tracks_git_tracked_tmp_files_and_rejects_unsafe_prefixes",
-      "case": "Distinguishes untracked-vs-tracked .tmp/ files in product_tree_digest and rejects unsafe local_tmp_dir prefixes (W530-C2 regression check).",
+      "id": "C2-P1-1-LIVE",
+      "test": "live_subprocess_env_fingerprint_probe",
+      "case": "Changing APP_MODE=pass to APP_MODE=fail changed compute_verify_env_fingerprint (8efded5374a0004172b9e8489660734238986301df1739f9fc551c8e87e1f700 -> afe6d2ffc1c903141da75cccefe94dc848f858125cec18ee24f80764f0167f9a), invalidated same-task reuse (same_env_match=true, changed_env_match=false), exited 0 for pass and 1 for fail, and leaked zero private env keys/values.",
       "result": "PASSED"
     }
   ],
-  "observed_summary": "All 2 W531-C2 verify-reuse tests and all 4 W530 hardening regression tests passed (within 20/20 pytest run in 7.65s). Computed product_tree_digest e50ebf6df09febede5efd55c68a9f4f30aad2403f773d937f1ff4cefde1f65f4 matches verify-T998.json."
+  "verdict": "PASS"
 }

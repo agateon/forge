@@ -1,53 +1,20 @@
 {
   "goal_id": "W531",
   "obligation_id": "W531-C1",
-  "candidate_sha": "9dca429c5afa30453c458110dcd28b89b7f5052c",
-  "product_tree_digest": "e50ebf6df09febede5efd55c68a9f4f30aad2403f773d937f1ff4cefde1f65f4",
-  "verdict": "PASS",
-  "verifier": "reviewer-w531-t999",
+  "candidate_sha": "3269c347c3d828de44437b821af66d291232e179",
+  "product_tree_digest": "e42be43be1d08c9aafe5c5db5125c4b7c9d9ff09900e5774795c6f66630230f1",
+  "verifier": "subagent-w531-t999",
   "commands_run": [
-    "python3 -m pytest -v --no-header tests/unit/test_w531_control_plane.py tests/unit/test_w531_verify_reuse.py tests/unit/test_w531_liveness.py tests/unit/test_w530_hardening.py",
-    "python3 .agents/scripts/hygiene_check.py --strict-contracts",
-    "python3 scripts/sync_controller.py --check",
-    "wc -l runtime/scripts/forge-loop.py .agents/scripts/forge-loop.py"
+    "python3 -m pytest -q tests/unit/test_w531_control_plane.py",
+    "python3 scripts/sync_controller.py --check"
   ],
   "counterexamples": [
     {
       "id": "C1-CE1",
-      "test": "tests/unit/test_w531_control_plane.py::test_init_goal_scaffold_acceptance_and_ancestor_precheck",
-      "case": "Rejects non-ancestor origin/main states during init-goal precheck while automating ACCEPTANCE.json scaffold for valid ancestors.",
-      "result": "PASSED"
-    },
-    {
-      "id": "C1-CE2",
-      "test": "tests/unit/test_w531_control_plane.py::test_plan_update_in_lease_positive_and_negative",
-      "case": "Rejects out-of-lease plan-update mutations while permitting safe in-lease updates.",
-      "result": "PASSED"
-    },
-    {
-      "id": "C1-CE3",
-      "test": "tests/unit/test_w531_control_plane.py::test_deterministic_t000_slice_zero_llm_positive_and_negative",
-      "case": "Executes T000 baseline checks in-driver with 0 LLM invocations and rejects failed baseline checks.",
-      "result": "PASSED"
-    },
-    {
-      "id": "C1-CE4",
-      "test": "tests/unit/test_w531_control_plane.py::test_zero_gap_seal_eligibility_never_bypasses_t999",
-      "case": "Ensures zero-gap seal eligibility never bypasses independent T999 review when gaps exist.",
-      "result": "PASSED"
-    },
-    {
-      "id": "C1-CE5",
-      "test": "tests/unit/test_w531_control_plane.py::test_in_lease_plan_update_unified_state_lease_epoch_and_no_legacy_fallthrough",
-      "case": "Enforces unified state lease epoch on in-lease plan updates with no legacy fallthrough.",
-      "result": "PASSED"
-    },
-    {
-      "id": "C1-CE6",
-      "test": "tests/unit/test_w531_control_plane.py::test_release_clause_extraction_ignores_cross_goal_prose_refs",
-      "case": "Ensures release clause extraction ignores cross-goal prose references.",
+      "test": "tests/unit/test_w531_control_plane.py",
+      "case": "Rejects non-ancestor origin/main states during init-goal precheck, rejects out-of-lease plan-update mutations, rejects failed T000 baseline checks, and prevents bypassing independent T999 review when gaps exist.",
       "result": "PASSED"
     }
   ],
-  "observed_summary": "All 6 W531-C1 control-plane tests passed (within 20/20 pytest run in 7.65s). hygiene_check.py --strict-contracts OK (4/4 goal contract clauses mapped, 198 Markdown files checked, 0 broken links, 0 stale claims, 0 platform assumptions). sync_controller.py --check OK (sha=fb9d9d762007, assets=42). forge-loop.py line counts match (1996 runtime, 1996 .agents)."
+  "verdict": "PASS"
 }
