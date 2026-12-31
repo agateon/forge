@@ -11,6 +11,15 @@ requires-python = ">=3.11"
 license = {text = "MIT"}
 dependencies = []
 
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-xdist>=3.5", "build>=1.2"]
+
+[project.urls]
+Homepage = "https://github.com/agateon/forge"
+Repository = "https://github.com/agateon/forge"
+Releases = "https://github.com/agateon/forge/releases"
+Changelog = "https://github.com/agateon/forge/blob/main/CHANGELOG.md"
+
 [project.scripts]
 forge = "agateon_forge.cli:main"
 

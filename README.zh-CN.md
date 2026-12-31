@@ -10,7 +10,9 @@
 | :--- | :--- | :--- |
 | **先零成本体验，不改现有分支与工作流** | [路径 A：2 分钟体验 `forge guard`](#路径-a2-分钟体验-forge-guard无需切分支)（或运行零网络演示） | ~2 分钟 |
 | **在项目中完整接入 Forge** | [路径 B：完整接入项目仓库](#路径-b完整接入项目仓库)（自然语言让 Agent 接入 / 纯 Python `forge install` / `install.sh --with-ci`） | ~5 分钟 |
-| **离线气隙环境，或 Gitea / 共享 bare Git** | [离线包与非 GitHub 托管指南](docs/ADOPTION-GUIDE.md#4-ci-integration--non-github-hosting) | ~10 分钟 |
+| **离线气隙环境，或 Gitea / GitLab / 共享 bare Git** | [离线包与非 GitHub 托管指南](docs/ADOPTION-GUIDE.md#4-ci-integration--non-github-hosting) | ~10 分钟 |
+| **升级现有或旧版（`v0.4.x`）Forge 仓库** | [存量项目升级指南](docs/ADOPTION-GUIDE.md#upgrading-an-existing-or-legacy-v04x-repository)（`forge install` / `install.sh` + `migrate-v05`） | ~3 分钟 |
+| **新 AI Agent 冷启动接手 Forge 仓库** | 阅读 `AGENTS.md` / `CLAUDE.md` → 运行 `python3 .agents/scripts/proto.py project-decide --json` → 按 `.agents/skills/autodev-protocol/SKILL.md` 执行 | ~1 分钟 |
 
 ## 快速开始
 

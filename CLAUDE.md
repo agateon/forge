@@ -8,4 +8,5 @@ This repository uses **Forge** autonomous engineering (unified state under `.age
 - **Active workflow & intent routing**: `.agents/skills/autodev-protocol/SKILL.md`.
 - **Full protocol reference**: `.agents/PROTOCOL.md` (state machine, CAS leases, independent review, release acceptance).
 - **Project-local conventions**: `.agents/PLAYBOOK.md` and `.agents/config.json`.
+- **Overview, adoption & changelog**: `README.md` (`README.zh-CN.md`), `docs/ADOPTION-GUIDE.md`, `CHANGELOG.md` (`VERSION`, `scripts/bump_version.py`).
 <!-- FORGE:END -->
