@@ -96,7 +96,7 @@ jobs:
             echo "use_cli=true" >> "$GITHUB_OUTPUT"
             RESOLVED_REF="$INPUT_FORGE_REF"
             if [ -z "$RESOLVED_REF" ]; then
-              # Extract @<ref> from owner/repo/.github/workflows/protocol-gate.yml@<ref>
+              # Trusted ref is derived strictly from the pinned workflow_ref (never from candidate repo files).
               RESOLVED_REF="${WORKFLOW_REF##*@}"
               RESOLVED_REF="${RESOLVED_REF#refs/tags/}"
               RESOLVED_REF="${RESOLVED_REF#refs/heads/}"
@@ -104,10 +104,12 @@ jobs:
             echo "forge_ref=${RESOLVED_REF:-main}" >> "$GITHUB_OUTPUT"
             echo "PROTO_CMD=forge proto" >> "$GITHUB_ENV"
             echo "HYGIENE_CMD=forge hygiene" >> "$GITHUB_ENV"
+            echo "CONNECTOR_CMD=forge connector" >> "$GITHUB_ENV"
           else
             echo "use_cli=false" >> "$GITHUB_OUTPUT"
             echo "PROTO_CMD=python3 .agents/scripts/proto.py" >> "$GITHUB_ENV"
             echo "HYGIENE_CMD=python3 .agents/scripts/hygiene_check.py" >> "$GITHUB_ENV"
+            echo "CONNECTOR_CMD=python3 .agents/scripts/connector_turn.py" >> "$GITHUB_ENV"
           fi
       - name: Checkout trusted Agateon Forge CLI (Thin-Repo mode)
         if: steps.runner_mode.outputs.use_cli == 'true' && inputs.forge_wheel_url == ''
@@ -130,6 +132,12 @@ jobs:
             python3 -c "import shutil; shutil.rmtree('.forge-trusted-cli', ignore_errors=True)"
           fi
           forge --version
+      - name: Prepare Connector claim
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/claim/')
+        run: ${CONNECTOR_CMD:-python3 .agents/scripts/connector_turn.py} prepare --candidate "$GITHUB_SHA" --repo-root .
+      - name: Verify Connector work candidate
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
+        run: ${CONNECTOR_CMD:-python3 .agents/scripts/connector_turn.py} verify --candidate "$GITHUB_SHA" --repo-root .
       - name: Forge protocol state-machine check
         env:
           EXPECTED_REF: ${{ inputs.ref }}
@@ -144,7 +152,7 @@ jobs:
             ${PROTO_CMD:-python3 .agents/scripts/proto.py} check
           fi
       - name: Forge protocol history verification
-        if: inputs.run_verify_history
+        if: inputs.run_verify_history && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/forge/connector/'))
         env:
           BASE_REF: ${{ inputs.base_ref }}
           HEAD_REF: ${{ inputs.head_ref }}

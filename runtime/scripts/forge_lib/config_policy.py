@@ -644,6 +644,101 @@ def _run_readonly(
         return None
 
 
+def resolve_program_runtime(
+    repo_root: Path,
+    *,
+    which_fn: Callable[[str], str | None] = shutil.which,
+    py_cmd: str = "python3",
+    is_win: bool = False,
+) -> dict[str, Any]:
+    """Resolve the genuinely available Forge program location for Vendored vs Thin-Repo hosts.
+
+    Never fakes readiness: returns ``available=False`` unless either vendored `.agents/scripts/`
+    files exist in ``repo_root`` OR a runnable packaged `forge` CLI / `agateon_forge` module
+    is genuinely present in the active environment.
+    """
+    import importlib.util as _ilu
+
+    proto_rel = ".agents/scripts/proto.py"
+    loop_py_rel = ".agents/scripts/forge-loop.py"
+    loop_sh_rel = ".agents/scripts/forge-loop.sh"
+
+    vendored_proto = (repo_root / proto_rel).is_file()
+    vendored_loop_py = (repo_root / loop_py_rel).is_file()
+    vendored_loop_sh = (repo_root / loop_sh_rel).is_file()
+    posix_sh = (which_fn("sh") is not None) or (which_fn("bash") is not None)
+
+    if vendored_proto:
+        if is_win:
+            use_py_loop = vendored_loop_py
+            loop_ok = bool(vendored_loop_py or (vendored_loop_sh and posix_sh))
+        else:
+            use_py_loop = bool(vendored_loop_py and not vendored_loop_sh)
+            loop_ok = bool(vendored_loop_py or vendored_loop_sh)
+        loop_rel = loop_py_rel if use_py_loop else loop_sh_rel
+        loop_cmd = f"{py_cmd} {loop_py_rel}" if use_py_loop else f"sh {loop_sh_rel}"
+        return {
+            "program_mode": "vendored",
+            "proto_available": True,
+            "proto_cmd": f"{py_cmd} {proto_rel}",
+            "connector_cmd": f"{py_cmd} .agents/scripts/connector_turn.py",
+            "loop_available": loop_ok,
+            "loop_rel": loop_rel,
+            "loop_cmd": loop_cmd,
+            "vendored_loop_sh": vendored_loop_sh,
+            "posix_shell_available": posix_sh,
+        }
+
+    # Thin-Repo: check genuine packaged CLI on PATH first
+    forge_bin = which_fn("forge")
+    if forge_bin is not None:
+        return {
+            "program_mode": "thin_cli",
+            "proto_available": True,
+            "proto_cmd": "forge proto",
+            "connector_cmd": "forge connector",
+            "loop_available": True,
+            "loop_rel": "forge loop",
+            "loop_cmd": "forge loop",
+            "vendored_loop_sh": False,
+            "posix_shell_available": posix_sh,
+        }
+
+    # Thin-Repo fallback: check if `agateon_forge` package is genuinely importable & has bundled scripts
+    scripts_dir = Path(__file__).resolve().parents[1]
+    bundled_proto = (scripts_dir / "proto.py").is_file()
+    bundled_loop = (scripts_dir / "forge-loop.py").is_file()
+    pkg_spec = None
+    try:
+        pkg_spec = _ilu.find_spec("agateon_forge")
+    except (ImportError, ValueError):
+        pkg_spec = None
+    if pkg_spec is not None and bundled_proto:
+        return {
+            "program_mode": "thin_module",
+            "proto_available": True,
+            "proto_cmd": f"{py_cmd} -m agateon_forge proto",
+            "connector_cmd": f"{py_cmd} -m agateon_forge connector",
+            "loop_available": bundled_loop,
+            "loop_rel": f"{py_cmd} -m agateon_forge loop",
+            "loop_cmd": f"{py_cmd} -m agateon_forge loop",
+            "vendored_loop_sh": False,
+            "posix_shell_available": posix_sh,
+        }
+
+    return {
+        "program_mode": "missing",
+        "proto_available": False,
+        "proto_cmd": "",
+            "connector_cmd": "",
+        "loop_available": False,
+        "loop_rel": loop_py_rel,
+        "loop_cmd": "",
+        "vendored_loop_sh": vendored_loop_sh,
+        "posix_shell_available": posix_sh,
+    }
+
+
 def probe_capabilities(
     repo_root: Path,
     *,
@@ -680,20 +775,17 @@ def probe_capabilities(
     py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
     py_ok = sys.version_info >= (3, 11)
     gh_available = which_fn("gh") is not None
-    forge_loop_py_rel = ".agents/scripts/forge-loop.py"
-    forge_loop_sh_rel = ".agents/scripts/forge-loop.sh"
-    forge_loop_py_available = (repo_root / forge_loop_py_rel).is_file()
-    forge_loop_sh_available = (repo_root / forge_loop_sh_rel).is_file()
-    posix_shell_available = (which_fn("sh") is not None) or (which_fn("bash") is not None)
-    if eff_win:
-        use_python_loop = forge_loop_py_available
-        forge_loop_available = bool(
-            forge_loop_py_available or (forge_loop_sh_available and posix_shell_available)
-        )
-    else:
-        use_python_loop = bool(forge_loop_py_available and not forge_loop_sh_available)
-        forge_loop_available = bool(forge_loop_py_available or forge_loop_sh_available)
-    forge_loop_rel = forge_loop_py_rel if use_python_loop else forge_loop_sh_rel
+    prog_rt = resolve_program_runtime(
+        repo_root,
+        which_fn=which_fn,
+        py_cmd="python" if eff_win else "python3",
+        is_win=eff_win,
+    )
+    forge_loop_py_available = bool((repo_root / ".agents/scripts/forge-loop.py").is_file() or (prog_rt["program_mode"] in {"thin_cli", "thin_module"} and prog_rt["loop_available"]))
+    forge_loop_sh_available = bool(prog_rt["vendored_loop_sh"])
+    posix_shell_available = bool(prog_rt["posix_shell_available"])
+    forge_loop_available = bool(prog_rt["loop_available"])
+    forge_loop_rel = str(prog_rt["loop_rel"])
     crontab_available = which_fn("crontab") is not None
     systemctl_available = which_fn("systemctl") is not None
 
@@ -704,9 +796,9 @@ def probe_capabilities(
     for wf in wf_files:
         try:
             txt = wf.read_text(encoding="utf-8")
-            if ("issues:" in txt or "pull_request_review:" in txt) and "proto.py" in txt:
+            if ("issues:" in txt or "pull_request_review:" in txt) and ("proto.py" in txt or "forge proto" in txt or "protocol-gate.yml" in txt):
                 event_trigger_configured = True
-            if "schedule:" in txt and ("cron:" in txt or "proto.py" in txt or "forge-loop" in txt):
+            if "schedule:" in txt and ("cron:" in txt or "proto.py" in txt or "forge-loop" in txt or "forge loop" in txt or "forge proto" in txt):
                 scheduled_workflow_configured = True
         except OSError:
             continue
@@ -715,7 +807,7 @@ def probe_capabilities(
     project_ci_configured = False
     for wf in wf_files:
         try:
-            if wf.name in {"ci.yml", "ci.yaml"}:
+            if wf.name in {"ci.yml", "ci.yaml", "ci-thin.yml", "ci-thin.yaml"}:
                 txt = wf.read_text(encoding="utf-8")
                 if "Configure your real project build/test command" in txt or ("project-tests" in txt and "exit 1" in txt):
                     ci_placeholder_detected = True
@@ -723,7 +815,7 @@ def probe_capabilities(
                     project_ci_configured = True
         except OSError:
             continue
-    forge_protocol_ready = bool(git_bin and in_repo and py_ok and (repo_root / ".agents/scripts/proto.py").is_file())
+    forge_protocol_ready = bool(git_bin and in_repo and py_ok and prog_rt["proto_available"])
 
     cli_harnesses = [name for name in ("codex", "claude", "opencode") if which_fn(name) is not None]
     custom_cmd_configured = bool((custom_harness_cmd or "").strip())
@@ -1047,10 +1139,13 @@ def probe_capabilities(
     else:
         py_cmd = "python3"
     resolution_degradations: list[str] = []
+    _eff_proto_cmd = prog_rt["proto_cmd"] or f"{py_cmd} .agents/scripts/proto.py"
+    _eff_loop_cmd = prog_rt["loop_cmd"] or f"{py_cmd} .agents/scripts/forge-loop.py"
+    _eff_conn_cmd = prog_rt["connector_cmd"] or f"{py_cmd} .agents/scripts/connector_turn.py"
     if resolved_transport == "connector_3d":
         resolved_control_plane = "connector_ci"
         resolved_adapter = "connector-3d"
-        resolved_driver_cmd = f"{py_cmd} .agents/scripts/connector_turn.py propose --help"
+        resolved_driver_cmd = f"{_eff_conn_cmd} propose --help"
         resolution_degradations.append("Configured for connector-3d transport; use trusted transaction CI path.")
     elif git_bin and in_repo and py_ok and forge_loop_available and has_cli_harness:
         resolved_control_plane = "external_loop"
@@ -1060,10 +1155,10 @@ def probe_capabilities(
             resolved_adapter = "dsh"
         else:
             resolved_adapter = "local-cli"
-        if use_python_loop:
-            resolved_driver_cmd = f"{py_cmd} {forge_loop_py_rel} --driver-managed --harness {selected_harness}"
+        if prog_rt["program_mode"] == "vendored" and _eff_loop_cmd.endswith(".py"):
+            resolved_driver_cmd = f"{py_cmd} .agents/scripts/forge-loop.py --driver-managed --harness {selected_harness}"
         else:
-            resolved_driver_cmd = f"sh {forge_loop_sh_rel} --driver-managed --harness {selected_harness}"
+            resolved_driver_cmd = f"{_eff_loop_cmd} --driver-managed --harness {selected_harness}"
     elif git_bin and in_repo and py_ok and forge_protocol_ready:
         resolved_control_plane = "host_driver"
         if default_adapter_cfg in {"local-cli", "dsh", "gemini-task-sandbox"}:
@@ -1072,7 +1167,7 @@ def probe_capabilities(
             resolved_adapter = "dsh"
         else:
             resolved_adapter = "gemini-task-sandbox"
-        resolved_driver_cmd = f"{py_cmd} .agents/scripts/proto.py driver-begin --host-driver --owner <WORKER_ID> --json"
+        resolved_driver_cmd = f"{_eff_proto_cmd} driver-begin --host-driver --owner <WORKER_ID> --json"
         if not has_cli_harness:
             resolution_degradations.append("No native CLI harness (codex/claude/opencode) or FORGE_HARNESS_CMD detected; using host_driver control plane (main session acts as lightweight Driver and delegates REVIEW/T001/T998/T999 to fresh independent SubAgents).")
         if not forge_loop_available:

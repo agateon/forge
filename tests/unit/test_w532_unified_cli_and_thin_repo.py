@@ -178,3 +178,64 @@ def test_w532_c5_runtime_and_controller_in_sync_and_skill_within_budget() -> Non
     assert any(a.get("src") == "runtime/scripts/forge_lib/schema_compat.py" for a in manifest["runtime_assets"])
     skill_bytes = len((REPO_ROOT / "runtime" / "skills" / "autodev-protocol" / "SKILL.md").read_bytes())
     assert skill_bytes <= 12089
+
+
+def test_w532_thin_repo_probe_capabilities_and_autonomous_loop_dry_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Regression for 0jjs7w Finding #2: Thin-Repo probe_capabilities & real autonomous loop/dispatch."""
+    scripts_dir = str(REPO_ROOT / "runtime" / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from forge_lib import config_policy
+
+    repo = tmp_path / "thin_auto_host"
+    repo.mkdir()
+    _init_git_repo(repo)
+    (repo / "README.md").write_text("# Thin Auto\n", encoding="utf-8")
+    assert cli.main(["install", "--repo-root", str(repo), "--json"]) == 0
+    capsys.readouterr()
+    assert not (repo / ".agents" / "scripts").exists()
+
+    # Controlled external-tool simulation with `forge`, `git`, `codex`, `crontab` present
+    sim_bins = {"git": "/usr/bin/git", "codex": "/usr/bin/codex", "crontab": "/usr/bin/crontab", "forge": "/usr/bin/forge"}
+    probe = config_policy.probe_capabilities(repo, check_remote=False, which_fn=lambda name: sim_bins.get(name))
+    assert probe["forge_protocol_ready"] is True
+    assert probe["highest_supported_tier"] == "tier_2"
+    assert "forge-loop.py|forge-loop.sh" not in probe["missing_capabilities"]
+
+    # Real Thin-Repo autonomous entrypoint (`project-decide --json` + `forge loop --once --dry-run`)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init thin repo"], cwd=repo, check=True, capture_output=True)
+    assert cli.main(["proto", "--repo-root", str(repo), "project-decide", "--json"]) == 0
+    decide_out = json.loads(capsys.readouterr().out)
+    assert "next_action" in decide_out
+    assert ".agents/scripts/proto.py" not in json.dumps(decide_out.get("next_action", {}))
+
+    rc_loop = cli.main(["--repo-root", str(repo), "loop", "--once", "--dry-run"])
+    assert rc_loop == 0
+    capsys.readouterr()
+
+
+def test_w532_thin_ci_split_privilege_trusted_delivery_parity() -> None:
+    """Regression for 0jjs7w Finding #3: Thin CI preserves Connector triggers, project-tests, seal, and CAS writeback."""
+    gate_yml = (REPO_ROOT / ".github" / "workflows" / "protocol-gate.yml").read_text(encoding="utf-8")
+    assert "CONNECTOR_CMD=forge connector" in gate_yml
+    assert "Prepare Connector claim" in gate_yml
+    assert "Verify Connector work candidate" in gate_yml
+    assert "WORKFLOW_REF" in gate_yml
+
+    ci_thin = (REPO_ROOT / "templates" / ".github" / "workflows" / "ci-thin.yml").read_text(encoding="utf-8")
+    for required_token in (
+        "forge/connector/claim/**",
+        "forge/connector/work/**",
+        "workflow_call:",
+        "candidate_sha:",
+        "project-tests:",
+        "connector-seal:",
+        "trusted-tx-writeback:",
+        "FORGE_REF:",
+        "forge connector seal",
+        "forge connector apply-cas",
+    ):
+        assert required_token in ci_thin, f"Missing {required_token!r} in templates/.github/workflows/ci-thin.yml"
