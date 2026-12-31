@@ -180,3 +180,32 @@ def test_pause_manual_git_takeover_resume_and_revise_cli(tmp_path: Path, capsys:
     out_st = json.loads(capsys.readouterr().out)
     assert out_st["goal_revision"] == 2
     assert out_st["status"] == "RUNNING"
+
+
+def test_rework_p1_driver_wait_markers_and_failed_termination_honesty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _init_git_repo(tmp_path)
+    user_control.run_user_goal(repo, prompt="Regression test", goal_id="G_REG1", dry_run=True)
+
+    # Real driver STOP WAIT_FOR_WORK and JSON "decision": "WAIT" must never be reported COMPLETED
+    for out_str in ('[forge:driver] STOP WAIT_FOR_WORK', '{"decision": "WAIT", "code": "WAITING_ON_DEPENDENCIES_OR_LEASES"}'):
+        res = user_control.run_user_goal(
+            repo,
+            runner_cmd=[sys.executable, "-c", f"print({out_str!r})"],
+        )
+        assert res["ok"] is False
+        assert res["status"] == "WAIT_OR_NO_PROGRESS"
+        assert res["exit_code"] == 2
+
+    # Failed process termination must report ok=False and native_git_takeover_ready=False
+    det_p = user_control.detached_meta_path(repo, "G_REG1")
+    det_p.parent.mkdir(parents=True, exist_ok=True)
+    det_p.write_text(json.dumps({"goal_id": "G_REG1", "pid": 424242}), encoding="utf-8")
+    monkeypatch.setattr(user_control, "_terminate_process_tree", lambda pid, pgid=None: {"status": "error", "pid": pid, "error": "EPERM"})
+    monkeypatch.setattr(user_control, "_is_pid_alive", lambda pid: True)
+    paused = user_control.pause_or_stop_goal(repo, mode="pause", reason="test failure")
+    assert paused["ok"] is False
+    assert paused["native_git_takeover_ready"] is False
+    assert paused["status"] == "PAUSED_INCOMPLETE"
+    assert "error" in paused

@@ -5,15 +5,15 @@
   "task_id": "T103",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_v6b1_user_control.py",
   "exit_code": 0,
-  "head_sha": "9739110ab79199863fedfc18787f7800cea483d8",
-  "product_tree_digest": "a9375f8e3095cbd2e2b0f3c1c226762e59c9d35e2fd5b2930e612a95f7d1057e",
+  "head_sha": "d4010ce2b299e7e61c1908317993c97c14ed1c81",
+  "product_tree_digest": "a8135bdaa40b7fe7ce169f4c8ccc9ff919809fdd04f5be227109d1400f057c59",
   "env_fingerprint": "f6761526a26ea9b50c11bdd16fd100cd6329767e8416d2e59b060cb74fd92c9a",
-  "executed_at": "2026-12-31T10:36:41Z",
+  "executed_at": "2026-12-31T10:40:15Z",
   "owner": "v6b1-impl",
-  "fencing_token": 423,
-  "output_sha256": "da3f2239c3915c81ae759d838d4d7a183902c9d9496078a0bf682f95f065cfbf",
+  "fencing_token": 425,
+  "output_sha256": "88f6fa19af5c71d1be441b9c5e3251eb9f426c6b2871fd24037b0258ca18edf9",
   "output_truncated": false,
-  "stdout_tail": ".....                                                                    [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
+  "stdout_tail": "......                                                                   [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
   "stderr_tail": "",
   "warnings_detected": [],
   "warnings_count": 0,
@@ -22,5 +22,5 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "72443574e5a0aaa973fc78e5a6ab66ab2e70ceb132de32faccbbe4935d2b087f"
+  "receipt_sha256": "d82b261affd43113dba4aba9ba02c6ae0b9c990ade3c92bb8fcfb273e959df56"
 }

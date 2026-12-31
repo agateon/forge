@@ -482,16 +482,25 @@ def pause_or_stop_goal(
     )
     _write_json_dict(control_path(repo_root, gid), ctrl)
 
-    return {
-        "ok": True,
-        "status": target_state,
+    det_pid_int = det_meta.get("pid") if isinstance(det_meta.get("pid"), int) else None
+    still_alive = _is_pid_alive(det_pid_int) if det_pid_int else False
+    term_ok = term_result.get("status") != "error" and not still_alive
+    out: dict[str, Any] = {
+        "ok": term_ok,
+        "status": target_state if term_ok else f"{target_state}_INCOMPLETE",
         "goal_id": gid,
         "fencing_token": new_fencing,
         "released_leases": released_leases,
         "process_termination": term_result,
         "head_sha_at_pause": head_sha,
-        "native_git_takeover_ready": True,
+        "native_git_takeover_ready": term_ok,
     }
+    if not term_ok:
+        out["error"] = (
+            f"Leases were fenced (fencing_token={new_fencing}), but detached PID {det_pid_int} "
+            f"could not be confirmed terminated ({term_result.get('status')})."
+        )
+    return out
 
 
 def resume_goal(
@@ -795,7 +804,17 @@ def run_user_goal(
     status = "COMPLETED" if honest_ok else "FAILED"
     exit_code = proc.returncode
 
-    if honest_ok and any(marker in combined for marker in ("NO_ACTIVE_GOAL", '"action": "WAIT"', "decision=WAIT")):
+    _non_progress_markers = (
+        "NO_ACTIVE_GOAL",
+        '"action": "WAIT"',
+        '"decision": "WAIT"',
+        "decision=WAIT",
+        "WAIT_FOR_WORK",
+        "WAIT_ACTIVE_LEASE",
+        "BLOCKED_GOAL",
+        "STOP_REVOKED",
+    )
+    if honest_ok and any(marker in combined for marker in _non_progress_markers):
         honest_ok = False
         status = "WAIT_OR_NO_PROGRESS"
         exit_code = 2
