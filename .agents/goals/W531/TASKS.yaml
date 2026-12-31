@@ -148,7 +148,7 @@ tasks:
   - id: T109
     milestone: W531
     title: "W531 P1-2 remediation: include tool arguments/payload in liveness repeat-loop signatures, reset repeat counter on workspace progress, and preserve native session/home on recoverable failure"
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - runtime/scripts/forge_lib/liveness_ops.py
       - runtime/scripts/forge-loop.py
