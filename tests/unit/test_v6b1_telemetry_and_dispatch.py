@@ -128,3 +128,44 @@ def test_compact_dispatch_envelope_strips_boilerplate_and_keeps_contract_fields(
     assert "verbose_protocol_prose" not in compact
     assert "redundant_debug_dump" not in compact
     assert len(json.dumps(compact)) < len(json.dumps(full_payload)) * 0.25
+
+
+def test_rework_p1_partial_tokens_stay_unknown_and_cmd_dispatch_wires_compact(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    # Only total present -> input and output MUST remain UNKNOWN (never fabricated as 0)
+    partial_line = json.dumps({"type": "step_finish", "sessionID": "ses_part", "part": {"tokens": {"total": 999}}})
+    parsed = session_telemetry.parse_harness_usage(partial_line)
+    assert parsed["tokens_total"] == 999
+    assert parsed["tokens_input"] == "UNKNOWN"
+    assert parsed["tokens_output"] == "UNKNOWN"
+    assert parsed["cost"] == "UNKNOWN"
+
+    # Live cmd_dispatch must attach compact_envelope and honor compact=True
+    fake_plan = {
+        "ok": True,
+        "action": "DISPATCH",
+        "project_action": "EXECUTE_SLICE",
+        "decision": "CLAIM",
+        "mode": "IMPLEMENT",
+        "goal_id": "V6B1",
+        "task_id": "T104",
+        "worker_owner": "impl",
+        "child_process_cmd": "echo hi",
+        "worker_prompt": "X" * 3000,
+        "reason": "",
+    }
+    monkeypatch.setattr(dispatch_ops, "build_dispatch_plan", lambda *a, **kw: dict(fake_plan))
+    rc = dispatch_ops.cmd_dispatch(
+        tmp_path,
+        owner="impl",
+        capabilities=set(),
+        harness="opencode",
+        as_json=True,
+        compact=True,
+    )
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["compact"] is True
+    assert out["task_id"] == "T104"
+    assert "worker_prompt" not in out

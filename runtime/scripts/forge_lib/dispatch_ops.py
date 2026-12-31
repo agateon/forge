@@ -809,6 +809,7 @@ def cmd_dispatch(
     allow_any_branch: bool = False,
     fixed_owner: bool = False,
     driver_managed: bool = False,
+    compact: bool = False,
 ) -> int:
     plan = build_dispatch_plan(
         repo_root,
@@ -822,8 +823,10 @@ def cmd_dispatch(
         fixed_owner=fixed_owner,
         driver_managed=driver_managed,
     )
+    plan["compact_envelope"] = build_compact_dispatch_envelope(plan)
     if as_json:
-        print(json.dumps(plan, ensure_ascii=False, indent=2))
+        out_obj = plan["compact_envelope"] if compact else plan
+        print(json.dumps(out_obj, ensure_ascii=False, indent=2))
     else:
         print(
             f"[forge:dispatch] action={plan['action']} project_action={plan['project_action']} "

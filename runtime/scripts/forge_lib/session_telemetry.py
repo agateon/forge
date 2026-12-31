@@ -58,7 +58,9 @@ def parse_harness_usage(raw_output: str) -> dict[str, Any]:
     tokens_in = 0
     tokens_out = 0
     tokens_total = 0
-    has_tokens = False
+    has_in = False
+    has_out = False
+    has_total = False
     cost_sum = 0.0
     has_cost = False
 
@@ -88,11 +90,18 @@ def parse_harness_usage(raw_output: str) -> dict[str, Any]:
                 ti = tok.get("input")
                 to = tok.get("output")
                 tt = tok.get("total")
-                if isinstance(ti, (int, float)) or isinstance(to, (int, float)) or isinstance(tt, (int, float)):
-                    has_tokens = True
-                    tokens_in += int(ti or 0)
-                    tokens_out += int(to or 0)
-                    tokens_total += int(tt or (int(ti or 0) + int(to or 0)))
+                if isinstance(ti, (int, float)) and not isinstance(ti, bool):
+                    has_in = True
+                    tokens_in += int(ti)
+                if isinstance(to, (int, float)) and not isinstance(to, bool):
+                    has_out = True
+                    tokens_out += int(to)
+                if isinstance(tt, (int, float)) and not isinstance(tt, bool):
+                    has_total = True
+                    tokens_total += int(tt)
+                elif has_in and has_out:
+                    has_total = True
+                    tokens_total = tokens_in + tokens_out
             c = part.get("cost")
             if isinstance(c, (int, float)) and not isinstance(c, bool):
                 has_cost = True
@@ -102,9 +111,9 @@ def parse_harness_usage(raw_output: str) -> dict[str, Any]:
         "session_id": session_id,
         "model": model,
         "provider": provider,
-        "tokens_input": tokens_in if has_tokens else UNKNOWN,
-        "tokens_output": tokens_out if has_tokens else UNKNOWN,
-        "tokens_total": tokens_total if has_tokens else UNKNOWN,
+        "tokens_input": tokens_in if has_in else UNKNOWN,
+        "tokens_output": tokens_out if has_out else UNKNOWN,
+        "tokens_total": tokens_total if has_total else UNKNOWN,
         "cost": round(cost_sum, 6) if has_cost else UNKNOWN,
     }
 
