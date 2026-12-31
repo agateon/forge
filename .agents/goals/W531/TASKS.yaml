@@ -133,10 +133,34 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q tests/unit/test_w531_control_plane.py tests/unit/test_w530_hardening.py tests/unit/test_v057_low_friction_and_tx.py
+  - id: T108
+    milestone: W531
+    title: "W531 P1-1 remediation: hash full normalized process environment (minus volatile Forge/shell metadata) in compute_verify_env_fingerprint so project env changes never falsely reuse PASS"
+    status: TODO
+    write_scope:
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/fsm_ops.py
+      - tests/unit/test_w531_verify_reuse.py
+    depends_on: [T107]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w531_verify_reuse.py tests/unit/test_w530_hardening.py
+  - id: T109
+    milestone: W531
+    title: "W531 P1-2 remediation: include tool arguments/payload in liveness repeat-loop signatures, reset repeat counter on workspace progress, and preserve native session/home on recoverable failure"
+    status: TODO
+    write_scope:
+      - runtime/scripts/forge_lib/liveness_ops.py
+      - runtime/scripts/forge-loop.py
+      - tests/unit/test_w531_liveness.py
+    depends_on: [T107]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w531_liveness.py tests/unit/test_w528_i8stkx_hardening.py tests/unit/test_v0510_targeted_closure.py
   - id: T998
     milestone: W531
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: DONE
+    status: TODO
     context_files:
       - .agents/goals/W531/GOAL.md
       - README.md
@@ -150,14 +174,14 @@ tasks:
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
-    depends_on: [T101, T102, T103, T104, T105, T106, T107]
+    depends_on: [T101, T102, T103, T104, T105, T106, T107, T108, T109]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q
   - id: T999
     milestone: W531
     title: Validate the release candidate in the target environment
-    status: DONE
+    status: TODO
     context_files:
       - .agents/goals/W531/GOAL.md
       - .agents/RELEASE-ACCEPTANCE.md
