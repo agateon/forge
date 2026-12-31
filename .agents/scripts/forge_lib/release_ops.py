@@ -331,7 +331,9 @@ def check_release(
     except (OSError, UnicodeError, ValueError, RuntimeError) as exc:
         return [f"release: {exc}"]
 
-    clauses = set(re.findall(r"\b([A-Z][A-Z0-9]*\d+-C\d+)\b", goal))
+    all_clauses = set(re.findall(r"\b([A-Z][A-Z0-9]*\d+-C\d+)\b", goal))
+    own_prefix = f"{goal_id}-C"
+    clauses = {c for c in all_clauses if c.startswith(own_prefix)} or all_clauses
     obligations = baseline.get("obligations")
     results = receipt.get("results")
     if not clauses or not isinstance(obligations, dict) or not clauses <= obligations.keys():
