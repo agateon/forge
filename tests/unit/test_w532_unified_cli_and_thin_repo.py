@@ -27,6 +27,7 @@ def _init_git_repo(path: Path) -> None:
 
 
 def test_version_skill_protocol_and_setup_host(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # contract: W532-C2
     assert cli.main(["--version"]) == 0
     assert f"agateon-forge {__version__}" in capsys.readouterr().out
 
@@ -64,6 +65,7 @@ def test_thin_install_is_default_and_runs_proto_and_hygiene_without_scripts(
     _init_git_repo(repo)
     (repo / "README.md").write_text("# Thin Host\n", encoding="utf-8")
 
+    # contract: W532-C3
     rc = cli.main(["install", "--repo-root", str(repo), "--json"])
     assert rc == 0
     receipt = json.loads(capsys.readouterr().out)
@@ -156,3 +158,23 @@ def test_startup_forge_version_compat_guard_fail_closed(
     monkeypatch.setenv("FORGE_SKIP_VERSION_CHECK", "1")
     assert cli.main(["proto", "--repo-root", str(repo), "check"]) == 0
     capsys.readouterr()
+
+
+def test_w532_c4_thin_repo_ci_gate_and_template() -> None:
+    # contract: W532-C4
+    gate_yml = (REPO_ROOT / ".github" / "workflows" / "protocol-gate.yml").read_text(encoding="utf-8")
+    assert "use_packaged_cli:" in gate_yml
+    assert "forge proto" in gate_yml
+    assert "forge hygiene" in gate_yml
+    assert "agateon/forge" in gate_yml
+    ci_thin = (REPO_ROOT / "templates" / ".github" / "workflows" / "ci-thin.yml").read_text(encoding="utf-8")
+    assert "protocol-gate.yml@" in ci_thin
+    assert "use_packaged_cli: true" in ci_thin
+
+
+def test_w532_c5_runtime_and_controller_in_sync_and_skill_within_budget() -> None:
+    # contract: W532-C5
+    manifest = json.loads((REPO_ROOT / "runtime" / "manifest.json").read_text(encoding="utf-8"))
+    assert any(a.get("src") == "runtime/scripts/forge_lib/schema_compat.py" for a in manifest["runtime_assets"])
+    skill_bytes = len((REPO_ROOT / "runtime" / "skills" / "autodev-protocol" / "SKILL.md").read_bytes())
+    assert skill_bytes <= 12089

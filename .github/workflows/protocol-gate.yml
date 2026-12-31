@@ -139,9 +139,9 @@ jobs:
             test "$(git rev-parse HEAD)" = "$EXPECTED_REF"
           fi
           if [ "$REQUIRE_RELEASE" = "true" ]; then
-            $PROTO_CMD check --require-release
+            ${PROTO_CMD:-python3 .agents/scripts/proto.py} check --require-release
           else
-            $PROTO_CMD check
+            ${PROTO_CMD:-python3 .agents/scripts/proto.py} check
           fi
       - name: Forge protocol history verification
         if: inputs.run_verify_history
@@ -173,9 +173,9 @@ jobs:
             exit 0
           fi
           if [ "$ALLOW_PENDING" = "true" ]; then
-            $PROTO_CMD verify-history --base-ref "$BASE" --head-ref "$HEAD_TARGET" --allow-pending-review
+            ${PROTO_CMD:-python3 .agents/scripts/proto.py} verify-history --base-ref "$BASE" --head-ref "$HEAD_TARGET" --allow-pending-review
           else
-            $PROTO_CMD verify-history --base-ref "$BASE" --head-ref "$HEAD_TARGET"
+            ${PROTO_CMD:-python3 .agents/scripts/proto.py} verify-history --base-ref "$BASE" --head-ref "$HEAD_TARGET"
           fi
       - name: Repo hygiene & docs link check
         if: inputs.run_hygiene
@@ -183,7 +183,7 @@ jobs:
           STRICT_CONTRACTS: ${{ inputs.strict_contracts }}
           PHASE: ${{ inputs.phase }}
         run: |
-          set -- $HYGIENE_CMD
+          set -- ${HYGIENE_CMD:-python3 .agents/scripts/hygiene_check.py}
           if [ "$STRICT_CONTRACTS" = "true" ]; then
             set -- "$@" --strict-contracts
           fi

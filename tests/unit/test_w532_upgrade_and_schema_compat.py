@@ -29,6 +29,7 @@ def _init_git_repo(path: Path) -> None:
 
 
 def test_schema_compat_semver_and_pep440_parsing_and_ordering() -> None:
+    # contract: W532-C3
     assert schema_compat.parse_version("0.6.0-alpha.1") == (0, 6, 0, "alpha", 1)
     assert schema_compat.parse_version("0.6.0a1") == (0, 6, 0, "alpha", 1)
     assert schema_compat.parse_version("v0.6.0-beta.2") == (0, 6, 0, "beta", 2)
