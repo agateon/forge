@@ -17,6 +17,7 @@ from forge_lib import intent_control, session_telemetry, user_control  # noqa: E
 
 
 def test_hard_redlines_line_budget_skill_size_and_zero_runtime_deps() -> None:
+    # contract: V6B1-C5
     # Redline 1: Every runtime/scripts/**/*.py <= 2,000 lines
     scripts_dir = REPO_ROOT / "runtime" / "scripts"
     py_files = sorted(scripts_dir.rglob("*.py"))

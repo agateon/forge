@@ -40,6 +40,7 @@ def _init_git_repo(root: Path) -> None:
 
 
 def test_v6b1_c2_original_intent_and_sensitive_controlled_ref(tmp_path: Path) -> None:
+    # contract: V6B1-C2
     _init_git_repo(tmp_path)
     # Normal natural language intent
     p1 = intent_control.record_original_intent(

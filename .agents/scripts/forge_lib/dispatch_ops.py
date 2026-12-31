@@ -516,6 +516,10 @@ def build_dispatch_plan(
             scope_lines = []
             if goal_title:
                 scope_lines.append(f"- Goal: {goal_title}")
+                from . import intent_control as _ic
+                _ibrief = _ic.render_intent_brief(repo_root, active_goal_id or "")
+                if _ibrief:
+                    scope_lines.append(f"- Original user intent: {_ibrief}")
             if anti_goals:
                 scope_lines.append(f"- Anti-goals: {'; '.join(anti_goals)}")
             if task_title:
@@ -805,6 +809,7 @@ def cmd_dispatch(
     allow_any_branch: bool = False,
     fixed_owner: bool = False,
     driver_managed: bool = False,
+    compact: bool = False,
 ) -> int:
     plan = build_dispatch_plan(
         repo_root,
@@ -818,8 +823,10 @@ def cmd_dispatch(
         fixed_owner=fixed_owner,
         driver_managed=driver_managed,
     )
+    plan["compact_envelope"] = build_compact_dispatch_envelope(plan)
     if as_json:
-        print(json.dumps(plan, ensure_ascii=False, indent=2))
+        out_obj = plan["compact_envelope"] if compact else plan
+        print(json.dumps(out_obj, ensure_ascii=False, indent=2))
     else:
         print(
             f"[forge:dispatch] action={plan['action']} project_action={plan['project_action']} "
@@ -832,3 +839,34 @@ def cmd_dispatch(
         elif plan["reason"]:
             print(f"[forge:dispatch] reason: {plan['reason']}")
     return 1 if plan["project_action"] in {"WRONG_BRANCH", "ERROR"} or plan["decision"] in {"WRONG_BRANCH", "ERROR"} else 0
+
+
+_COMPACT_DISPATCH_KEYS = (
+    "ok",
+    "action",
+    "decision",
+    "project_action",
+    "goal_id",
+    "task_id",
+    "mode",
+    "goal_revision",
+    "intent_brief",
+    "write_scope",
+    "verify_cmd",
+    "driver_command",
+    "recommended_command",
+)
+
+
+def build_compact_dispatch_envelope(full_payload: dict[str, Any]) -> dict[str, Any]:
+    """Return a compact, low-friction dispatch envelope for normal EXECUTE_SLICE paths.
+
+    Preserves every execution-critical contract field while stripping verbose prose/boilerplate
+    to keep control-plane token overhead low.
+    """
+    compact: dict[str, Any] = {}
+    for key in _COMPACT_DISPATCH_KEYS:
+        if key in full_payload and full_payload[key] not in (None, "", []):
+            compact[key] = full_payload[key]
+    compact["compact"] = True
+    return compact

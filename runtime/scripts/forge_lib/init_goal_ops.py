@@ -1159,10 +1159,10 @@ def cmd_init_goal(
         )
     from . import intent_control as _ic
 
-    _raw_intent = str(spec.get("original_intent") or spec.get("summary") or spec.get("title") or "").strip()
+    _raw_intent = str(spec.get("original_intent") or "").strip()
     _intent_ref = str(spec.get("intent_ref") or spec.get("controlled_ref") or "").strip()
     _intent_sens = bool(spec.get("intent_sensitive", False))
-    if _raw_intent or _intent_ref:
+    if is_unified and (_raw_intent or _intent_ref):
         _ic.record_original_intent(
             repo_root,
             goal_id,

@@ -31,6 +31,7 @@ def _init_git_repo(tmp_path: Path) -> Path:
 
 
 def test_run_without_active_goal_or_prompt_returns_honest_nonzero(tmp_path: Path) -> None:
+    # contract: V6B1-C3
     repo = _init_git_repo(tmp_path)
     res = user_control.run_user_goal(repo, dry_run=True)
     assert res["ok"] is False

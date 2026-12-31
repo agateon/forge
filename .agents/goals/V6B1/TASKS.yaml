@@ -114,7 +114,7 @@ tasks:
   - id: T998
     milestone: V6B1
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/V6B1/GOAL.md
       - RELEASE_POLICY.md

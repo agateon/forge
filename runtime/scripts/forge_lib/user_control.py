@@ -51,6 +51,8 @@ def _git_stdout(repo_root: Path, args: list[str]) -> str:
             cwd=str(repo_root),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
             check=False,
         )
@@ -72,6 +74,8 @@ def _git_dirty_files(repo_root: Path) -> list[str]:
             cwd=str(repo_root),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
             check=False,
         )
@@ -110,6 +114,8 @@ def _is_pid_alive(pid: int | None) -> bool:
                 ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
                 capture_output=True,
                 text=True,
+            encoding="utf-8",
+            errors="replace",
                 timeout=5,
                 check=False,
             )
@@ -140,6 +146,8 @@ def _terminate_process_tree(pid: int | None, pgid: int | None = None) -> dict[st
                 ["taskkill", "/PID", str(pid), "/T", "/F"],
                 capture_output=True,
                 text=True,
+            encoding="utf-8",
+            errors="replace",
                 timeout=10,
                 check=False,
             )
@@ -788,6 +796,8 @@ def run_user_goal(
             cwd=str(repo_root),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
     except OSError as exc:

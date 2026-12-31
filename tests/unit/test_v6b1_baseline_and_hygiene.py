@@ -15,6 +15,7 @@ from forge_lib import loop_helpers, verify_signals  # noqa: E402
 
 
 def test_v6b1_c1_hard_redlines_2000_loc_and_skill_size() -> None:
+    # contract: V6B1-C1
     """Every runtime/scripts/**/*.py stays <= 2,000 lines and SKILL.md does not bloat beyond 12,004 bytes."""
     for py_file in sorted((REPO_ROOT / "runtime" / "scripts").rglob("*.py")):
         lines = len(py_file.read_text(encoding="utf-8").splitlines())

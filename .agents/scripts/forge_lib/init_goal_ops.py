@@ -1157,6 +1157,23 @@ def cmd_init_goal(
             f"chore: initialize Goal {goal_id} epoch {token}\n",
             encoding="utf-8",
         )
+    from . import intent_control as _ic
+
+    _raw_intent = str(spec.get("original_intent") or spec.get("summary") or spec.get("title") or "").strip()
+    _intent_ref = str(spec.get("intent_ref") or spec.get("controlled_ref") or "").strip()
+    _intent_sens = bool(spec.get("intent_sensitive", False))
+    if _raw_intent or _intent_ref:
+        _ic.record_original_intent(
+            repo_root,
+            goal_id,
+            raw_intent=_raw_intent,
+            controlled_ref=_intent_ref,
+            sensitive=_intent_sens,
+            source_type=str(spec.get("intent_source_type") or ("file" if _intent_ref else "natural_language")),
+            authorization_boundary=str(spec.get("authorization_boundary") or ""),
+            must_preserve=list(spec.get("must_preserve") or []),
+            delegated_decisions=list(spec.get("delegated_decisions") or []),
+        )
     print(
         f"[proto] Initialized Goal {goal_id} ({len(clauses)} clauses, {len(all_tasks)} tasks, "
         f"acceptance_mode={acceptance_mode}, lock={state_status_label}, fencing_token={token})."

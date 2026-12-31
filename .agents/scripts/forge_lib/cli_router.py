@@ -378,6 +378,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
+    p_rev = sub.add_parser("revise-goal", help="Record a user goal correction, bump goal_revision, and invalidate affected evidence")
+    p_rev.add_argument("--goal", default="", help="Target Goal ID (defaults to active Goal)")
+    p_rev.add_argument("--correction", required=True, help="User correction or updated constraint text")
+    p_rev.add_argument("--actor", default="user", help="Actor injecting the correction")
+    p_rev.add_argument("--affected-task", action="append", default=[], help="Affected task ID (repeatable)")
+    p_rev.add_argument("--invalidate-evidence", action="append", default=[], help="Evidence filename/substring to invalidate (repeatable)")
+    p_rev.add_argument("--authorization-change", default="", help="Optional updated authorization boundary")
+    p_rev.add_argument("--json", action="store_true", dest="json_output", help="Emit structured JSON output")
+
     p_status = sub.add_parser("status", help="Show branch check, lock state, task counts, and loop status")
     p_status.add_argument("--capabilities", default="", help="Comma-separated local capabilities")
     p_status.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
@@ -1041,6 +1050,33 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
 
+    if args.cmd == "revise-goal":
+        from . import intent_control as _ic_cli
+
+        gid = str(args.goal or "").strip()
+        if not gid:
+            coord = coordination.load_coordination(repo_root)
+            for g, meta in (coord.get("active_goals") or {}).items():
+                if isinstance(meta, dict) and str(meta.get("status") or "").upper() == "ACTIVE":
+                    gid = str(g)
+                    break
+        if not gid:
+            print("[proto] FAIL: No active Goal found to revise.", file=sys.stderr)
+            return 2
+        out = _ic_cli.revise_goal_intent(
+            repo_root,
+            gid,
+            correction=args.correction,
+            actor=args.actor,
+            affected_tasks=args.affected_task,
+            invalidate_evidence=args.invalidate_evidence,
+            authorization_change=args.authorization_change,
+        )
+        if args.json_output:
+            print(json.dumps(out, indent=2, ensure_ascii=False))
+        else:
+            print(f"[proto] Revised Goal {gid} -> goal_revision={out['goal_revision']} (fencing_token={out['fencing_token']})")
+        return 0
     if args.cmd == "status":
         caps = _PROTO._parse_capabilities(args.capabilities)
         if getattr(args, "brief", False) or getattr(args, "html", False):

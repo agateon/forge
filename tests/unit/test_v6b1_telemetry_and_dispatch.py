@@ -13,6 +13,7 @@ from forge_lib import dispatch_ops, loop_helpers, session_telemetry  # noqa: E40
 
 
 def test_parse_opencode_jsonl_and_unknown_fallback() -> None:
+    # contract: V6B1-C4
     sample_jsonl = "\n".join(
         [
             json.dumps({"type": "step_start", "sessionID": "ses_abc123", "part": {"type": "step-start"}}),

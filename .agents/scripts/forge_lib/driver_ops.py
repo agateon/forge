@@ -943,6 +943,11 @@ def cmd_driver_begin(
         host_driver=host_driver,
         requires_fresh_independent_session=req_fresh,
     )
+    from . import intent_control as _ic_begin
+
+    _cur_goal_rev = _ic_begin.get_current_goal_revision(repo_root, goal_id or "")
+    result_template["goal_revision"] = _cur_goal_rev
+
 
     raw_worker_prompt = str(plan.get("worker_prompt") or "")
     if commit_sha and raw_worker_prompt:
@@ -1150,6 +1155,43 @@ def cmd_driver_settle(
             rf_untracked_rel = rf_rel
     except ValueError:
         rf_untracked_rel = None
+
+    # V6B1-C2 / M4: Deterministic stale-revision concurrency guard at settle time
+    _eff_gid_rev = str(goal_id or "").strip()
+    if not _eff_gid_rev and coordination.is_unified_state(repo_root):
+        _c_rev = coordination.load_coordination(repo_root)
+        for _g, _meta in (_c_rev.get("active_goals") or {}).items():
+            if isinstance(_meta, dict) and str(_meta.get("status") or "").upper() == "ACTIVE":
+                _eff_gid_rev = str(_g)
+                break
+    _claimed_rev: int | None = None
+    if rf.is_file():
+        try:
+            _rp_rev = json.loads(rf.read_text(encoding="utf-8"))
+            if isinstance(_rp_rev, dict) and _rp_rev.get("goal_revision") is not None:
+                _claimed_rev = int(_rp_rev["goal_revision"])
+        except (OSError, ValueError, TypeError):
+            pass
+    if _eff_gid_rev and _claimed_rev is not None:
+        from . import intent_control as _ic_settle
+
+        _rev_ok, _rev_err, _rev_meta = _ic_settle.check_revision_currency(
+            repo_root, _eff_gid_rev, claimed_revision=_claimed_rev
+        )
+        if not _rev_ok:
+            return _emit(
+                {
+                    "ok": False,
+                    "error_code": "STALE_GOAL_REVISION",
+                    "task_id": str(task_id or ""),
+                    "goal_id": _eff_gid_rev,
+                    "owner": eff_owner,
+                    "epoch": eff_epoch,
+                    "errors": [_rev_err],
+                    **_rev_meta,
+                },
+                2,
+            )
 
     # Snapshot pre-settle authoritative protocol files for atomic rollback on failure (U6M7-C1)
     is_unified_settle = coordination.is_unified_state(repo_root)

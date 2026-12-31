@@ -260,21 +260,15 @@ def discover_harness_binary(
                 fallback_paths.append(Path(app_data) / "npm" / "opencode.cmd")
             fallback_paths.append(home / ".opencode" / "bin" / "opencode.exe")
         else:
-            fallback_paths.extend([
-                home / ".opencode" / "bin" / "opencode",
-                home / ".local" / "bin" / "opencode",
-                home / ".bun" / "bin" / "opencode",
-            ])
-    elif h == "dsh":
-        exe = ".exe" if eff_win else ""
+            fallback_paths.append(home / ".opencode" / "bin" / "opencode")
+    elif h == "dsh" and eff_win:
         fallback_paths.extend([
-            home / ".local" / "bin" / f"dsh{exe}",
-            home / ".cargo" / "bin" / f"dsh{exe}",
-            home / ".local" / "bin" / f"deepseek-harness{exe}",
+            home / ".local" / "bin" / "dsh.exe",
+            home / ".cargo" / "bin" / "dsh.exe",
+            home / ".local" / "bin" / "deepseek-harness.exe",
         ])
-    elif h in ("codex", "claude"):
-        exe = ".cmd" if eff_win else ""
-        fallback_paths.append(home / ".local" / "bin" / f"{h}{exe}")
+    elif h in ("codex", "claude") and eff_win:
+        fallback_paths.append(home / ".local" / "bin" / f"{h}.cmd")
 
     for p in fallback_paths:
         if p.is_file():
