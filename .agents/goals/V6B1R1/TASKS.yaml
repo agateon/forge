@@ -139,7 +139,7 @@ tasks:
   - id: T999
     milestone: V6B1R1
     title: Validate the release candidate in the target environment
-    status: TODO
+    status: DONE
     context_files:
       - .agents/goals/V6B1R1/GOAL.md
       - .agents/RELEASE-ACCEPTANCE.md
