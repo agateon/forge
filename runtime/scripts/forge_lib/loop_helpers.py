@@ -311,3 +311,36 @@ def preflight_harness(
             f"set FORGE_HARNESS_CMD, or use host-session Driver mode (`{py_cmd} .agents/scripts/proto.py driver-begin --owner <SLOT_ID> --json` + `driver-settle --json`)."
         )
     return True, ""
+
+
+def record_loop_slice_telemetry(
+    repo_root: Path,
+    *,
+    goal_id: str,
+    task_id: str,
+    harness: str,
+    elapsed_ms: int,
+    settle_status: str,
+    role: str = "worker",
+    session_kind: str = "child",
+    model: str = "",
+    provider: str = "",
+    failure_type: str = "NONE",
+    raw_harness_output: str = "",
+) -> dict[str, Any]:
+    """Emit automatic session telemetry for a loop slice without bloating forge-loop.py."""
+    from . import session_telemetry
+    return session_telemetry.record_session_telemetry(
+        repo_root,
+        goal_id=goal_id,
+        task_id=task_id,
+        harness=harness,
+        elapsed_ms=elapsed_ms,
+        settle_status=settle_status,
+        role=role,
+        session_kind=session_kind,
+        model=model,
+        provider=provider,
+        failure_type=failure_type,
+        raw_harness_output=raw_harness_output,
+    )
