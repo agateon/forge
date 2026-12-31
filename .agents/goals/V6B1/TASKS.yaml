@@ -37,7 +37,7 @@ tasks:
   - id: T101
     milestone: V6B1
     title: "C1: Modularize forge-loop.py, add .agents/.gitattributes LF fidelity, harden Windows verify_cmd & dsh discovery, align RELEASE_POLICY.md §2.3"
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - runtime/scripts/forge-loop.py
       - runtime/scripts/forge_lib/loop_helpers.py

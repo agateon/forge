@@ -77,6 +77,36 @@ _WORKFLOW_INPUT_FORGE_REF_RE = re.compile(
     re.MULTILINE,
 )
 
+_AGENTS_GITATTRIBUTES_CONTENT = """# Managed by Agateon Forge: deterministic LF line endings for evidence & state files
+# Prevents core.autocrlf=true on Windows from mutating evidence SHA-256 digests.
+* text=auto eol=lf
+*.json text eol=lf
+*.jsonl text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.py text eol=lf
+*.sh text eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+"""
+
+
+def _ensure_agents_gitattributes(target_dir: Path, *, dry_run: bool = False) -> bool:
+    """Ensure project-local .agents/.gitattributes enforces LF for Forge evidence/state files."""
+    ga_path = target_dir / ".agents" / ".gitattributes"
+    if ga_path.is_file():
+        existing = ga_path.read_text(encoding="utf-8", errors="replace")
+        if "eol=lf" in existing:
+            return False
+    if not dry_run:
+        ga_path.parent.mkdir(parents=True, exist_ok=True)
+        ga_path.write_bytes(_AGENTS_GITATTRIBUTES_CONTENT.encode("utf-8"))
+    return True
+
+
 _MANAGED_EXTRA_FILES = (
     ".agents/forge-install.json",
     ".agents/controller-version.json",
