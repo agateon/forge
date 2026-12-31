@@ -5,15 +5,15 @@
   "task_id": "T998",
   "verify_cmd": "python3 -m pytest -q",
   "exit_code": 0,
-  "head_sha": "4ab8d0a9531ad4a4413020810beb95473cfa76f5",
-  "product_tree_digest": "08bf0da841f10c1168d0c52a64ab5563c0fd626c6d6cfd5f5cb901faaa4cc818",
+  "head_sha": "fb9d9d762007cd2dad93e556ce1329ed59d55b81",
+  "product_tree_digest": "e50ebf6df09febede5efd55c68a9f4f30aad2403f773d937f1ff4cefde1f65f4",
   "env_fingerprint": "c64cafb2646ea02789e7c845e8cc37f8ce7d073c81c1cdd17b825d525e1dd859",
-  "executed_at": "2026-12-31T00:14:50Z",
+  "executed_at": "2026-12-31T00:34:37Z",
   "owner": "gemini-w531-t998",
-  "fencing_token": 399,
-  "output_sha256": "00055754506123a9e3da29d998555b6bee459085193417ce8a7ef20a34057ef6",
+  "fencing_token": 403,
+  "output_sha256": "3004b1c5f9655a181074883d4786dbe0de6f10c5f05d736b9516786efce14f3c",
   "output_truncated": false,
-  "stdout_tail": "........................................................................ [ 12%]\n........................................................................ [ 25%]\n...............................s........................................ [ 37%]\n........................................................................ [ 50%]\n........................................................................ [ 62%]\n........................................................................ [ 75%]\n........................................................................ [ 87%]\n.....................................................................    [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
+  "stdout_tail": "........................................................................ [ 12%]\n........................................................................ [ 25%]\n...............................s........................................ [ 37%]\n........................................................................ [ 50%]\n........................................................................ [ 62%]\n........................................................................ [ 75%]\n........................................................................ [ 87%]\n......................................................................   [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
   "stderr_tail": "",
   "warnings_detected": [],
   "warnings_count": 0,
@@ -24,12 +24,5 @@
   "blast_radius_hits": [
     ".github/workflows/ci.yml"
   ],
-  "reused_at": "2026-12-31T00:15:12Z",
-  "reused_by": "gemini-w531-t998",
-  "reused_fencing_token": 399,
-  "reused_from_task": "T998",
-  "reused_same_task": true,
-  "reused_from_receipt": ".agents/goals/W531/evidence/verify-T998.json",
-  "reused_from_receipt_sha256": "ae6a457c860d3e8536dac8d74ed623b626eabb8560934c402252f5b1fc2b6d71",
-  "receipt_sha256": "65536cbd349afb447b489d4029a74e5ff9d6e63583133bbf2ab05e536cb8b769"
+  "receipt_sha256": "b13a486292043eac6996a138d7b5d275e18101a62914af031ef2e067f052ce7e"
 }
