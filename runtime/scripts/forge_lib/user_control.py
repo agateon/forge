@@ -99,7 +99,7 @@ def _git_dirty_files(repo_root: Path) -> list[str]:
             path_part = line[3:].strip()
             if " -> " in path_part:
                 path_part = path_part.split(" -> ", 1)[1].strip()
-            if path_part and not path_part.startswith(".tmp/"):
+            if path_part and not path_part.startswith(".tmp/") and not path_part.startswith(".agents/"):
                 files.append(path_part)
     return files
 

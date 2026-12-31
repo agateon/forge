@@ -167,6 +167,16 @@ def test_p0_2_pause_blocks_project_decide_resume_is_ready_and_conflict_goal_reje
     assert pd_out.get("decision") != "CLAIM"
     assert pd_out.get("project_action") != "EXECUTE_SLICE"
 
+    # Clean pause -> resume with zero manual user edits must NOT report manual_changes_detected
+    rc_clean_res = forge_cli.main(["--repo-root", str(repo), "resume", "--json"])
+    assert rc_clean_res == 0
+    out_clean_res = json.loads(capsys.readouterr().out)
+    assert out_clean_res["status"] == "READY"
+    assert out_clean_res["manual_changes_detected"] is False
+    assert out_clean_res["dirty_files"] == []
+    assert forge_cli.main(["--repo-root", str(repo), "pause", "--reason", "second pause", "--json"]) == 0
+    _ = capsys.readouterr()
+
     # Manual Git commit + uncommitted edit during pause
     (repo / "manual.txt").write_text("user commit\n", encoding="utf-8")
     subprocess.run(["git", "add", "manual.txt"], cwd=repo, check=True)
