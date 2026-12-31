@@ -5,3 +5,8 @@
 3. **凭证、离线安装与只读查询**：支持全断网环境通过 `install.sh --offline --source-dir <local-bundle> --require-sha --expected-sha <sha40>` 安装/升级/回滚，严禁公网回退；在共享裸仓或自托管 Gitea/GitLab 上直接复用原生 Git 与 `hosting.py` 适配；具备本地真实目标环境时，**优先承担 `node_requirement: local_*` 的 L3 端到端验收任务**。
 4. **平台特有禁令与隔离**：除全局 `<universal_denylist>`（见 [PROTOCOL.md](../PROTOCOL.md) §2.4）外，严禁触碰宿主机 `~/.ssh`、`~/.aws` 及用户全局应用配置。
 5. **原生 CLI 会话续聊契约与验证边界（v0.5.10 / `U6M8-C3`）**：当 `session_reuse_allowed=true`（常规 `IMPLEMENT`/`REWORK`）时，`forge-loop.py` 对原生 CLI 传入 JSON 捕获参数（`codex exec --json`、`claude -p --output-format json`、`opencode run --format json`）并解析 `thread_id`/`session_id`/`sessionID`；同角色续跑时传入官方续聊参数（`codex exec resume <id> --json`、`claude -p --resume <id> --output-format json`、`opencode run --session <id> --format json`），使用 `FORGE_HARNESS_CMD` 时通过 `FORGE_NATIVE_SESSION_ID` 环境变量传递。评估边界（`T001`/`REVIEW`/`T998`/`T999`）绝不传续聊参数；续聊返回非零时自动清除 `native_session_id` 并于下一轮新建会话恢复。当前自动化测试为本地 stub 契约测试（`probe-capabilities` 如实标记 `live_binary_verified: false`），宿主机真实 CLI 行为需另行实机核验。
+
+## Multi-Signal Liveness Controls (`forge_lib/liveness_ops.py`)
+
+- `FORGE_STALL_TIMEOUT` / `FORGE_REPEAT_STALL_THRESHOLD`: Configure layered stall and argument-aware repeat-loop detection (with cross-platform CPU/process-tree/workspace fallback for custom `FORGE_HARNESS_CMD`).
+- First recoverable failure/timeout preserves `native_session_id` and `active_session_home` via `handle_session_on_harness_failure`; consecutive failures trigger cold reset.
