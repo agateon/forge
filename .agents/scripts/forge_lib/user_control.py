@@ -26,16 +26,18 @@ import importlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import coordination, coordination_goals, intent_control, loop_helpers
+from . import coordination, coordination_goals, coordination_leases, intent_control, loop_helpers
 
 
 def _utc_now() -> str:
@@ -111,8 +113,218 @@ def _git_commits_since(repo_root: Path, base_sha: str) -> list[str]:
     head = _git_head_sha(repo_root)
     if not head or head == base_sha:
         return []
-    out = _git_stdout(repo_root, ["log", "--oneline", f"{base_sha}..HEAD"])
+    out = _git_stdout(
+        repo_root,
+        ["log", "--oneline", "--invert-grep", "--grep=^forge(control): ", f"{base_sha}..HEAD"],
+    )
     return [line.strip() for line in out.splitlines() if line.strip()]
+
+
+def _resolve_remote_sync_target(repo_root: Path) -> tuple[str, str]:
+    """Return ('origin', branch) when repo_root is a Git repo with an 'origin' remote and active branch."""
+    if not (repo_root / ".git").exists():
+        return "", ""
+    if not loop_helpers.has_origin(repo_root):
+        return "", ""
+    branch = _git_current_branch(repo_root)
+    if not branch or branch == "HEAD":
+        return "", ""
+    return "origin", branch
+
+
+def _check_dedicated_branch_goal_binding(branch: str, goal_id: str) -> dict[str, Any] | None:
+    """Enforce dedicated dev/goal/<gid> branch binding even when running inside a detached CAS worktree."""
+    br = str(branch or "").strip()
+    gid = str(goal_id or "").strip()
+    if br.startswith("dev/goal/") and gid:
+        bound_gid = br[len("dev/goal/") :].strip()
+        if bound_gid and "/" not in bound_gid and gid != bound_gid:
+            return {
+                "ok": False,
+                "code": "BRANCH_GOAL_MISMATCH",
+                "status": "BRANCH_GOAL_MISMATCH",
+                "branch": br,
+                "goal_id": gid,
+                "native_git_takeover_ready": False,
+                "error": f"Dedicated branch {br!r} is bound to {bound_gid!r}, cannot mutate Goal {gid!r}.",
+            }
+    return None
+
+
+def _sync_from_origin_if_clean(repo_root: Path) -> dict[str, Any]:
+    """Best-effort fetch + fast-forward local branch from origin/<branch> when working tree is clean."""
+    remote, branch = _resolve_remote_sync_target(repo_root)
+    if not remote or not branch:
+        return {"remote_configured": False, "synced": False}
+    fetch_proc = coordination_leases._git_run(repo_root, "fetch", "--no-tags", remote, f"refs/heads/{branch}")
+    if fetch_proc.returncode != 0:
+        return {
+            "remote_configured": True,
+            "remote": remote,
+            "branch": branch,
+            "remote_branch_exists": False,
+            "synced": False,
+        }
+    synced = coordination_leases._sync_local_after_remote_cas(repo_root, remote, branch)
+    return {
+        "remote_configured": True,
+        "remote": remote,
+        "branch": branch,
+        "remote_branch_exists": True,
+        "synced": synced,
+        "head_sha": _git_head_sha(repo_root),
+    }
+
+
+def _run_remote_cas_control_tx(
+    repo_root: Path,
+    *,
+    mutate_fn: Callable[[Path], dict[str, Any]],
+    commit_message_fn: Callable[[dict[str, Any]], str],
+    max_cas_retries: int = 5,
+) -> dict[str, Any]:
+    """Execute an authoritative control mutation via detached-worktree Git CAS when origin exists.
+
+    Reuses Forge's existing Git CAS pattern (fetch origin/<branch> -> isolated detached worktree ->
+    authoritative mutation -> commit `.agents` -> non-force `git push origin HEAD:refs/heads/<branch>`
+    with bounded CAS retry -> fast-forward local checkout). Falls back to direct local execution
+    when no `origin` remote is configured.
+    """
+    remote, branch = _resolve_remote_sync_target(repo_root)
+    if not remote or not branch:
+        res = mutate_fn(repo_root)
+        res.setdefault("remote_synced", False)
+        return res
+
+    attempts = max(1, int(max_cas_retries or 1))
+    last_push_err = ""
+    for attempt in range(1, attempts + 1):
+        fetch_proc = coordination_leases._git_run(repo_root, "fetch", "--no-tags", remote, f"refs/heads/{branch}")
+        if fetch_proc.returncode == 0:
+            base_ref = _git_stdout(repo_root, ["rev-parse", "FETCH_HEAD"])
+        else:
+            ls_proc = coordination_leases._git_run(repo_root, "ls-remote", "--heads", remote, branch)
+            if ls_proc.returncode == 0 and not (ls_proc.stdout or "").strip():
+                base_ref = _git_head_sha(repo_root)
+            else:
+                return {
+                    "ok": False,
+                    "code": "REMOTE_FETCH_FAILED",
+                    "status": "REMOTE_FETCH_FAILED",
+                    "remote": remote,
+                    "branch": branch,
+                    "remote_synced": False,
+                    "native_git_takeover_ready": False,
+                    "error": (fetch_proc.stderr or fetch_proc.stdout).strip()
+                    or f"git fetch {remote} {branch} failed",
+                }
+        if not base_ref:
+            return {
+                "ok": False,
+                "code": "REMOTE_FETCH_FAILED",
+                "status": "REMOTE_FETCH_FAILED",
+                "remote": remote,
+                "branch": branch,
+                "remote_synced": False,
+                "native_git_takeover_ready": False,
+                "error": f"Could not resolve base commit for {remote}/{branch}.",
+            }
+
+        tmp_dir = Path(tempfile.mkdtemp(prefix="forge-control-cas-"))
+        wt_dir = tmp_dir / "wt"
+        try:
+            wt_add = coordination_leases._git_run(repo_root, "worktree", "add", "--detach", str(wt_dir), base_ref)
+            if wt_add.returncode != 0:
+                return {
+                    "ok": False,
+                    "code": "WORKTREE_CREATE_FAILED",
+                    "status": "WORKTREE_CREATE_FAILED",
+                    "remote": remote,
+                    "branch": branch,
+                    "remote_synced": False,
+                    "native_git_takeover_ready": False,
+                    "error": (wt_add.stderr or wt_add.stdout).strip(),
+                }
+
+            res = mutate_fn(wt_dir)
+            if not res.get("ok"):
+                res["remote"] = remote
+                res["branch"] = branch
+                res["cas_attempts"] = attempt
+                res["remote_synced"] = False
+                return res
+            br_err = _check_dedicated_branch_goal_binding(branch, str(res.get("goal_id") or ""))
+            if br_err is not None:
+                br_err["remote"] = remote
+                br_err["cas_attempts"] = attempt
+                br_err["remote_synced"] = False
+                return br_err
+
+            add_proc = coordination_leases._git_run(wt_dir, "add", "-A", ".agents")
+            if add_proc.returncode != 0:
+                return {
+                    "ok": False,
+                    "code": "CONTROL_STAGE_FAILED",
+                    "status": "CONTROL_STAGE_FAILED",
+                    "remote": remote,
+                    "branch": branch,
+                    "remote_synced": False,
+                    "native_git_takeover_ready": False,
+                    "error": (add_proc.stderr or add_proc.stdout).strip(),
+                }
+            diff_proc = coordination_leases._git_run(wt_dir, "diff", "--cached", "--quiet")
+            if diff_proc.returncode == 0:
+                res["remote"] = remote
+                res["branch"] = branch
+                res["cas_attempts"] = attempt
+                res["remote_synced"] = True
+                res["commit_sha"] = base_ref
+                return res
+
+            coordination_leases._git_ensure_identity(wt_dir, owner="forge")
+            c_msg = commit_message_fn(res)
+            c_proc = coordination_leases._git_run(wt_dir, "commit", "-m", c_msg)
+            if c_proc.returncode != 0:
+                return {
+                    "ok": False,
+                    "code": "CONTROL_COMMIT_FAILED",
+                    "status": "CONTROL_COMMIT_FAILED",
+                    "remote": remote,
+                    "branch": branch,
+                    "remote_synced": False,
+                    "native_git_takeover_ready": False,
+                    "error": (c_proc.stderr or c_proc.stdout).strip(),
+                }
+            commit_sha = _git_head_sha(wt_dir)
+            push_proc = coordination_leases._git_run(wt_dir, "push", remote, f"HEAD:refs/heads/{branch}")
+            if push_proc.returncode == 0:
+                local_synced = coordination_leases._sync_local_after_remote_cas(
+                    repo_root, remote, branch, target_sha=commit_sha
+                )
+                res["remote"] = remote
+                res["branch"] = branch
+                res["commit_sha"] = commit_sha
+                res["base_sha"] = base_ref
+                res["cas_attempts"] = attempt
+                res["remote_synced"] = True
+                res["local_synced"] = local_synced
+                return res
+            last_push_err = (push_proc.stderr or push_proc.stdout).strip()
+        finally:
+            coordination_leases._git_run(repo_root, "worktree", "remove", "--force", str(wt_dir))
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    return {
+        "ok": False,
+        "code": "REMOTE_CAS_CONFLICT",
+        "status": "REMOTE_CAS_CONFLICT",
+        "remote": remote,
+        "branch": branch,
+        "cas_attempts": attempts,
+        "remote_synced": False,
+        "native_git_takeover_ready": False,
+        "error": f"Non-force Git CAS push failed after {attempts} attempts: {last_push_err}",
+    }
 
 
 def _is_pid_alive(pid: int | None) -> bool:
@@ -132,15 +344,37 @@ def _is_pid_alive(pid: int | None) -> bool:
             return str(pid) in (proc.stdout or "")
         except (OSError, subprocess.SubprocessError):
             return False
+    if os.name != "nt":
+        try:
+            reaped_pid, _ = os.waitpid(pid, os.WNOHANG)
+            if reaped_pid == pid:
+                return False
+        except ChildProcessError:
+            pass
+        except OSError:
+            pass
     try:
         os.kill(pid, 0)
-        return True
     except ProcessLookupError:
         return False
     except PermissionError:
         return True
     except OSError:
         return False
+    if os.name != "nt" and Path("/proc").is_dir():
+        stat_p = Path(f"/proc/{pid}/stat")
+        try:
+            stat_txt = stat_p.read_text(encoding="utf-8", errors="replace")
+        except FileNotFoundError:
+            return False
+        except PermissionError:
+            return True
+        except OSError:
+            return False
+        rparen = stat_txt.rfind(")")
+        if rparen != -1 and stat_txt[rparen + 2 : rparen + 3] == "Z":
+            return False
+    return True
 
 
 def _terminate_process_tree(pid: int | None, pgid: int | None = None) -> dict[str, Any]:
@@ -334,7 +568,7 @@ def _sanitize_title(raw_text: str) -> str:
     return cleaned[:100] or "Autonomous Goal"
 
 
-def _ensure_minimal_project_config(repo_root: Path) -> None:
+def _ensure_minimal_project_config(repo_root: Path, *, branch_hint: str = "") -> None:
     """Ensure .agents/config.json and .agents/.gitattributes exist before init-goal."""
     agents_dir = repo_root / ".agents"
     agents_dir.mkdir(parents=True, exist_ok=True)
@@ -346,7 +580,7 @@ def _ensure_minimal_project_config(repo_root: Path) -> None:
         )
     cfg_path = agents_dir / "config.json"
     if not cfg_path.is_file():
-        cur_branch = _git_current_branch(repo_root)
+        cur_branch = str(branch_hint or "").strip() or _git_current_branch(repo_root)
         if not cur_branch or cur_branch == "HEAD":
             cur_branch = "dev/auto-dev"
         cfg = {
@@ -369,12 +603,15 @@ def _bootstrap_autonomous_goal(
     source_type: str = "natural_language",
     controlled_ref: str = "",
 ) -> dict[str, Any]:
-    """Initialize and activate a new Goal via authoritative `proto.cmd_init_goal` + `activate_goal`."""
+    """Initialize and activate a new Goal via authoritative `proto.cmd_init_goal` + `activate_goal`.
+
+    When an `origin` remote is configured, executes inside an isolated detached worktree anchored
+    at local HEAD and pushes via non-force Git CAS so dirty local user edits are never clobbered
+    and rejected pushes leave the caller's working tree untouched.
+    """
     gid = str(goal_id or "").strip() or _auto_goal_id(repo_root)
     title = _sanitize_title(raw_intent) if not sensitive else f"Goal {gid} (controlled intent)"
     now = _utc_now()
-
-    _ensure_minimal_project_config(repo_root)
 
     scripts_dir = str(Path(__file__).resolve().parents[1])
     if scripts_dir not in sys.path:
@@ -411,72 +648,138 @@ def _bootstrap_autonomous_goal(
             }
         ],
     }
-    tmp_dir = repo_root / ".tmp"
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        mode="w",
-        suffix=".json",
-        prefix=f"init-{gid}-",
-        dir=str(tmp_dir),
-        encoding="utf-8",
-        delete=False,
-    ) as tf:
-        json.dump(spec, tf, indent=2, ensure_ascii=False)
-        spec_path = Path(tf.name)
 
-    try:
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            rc = proto.cmd_init_goal(repo_root, from_json=spec_path, scaffold_acceptance=True)
-            if rc != 0:
-                raise RuntimeError(f"proto init-goal failed (rc={rc}): {buf.getvalue().strip()}")
-            proto.cmd_activate_goal(repo_root, goal_id=gid)
-    finally:
-        spec_path.unlink(missing_ok=True)
+    caller_branch = _git_current_branch(repo_root)
+    br_err = _check_dedicated_branch_goal_binding(caller_branch, gid)
+    if br_err is not None:
+        raise RuntimeError(br_err["error"])
 
-    # Ensure INTENT.json matches sensitive/controlled_ref contract
-    intent_payload = intent_control.record_original_intent(
-        repo_root,
-        gid,
-        raw_intent=raw_intent,
-        controlled_ref=controlled_ref,
-        sensitive=sensitive,
-        source_type=source_type,
-    )
-    coord = coordination.load_coordination(repo_root)
-    ctrl = {
-        "schema_version": 1,
-        "goal_id": gid,
-        "state": "READY",
-        "goal_revision": intent_control.get_current_goal_revision(repo_root, gid),
-        "fencing_token": int(coord.get("fencing_token", 0) or 0),
-        "head_sha_at_start": _git_head_sha(repo_root),
-        "head_sha_at_pause": "",
-        "reason": "",
-        "updated_at": now,
-    }
-    _write_json_dict(control_path(repo_root, gid), ctrl)
+    def _apply_bootstrap(target_root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+        _ensure_minimal_project_config(target_root, branch_hint=caller_branch)
+        tmp_dir = target_root / ".tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            suffix=".json",
+            prefix=f"init-{gid}-",
+            dir=str(tmp_dir),
+            encoding="utf-8",
+            delete=False,
+        ) as tf:
+            json.dump(spec, tf, indent=2, ensure_ascii=False)
+            spec_path = Path(tf.name)
+        try:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = proto.cmd_init_goal(target_root, from_json=spec_path, scaffold_acceptance=True)
+                if rc != 0:
+                    raise RuntimeError(f"proto init-goal failed (rc={rc}): {buf.getvalue().strip()}")
+                proto.cmd_activate_goal(target_root, goal_id=gid)
+        finally:
+            spec_path.unlink(missing_ok=True)
 
-    # Commit initialized Goal metadata when inside a Git repo so forge-loop sees a clean tree
-    if (repo_root / ".git").exists():
-        subprocess.run(["git", "add", ".agents"], cwd=str(repo_root), capture_output=True, check=False)
-        subprocess.run(
-            ["git", "commit", "-m", f"chore: initialize Goal {gid} via forge run"],
-            cwd=str(repo_root),
-            capture_output=True,
-            check=False,
+        intent_payload = intent_control.record_original_intent(
+            target_root,
+            gid,
+            raw_intent=raw_intent,
+            controlled_ref=controlled_ref,
+            sensitive=sensitive,
+            source_type=source_type,
         )
+        coord = coordination.load_coordination(target_root)
+        ctrl = {
+            "schema_version": 1,
+            "goal_id": gid,
+            "state": "READY",
+            "goal_revision": intent_control.get_current_goal_revision(target_root, gid),
+            "fencing_token": int(coord.get("fencing_token", 0) or 0),
+            "head_sha_at_start": _git_head_sha(target_root),
+            "head_sha_at_pause": "",
+            "reason": "",
+            "updated_at": now,
+        }
+        _write_json_dict(control_path(target_root, gid), ctrl)
+        return intent_payload, ctrl
+
+    remote_name, remote_branch = _resolve_remote_sync_target(repo_root)
+    if remote_name and remote_branch:
+        base_head = _git_head_sha(repo_root)
+        if not base_head:
+            raise RuntimeError(f"Cannot bootstrap Goal {gid} on unborn HEAD with remote {remote_name}/{remote_branch}.")
+        tmp_dir = Path(tempfile.mkdtemp(prefix="forge-boot-cas-"))
+        wt_dir = tmp_dir / "wt"
+        try:
+            wt_add = coordination_leases._git_run(repo_root, "worktree", "add", "--detach", str(wt_dir), base_head)
+            if wt_add.returncode != 0:
+                raise RuntimeError(
+                    f"Failed to create isolated bootstrap worktree: {(wt_add.stderr or wt_add.stdout).strip()}"
+                )
+            intent_payload, ctrl = _apply_bootstrap(wt_dir)
+            coordination_leases._git_ensure_identity(wt_dir, owner="forge")
+            add_proc = coordination_leases._git_run(wt_dir, "add", "-A", ".agents")
+            if add_proc.returncode != 0:
+                raise RuntimeError(
+                    f"Failed to stage initialized Goal {gid}: {(add_proc.stderr or add_proc.stdout).strip()}"
+                )
+            c_proc = coordination_leases._git_run(
+                wt_dir, "commit", "-m", f"chore: initialize Goal {gid} via forge run"
+            )
+            if c_proc.returncode != 0:
+                raise RuntimeError(
+                    f"Failed to commit initialized Goal {gid}: {(c_proc.stderr or c_proc.stdout).strip()}"
+                )
+            commit_sha = _git_head_sha(wt_dir)
+            p_proc = coordination_leases._git_run(
+                wt_dir, "push", remote_name, f"HEAD:refs/heads/{remote_branch}"
+            )
+            if p_proc.returncode != 0:
+                raise RuntimeError(
+                    f"Failed to push initialized Goal {gid} to {remote_name}/{remote_branch} via Git CAS: "
+                    f"{(p_proc.stderr or p_proc.stdout).strip()}"
+                )
+            local_synced = coordination_leases._sync_local_after_remote_cas(
+                repo_root, remote_name, remote_branch, target_sha=commit_sha
+            )
+        finally:
+            coordination_leases._git_run(repo_root, "worktree", "remove", "--force", str(wt_dir))
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+        return {
+            "goal_id": gid,
+            "title": title,
+            "intent": intent_payload,
+            "control": ctrl,
+            "commit_sha": commit_sha,
+            "remote_synced": True,
+            "local_synced": local_synced,
+            "remote": remote_name,
+            "branch": remote_branch,
+        }
+
+    # Local-only repo (no origin remote): initialize in-place and commit `.agents` without destructive reset
+    intent_payload, ctrl = _apply_bootstrap(repo_root)
+    commit_sha = ""
+    if (repo_root / ".git").exists():
+        coordination_leases._git_ensure_identity(repo_root, owner="forge")
+        coordination_leases._git_run(repo_root, "add", "-A", ".agents")
+        coordination_leases._git_run(
+            repo_root, "commit", "-m", f"chore: initialize Goal {gid} via forge run"
+        )
+        commit_sha = _git_head_sha(repo_root)
 
     return {
         "goal_id": gid,
         "title": title,
         "intent": intent_payload,
         "control": ctrl,
+        "commit_sha": commit_sha,
+        "remote_synced": False,
+        "remote": "",
+        "branch": "",
     }
-
 
 def get_user_status(repo_root: Path, *, goal_id: str | None = None) -> dict[str, Any]:
     """Return unified, honest status derived from authoritative coordination.json and live process state."""
+    _sync_from_origin_if_clean(repo_root)
     gid = resolve_active_goal_id(repo_root, goal_id, include_paused=True)
     harnesses = detect_available_harnesses()
     if not gid:
@@ -583,39 +886,78 @@ def pause_or_stop_goal(
     goal_id: str | None = None,
     reason: str = "",
 ) -> dict[str, Any]:
-    """Pause or stop an active Goal via authoritative coordination_goals.pause_goal + process cancellation."""
+    """Pause or stop an active Goal via authoritative coordination_goals.pause_goal + Git CAS + process cancellation."""
     norm_mode = "stop" if str(mode).strip().lower() == "stop" else "pause"
     target_auth_status = "HALTED" if norm_mode == "stop" else "PAUSED"
     target_user_status = "STOPPED" if norm_mode == "stop" else "PAUSED"
 
-    gid = resolve_active_goal_id(repo_root, goal_id, include_paused=(norm_mode == "stop"))
-    if not gid:
+    def _mutate(tx_root: Path) -> dict[str, Any]:
+        gid = resolve_active_goal_id(tx_root, goal_id, include_paused=(norm_mode == "stop"))
+        if not gid:
+            return {
+                "ok": False,
+                "status": "NO_ACTIVE_GOAL",
+                "native_git_takeover_ready": False,
+                "error": "No ACTIVE Goal found to pause/stop.",
+            }
+        auth_res = coordination_goals.pause_goal(
+            tx_root,
+            goal_id=gid,
+            reason=reason,
+            target_status=target_auth_status,
+        )
+        if not auth_res.get("ok"):
+            return {
+                "ok": False,
+                "status": f"{target_user_status}_FAILED",
+                "goal_id": gid,
+                "native_git_takeover_ready": False,
+                "error": auth_res.get("error", "Failed to transition authoritative Goal state."),
+            }
+        new_fencing = int(auth_res.get("fencing_token", 0) or 0)
+        released_leases = list(auth_res.get("revoked_leases") or [])
+        head_sha = _git_head_sha(tx_root)
+        now = _utc_now()
+        ctrl = _load_json_dict(control_path(tx_root, gid))
+        ctrl.update(
+            {
+                "schema_version": 1,
+                "goal_id": gid,
+                "state": target_user_status,
+                "authoritative_goal_status": target_auth_status,
+                "goal_revision": intent_control.get_current_goal_revision(tx_root, gid),
+                "fencing_token": new_fencing,
+                "head_sha_at_pause": head_sha,
+                "reason": str(reason or "").strip(),
+                "updated_at": now,
+            }
+        )
+        _write_json_dict(control_path(tx_root, gid), ctrl)
         return {
-            "ok": False,
-            "status": "NO_ACTIVE_GOAL",
-            "error": "No ACTIVE Goal found to pause/stop.",
-        }
-
-    # 1. Authoritative pause/halt in coordination.json (revokes leases + bumps fencing_token)
-    auth_res = coordination_goals.pause_goal(
-        repo_root,
-        goal_id=gid,
-        reason=reason,
-        target_status=target_auth_status,
-    )
-    if not auth_res.get("ok"):
-        return {
-            "ok": False,
-            "status": f"{target_user_status}_FAILED",
+            "ok": True,
             "goal_id": gid,
-            "native_git_takeover_ready": False,
-            "error": auth_res.get("error", "Failed to transition authoritative Goal state."),
+            "authoritative_goal_status": target_auth_status,
+            "fencing_token": new_fencing,
+            "released_leases": released_leases,
+            "head_sha_at_pause": head_sha,
         }
 
-    new_fencing = int(auth_res.get("fencing_token", 0) or 0)
-    released_leases = list(auth_res.get("revoked_leases") or [])
+    tx_res = _run_remote_cas_control_tx(
+        repo_root,
+        mutate_fn=_mutate,
+        commit_message_fn=lambda r: (
+            f"forge(control): {norm_mode} Goal {r.get('goal_id', '')} [fencing={r.get('fencing_token', 0)}]"
+        ),
+    )
+    if not tx_res.get("ok"):
+        return tx_res
 
-    # 2. Subprocess tree cancellation
+    gid = str(tx_res["goal_id"])
+    new_fencing = int(tx_res.get("fencing_token", 0) or 0)
+    released_leases = list(tx_res.get("released_leases") or [])
+    head_sha = str(tx_res.get("commit_sha") or tx_res.get("head_sha_at_pause") or _git_head_sha(repo_root))
+
+    # Subprocess tree cancellation on the local node
     det_path = detached_meta_path(repo_root, gid)
     det_meta = _load_json_dict(det_path)
     term_result = _terminate_process_tree(
@@ -626,24 +968,6 @@ def pause_or_stop_goal(
         det_meta["terminated_at"] = _utc_now()
         det_meta["termination"] = term_result
         _write_json_dict(det_path, det_meta)
-
-    head_sha = _git_head_sha(repo_root)
-    now = _utc_now()
-    ctrl = _load_json_dict(control_path(repo_root, gid))
-    ctrl.update(
-        {
-            "schema_version": 1,
-            "goal_id": gid,
-            "state": target_user_status,
-            "authoritative_goal_status": target_auth_status,
-            "goal_revision": intent_control.get_current_goal_revision(repo_root, gid),
-            "fencing_token": new_fencing,
-            "head_sha_at_pause": head_sha,
-            "reason": str(reason or "").strip(),
-            "updated_at": now,
-        }
-    )
-    _write_json_dict(control_path(repo_root, gid), ctrl)
 
     det_pid_int = det_meta.get("pid") if isinstance(det_meta.get("pid"), int) else None
     still_alive = _is_pid_alive(det_pid_int) if det_pid_int else False
@@ -658,7 +982,11 @@ def pause_or_stop_goal(
         "process_termination": term_result,
         "head_sha_at_pause": head_sha,
         "native_git_takeover_ready": term_ok,
+        "remote_synced": bool(tx_res.get("remote_synced", False)),
     }
+    for k in ("remote", "branch", "commit_sha", "cas_attempts", "local_synced"):
+        if k in tx_res:
+            out[k] = tx_res[k]
     if not term_ok:
         out["error"] = (
             f"Leases were fenced (fencing_token={new_fencing}), but detached PID {det_pid_int} "
@@ -676,69 +1004,100 @@ def resume_goal(
     harness: str = "",
     runner_cmd: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Resume a paused/stopped Goal via authoritative coordination_goals.resume_goal with honest state."""
-    gid = resolve_active_goal_id(repo_root, goal_id, include_paused=True)
-    if not gid:
-        return {
-            "ok": False,
-            "status": "NO_ACTIVE_GOAL",
-            "error": "No Goal found to resume.",
-        }
+    """Resume a paused/stopped Goal via authoritative coordination_goals.resume_goal + Git CAS with honest state."""
+    local_dirty_files = _git_dirty_files(repo_root)
 
-    coord = coordination.load_coordination(repo_root) if (repo_root / ".agents" / "coordination.json").is_file() else {}
-    entry = (coord.get("active_goals") or {}).get(gid) or {}
-    prev_auth = str(entry.get("status") or "ACTIVE").strip().upper()
-
-    if prev_auth in {"PAUSED", "HALTED"}:
-        res_auth = coordination_goals.resume_goal(repo_root, goal_id=gid)
-        if not res_auth.get("ok"):
+    def _mutate(tx_root: Path) -> dict[str, Any]:
+        gid = resolve_active_goal_id(tx_root, goal_id, include_paused=True)
+        if not gid:
             return {
                 "ok": False,
-                "status": "RESUME_BLOCKED",
+                "status": "NO_ACTIVE_GOAL",
+                "error": "No Goal found to resume.",
+            }
+        coord = (
+            coordination.load_coordination(tx_root)
+            if (tx_root / ".agents" / "coordination.json").is_file()
+            else {}
+        )
+        entry = (coord.get("active_goals") or {}).get(gid) or {}
+        prev_auth = str(entry.get("status") or "ACTIVE").strip().upper()
+        new_fencing = int(coord.get("fencing_token", 0) or 0)
+
+        if prev_auth in {"PAUSED", "HALTED"}:
+            res_auth = coordination_goals.resume_goal(tx_root, goal_id=gid)
+            if not res_auth.get("ok"):
+                return {
+                    "ok": False,
+                    "status": "RESUME_BLOCKED",
+                    "goal_id": gid,
+                    "error": res_auth.get("error", "Unable to resume Goal."),
+                }
+            new_fencing = int(res_auth.get("fencing_token", new_fencing) or new_fencing)
+
+        ctrl = _load_json_dict(control_path(tx_root, gid))
+        head_at_pause = str(ctrl.get("head_sha_at_pause") or "")
+        commits_since = _git_commits_since(tx_root, head_at_pause)
+        manual_changes = bool(commits_since or local_dirty_files)
+
+        now = _utc_now()
+        if (tx_root / ".agents" / "coordination.json").is_file():
+            coord = coordination.load_coordination(tx_root)
+            g_entry = (coord.get("active_goals") or {}).get(gid)
+            if isinstance(g_entry, dict):
+                g_entry["manual_changes_on_resume"] = {
+                    "detected": manual_changes,
+                    "commits_since_pause": commits_since,
+                    "dirty_files": local_dirty_files,
+                    "stale_evidence_flag": manual_changes,
+                    "resumed_at": now,
+                }
+                coordination.save_coordination(tx_root, coord)
+
+        ctrl.update(
+            {
+                "schema_version": 1,
                 "goal_id": gid,
-                "error": res_auth.get("error", "Unable to resume Goal."),
-            }
-
-    ctrl = _load_json_dict(control_path(repo_root, gid))
-    head_at_pause = str(ctrl.get("head_sha_at_pause") or "")
-    commits_since = _git_commits_since(repo_root, head_at_pause)
-    dirty_files = _git_dirty_files(repo_root)
-    manual_changes = bool(commits_since or dirty_files)
-
-    now = _utc_now()
-    # Record manual-change & stale-evidence flag onto authoritative coordination.json as well
-    if (repo_root / ".agents" / "coordination.json").is_file():
-        coord = coordination.load_coordination(repo_root)
-        g_entry = (coord.get("active_goals") or {}).get(gid)
-        if isinstance(g_entry, dict):
-            g_entry["manual_changes_on_resume"] = {
-                "detected": manual_changes,
-                "commits_since_pause": commits_since,
-                "dirty_files": dirty_files,
-                "stale_evidence_flag": manual_changes,
+                "state": "READY",
+                "authoritative_goal_status": "ACTIVE",
+                "goal_revision": intent_control.get_current_goal_revision(tx_root, gid),
+                "fencing_token": new_fencing,
                 "resumed_at": now,
+                "manual_changes_on_resume": {
+                    "detected": manual_changes,
+                    "commits_since_pause": commits_since,
+                    "dirty_files": local_dirty_files,
+                    "stale_evidence_flag": manual_changes,
+                },
+                "updated_at": now,
             }
-            coordination.save_coordination(repo_root, coord)
-
-    ctrl.update(
-        {
-            "schema_version": 1,
-            "goal_id": gid,
-            "state": "READY",
+        )
+        _write_json_dict(control_path(tx_root, gid), ctrl)
+        return {
+            "ok": True,
+            "status": "READY",
             "authoritative_goal_status": "ACTIVE",
-            "goal_revision": intent_control.get_current_goal_revision(repo_root, gid),
-            "resumed_at": now,
-            "manual_changes_on_resume": {
-                "detected": manual_changes,
-                "commits_since_pause": commits_since,
-                "dirty_files": dirty_files,
-                "stale_evidence_flag": manual_changes,
-            },
-            "updated_at": now,
+            "previous_state": prev_auth,
+            "goal_id": gid,
+            "fencing_token": new_fencing,
+            "manual_changes_detected": manual_changes,
+            "commits_since_pause": commits_since,
+            "dirty_files": local_dirty_files,
+            "stale_evidence_flag": manual_changes,
+            "next_command": "forge run",
         }
-    )
-    _write_json_dict(control_path(repo_root, gid), ctrl)
 
+    result = _run_remote_cas_control_tx(
+        repo_root,
+        mutate_fn=_mutate,
+        commit_message_fn=lambda r: (
+            f"forge(control): resume Goal {r.get('goal_id', '')} [fencing={r.get('fencing_token', 0)}]"
+        ),
+    )
+    if not result.get("ok"):
+        return result
+
+    gid = str(result["goal_id"])
     # Clear stale dead detached metadata so status doesn't stay DETACHED_DEAD
     det_path = detached_meta_path(repo_root, gid)
     if det_path.is_file():
@@ -746,18 +1105,6 @@ def resume_goal(
         if not _is_pid_alive(det_meta.get("pid") if isinstance(det_meta.get("pid"), int) else None):
             det_path.unlink(missing_ok=True)
 
-    result: dict[str, Any] = {
-        "ok": True,
-        "status": "READY",
-        "authoritative_goal_status": "ACTIVE",
-        "previous_state": prev_auth,
-        "goal_id": gid,
-        "manual_changes_detected": manual_changes,
-        "commits_since_pause": commits_since,
-        "dirty_files": dirty_files,
-        "stale_evidence_flag": manual_changes,
-        "next_command": "forge run",
-    }
     if run_now or detach:
         run_res = run_user_goal(
             repo_root,
@@ -781,36 +1128,45 @@ def revise_user_goal(
     invalidate_evidence: list[str] | None = None,
     authorization_change: str = "",
 ) -> dict[str, Any]:
-    """Apply a user correction to the active Goal and synchronize CONTROL.json."""
-    gid = resolve_active_goal_id(repo_root, goal_id, include_paused=True)
-    if not gid:
-        return {
-            "ok": False,
-            "status": "NO_ACTIVE_GOAL",
-            "error": "No ACTIVE Goal found to revise.",
-        }
-    result = intent_control.revise_goal_intent(
-        repo_root,
-        gid,
-        correction=correction,
-        affected_tasks=affected_tasks,
-        invalidate_evidence=invalidate_evidence,
-        authorization_change=authorization_change,
-    )
-    ctrl = _load_json_dict(control_path(repo_root, gid))
-    ctrl.update(
-        {
-            "schema_version": 1,
-            "goal_id": gid,
-            "state": str(ctrl.get("state") or "READY").upper(),
-            "goal_revision": result["goal_revision"],
-            "fencing_token": result["fencing_token"],
-            "updated_at": _utc_now(),
-        }
-    )
-    _write_json_dict(control_path(repo_root, gid), ctrl)
-    return result
+    """Apply a user correction to the active Goal via authoritative Git CAS and synchronize CONTROL.json."""
+    def _mutate(tx_root: Path) -> dict[str, Any]:
+        gid = resolve_active_goal_id(tx_root, goal_id, include_paused=True)
+        if not gid:
+            return {
+                "ok": False,
+                "status": "NO_ACTIVE_GOAL",
+                "error": "No ACTIVE Goal found to revise.",
+            }
+        res = intent_control.revise_goal_intent(
+            tx_root,
+            gid,
+            correction=correction,
+            affected_tasks=affected_tasks,
+            invalidate_evidence=invalidate_evidence,
+            authorization_change=authorization_change,
+        )
+        ctrl = _load_json_dict(control_path(tx_root, gid))
+        ctrl.update(
+            {
+                "schema_version": 1,
+                "goal_id": gid,
+                "state": str(ctrl.get("state") or "READY").upper(),
+                "goal_revision": res["goal_revision"],
+                "fencing_token": res["fencing_token"],
+                "updated_at": _utc_now(),
+            }
+        )
+        _write_json_dict(control_path(tx_root, gid), ctrl)
+        return res
 
+    return _run_remote_cas_control_tx(
+        repo_root,
+        mutate_fn=_mutate,
+        commit_message_fn=lambda r: (
+            f"forge(control): revise Goal {r.get('goal_id', '')} "
+            f"[rev={r.get('goal_revision', 0)}, fencing={r.get('fencing_token', 0)}]"
+        ),
+    )
 
 def _build_trusted_loop_cmd(
     repo_root: Path,
@@ -869,6 +1225,7 @@ def run_user_goal(
         source_type = "input_file"
         controlled_ref = f"input-file:{p.name}"
 
+    _sync_from_origin_if_clean(repo_root)
     req_gid = str(goal_id or "").strip()
     existing_active = _list_branch_goals(repo_root, statuses={"ACTIVE"})
     existing_paused = _list_branch_goals(repo_root, statuses={"PAUSED", "HALTED"})
@@ -915,6 +1272,8 @@ def run_user_goal(
         active_gid = ""
 
     bootstrapped = False
+    bootstrap_remote_synced = False
+    bootstrap_commit_sha = ""
     if not active_gid:
         if not raw_intent:
             return {
@@ -941,6 +1300,8 @@ def run_user_goal(
             }
         active_gid = boot["goal_id"]
         bootstrapped = True
+        bootstrap_remote_synced = bool(boot.get("remote_synced", False))
+        bootstrap_commit_sha = str(boot.get("commit_sha") or "")
     else:
         # Prevent duplicate concurrent detached launch on the same Goal
         det_meta = _load_json_dict(detached_meta_path(repo_root, active_gid))
@@ -995,6 +1356,8 @@ def run_user_goal(
             "exit_code": 0,
             "goal_id": active_gid,
             "bootstrapped": bootstrapped,
+            "remote_synced": bootstrap_remote_synced,
+            "bootstrap_commit_sha": bootstrap_commit_sha,
             "harness": selected_harness or "none",
             "available_harnesses": available,
             "command": exec_cmd,

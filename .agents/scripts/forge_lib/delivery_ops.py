@@ -1031,7 +1031,7 @@ def cmd_deliver_result(
                         1,
                     )
 
-        if active_task_id == "T999" and norm.get("release_obligations") is not None:
+        if active_task_id == "T999" and isinstance(norm.get("release_obligations"), dict) and bool(norm.get("release_obligations")):
             rel_path = goal_dir / "RELEASE.json"
             rel_doc = {
                 "schema_version": 1,
@@ -1279,7 +1279,7 @@ def cmd_deliver_result(
         _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["recovery_condition"], goal_id=eff_goal_id)
 
     elif dtype == "accept":
-        if norm["release_obligations"] is not None:
+        if isinstance(norm.get("release_obligations"), dict) and bool(norm.get("release_obligations")):
             rel_path = goal_dir / "RELEASE.json"
             rel_doc = {
                 "schema_version": 1,
