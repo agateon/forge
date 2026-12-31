@@ -41,9 +41,9 @@
     ".agents/scripts/hygiene_check.py": "f42d41fadd515309314544f1c508834553ae20893c48c8b830017e8975df98a0",
     ".agents/scripts/init.sh": "9117bd1e7bb92b42b65f0ad56e3d9d4123987ab0dd680c90e4b1584f2d571c62",
     ".agents/scripts/proto.py": "7fbc447c495d929221cfa9f3d24654fa26b37e1e5a3dd4667e261efb9833be04",
-    ".agents/skills/autodev-protocol/SKILL.md": "d250c48325556babac4bb801552d0c55d358ad52f09f6dd882aa474d82cb4600"
+    ".agents/skills/autodev-protocol/SKILL.md": "04cbbbb33a4a524bb950cf3ef3f51ba2a1450b84c7bf5f44e1ccfeb10119b012"
   },
-  "controller_sha": "81ea3a4b035a4cb404b376b0ad5dd399eca58aec",
+  "controller_sha": "026f7dd0178c764523bbd71a3429f8274568b102",
   "controller_version": "0.5.27",
   "schema_version": 1
 }
