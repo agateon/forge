@@ -233,3 +233,16 @@ Host repositories can opt into deterministic warning gates and automatic blast-r
 
 - **`fail_on_warning_patterns`** (default `[]`): regex patterns checked against ANSI/CR-stripped `verify_cmd` output; matching lines mark `warning_gate_failed: true` and fail closed (`exit_code: 1`). Warnings matching `verify_warning_patterns` are always captured in `verify-<ID>.json` (`warnings_detected`) and surfaced factually to workers only when non-empty.
 - **`high_blast_radius_globs`** (Monorepo-safe `**/` defaults): when touched files match any glob—or during `T998`/`T999`—`proto.py run-verify` automatically executes `invariant_cmds` (enforcing `invariant_timeout_seconds`, recording `exit_code: 124` on timeout and `127` on missing binaries) without altering the main `verify_cmd` `output_sha256`.
+
+## User Entrypoint & Control Surface (`v0.6.0-beta.1`)
+
+Run, inspect, steer, pause, or take over any Forge Goal from one consistent CLI:
+
+```bash
+forge run "Implement feature X with unit tests"   # Auto-init Goal & run (or --input spec.md, --detach)
+forge status                                      # Active Goal, revision, fencing, detached PID, Git diff
+forge revise "Switch output to JSON"              # Atomic goal_revision + fencing_token bump
+forge pause --reason "manual edit"                # Fence leases, stop detached tree, ready for native Git
+forge resume                                      # Detect manual Git commits/edits & flag stale evidence
+forge stop                                        # Stop Goal cleanly
+```

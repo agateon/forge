@@ -97,7 +97,7 @@ tasks:
   - id: T105
     milestone: V6B1
     title: "C5: Linux opencode beta.1 candidate proof, user guide, net-gain summary, and v0.6.0-beta.1 release prep"
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - VERSION
       - CHANGELOG.md

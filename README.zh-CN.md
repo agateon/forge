@@ -188,3 +188,16 @@ Native Git（GitHub、自托管 Gitea 或共享 bare Git）与 [Connector 适配
 ## 许可证
 
 [MIT](LICENSE)
+
+## 统一用户入口与控制面（`v0.6.0-beta.1`）
+
+使用统一的 `forge` 命令启动、查看、纠偏、暂停或原生 Git 接管任意 Goal：
+
+```bash
+forge run "实现功能 X 并补充单元测试"              # 无 ACTIVE Goal 时自动初始化并运行（支持 --input / --detach）
+forge status                                      # 查看活跃 Goal、修订版本、fencing、后台 PID 存活与手动 Git 改动
+forge revise "改为默认输出 JSON"                   # 原子递增 goal_revision 与 fencing_token 并定向失效受影响证据
+forge pause --reason "手动修改"                    # 失效租约、终止后台进程树，随时原生 Git 接管
+forge resume                                      # 恢复时自动检测手动提交/未提交改动并标记陈旧证据
+forge stop                                        # 停止当前 Goal
+```

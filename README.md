@@ -199,3 +199,16 @@ Note: native CLI `session_continuation` is marked `experimental: true` and disab
 ## License
 
 [MIT](LICENSE)
+
+## User Entrypoint & Control Surface (`v0.6.0-beta.1`)
+
+Run, inspect, steer, pause, or take over any Forge Goal from one consistent CLI:
+
+```bash
+forge run "Implement feature X with unit tests"   # Auto-init Goal & run (or --input spec.md, --detach)
+forge status                                      # Active Goal, revision, fencing, detached PID, Git diff
+forge revise "Switch output to JSON"              # Atomic goal_revision + fencing_token bump
+forge pause --reason "manual edit"                # Fence leases, stop detached tree, ready for native Git
+forge resume                                      # Detect manual Git commits/edits & flag stale evidence
+forge stop                                        # Stop Goal cleanly
+```

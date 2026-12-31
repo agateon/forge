@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0-beta.1] - 2026-12-31
+
+### Added
+- **Unified User Entrypoint & Control Surface (`V6B1-C3`, M1/M2)**: Added `runtime/scripts/forge_lib/user_control.py` and top-level `forge run`, `forge status`, `forge pause`, `forge stop`, `forge resume`, and `forge revise` commands in `src/agateon_forge/cli.py`, supporting natural-language or `--input` file autonomous Goal initialization, optional `--detach` background execution, honest status/exit semantics (`NO_ACTIVE_GOAL`, `WAIT_OR_NO_PROGRESS`, `DETACHED_DEAD`), lease fencing + subprocess tree cancellation on pause/stop, and manual Git change detection on resume while keeping `forge status --brief` backward-compatible.
+- **Original User Intent & Revision Concurrency Guard (`V6B1-C2`, M3/M4)**: Added `runtime/scripts/forge_lib/intent_control.py` binding original user intent (or `controlled_ref` for `--sensitive` inputs) to `.agents/goals/<gid>/INTENT.json`, atomic `goal_revision` + `fencing_token` increments on user correction with targeted evidence invalidation, and deterministic `STALE_GOAL_REVISION` interception at `driver-settle`.
+- **Automatic Session Telemetry & Compact Dispatch (`V6B1-C4`, M5/M6)**: Added `runtime/scripts/forge_lib/session_telemetry.py` recording normalized main/child session JSONL telemetry to `.agents/goals/<gid>/telemetry.jsonl` with explicit `"UNKNOWN"` fallback for missing harness metrics, wired `compact_envelope` into `dispatch_ops.cmd_dispatch`, and extracted `runtime/scripts/forge_lib/loop_helpers.py` to keep every script under the 2,000-line redline.
+- **Cross-Platform Hygiene & Harness Discovery (`V6B1-C1`, M6)**: Added project-local `.agents/.gitattributes` LF rules for evidence SHA-256 fidelity, Windows `verify_cmd` escaping normalization, `opencode` / `dsh` (`deepseek-harness`) binary discovery, `RELEASE_POLICY.md` §2.3 pre-release alignment, and `docs/research/v0.6-beta1-net-gain-and-verification.md`.
+
 ## [0.6.0-alpha.2] - 2026-12-31
 ### Fixed (`W532` Alpha.1 Independent Review Gap Closure)
 - **Strict Digest-Verified Lossless Migration (`forge upgrade --to-thin`)**: Replaced path-only deletion with SHA-256 ownership verification against `.agents/forge-install.json` and bundled runtime digests. Locally modified or unverified managed paths now fail-closed (exit 2) before touching any file, and every migration writes a recoverable backup snapshot (`.tmp/forge-migration-backup-<ts>` or `--backup-dir`).
@@ -470,7 +478,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.6.0-alpha.2...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.6.0-beta.1...HEAD
+[0.6.0-beta.1]: https://github.com/agateon/forge/compare/v0.6.0-alpha.2...v0.6.0-beta.1
 [0.6.0-alpha.2]: https://github.com/agateon/forge/compare/v0.6.0-alpha.1...v0.6.0-alpha.2
 [0.6.0-alpha.1]: https://github.com/agateon/forge/compare/v0.5.28...v0.6.0-alpha.1
 [0.5.28]: https://github.com/agateon/forge/compare/v0.5.27...v0.5.28
