@@ -5,15 +5,15 @@
   "task_id": "T998",
   "verify_cmd": "python3 -m pytest -q",
   "exit_code": 1,
-  "head_sha": "46ccd74ad749fb7a091d12327d4696e319cc624d",
-  "product_tree_digest": "ed98d8a9121d8f357b41922828528c57936230e0737550f63f7c61f7274034d8",
+  "head_sha": "6956ab6df252c3a583cf1eb9a860023dc33308a7",
+  "product_tree_digest": "eb3048a88aec4387fb38ad82060a3b2d3dad10e5bc86f1c15ea30c949dd09465",
   "env_fingerprint": "c64cafb2646ea02789e7c845e8cc37f8ce7d073c81c1cdd17b825d525e1dd859",
-  "executed_at": "2026-12-30T23:42:59Z",
+  "executed_at": "2026-12-30T23:59:09Z",
   "owner": "gemini-w531-t998",
-  "fencing_token": 393,
-  "output_sha256": "8df8d4f66833d5162134f495cf07e0a5739467eed5c700a32983053cc4dcae63",
+  "fencing_token": 396,
+  "output_sha256": "d63c8707e74aab1adb0721733c1c07d29590f682fb696299b207ddefebe8f254",
   "output_truncated": true,
-  "stdout_tail": "FAILED tests/unit/test_v045_hosting_neutrality.py::test_bare_git_unified_lifecycle_contention_release_gate_and_archive\nFAILED tests/unit/test_v045_offline_and_recovery.py::test_bounded_recovery_timeout_unknown_no_logic_fail_count_increment\nFAILED tests/unit/test_v045_offline_and_recovery.py::test_real_offline_local_llm_harness_implement_and_review_under_unshare\nFAILED tests/unit/test_v04_auto_and_modules.py::test_forge_lib_modular_stdlib_manifest_and_install_upgrade\nFAILED tests/unit/test_v04_auto_and_modules.py::test_verify_progress_and_forge_loop_auto_first_and_no_progress_guard\nFAILED tests/unit/test_v04_auto_and_modules.py::test_forge_loop_once_with_bare_remote_auto_sealing\nFAILED tests/unit/test_v0513_modular_kernel.py::test_all_forge_lib_modules_registered_in_manifest\nFAILED tests/unit/test_v0514_cli_and_hygiene.py::test_startup_runtime_resolution_is_immune_to_ambient_codex_in_path\nFAILED tests/unit/test_v055_engineering_fulfillment.py::test_forge_loop_serial_and_parallel_contract_delivery\nFAILED tests/unit/test_v055_engineering_fulfillment.py::test_forge_loop_cleans_up_execution_contract_files_on_all_paths\nFAILED tests/unit/test_v056_maintenance_closure.py::test_forge_loop_bounded_multi_slice_continuation_delivers_accurate_session_policy\nFAILED tests/unit/test_v057_low_friction_and_tx.py::test_check_release_verify_t999_causal_ancestor_direction_and_complete_release_legacy\nFAILED tests/unit/test_v057_low_friction_and_tx.py::test_complete_release_and_archive_unified_layout_and_rejects_invalid_release\nFAILED tests/unit/test_v059_reliability_and_loop.py::test_forge_loop_preclaim_preflight_dsh_and_custom_leave_zero_lease\nFAILED tests/unit/test_v059_reliability_and_loop.py::test_forge_loop_driver_managed_wrapper_and_session_lifecycle\nFAILED tests/unit/test_v059_reliability_and_loop.py::test_forge_loop_unknown_timeout_reconciles_without_logic_fail_count\nFAILED tests/unit/test_w528_i8stkx_hardening.py::test_session_worker_home_persistence_vs_fresh_reviewer_isolation\n",
+  "stdout_tail": "pytest-32/test_w526_c3_forge_init_runtim0')\n\n    def test_w526_c3_forge_init_runtime_only_reports_missing_entrypoints(tmp_path: Path) -> None:\n        import os  # noqa: E402\n    \n        host = tmp_path / \"rt_only_repo\"\n        host.mkdir()\n        env = dict(os.environ)\n        env[\"PYTHONIOENCODING\"] = \"utf-8\"\n        src_dir = str(REPO_ROOT / \"src\")\n        env[\"PYTHONPATH\"] = f\"{src_dir}{os.pathsep}{env['PYTHONPATH']}\" if env.get(\"PYTHONPATH\") else src_dir\n    \n        p = subprocess.run(\n            [sys.executable, \"-m\", \"agateon_forge\", \"init\", \"runtime\", \"--repo-root\", str(host), \"--json\"],\n            cwd=host,\n            env=env,\n            capture_output=True,\n            text=True,\n            check=True,\n        )\n        rec = json.loads(p.stdout)\n        assert rec[\"ok\"] is True\n        assert rec[\"mode\"] == \"runtime_only\"\n>       assert rec[\"runtime_assets_count\"] == 41\nE       assert 42 == 41\n\ntests/unit/test_w526_audit_remediation.py:670: AssertionError\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED tests/unit/test_w525_windows_e2e.py::test_w525_c4_windows_real_onboarding_and_full_goal_lifecycle\nFAILED tests/unit/test_w526_audit_remediation.py::test_w526_c3_forge_install_full_and_nondestructive_upgrade\nFAILED tests/unit/test_w526_audit_remediation.py::test_w526_c3_forge_init_runtime_only_reports_missing_entrypoints\n",
   "stderr_tail": "",
   "warnings_detected": [],
   "warnings_count": 0,
@@ -24,5 +24,5 @@
   "blast_radius_hits": [
     ".github/workflows/ci.yml"
   ],
-  "receipt_sha256": "2bf9a960dbc2c2e513c55c24f31190ac041fc5bc57e4b0df32bb64a2daa82947"
+  "receipt_sha256": "108d294d56b250634cca4b711ac44516beab519ee8a617a93f7f3ed4ef724093"
 }
