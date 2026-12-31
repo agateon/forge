@@ -73,12 +73,18 @@ tasks:
       - runtime/scripts/forge_lib/driver_ops.py
       - runtime/scripts/forge_lib/check_ops.py
       - runtime/scripts/forge_lib/coordination_leases.py
+      - runtime/scripts/forge_lib/state_store.py
+      - runtime/scripts/forge_lib/delivery_ops.py
+      - runtime/scripts/forge_lib/fsm_ops.py
       - tests/unit/test_v6b1_intent_and_revision.py
     write_scope:
       - runtime/scripts/forge_lib/intent_control.py
       - runtime/scripts/forge_lib/driver_ops.py
       - runtime/scripts/forge_lib/check_ops.py
       - runtime/scripts/forge_lib/coordination_leases.py
+      - runtime/scripts/forge_lib/state_store.py
+      - runtime/scripts/forge_lib/delivery_ops.py
+      - runtime/scripts/forge_lib/fsm_ops.py
       - tests/unit/test_v6b1_intent_and_revision.py
     bdd_criteria:
       - driver-begin records program-owned claimed_goal_revision on the authoritative lease and result template
