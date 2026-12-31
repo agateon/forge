@@ -420,6 +420,25 @@ def _run_harness_subprocess(
 
 
 
+def _read_lease_claimed_goal_revision(repo_root: Path, goal_id: str | None, task_id: str) -> int | None:
+    """Read program-owned claimed_goal_revision strictly from the authoritative claim lease (never live goal rev)."""
+    if not coordination.is_unified_state(repo_root):
+        return None
+    try:
+        cdoc = coordination.load_coordination(repo_root)
+        gid = str(goal_id or "").strip()
+        for lobj in (cdoc.get("leases") or {}).values():
+            if not isinstance(lobj, dict):
+                continue
+            if (not gid or str(lobj.get("goal_id") or "") == gid) and str(lobj.get("task_id") or "") == task_id:
+                raw = lobj.get("claimed_goal_revision")
+                if raw is not None and not isinstance(raw, bool):
+                    return int(raw)
+    except (OSError, ValueError, TypeError):
+        return None
+    return None
+
+
 def execute_deterministic_t000_slice(
     repo_root: Path,
     *,
@@ -429,10 +448,12 @@ def execute_deterministic_t000_slice(
     base_sha: str,
     goal_id: str | None,
     no_push: bool,
+    claimed_goal_revision: int | None = None,
 ) -> tuple[int, dict[str, Any], str]:
     """Execute T000 baseline verification deterministically inside the Driver with 0 LLM calls."""
     result_file.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
+    _t000_rev = claimed_goal_revision if claimed_goal_revision is not None else _read_lease_claimed_goal_revision(repo_root, goal_id, "T000")
+    payload: dict[str, Any] = {
         "schema_version": 1,
         "delivery_type": "implement",
         "task_id": "T000",
@@ -443,6 +464,8 @@ def execute_deterministic_t000_slice(
         "summary": "Deterministic driver T000 baseline verification (0-LLM).",
         "evidence_refs": [],
     }
+    if _t000_rev is not None:
+        payload["goal_revision"] = int(_t000_rev)
     result_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return _capture_json_call(
         proto.cmd_driver_settle,
@@ -1014,6 +1037,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         prog="forge-loop",
         description="Continuous fresh-session autonomous loop driver for Forge.",
     )
+    p.add_argument("--repo-root", default="", help="Target repository root (defaults to script parent repo)")
     p.add_argument("--harness", default=os.environ.get("FORGE_HARNESS", ""))
     p.add_argument("--adapter", default=os.environ.get("FORGE_ADAPTER", ""))
     p.add_argument("--owner", default=os.environ.get("FORGE_OWNER", "forge-loop"))
@@ -1048,7 +1072,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    global REPO_ROOT
     args = parse_args(argv)
+    if getattr(args, "repo_root", ""):
+        REPO_ROOT = Path(args.repo_root).resolve()
     os.chdir(REPO_ROOT)
 
     harness_cmd = os.environ.get("FORGE_HARNESS_CMD", "")
@@ -1460,6 +1487,11 @@ def main(argv: list[str] | None = None) -> int:
                 and not slice_write_scope
                 and driver_claimed
             ):
+                _t000_claimed_rev = (
+                    exec_contract.get("delivery_contract", {}).get("result_template", {}).get("goal_revision")
+                    if isinstance(exec_contract, dict)
+                    else None
+                )
                 s_rc, s_data, s_raw = execute_deterministic_t000_slice(
                     REPO_ROOT,
                     result_file=result_file,
@@ -1468,6 +1500,7 @@ def main(argv: list[str] | None = None) -> int:
                     base_sha=dispatch_base,
                     goal_id=claimed_goal_id,
                     no_push=not _has_origin(REPO_ROOT),
+                    claimed_goal_revision=int(_t000_claimed_rev) if _t000_claimed_rev is not None else None,
                 )
                 result_file.unlink(missing_ok=True)
                 if s_rc != 0 or not s_data.get("ok"):
@@ -1511,10 +1544,26 @@ def main(argv: list[str] | None = None) -> int:
                     active_session_home = None
                     active_session_role = ""
                 worker_home = _alloc_isolated_worker_home(REPO_ROOT, f"worker-home-{os.getpid()}-r{round_num}")
+            _claimed_goal_rev = (
+                exec_contract.get("delivery_contract", {}).get("result_template", {}).get("goal_revision")
+                if isinstance(exec_contract, dict)
+                else None
+            )
+            if _claimed_goal_rev is None and task_id:
+                _claimed_goal_rev = _read_lease_claimed_goal_revision(REPO_ROOT, claimed_goal_id or active_goal_id, task_id)
+            if args.driver_managed and _claimed_goal_rev is not None and "goal_revision" not in prompt:
+                _rel_rf = result_file.relative_to(REPO_ROOT).as_posix() if result_file.is_relative_to(REPO_ROOT) else str(result_file)
+                prompt = (
+                    f"{prompt}\n"
+                    f"- Mandatory final step before exiting: write valid JSON to `{_rel_rf}` (env `$FORGE_RESULT_FILE`) "
+                    f"including `\"goal_revision\": {int(_claimed_goal_rev)}` along with `schema_version`, `delivery_type`, "
+                    f"`task_id`, `owner`, `epoch`, `base_sha`, `verdict`, `summary`, and `evidence_refs`."
+                )
             env = build_isolated_worker_env(dict(os.environ), isolated_home=worker_home)
             env.update(
                 {
                     "FORGE_PROMPT": prompt,
+                    **({"FORGE_GOAL_REVISION": str(int(_claimed_goal_rev))} if _claimed_goal_rev is not None else {}),
                     "FORGE_PROJECT_ACTION": project_action,
                     "FORGE_DECISION": decision,
                     "FORGE_GOAL_ID": active_goal_id,
@@ -1719,6 +1768,14 @@ def main(argv: list[str] | None = None) -> int:
                     if extracted_sid:
                         active_session["native_session_id"] = extracted_sid
                 if args.driver_managed and project_action == "EXECUTE_SLICE" and task_id and driver_claimed:
+                    if result_file.is_file() and _claimed_goal_rev is not None:
+                        try:
+                            _rf_obj = json.loads(result_file.read_text(encoding="utf-8"))
+                            if isinstance(_rf_obj, dict) and "goal_revision" not in _rf_obj:
+                                _rf_obj["goal_revision"] = int(_claimed_goal_rev)
+                                result_file.write_text(json.dumps(_rf_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                        except (OSError, ValueError, TypeError):
+                            pass
                     s_rc, s_data, s_raw = _capture_json_call(
                         proto.cmd_driver_settle,
                         REPO_ROOT,

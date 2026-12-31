@@ -1027,6 +1027,8 @@ def claim_work_unit(
     plan_rev = int(coord.get("plan_revision", 1) or 1)
     head_sha = str(base_sha or "").strip() or _COORD._git_output(root, "rev-parse", "HEAD").strip()
 
+    _g_entry_rev = (coord.get("active_goals") or {}).get(gid)
+    _claimed_goal_rev = int(_g_entry_rev.get("goal_revision", 1) or 1) if isinstance(_g_entry_rev, dict) else 1
     lease_rec: dict[str, Any] = {
         "goal_id": gid,
         "task_id": tid,
@@ -1035,6 +1037,7 @@ def claim_work_unit(
         "state": "ACTIVE",
         "base_sha": head_sha,
         "plan_revision": plan_rev,
+        "claimed_goal_revision": _claimed_goal_rev,
         "resources": norm_resources,
         "acquired_at": now_iso,
         "heartbeat_at": now_iso,

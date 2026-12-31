@@ -823,9 +823,8 @@ def cmd_dispatch(
         fixed_owner=fixed_owner,
         driver_managed=driver_managed,
     )
-    plan["compact_envelope"] = build_compact_dispatch_envelope(plan)
     if as_json:
-        out_obj = plan["compact_envelope"] if compact else plan
+        out_obj = build_compact_dispatch_envelope(plan) if compact else plan
         print(json.dumps(out_obj, ensure_ascii=False, indent=2))
     else:
         print(
