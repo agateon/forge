@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "goal_id": "W531",
+  "goal_obligation_digest": "bd1e04a09c67b735ab51dbf000ebd09e4703a8ae46f85f78bf5a39d661862024",
+  "obligations": {
+    "W531-C1": {
+      "criterion": "Deterministic control-plane offload: execute T000 baseline checks in-driver with 0 LLM invocations; automate ACCEPTANCE.json scaffold and origin/main ancestor precheck in init-goal; support safe in-lease plan-update; and eliminate redundant zero-gap T998/T999 overhead without weakening independent review. Negative cases: reject failed baseline checks, non-ancestor origin/main states, out-of-lease plan-update mutations, and any bypass of independent review when gaps exist; prove via independent counterexample tests.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "evidence_contract": {
+        "format": "json",
+        "required_keys": [
+          "goal_id",
+          "obligation_id",
+          "candidate_sha",
+          "counterexamples",
+          "verdict"
+        ]
+      }
+    },
+    "W531-C2": {
+      "criterion": "Conservative stack-neutral verification reuse and product-tree evidence binding: reuse verified run-verify receipts in driver-settle when (product_tree_digest, verify_cmd, env_fingerprint) match with an explicit --force-verify escape hatch, decouple evidence validity from volatile governance lock HEAD moves, and preserve W530-C1/C2 negative-case rejections. Negative cases: never reuse receipts when any tuple field differs or --force-verify is set; continue rejecting empty/malformed/non-PASS evidence, proxy misuse, untracked-vs-tracked .tmp/ digest errors, and unsafe local_tmp_dir prefixes; prove via independent counterexample tests.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "evidence_contract": {
+        "format": "json",
+        "required_keys": [
+          "goal_id",
+          "obligation_id",
+          "candidate_sha",
+          "counterexamples",
+          "verdict"
+        ]
+      }
+    },
+    "W531-C3": {
+      "criterion": "Multi-signal stall detection and recoverable execution: add layered liveness monitoring in forge_lib/liveness_ops.py combining structured JSONL event/repeat-loop tracking (adapter capability-detected) with cross-platform process-tree/CPU/workspace activity fallback for FORGE_HARNESS_CMD, cleanly terminating real hangs/loops and preserving workspace state. Negative cases: avoid false kills on silent active builds exhibiting CPU/process-tree/workspace activity, and gracefully fall back when structured JSONL events are unsupported; prove via independent counterexample tests.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "evidence_contract": {
+        "format": "json",
+        "required_keys": [
+          "goal_id",
+          "obligation_id",
+          "candidate_sha",
+          "counterexamples",
+          "verdict"
+        ]
+      }
+    }
+  }
+}

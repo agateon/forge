@@ -1,0 +1,26 @@
+{
+  "goal_id": "W531",
+  "obligation_id": "W531-C3",
+  "candidate_sha": "3269c347c3d828de44437b821af66d291232e179",
+  "product_tree_digest": "e42be43be1d08c9aafe5c5db5125c4b7c9d9ff09900e5774795c6f66630230f1",
+  "verifier": "subagent-w531-t999",
+  "commands_run": [
+    "python3 -m pytest -q tests/unit/test_w531_liveness.py tests/unit/test_w528_i8stkx_hardening.py",
+    "live P1-2 probe using forge_lib.liveness_ops.StructuredEventTracker and handle_session_on_harness_failure"
+  ],
+  "counterexamples": [
+    {
+      "id": "C3-CE1",
+      "test": "tests/unit/test_w531_liveness.py + tests/unit/test_w528_i8stkx_hardening.py",
+      "case": "23/23 pytest cases passed covering multi-signal liveness detection, custom harness fallback, silent active build protection, repeat-loop/hang termination, and W528 hardening.",
+      "result": "PASSED"
+    },
+    {
+      "id": "C3-P1-2-LIVE",
+      "test": "live_repeat_loop_and_session_recovery_probe",
+      "case": "Consecutive read_file JSONL events with different arguments (README.md, app.txt, verify.py) had max_repeat_run=1 and loop_stalled=false; 3 identical read_file(README.md) calls triggered max_repeat_run=3 and loop_stalled=true. handle_session_on_harness_failure preserved native_session_id (sid-abc-123) and active_session_home on first recoverable timeout (preserved=true, reason=recoverable_failure_preserved, consecutive_failures=1) and cleared both on second timeout (preserved=false, reason=repeated_session_failure, native_session_id=null, consecutive_failures=0).",
+      "result": "PASSED"
+    }
+  ],
+  "verdict": "PASS"
+}

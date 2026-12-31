@@ -1,0 +1,20 @@
+{
+  "goal_id": "W531",
+  "obligation_id": "W531-C1",
+  "candidate_sha": "3269c347c3d828de44437b821af66d291232e179",
+  "product_tree_digest": "e42be43be1d08c9aafe5c5db5125c4b7c9d9ff09900e5774795c6f66630230f1",
+  "verifier": "subagent-w531-t999",
+  "commands_run": [
+    "python3 -m pytest -q tests/unit/test_w531_control_plane.py",
+    "python3 scripts/sync_controller.py --check"
+  ],
+  "counterexamples": [
+    {
+      "id": "C1-CE1",
+      "test": "tests/unit/test_w531_control_plane.py",
+      "case": "Rejects non-ancestor origin/main states during init-goal precheck, rejects out-of-lease plan-update mutations, rejects failed T000 baseline checks, and prevents bypassing independent T999 review when gaps exist.",
+      "result": "PASSED"
+    }
+  ],
+  "verdict": "PASS"
+}

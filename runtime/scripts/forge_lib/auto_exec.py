@@ -42,6 +42,18 @@ except ImportError:  # pragma: no cover
     _coord_spec.loader.exec_module(coordination)
 
 try:
+    from . import verify_signals
+except ImportError:  # pragma: no cover
+    _vs_spec = importlib.util.spec_from_file_location(
+        "forge_lib_verify_signals",
+        Path(__file__).resolve().with_name("verify_signals.py"),
+    )
+    if _vs_spec is None or _vs_spec.loader is None:
+        raise
+    verify_signals = importlib.util.module_from_spec(_vs_spec)
+    _vs_spec.loader.exec_module(verify_signals)
+
+try:
     from . import auto_metrics
 except ImportError:  # pragma: no cover
     _am_spec = importlib.util.spec_from_file_location(
@@ -1485,6 +1497,10 @@ def compute_product_tree_digest(repo_root: Path, ref: str | None = None) -> str:
         else:
             hasher.update(b"D\0" + rel.encode("utf-8") + b"\0")
     return hasher.hexdigest()
+
+
+_VERIFY_ENV_VOLATILE_KEYS = verify_signals._VERIFY_ENV_VOLATILE_KEYS
+compute_verify_env_fingerprint = verify_signals.compute_verify_env_fingerprint
 
 def compute_verify_receipt_digest(receipt: dict[str, Any]) -> str:
     """Compute canonical SHA-256 over all receipt fields except `receipt_sha256`."""

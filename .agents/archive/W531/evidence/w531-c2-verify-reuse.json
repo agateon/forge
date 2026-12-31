@@ -1,0 +1,26 @@
+{
+  "goal_id": "W531",
+  "obligation_id": "W531-C2",
+  "candidate_sha": "3269c347c3d828de44437b821af66d291232e179",
+  "product_tree_digest": "e42be43be1d08c9aafe5c5db5125c4b7c9d9ff09900e5774795c6f66630230f1",
+  "verifier": "subagent-w531-t999",
+  "commands_run": [
+    "python3 -m pytest -q tests/unit/test_w531_verify_reuse.py tests/unit/test_w530_hardening.py",
+    "live P1-1 subprocess probe using forge_lib.auto_exec.compute_verify_env_fingerprint"
+  ],
+  "counterexamples": [
+    {
+      "id": "C2-CE1",
+      "test": "tests/unit/test_w531_verify_reuse.py + tests/unit/test_w530_hardening.py",
+      "case": "7/7 pytest cases passed covering reuse tuple matching, --force-verify invalidation, governance HEAD drift equivalence via product_tree_digest, and W530-C1/C2 negative-case rejections.",
+      "result": "PASSED"
+    },
+    {
+      "id": "C2-P1-1-LIVE",
+      "test": "live_subprocess_env_fingerprint_probe",
+      "case": "Changing APP_MODE=pass to APP_MODE=fail changed compute_verify_env_fingerprint (8efded5374a0004172b9e8489660734238986301df1739f9fc551c8e87e1f700 -> afe6d2ffc1c903141da75cccefe94dc848f858125cec18ee24f80764f0167f9a), invalidated same-task reuse (same_env_match=true, changed_env_match=false), exited 0 for pass and 1 for fail, and leaked zero private env keys/values.",
+      "result": "PASSED"
+    }
+  ],
+  "verdict": "PASS"
+}

@@ -181,8 +181,9 @@ def test_w525_c4_windows_real_onboarding_and_full_goal_lifecycle(tmp_path: pathl
     inst_receipt = json.loads(inst_proc.stdout)
     assert inst_receipt["ok"] is True
     assert inst_receipt["mode"] == "full"
-    assert inst_receipt["installed_assets_count"] == 41
-    assert inst_receipt["runtime_assets_count"] == 41
+    expected_assets = len(json.loads((REPO_ROOT / "runtime/manifest.json").read_text(encoding="utf-8"))["runtime_assets"])
+    assert inst_receipt["installed_assets_count"] == expected_assets
+    assert inst_receipt["runtime_assets_count"] == expected_assets
     assert inst_receipt["config_initialized"] is True
     assert inst_receipt["playbook_initialized"] is True
     assert inst_receipt["coordination_initialized"] is True
