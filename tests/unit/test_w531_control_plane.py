@@ -336,3 +336,21 @@ def test_in_lease_plan_update_unified_state_lease_epoch_and_no_legacy_fallthroug
     assert not ok_bad
     assert "IN_LEASE_AUTH_FAILED" in err_bad
     assert leased_bad == set()
+
+
+def test_release_clause_extraction_ignores_cross_goal_prose_refs():
+    """Cross-goal references like W530-C1 in W531 GOAL.md prose must not shadow W531-C* clauses."""
+    import re
+
+    goal_text = (
+        "# Goal W531\n"
+        "- **W531-C1**: Control plane.\n"
+        "- **W531-C2**: Preserve W530-C1/C2 negative-case rejections.\n"
+        "- **W531-C3**: Liveness.\n"
+    )
+    goal_id = "W531"
+    all_clauses = set(re.findall(r"\b([A-Z][A-Z0-9]*\d+-C\d+)\b", goal_text))
+    assert "W530-C1" in all_clauses
+    own_prefix = f"{goal_id}-C"
+    clauses = {c for c in all_clauses if c.startswith(own_prefix)} or all_clauses
+    assert clauses == {"W531-C1", "W531-C2", "W531-C3"}

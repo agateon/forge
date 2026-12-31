@@ -32,7 +32,7 @@
     ".agents/scripts/forge_lib/hosting.py": "d85e0e86b496f609ea5238943938dfa5b6aa8e05a10aa676ce861b011d29821b",
     ".agents/scripts/forge_lib/init_goal_ops.py": "36e0210d2154476c4b1d8f9de04dbef4078f5c63f58bb1fab33788e981abd938",
     ".agents/scripts/forge_lib/liveness_ops.py": "9fd5f0b1e4969f0f9ef62290a50f3a93e8c62f4c34a090cfbeeb7f9461d5b287",
-    ".agents/scripts/forge_lib/release_ops.py": "c5b2247930d13b1af53829586a707f6263eb4fea3df2d5194f1de7110917b3f1",
+    ".agents/scripts/forge_lib/release_ops.py": "2c0fceeed85ca1bf93b323e69e160dd434ca5db628fcad72ebacaa7bb9e18e59",
     ".agents/scripts/forge_lib/report_ops.py": "c5aea4beffe12ae5af7c9b2e7524e1916d73238a2102147405f83edf4b4fe11d",
     ".agents/scripts/forge_lib/research_evidence.py": "105353908c100d5d3dec47ba43659a95cd53e3c7b16e629fc8f3e7db2ce6752d",
     ".agents/scripts/forge_lib/state_store.py": "41bc3bc8d304d55f71522644a71391cae87f8d97d0df40a1094f9ce227139890",
