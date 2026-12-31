@@ -109,6 +109,17 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q tests/unit/test_v0513_modular_kernel.py tests/unit/test_v057_low_friction_and_tx.py tests/unit/test_w531_control_plane.py
+  - id: T106
+    milestone: W531
+    title: "W531 convergence remediation: update hardcoded 41 runtime_assets_count assertions in W525/W526 tests to match manifest (42)"
+    status: TODO
+    write_scope:
+      - tests/unit/test_w525_windows_e2e.py
+      - tests/unit/test_w526_audit_remediation.py
+    depends_on: [T105]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w525_windows_e2e.py tests/unit/test_w526_audit_remediation.py
   - id: T998
     milestone: W531
     title: "Goal convergence audit, integration review, and repository hygiene"
@@ -126,7 +137,7 @@ tasks:
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
-    depends_on: [T101, T102, T103, T104, T105]
+    depends_on: [T101, T102, T103, T104, T105, T106]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q
