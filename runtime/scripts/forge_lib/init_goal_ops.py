@@ -852,7 +852,11 @@ def cmd_init_goal(
             "depends_on": [],
             "fail_count": 0,
             "review_rounds": 0,
-            "verify_cmd": f"{verify_signals.default_python_cmd()} .agents/scripts/proto.py check",
+            "verify_cmd": (
+                f"{verify_signals.default_python_cmd()} .agents/scripts/proto.py check"
+                if (repo_root / ".agents/scripts/proto.py").is_file()
+                else "forge proto check"
+            ),
         })
         provided_ids.add("T000")
 
@@ -876,7 +880,11 @@ def cmd_init_goal(
                 "depends_on": ["T000"],
                 "fail_count": 0,
                 "review_rounds": 0,
-                "verify_cmd": f"{verify_signals.default_python_cmd()} .agents/scripts/proto.py check",
+                "verify_cmd": (
+                f"{verify_signals.default_python_cmd()} .agents/scripts/proto.py check"
+                if (repo_root / ".agents/scripts/proto.py").is_file()
+                else "forge proto check"
+            ),
             })
             provided_ids.add("T001")
 
@@ -901,7 +909,11 @@ def cmd_init_goal(
     ] or [kickoff_gate_id]
 
     if "T998" not in provided_ids:
-        default_hygiene_cmd = f"{verify_signals.default_python_cmd()} .agents/scripts/hygiene_check.py --strict-contracts"
+        default_hygiene_cmd = (
+            f"{verify_signals.default_python_cmd()} .agents/scripts/hygiene_check.py --strict-contracts"
+            if (repo_root / ".agents/scripts/hygiene_check.py").is_file()
+            else "forge hygiene --strict-contracts"
+        )
         explicit_t998_cmd = str(spec.get("t998_verify_cmd") or "").strip()
         if explicit_t998_cmd:
             t998_verify_cmd = explicit_t998_cmd
@@ -960,7 +972,11 @@ def cmd_init_goal(
             "depends_on": ["T998"],
             "fail_count": 0,
             "review_rounds": 0,
-            "verify_cmd": f"{verify_signals.default_python_cmd()} .agents/scripts/proto.py check --require-release",
+            "verify_cmd": (
+                f"{verify_signals.default_python_cmd()} .agents/scripts/proto.py check --require-release"
+                if (repo_root / ".agents/scripts/proto.py").is_file()
+                else "forge proto check --require-release"
+            ),
         })
 
     # Validate DAG & dependencies before writing anything

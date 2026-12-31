@@ -432,6 +432,9 @@ def execute_deterministic_t000_slice(
 ) -> tuple[int, dict[str, Any], str]:
     """Execute T000 baseline verification deterministically inside the Driver with 0 LLM calls."""
     result_file.parent.mkdir(parents=True, exist_ok=True)
+    from forge_lib import intent_control as _ic_t000
+
+    _t000_rev = _ic_t000.get_current_goal_revision(repo_root, str(goal_id or ""))
     payload = {
         "schema_version": 1,
         "delivery_type": "implement",
@@ -439,6 +442,7 @@ def execute_deterministic_t000_slice(
         "owner": owner,
         "epoch": int(epoch),
         "base_sha": base_sha,
+        "goal_revision": _t000_rev,
         "verdict": "DONE",
         "summary": "Deterministic driver T000 baseline verification (0-LLM).",
         "evidence_refs": [],
@@ -1515,10 +1519,28 @@ def main(argv: list[str] | None = None) -> int:
                     active_session_home = None
                     active_session_role = ""
                 worker_home = _alloc_isolated_worker_home(REPO_ROOT, f"worker-home-{os.getpid()}-r{round_num}")
+            _claimed_goal_rev = (
+                exec_contract.get("delivery_contract", {}).get("result_template", {}).get("goal_revision")
+                if isinstance(exec_contract, dict)
+                else None
+            )
+            if _claimed_goal_rev is None:
+                from forge_lib import intent_control as _ic_loop
+
+                _claimed_goal_rev = _ic_loop.get_current_goal_revision(REPO_ROOT, claimed_goal_id or active_goal_id)
+            if args.driver_managed and "goal_revision" not in prompt:
+                _rel_rf = result_file.relative_to(REPO_ROOT).as_posix() if result_file.is_relative_to(REPO_ROOT) else str(result_file)
+                prompt = (
+                    f"{prompt}\n"
+                    f"- Mandatory final step before exiting: write valid JSON to `{_rel_rf}` (env `$FORGE_RESULT_FILE`) "
+                    f"including `\"goal_revision\": {int(_claimed_goal_rev)}` along with `schema_version`, `delivery_type`, "
+                    f"`task_id`, `owner`, `epoch`, `base_sha`, `verdict`, `summary`, and `evidence_refs`."
+                )
             env = build_isolated_worker_env(dict(os.environ), isolated_home=worker_home)
             env.update(
                 {
                     "FORGE_PROMPT": prompt,
+                    "FORGE_GOAL_REVISION": str(int(_claimed_goal_rev)),
                     "FORGE_PROJECT_ACTION": project_action,
                     "FORGE_DECISION": decision,
                     "FORGE_GOAL_ID": active_goal_id,
@@ -1723,6 +1745,14 @@ def main(argv: list[str] | None = None) -> int:
                     if extracted_sid:
                         active_session["native_session_id"] = extracted_sid
                 if args.driver_managed and project_action == "EXECUTE_SLICE" and task_id and driver_claimed:
+                    if result_file.is_file() and _claimed_goal_rev is not None:
+                        try:
+                            _rf_obj = json.loads(result_file.read_text(encoding="utf-8"))
+                            if isinstance(_rf_obj, dict) and "goal_revision" not in _rf_obj:
+                                _rf_obj["goal_revision"] = int(_claimed_goal_rev)
+                                result_file.write_text(json.dumps(_rf_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                        except (OSError, ValueError, TypeError):
+                            pass
                     s_rc, s_data, s_raw = _capture_json_call(
                         proto.cmd_driver_settle,
                         REPO_ROOT,

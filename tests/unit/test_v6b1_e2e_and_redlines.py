@@ -59,6 +59,7 @@ def test_manifest_and_release_version_consistency() -> None:
 
 
 def test_e2e_beta1_control_plane_lifecycle(tmp_path: Path) -> None:
+    # contract: V6B1R1-C4
     repo = tmp_path / "e2e_repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
@@ -73,25 +74,25 @@ def test_e2e_beta1_control_plane_lifecycle(tmp_path: Path) -> None:
     assert (repo / ".agents" / ".gitattributes").is_file()
 
     # 2. Autonomous forge run bootstrap + telemetry + revise + stale check + pause/resume
-    r1 = user_control.run_user_goal(repo, prompt="Build module A", goal_id="G_E2E", dry_run=True)
+    r1 = user_control.run_user_goal(repo, prompt="Build module A", goal_id="GE2E1", dry_run=True)
     assert r1["ok"] is True and r1["bootstrapped"] is True
 
     session_telemetry.record_session_telemetry(
         repo,
-        goal_id="G_E2E",
+        goal_id="GE2E1",
         task_id="T101",
         harness="opencode",
         elapsed_ms=250,
         settle_status="DONE",
         session_kind="child",
     )
-    summary = session_telemetry.summarize_goal_telemetry(repo, "G_E2E")
+    summary = session_telemetry.summarize_goal_telemetry(repo, "GE2E1")
     assert summary["total_sessions"] == 1
     assert summary["unknown_token_sessions"] == 1
 
     rev = user_control.revise_user_goal(repo, correction="Add JSON flag", affected_tasks=["T101"])
     assert rev["goal_revision"] == 2
-    ok_stale, msg_stale, _ = intent_control.check_revision_currency(repo, "G_E2E", claimed_revision=1)
+    ok_stale, msg_stale, _ = intent_control.check_revision_currency(repo, "GE2E1", claimed_revision=1)
     assert ok_stale is False and "STALE_GOAL_REVISION" in msg_stale
 
     paused = user_control.pause_or_stop_goal(repo, mode="pause", reason="takeover")

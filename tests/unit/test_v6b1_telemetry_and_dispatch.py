@@ -170,3 +170,17 @@ def test_rework_p1_partial_tokens_stay_unknown_and_cmd_dispatch_wires_compact(
     assert out["compact"] is True
     assert out["task_id"] == "T104"
     assert "worker_prompt" not in out
+
+    # Non-compact dispatch MUST NOT bloat output by attaching a redundant compact_envelope copy
+    rc_full = dispatch_ops.cmd_dispatch(
+        tmp_path,
+        owner="impl",
+        capabilities=set(),
+        harness="opencode",
+        as_json=True,
+        compact=False,
+    )
+    assert rc_full == 0
+    out_full = json.loads(capsys.readouterr().out)
+    assert "compact_envelope" not in out_full
+    assert len(json.dumps(out)) < len(json.dumps(out_full)) * 0.25
