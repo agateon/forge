@@ -817,10 +817,15 @@ def probe_capabilities(
             continue
     forge_protocol_ready = bool(git_bin and in_repo and py_ok and prog_rt["proto_available"])
 
-    from . import loop_helpers as _lh
+    try:
+        from . import loop_helpers as _lh
+    except ImportError:
+        _lh = None  # type: ignore[assignment]
 
     def _has_bin(name: str) -> bool:
-        return _lh.discover_harness_binary(name, which_fn=which_fn) is not None
+        if _lh is not None:
+            return _lh.discover_harness_binary(name, which_fn=which_fn) is not None
+        return which_fn(name) is not None
 
     cli_harnesses = [name for name in ("codex", "claude", "opencode") if _has_bin(name)]
     custom_cmd_configured = bool((custom_harness_cmd or "").strip())
