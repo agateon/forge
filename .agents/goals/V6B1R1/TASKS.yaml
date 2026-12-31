@@ -37,7 +37,7 @@ tasks:
   - id: T101
     milestone: V6B1R1
     title: "P0-1 & P0-2: Unify forge run/status/pause/stop/resume onto authoritative coordination.json, init-goal, and target-repo forge loop --driver-managed"
-    status: IN_REVIEW
+    status: TODO
     clauses:
       - V6B1R1-C1
       - V6B1R1-C2
@@ -60,7 +60,7 @@ tasks:
       - forge run rejects conflicting ACTIVE Goal on the same integration branch even with --dry-run
     depends_on: [T001]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 -m pytest -q tests/unit/test_v6b1_user_control.py
   - id: T102
     milestone: V6B1R1
