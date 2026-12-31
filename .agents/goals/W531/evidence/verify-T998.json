@@ -5,7 +5,7 @@
   "task_id": "T998",
   "verify_cmd": "python3 -m pytest -q",
   "exit_code": 0,
-  "head_sha": "2ba18f4e6fb2ced0cf7ef8bd64b69acaacca7783",
+  "head_sha": "231e9b2e2e9c8d7c935f3f73524744b334e58def",
   "product_tree_digest": "e42be43be1d08c9aafe5c5db5125c4b7c9d9ff09900e5774795c6f66630230f1",
   "env_fingerprint": "f6761526a26ea9b50c11bdd16fd100cd6329767e8416d2e59b060cb74fd92c9a",
   "executed_at": "2026-12-31T01:51:32Z",
@@ -24,5 +24,12 @@
   "blast_radius_hits": [
     ".github/workflows/ci.yml"
   ],
-  "receipt_sha256": "e23d0cf29a26862472fba3c2e8ac56cfe532c4eca908b0ca9f046145ca26cd68"
+  "reused_at": "2026-12-31T01:54:31Z",
+  "reused_by": "gemini-w531-t998-rev",
+  "reused_fencing_token": 414,
+  "reused_from_task": "T998",
+  "reused_same_task": true,
+  "reused_from_receipt": ".agents/goals/W531/evidence/verify-T998.json",
+  "reused_from_receipt_sha256": "e23d0cf29a26862472fba3c2e8ac56cfe532c4eca908b0ca9f046145ca26cd68",
+  "receipt_sha256": "1d35f3eb9448c71ea50a8e00c83787ea5606519f4d9fe8fc86825a001930bbe3"
 }
