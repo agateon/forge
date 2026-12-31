@@ -76,12 +76,36 @@ def _release_task_errors(
     if status == "DEFERRED" or (require and status != "DONE"):
         return ["release: T999 must be DONE with valid target-environment evidence"]
     if status == "DONE":
-        return _PROTO.check_release(
-            repo_root,
-            str(parsed.get("goal_id", "")),
-            parsed_tasks=parsed,
-            require_verify_proof=require_verify_proof,
+        rel_errs = list(
+            _PROTO.check_release(
+                repo_root,
+                str(parsed.get("goal_id", "")),
+                parsed_tasks=parsed,
+                require_verify_proof=require_verify_proof,
+            )
         )
+        # V6B1R1-C3: Reject any RELEASE.json evidence artifact invalidated by user goal revision
+        rel_gid = str(parsed.get("goal_id", "")).strip()
+        rel_path = _PROTO._resolve_goal_dir(repo_root, goal_id=rel_gid or None) / "RELEASE.json"
+        if rel_gid and rel_path.is_file():
+            try:
+                from . import intent_control as _ic_rel
+
+                rel_doc = json.loads(rel_path.read_text(encoding="utf-8"))
+                for ob_id, ob_val in (rel_doc.get("results") or {}).items():
+                    if not isinstance(ob_val, dict):
+                        continue
+                    ok_ev, ev_err = _ic_rel.check_invalidated_evidence(
+                        repo_root,
+                        rel_gid,
+                        artifact_rel=str(ob_val.get("artifact") or ""),
+                        artifact_sha256=str(ob_val.get("sha256") or ""),
+                    )
+                    if not ok_ev:
+                        rel_errs.append(f"release: {ob_id}: {ev_err}")
+            except Exception:
+                pass
+        return rel_errs
     return []
 
 def _task_ancestors(task_map: dict[str, dict[str, Any]], start_id: str) -> set[str]:

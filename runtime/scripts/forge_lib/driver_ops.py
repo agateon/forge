@@ -1156,42 +1156,85 @@ def cmd_driver_settle(
     except ValueError:
         rf_untracked_rel = None
 
-    # V6B1-C2 / M4: Deterministic stale-revision concurrency guard at settle time
+    # V6B1-C2 / V6B1R1-C3 (M4): Fail-closed revision concurrency guard at settle time
     _eff_gid_rev = str(goal_id or "").strip()
-    if not _eff_gid_rev and coordination.is_unified_state(repo_root):
+    _lease_claimed_rev: int | None = None
+    if coordination.is_unified_state(repo_root):
         _c_rev = coordination.load_coordination(repo_root)
-        for _g, _meta in (_c_rev.get("active_goals") or {}).items():
-            if isinstance(_meta, dict) and str(_meta.get("status") or "").upper() == "ACTIVE":
-                _eff_gid_rev = str(_g)
+        if not _eff_gid_rev:
+            for _g, _meta in (_c_rev.get("active_goals") or {}).items():
+                if isinstance(_meta, dict) and str(_meta.get("status") or "").upper() == "ACTIVE":
+                    _eff_gid_rev = str(_g)
+                    break
+        _eff_tid_rev = str(task_id or "").strip()
+        for _luk, _lobj in (_c_rev.get("leases") or {}).items():
+            if not isinstance(_lobj, dict):
+                continue
+            if str(_lobj.get("goal_id") or "") == _eff_gid_rev and (
+                not _eff_tid_rev or str(_lobj.get("task_id") or "") == _eff_tid_rev
+            ):
+                if _lobj.get("claimed_goal_revision") is not None:
+                    try:
+                        _lease_claimed_rev = int(_lobj["claimed_goal_revision"])
+                    except (ValueError, TypeError):
+                        _lease_claimed_rev = None
                 break
     _claimed_rev: int | None = None
+    _result_has_rev_key = False
     if rf.is_file():
         try:
             _rp_rev = json.loads(rf.read_text(encoding="utf-8"))
-            if isinstance(_rp_rev, dict) and _rp_rev.get("goal_revision") is not None:
-                _claimed_rev = int(_rp_rev["goal_revision"])
+            if isinstance(_rp_rev, dict) and "goal_revision" in _rp_rev:
+                _result_has_rev_key = True
+                if _rp_rev.get("goal_revision") is not None:
+                    _claimed_rev = int(_rp_rev["goal_revision"])
         except (OSError, ValueError, TypeError):
             pass
-    if _eff_gid_rev and _claimed_rev is not None:
+    if _eff_gid_rev:
         from . import intent_control as _ic_settle
 
-        _rev_ok, _rev_err, _rev_meta = _ic_settle.check_revision_currency(
-            repo_root, _eff_gid_rev, claimed_revision=_claimed_rev
+        _has_intent_contract = (
+            _ic_settle.intent_path(repo_root, _eff_gid_rev).is_file()
+            or _ic_settle.get_current_goal_revision(repo_root, _eff_gid_rev) > 1
         )
-        if not _rev_ok:
-            return _emit(
-                {
-                    "ok": False,
-                    "error_code": "STALE_GOAL_REVISION",
-                    "task_id": str(task_id or ""),
-                    "goal_id": _eff_gid_rev,
-                    "owner": eff_owner,
-                    "epoch": eff_epoch,
-                    "errors": [_rev_err],
-                    **_rev_meta,
-                },
-                2,
+        # 1. Verify program-bound lease revision if present
+        if _lease_claimed_rev is not None:
+            _l_ok, _l_err, _l_meta = _ic_settle.check_revision_currency(
+                repo_root, _eff_gid_rev, claimed_revision=_lease_claimed_rev, require_explicit=True
             )
+            if not _l_ok:
+                return _emit(
+                    {
+                        "ok": False,
+                        "error_code": str(_l_meta.get("error_code") or "STALE_GOAL_REVISION"),
+                        "task_id": str(task_id or ""),
+                        "goal_id": _eff_gid_rev,
+                        "owner": eff_owner,
+                        "epoch": eff_epoch,
+                        "errors": [_l_err],
+                        **_l_meta,
+                    },
+                    2,
+                )
+        # 2. Verify result-declared revision (fail-closed when INTENT.json or goal_revision > 1 or explicitly provided)
+        if _has_intent_contract or _result_has_rev_key:
+            _rev_ok, _rev_err, _rev_meta = _ic_settle.check_revision_currency(
+                repo_root, _eff_gid_rev, claimed_revision=_claimed_rev, require_explicit=True
+            )
+            if not _rev_ok:
+                return _emit(
+                    {
+                        "ok": False,
+                        "error_code": str(_rev_meta.get("error_code") or "STALE_GOAL_REVISION"),
+                        "task_id": str(task_id or ""),
+                        "goal_id": _eff_gid_rev,
+                        "owner": eff_owner,
+                        "epoch": eff_epoch,
+                        "errors": [_rev_err],
+                        **_rev_meta,
+                    },
+                    2,
+                )
 
     # Snapshot pre-settle authoritative protocol files for atomic rollback on failure (U6M7-C1)
     is_unified_settle = coordination.is_unified_state(repo_root)

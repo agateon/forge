@@ -1,19 +1,23 @@
-"""Original user intent preservation and deterministic goal_revision concurrency guard (V6B1-C2).
+"""Original user intent preservation and fail-closed goal_revision concurrency guard (M3 + M4 / V6B1R1-C3).
 
-Implements M3 & M4:
+Implements:
 - Binds original user intent (raw natural language or controlled ref for sensitive inputs)
   to `.agents/goals/<gid>/INTENT.json` and exposes concise on-demand summaries for
   Workers and independent Reviewers.
-- Atomically increments `goal_revision` (and `fencing_token`) when the user injects a
-  correction, records affected tasks and invalidated evidence without wiping unrelated
-  completed work, and deterministically intercepts stale-revision in-flight deliveries
-  at `deliver-result` / `driver-settle`.
+- Atomically updates `coordination.json` (`goal_revision += 1`, `fencing_token += 1`,
+  revokes in-flight active leases, records `invalidated_evidence`), `INTENT.json`,
+  `TASKS.yaml` (reopens affected `DONE`/`IN_REVIEW`/`IN_PROGRESS` tasks back to `TODO`
+  while preserving unaffected `DONE` tasks), and quarantines invalidated evidence files
+  so stale receipts cannot satisfy `check --require-release` or verify-proof reuse.
+- Fail-closed `check_revision_currency`: rejects stale (`<`), future (`>`), and missing
+  (`None` when `require_explicit=True`) revisions.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -35,6 +39,13 @@ def _sha256_file(path: Path) -> str:
         for chunk in iter(lambda: fh.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
 
 
 def record_original_intent(
@@ -77,16 +88,16 @@ def record_original_intent(
         "updated_at": _utc_now(),
     }
     p = intent_path(repo_root, gid)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    _atomic_write_text(p, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
 
-    # Sync initial goal_revision onto coordination.json active_goals entry if present
     coord_p = repo_root / ".agents" / "coordination.json"
     if coord_p.is_file():
         coord = coordination.load_coordination(repo_root)
         active = coord.get("active_goals")
         if isinstance(active, dict) and gid in active and isinstance(active[gid], dict):
             active[gid]["goal_revision"] = 1
+            if authorization_boundary:
+                active[gid]["authorization_boundary"] = str(authorization_boundary).strip()
             coordination.save_coordination(repo_root, coord)
     return payload
 
@@ -171,6 +182,65 @@ def render_intent_brief(repo_root: Path, goal_id: str, *, max_chars: int = 700) 
     return text
 
 
+def _infer_affected_tasks_from_yaml(tasks_text: str, correction: str) -> list[str]:
+    """Deterministically infer affected non-meta task IDs from natural-language correction text."""
+    # Split tasks by "  - id: " blocks
+    blocks = re.split(r"(?m)(?=^\s*-\s+id:\s*)", tasks_text)
+    tokens = {tok for tok in re.findall(r"[a-zA-Z0-9_\u4e00-\u9fff]{2,}", correction.lower())}
+    matched: list[str] = []
+    non_done: list[str] = []
+    all_feature: list[str] = []
+    for blk in blocks:
+        m_id = re.search(r"^\s*-\s+id:\s*([A-Za-z0-9_-]+)", blk, re.MULTILINE)
+        if not m_id:
+            continue
+        tid = m_id.group(1).strip()
+        if tid in {"T000", "T001", "T998", "T999"}:
+            continue
+        all_feature.append(tid)
+        m_st = re.search(r"^\s*status:\s*([A-Z_]+)", blk, re.MULTILINE)
+        st = m_st.group(1).strip() if m_st else "TODO"
+        if st not in {"DONE", "DEFERRED"}:
+            non_done.append(tid)
+        blk_low = blk.lower()
+        if any(tok in blk_low for tok in tokens):
+            matched.append(tid)
+    if matched:
+        return matched
+    if non_done:
+        return non_done
+    return all_feature[-1:] if all_feature else []
+
+
+def _reopen_tasks_in_yaml(tasks_text: str, target_ids: set[str]) -> tuple[str, list[str]]:
+    """Reopen target tasks (and T998/T999 if previously DONE) back to TODO while preserving unaffected tasks."""
+    if not target_ids:
+        return tasks_text, []
+    reopen_set = set(target_ids) | {"T998", "T999"}
+    blocks = re.split(r"(?m)(?=^\s*-\s+id:\s*)", tasks_text)
+    reopened: list[str] = []
+    out_blocks: list[str] = []
+    for blk in blocks:
+        m_id = re.search(r"^\s*-\s+id:\s*([A-Za-z0-9_-]+)", blk, re.MULTILINE)
+        if not m_id:
+            out_blocks.append(blk)
+            continue
+        tid = m_id.group(1).strip()
+        if tid in reopen_set:
+            m_st = re.search(r"^(\s*status:\s*)(DONE|IN_REVIEW|IN_PROGRESS)\b", blk, re.MULTILINE)
+            if m_st:
+                blk = re.sub(
+                    r"^(\s*status:\s*)(DONE|IN_REVIEW|IN_PROGRESS)\b",
+                    r"\1TODO",
+                    blk,
+                    count=1,
+                    flags=re.MULTILINE,
+                )
+                reopened.append(tid)
+        out_blocks.append(blk)
+    return "".join(out_blocks), reopened
+
+
 def revise_goal_intent(
     repo_root: Path,
     goal_id: str,
@@ -181,7 +251,7 @@ def revise_goal_intent(
     invalidate_evidence: list[str] | None = None,
     authorization_change: str = "",
 ) -> dict[str, Any]:
-    """Atomically apply a user correction, bump goal_revision + fencing_token, and invalidate affected evidence only."""
+    """Atomically apply a user correction: bump revision+fencing, revoke leases, reopen affected tasks, invalidate evidence."""
     gid = str(goal_id or "").strip()
     corr = str(correction or "").strip()
     if not gid:
@@ -189,75 +259,144 @@ def revise_goal_intent(
     if not corr:
         raise ValueError("correction text is required")
 
-    data = load_goal_intent(repo_root, gid)
-    old_rev = get_current_goal_revision(repo_root, gid)
-    new_rev = old_rev + 1
-    now = _utc_now()
-
-    # Invalidate only explicitly targeted evidence files (preserve unrelated artifacts)
-    ev_dir = repo_root / ".agents" / "goals" / gid / "evidence"
-    invalidated_records: list[dict[str, Any]] = []
-    patterns = [str(p).strip() for p in (invalidate_evidence or []) if str(p).strip()]
-    if ev_dir.is_dir() and patterns:
-        for ev_file in sorted(ev_dir.rglob("*")):
-            if not ev_file.is_file():
-                continue
-            rel = ev_file.relative_to(repo_root).as_posix()
-            name = ev_file.name
-            if any(pat in rel or pat == name for pat in patterns):
-                invalidated_records.append({
-                    "path": rel,
-                    "sha256": _sha256_file(ev_file),
-                    "invalidated_at_revision": new_rev,
-                    "reason": corr[:160],
-                })
-
-    aff = [str(t).strip() for t in (affected_tasks or []) if str(t).strip()]
-    rev_entry = {
-        "revision": new_rev,
-        "ts": now,
-        "actor": str(actor or "user").strip(),
-        "correction": corr,
-        "affected_tasks": aff,
-        "invalidated_evidence": [r["path"] for r in invalidated_records],
-        "authorization_change": str(authorization_change or "").strip(),
-    }
-
-    data["goal_id"] = gid
-    data["goal_revision"] = new_rev
-    data.setdefault("revisions", []).append(rev_entry)
-    data.setdefault("invalidated_evidence", []).extend(invalidated_records)
-    if authorization_change:
-        data["authorization_boundary"] = str(authorization_change).strip()
-    data["updated_at"] = now
-
-    p = intent_path(repo_root, gid)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-    # Atomically bump goal_revision AND fencing_token in coordination.json
-    new_fencing = 0
+    goal_dir = repo_root / ".agents" / "goals" / gid
+    p_intent = intent_path(repo_root, gid)
     coord_p = repo_root / ".agents" / "coordination.json"
-    if coord_p.is_file():
-        coord = coordination.load_coordination(repo_root)
-        active = coord.get("active_goals")
-        if isinstance(active, dict) and gid in active and isinstance(active[gid], dict):
-            active[gid]["goal_revision"] = new_rev
-            active[gid]["last_revised_at"] = now
-        new_fencing = int(coord.get("fencing_token", 0) or 0) + 1
-        coord["fencing_token"] = new_fencing
-        coordination.save_coordination(repo_root, coord)
+    tasks_p = goal_dir / "TASKS.yaml"
 
-    return {
-        "ok": True,
-        "goal_id": gid,
-        "previous_revision": old_rev,
-        "goal_revision": new_rev,
-        "fencing_token": new_fencing,
-        "affected_tasks": aff,
-        "invalidated_evidence": invalidated_records,
-        "intent_file": p.relative_to(repo_root).as_posix(),
-    }
+    # Snapshot all authoritative files for atomic rollback on failure
+    snap_intent = p_intent.read_bytes() if p_intent.is_file() else None
+    snap_coord = coord_p.read_bytes() if coord_p.is_file() else None
+    snap_tasks = tasks_p.read_bytes() if tasks_p.is_file() else None
+    moved_evidence: list[tuple[Path, Path]] = []
+
+    try:
+        data = load_goal_intent(repo_root, gid)
+        old_rev = get_current_goal_revision(repo_root, gid)
+        new_rev = old_rev + 1
+        now = _utc_now()
+
+        # Resolve affected tasks (explicit OR inferred from natural-language correction)
+        aff = [str(t).strip() for t in (affected_tasks or []) if str(t).strip()]
+        tasks_text = tasks_p.read_text(encoding="utf-8") if tasks_p.is_file() else ""
+        if not aff and tasks_text:
+            aff = _infer_affected_tasks_from_yaml(tasks_text, corr)
+
+        # Reopen affected tasks in TASKS.yaml (preserving unaffected DONE tasks)
+        reopened_tasks: list[str] = []
+        if tasks_p.is_file() and aff:
+            new_tasks_text, reopened_tasks = _reopen_tasks_in_yaml(tasks_text, set(aff))
+            if new_tasks_text != tasks_text:
+                _atomic_write_text(tasks_p, new_tasks_text)
+
+        # Build evidence invalidation patterns: explicit patterns + verify-<tid>.json for affected/reopened tasks
+        patterns = [str(p).strip() for p in (invalidate_evidence or []) if str(p).strip()]
+        for tid in sorted(set(aff) | set(reopened_tasks)):
+            vname = f"verify-{tid}.json"
+            if vname not in patterns:
+                patterns.append(vname)
+
+        ev_dir = goal_dir / "evidence"
+        quarantine_dir = ev_dir / ".invalidated"
+        invalidated_records: list[dict[str, Any]] = []
+        if ev_dir.is_dir() and patterns:
+            for ev_file in sorted(ev_dir.rglob("*")):
+                if not ev_file.is_file():
+                    continue
+                if ".invalidated" in ev_file.relative_to(ev_dir).parts:
+                    continue
+                rel = ev_file.relative_to(repo_root).as_posix()
+                name = ev_file.name
+                if any(pat in rel or pat == name for pat in patterns):
+                    digest = _sha256_file(ev_file)
+                    quarantine_dir.mkdir(parents=True, exist_ok=True)
+                    dest = quarantine_dir / f"{name}.rev{new_rev}"
+                    ev_file.replace(dest)
+                    moved_evidence.append((dest, ev_file))
+                    invalidated_records.append(
+                        {
+                            "path": rel,
+                            "sha256": digest,
+                            "quarantined_path": dest.relative_to(repo_root).as_posix(),
+                            "invalidated_at_revision": new_rev,
+                            "reason": corr[:160],
+                        }
+                    )
+
+        rev_entry = {
+            "revision": new_rev,
+            "ts": now,
+            "actor": str(actor or "user").strip(),
+            "correction": corr,
+            "affected_tasks": aff,
+            "reopened_tasks": reopened_tasks,
+            "invalidated_evidence": [r["path"] for r in invalidated_records],
+            "authorization_change": str(authorization_change or "").strip(),
+        }
+
+        data["goal_id"] = gid
+        data["goal_revision"] = new_rev
+        data.setdefault("revisions", []).append(rev_entry)
+        data.setdefault("invalidated_evidence", []).extend(invalidated_records)
+        if authorization_change:
+            data["authorization_boundary"] = str(authorization_change).strip()
+        data["updated_at"] = now
+
+        _atomic_write_text(p_intent, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+        # Atomically update coordination.json: bump goal_revision & fencing_token, revoke in-flight leases, record invalidations
+        new_fencing = 0
+        revoked_leases: list[str] = []
+        if coord_p.is_file():
+            coord = coordination.load_coordination(repo_root)
+            active = coord.get("active_goals")
+            if isinstance(active, dict) and gid in active and isinstance(active[gid], dict):
+                active[gid]["goal_revision"] = new_rev
+                active[gid]["last_revised_at"] = now
+                if authorization_change:
+                    active[gid]["authorization_boundary"] = str(authorization_change).strip()
+                inv_list = active[gid].setdefault("invalidated_evidence", [])
+                if isinstance(inv_list, list):
+                    inv_list.extend(invalidated_records)
+            for uk, lv in list((coord.get("leases") or {}).items()):
+                if not isinstance(lv, dict):
+                    continue
+                lgid = str(lv.get("goal_id") or (uk.split("/", 1)[0] if "/" in uk else "")).strip()
+                if lgid == gid and str(lv.get("state", "ACTIVE")).strip().upper() in {"ACTIVE", "LOCKED", "RELEASING"}:
+                    lv["state"] = "REVOKED"
+                    lv["revoked_at"] = now
+                    lv["revoke_reason"] = f"goal_revised_to_rev_{new_rev}"
+                    revoked_leases.append(uk)
+            new_fencing = int(coord.get("fencing_token", 0) or 0) + 1
+            coord["fencing_token"] = new_fencing
+            coordination.save_coordination(repo_root, coord)
+
+        return {
+            "ok": True,
+            "goal_id": gid,
+            "previous_revision": old_rev,
+            "goal_revision": new_rev,
+            "fencing_token": new_fencing,
+            "affected_tasks": aff,
+            "reopened_tasks": reopened_tasks,
+            "revoked_leases": revoked_leases,
+            "invalidated_evidence": invalidated_records,
+            "intent_file": p_intent.relative_to(repo_root).as_posix(),
+        }
+    except Exception:
+        # Roll back all files and quarantined evidence on any failure
+        for dest, orig in reversed(moved_evidence):
+            if dest.is_file() and not orig.exists():
+                dest.replace(orig)
+        if snap_tasks is not None:
+            tasks_p.write_bytes(snap_tasks)
+        if snap_intent is not None:
+            p_intent.write_bytes(snap_intent)
+        elif p_intent.exists():
+            p_intent.unlink(missing_ok=True)
+        if snap_coord is not None:
+            coord_p.write_bytes(snap_coord)
+        raise
 
 
 def check_revision_currency(
@@ -265,11 +404,26 @@ def check_revision_currency(
     goal_id: str,
     *,
     claimed_revision: int | None,
+    require_explicit: bool = True,
 ) -> tuple[bool, str, dict[str, Any]]:
-    """Deterministically verify that a delivery's claimed goal_revision matches the live Goal revision."""
+    """Fail-closed verification that claimed_revision strictly matches the live Goal revision."""
     current = get_current_goal_revision(repo_root, goal_id)
     if claimed_revision is None:
+        if require_explicit:
+            return (
+                False,
+                f"MISSING_GOAL_REVISION: delivery omitted goal_revision while live Goal '{goal_id}' "
+                f"is at goal_revision={current}. Claims under v0.6+ require explicit program-bound revision.",
+                {"current_goal_revision": current, "claimed_goal_revision": None, "error_code": "MISSING_GOAL_REVISION"},
+            )
         return True, "", {"current_goal_revision": current, "claimed_goal_revision": None}
+
+    if isinstance(claimed_revision, bool):
+        return (
+            False,
+            f"INVALID_GOAL_REVISION: non-integer goal_revision={claimed_revision!r} for Goal '{goal_id}'.",
+            {"current_goal_revision": current, "claimed_goal_revision": claimed_revision, "error_code": "INVALID_GOAL_REVISION"},
+        )
     claimed = int(claimed_revision)
     if claimed < current:
         return (
@@ -277,6 +431,58 @@ def check_revision_currency(
             f"STALE_GOAL_REVISION: task was claimed under goal_revision={claimed}, "
             f"but live Goal '{goal_id}' is now at goal_revision={current}. "
             "In-flight work must be re-evaluated against the latest user correction before settlement.",
-            {"current_goal_revision": current, "claimed_goal_revision": claimed},
+            {"current_goal_revision": current, "claimed_goal_revision": claimed, "error_code": "STALE_GOAL_REVISION"},
+        )
+    if claimed > current:
+        return (
+            False,
+            f"FUTURE_GOAL_REVISION: claimed goal_revision={claimed} exceeds live Goal '{goal_id}' "
+            f"revision={current}. Forged or out-of-band future revisions are rejected.",
+            {"current_goal_revision": current, "claimed_goal_revision": claimed, "error_code": "FUTURE_GOAL_REVISION"},
         )
     return True, "", {"current_goal_revision": current, "claimed_goal_revision": claimed}
+
+
+def check_invalidated_evidence(
+    repo_root: Path,
+    goal_id: str,
+    *,
+    artifact_rel: str,
+    artifact_sha256: str = "",
+) -> tuple[bool, str]:
+    """Return (False, reason) if artifact_sha256 matches an invalidated evidence digest for goal_id."""
+    gid = str(goal_id or "").strip()
+    if not gid:
+        return True, ""
+    records: list[dict[str, Any]] = []
+    coord_p = repo_root / ".agents" / "coordination.json"
+    if coord_p.is_file():
+        try:
+            coord = coordination.load_coordination(repo_root)
+            entry = (coord.get("active_goals") or {}).get(gid)
+            if isinstance(entry, dict) and isinstance(entry.get("invalidated_evidence"), list):
+                records.extend(r for r in entry["invalidated_evidence"] if isinstance(r, dict))
+        except Exception:
+            pass
+    intent_data = load_goal_intent(repo_root, gid)
+    if isinstance(intent_data.get("invalidated_evidence"), list):
+        records.extend(r for r in intent_data["invalidated_evidence"] if isinstance(r, dict))
+
+    norm_rel = str(artifact_rel or "").replace("\\", "/").strip()
+    norm_sha = str(artifact_sha256 or "").strip().lower()
+    for rec in records:
+        rec_sha = str(rec.get("sha256") or "").strip().lower()
+        rec_path = str(rec.get("path") or "").replace("\\", "/").strip()
+        rev = rec.get("invalidated_at_revision")
+        if norm_sha and rec_sha and norm_sha == rec_sha:
+            return (
+                False,
+                f"INVALIDATED_EVIDENCE: artifact '{norm_rel}' (sha256={norm_sha[:12]}) "
+                f"was invalidated at goal_revision={rev} and cannot be used for release acceptance.",
+            )
+        if not norm_sha and norm_rel and rec_path and norm_rel == rec_path:
+            return (
+                False,
+                f"INVALIDATED_EVIDENCE: artifact '{norm_rel}' was invalidated at goal_revision={rev}.",
+            )
+    return True, ""
