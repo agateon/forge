@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.27] - 2026-12-31
+### Added & Improved (`W531` Autonomous Engineering Efficiency & Final Remediation)
+- **Deterministic Control-Plane Offload (`W531-C1`)**: Executed `T000` baseline checks deterministically in-driver with zero LLM invocations, automated `ACCEPTANCE.json` scaffolding and `origin/main` ancestor prechecks in `init-goal`, added safe `--in-lease plan-update` mutations, registered `liveness_ops.py` in `runtime/manifest.json` (42 synced runtime assets), and refined `release_ops.py` Goal-clause prefix resolution.
+- **Stack-Neutral Verification Reuse & Full-Env Fingerprinting (`W531-C2`, `T108` / `T110`)**: Added conservative verification receipt reuse in `driver-settle` keyed on `(product_tree_digest, verify_cmd, env_fingerprint)` with explicit `--force-verify` override and decoupling from governance lock HEAD moves. Upgraded `compute_verify_env_fingerprint` (`schema_version=2`) in `runtime/scripts/forge_lib/verify_signals.py` (re-exported from `auto_exec.py` with standalone `ImportError` fallbacks, keeping all `forge_lib/*.py` and `forge-loop.py` modules strictly `<= 2000` lines) to SHA-256 hash full sorted `os.environ` (excluding volatile shell/session keys) plus `sys.prefix`/`VIRTUAL_ENV` `st_mtime_ns` so arbitrary project env changes invalidate reuse without stack hardcoding or secret leakage.
+- **Multi-Signal Stall Detection & Recoverable Execution (`W531-C3`, `T109`)**: Added layered liveness monitoring in `runtime/scripts/forge_lib/liveness_ops.py` combining capability-detected structured JSONL event/repeat-loop tracking with cross-platform process-tree/CPU/workspace activity fallback for `FORGE_HARNESS_CMD`. Made tool-call repeat signatures argument-aware (excluding volatile event keys, failing open via `tool_unbounded` when arguments are absent, and resetting repeat state on `ws_changed`), and added `handle_session_on_harness_failure` in `forge-loop.py` to preserve `native_session_id` and `active_session_home` on first recoverable timeout/failure before cold-resetting on consecutive failures.
+
 ## [0.5.26] - 2026-12-30
 ### Fixed & Hardened (`W530` Acceptance Reliability, Digest Integrity, Harness Probe & Cleanup)
 - **Unified Structured Evidence Contract Enforcement (`W530-C1`)**: Updated `validate_structured_evidence_contract` in `runtime/scripts/forge_lib/verify_signals.py` to merge `evidence_contract` and `required_evidence` (unioning `required_keys` and treating `format == "json"` as requiring a structured JSON artifact), rejecting empty JSON (`{}`), missing/empty `required_keys`, non-JSON artifacts, missing/escaping paths, `verify-*.json` proxy substitution, and non-PASS/contradictory verdicts.
@@ -443,7 +449,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.26...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.5.27...HEAD
+[0.5.27]: https://github.com/agateon/forge/compare/v0.5.26...v0.5.27
 [0.5.26]: https://github.com/agateon/forge/compare/v0.5.25...v0.5.26
 [0.5.25]: https://github.com/agateon/forge/compare/v0.5.24...v0.5.25
 [0.5.24]: https://github.com/agateon/forge/compare/v0.5.23...v0.5.24
