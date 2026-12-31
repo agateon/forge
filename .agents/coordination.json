@@ -10,11 +10,25 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 431,
+  "fencing_token": 432,
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {},
+  "leases": {
+    "V6B1/T105": {
+      "acquired_at": "2026-12-31T10:52:32Z",
+      "base_sha": "f09689004dd6d34862b0de56b41ccea17d19e3a8",
+      "expires_at": "2026-12-31T11:37:32Z",
+      "goal_id": "V6B1",
+      "heartbeat_at": "2026-12-31T10:52:32Z",
+      "lease_epoch": 432,
+      "owner": "v6b1-reviewer-c5",
+      "plan_revision": 1,
+      "resources": [],
+      "state": "ACTIVE",
+      "task_id": "T105"
+    }
+  },
   "max_concurrency": 1,
   "plan_revision": 1,
   "plan_revisions": [],
