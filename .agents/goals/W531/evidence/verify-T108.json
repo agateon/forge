@@ -5,7 +5,7 @@
   "task_id": "T108",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_w531_verify_reuse.py tests/unit/test_w530_hardening.py",
   "exit_code": 0,
-  "head_sha": "c2df74e9f1b07ebd78f6a13486a847c6edf92331",
+  "head_sha": "c2643d05d10887095257045b7a9a3e403606880c",
   "product_tree_digest": "f1276354e6785d53e93a9fd14d00f11f7175cca0ba11d1a6c87b2e52095a58d0",
   "env_fingerprint": "c64cafb2646ea02789e7c845e8cc37f8ce7d073c81c1cdd17b825d525e1dd859",
   "executed_at": "2026-12-31T01:14:53Z",
@@ -22,5 +22,12 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "9960352db5479958a6d2eb9a8f852dac2e38cfb653cbbb315c04b758ca64b3ce"
+  "reused_at": "2026-12-31T01:17:22Z",
+  "reused_by": "reviewer-w531-t108",
+  "reused_fencing_token": 407,
+  "reused_from_task": "T108",
+  "reused_same_task": true,
+  "reused_from_receipt": ".agents/goals/W531/evidence/verify-T108.json",
+  "reused_from_receipt_sha256": "9960352db5479958a6d2eb9a8f852dac2e38cfb653cbbb315c04b758ca64b3ce",
+  "receipt_sha256": "7d564101d767e20125cc9b1a90c95aaea610847f2a130a897bbe1ad1f18efbc2"
 }
