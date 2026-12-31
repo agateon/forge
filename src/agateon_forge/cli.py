@@ -72,6 +72,10 @@ _WORKFLOW_FORGE_REF_RE = re.compile(
     r"(^\s*FORGE_REF:\s*)v?[0-9A-Za-z._-]+",
     re.MULTILINE,
 )
+_WORKFLOW_INPUT_FORGE_REF_RE = re.compile(
+    r"(^\s*forge_ref:\s*)v?[0-9A-Za-z._-]+",
+    re.MULTILINE,
+)
 
 _MANAGED_EXTRA_FILES = (
     ".agents/forge-install.json",
@@ -961,6 +965,7 @@ def _update_ci_workflow_refs(target_dir: Path, target_version: str, *, dry_run: 
         text = yml.read_text(encoding="utf-8")
         new_text = _WORKFLOW_GATE_REF_RE.sub(rf"\g<1>{tag}", text)
         new_text = _WORKFLOW_FORGE_REF_RE.sub(rf"\g<1>{tag}", new_text)
+        new_text = _WORKFLOW_INPUT_FORGE_REF_RE.sub(rf"\g<1>{tag}", new_text)
         if new_text != text:
             rel = yml.relative_to(target_dir).as_posix()
             updated.append(rel)

@@ -47,6 +47,7 @@ jobs:
     with:
       ref: ${{ inputs.candidate_sha || github.sha }}
       use_packaged_cli: true
+      forge_ref: v0.6.0-alpha.2
       run_verify_history: ${{ inputs.candidate_sha != '' || github.event_name == 'pull_request' }}
       allow_pending_review: ${{ inputs.candidate_sha == '' && github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch }}
       require_release: ${{ inputs.candidate_sha != '' || (github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch) }}

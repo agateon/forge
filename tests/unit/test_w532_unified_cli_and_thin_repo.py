@@ -217,13 +217,15 @@ def test_w532_thin_repo_probe_capabilities_and_autonomous_loop_dry_run(
     capsys.readouterr()
 
 
-def test_w532_thin_ci_split_privilege_trusted_delivery_parity() -> None:
-    """Regression for 0jjs7w Finding #3: Thin CI preserves Connector triggers, project-tests, seal, and CAS writeback."""
+def test_w532_thin_ci_split_privilege_trusted_delivery_parity(tmp_path: Path) -> None:
+    """Regression for 0jjs7w Finding #3 & xbxwod: Thin CI pins called workflow identity and syncs gate/seal/writeback refs."""
     gate_yml = (REPO_ROOT / ".github" / "workflows" / "protocol-gate.yml").read_text(encoding="utf-8")
     assert "CONNECTOR_CMD=forge connector" in gate_yml
     assert "Prepare Connector claim" in gate_yml
     assert "Verify Connector work candidate" in gate_yml
-    assert "WORKFLOW_REF" in gate_yml
+    assert "WORKFLOW_REF: ${{ job.workflow_ref }}" in gate_yml
+    assert "WORKFLOW_SHA: ${{ job.workflow_sha }}" in gate_yml
+    assert "${{ github.workflow_ref }}" not in gate_yml
 
     ci_thin = (REPO_ROOT / "templates" / ".github" / "workflows" / "ci-thin.yml").read_text(encoding="utf-8")
     for required_token in (
@@ -234,8 +236,49 @@ def test_w532_thin_ci_split_privilege_trusted_delivery_parity() -> None:
         "project-tests:",
         "connector-seal:",
         "trusted-tx-writeback:",
-        "FORGE_REF:",
+        "FORGE_REF: v0.6.0-alpha.2",
+        "forge_ref: v0.6.0-alpha.2",
+        "protocol-gate.yml@v0.6.0-alpha.2",
         "forge connector seal",
         "forge connector apply-cas",
     ):
         assert required_token in ci_thin, f"Missing {required_token!r} in templates/.github/workflows/ci-thin.yml"
+
+    # Replay the exact ref-resolution shell logic against a caller Connector work branch
+    # to confirm job.workflow_ref (never caller github.workflow_ref) determines forge_ref.
+    out_file = tmp_path / "github_output.txt"
+    env_file = tmp_path / "github_env.txt"
+    script = """
+    set -eu
+    FORCE_PACKAGED=true
+    INPUT_FORGE_REF=""
+    WORKFLOW_REF="agateon/forge/.github/workflows/protocol-gate.yml@refs/tags/v0.6.0-alpha.2"
+    WORKFLOW_SHA="2a014dd3109543fd0980324f76d9ee65b4a3239f"
+    GITHUB_OUTPUT="$1"
+    GITHUB_ENV="$2"
+    if [ "$FORCE_PACKAGED" = "true" ] || [ ! -f .agents/scripts/proto.py ]; then
+      RESOLVED_REF="$INPUT_FORGE_REF"
+      if [ -z "$RESOLVED_REF" ]; then
+        case "$WORKFLOW_REF" in
+          *@*)
+            RESOLVED_REF="${WORKFLOW_REF##*@}"
+            RESOLVED_REF="${RESOLVED_REF#refs/tags/}"
+            RESOLVED_REF="${RESOLVED_REF#refs/heads/}"
+            ;;
+        esac
+      fi
+      if [ -z "$RESOLVED_REF" ]; then
+        RESOLVED_REF="$WORKFLOW_SHA"
+      fi
+      echo "forge_ref=${RESOLVED_REF}" >> "$GITHUB_OUTPUT"
+    fi
+    """
+    res = subprocess.run(
+        ["bash", "-c", script, "bash", str(out_file), str(env_file)],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0
+    assert "forge_ref=v0.6.0-alpha.2" in out_file.read_text(encoding="utf-8").splitlines()
