@@ -516,6 +516,10 @@ def build_dispatch_plan(
             scope_lines = []
             if goal_title:
                 scope_lines.append(f"- Goal: {goal_title}")
+                from . import intent_control as _ic
+                _ibrief = _ic.render_intent_brief(repo_root, active_goal_id or "")
+                if _ibrief:
+                    scope_lines.append(f"- Original user intent: {_ibrief}")
             if anti_goals:
                 scope_lines.append(f"- Anti-goals: {'; '.join(anti_goals)}")
             if task_title:

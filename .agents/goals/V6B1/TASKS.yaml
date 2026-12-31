@@ -54,7 +54,7 @@ tasks:
   - id: T102
     milestone: V6B1
     title: "C2: Original intent binding & deterministic goal_revision concurrency guard"
-    status: TODO
+    status: IN_REVIEW
     write_scope:
       - runtime/scripts/forge_lib/intent_control.py
       - runtime/scripts/forge_lib/init_goal_ops.py
