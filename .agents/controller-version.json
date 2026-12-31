@@ -17,7 +17,7 @@
     ".agents/scripts/forge_lib/branch_ops.py": "79426135f2bab0ca5f6b64196970c7155c7f0c3a12b9f77360bfbd8d175061be",
     ".agents/scripts/forge_lib/check_ops.py": "e27575be53eecff9e64f70081bed18cf0e70a65d44576aa852a9eb441bdc14a1",
     ".agents/scripts/forge_lib/cli_router.py": "fadd645eec70a65e367899cba574b72a147526a2a5606f4717ce1fec374e0fe2",
-    ".agents/scripts/forge_lib/config_policy.py": "fe9bf96a658573690dfa0b54c02a60eef4f8ed7b5437f602792caba0fde500b5",
+    ".agents/scripts/forge_lib/config_policy.py": "124263c5655c018a79c95f5d8ac2c28d9422f510d8bf7e5142ffbe95bcb549f5",
     ".agents/scripts/forge_lib/coordination.py": "aee10c8f4a64c017300575c208c4439226eb1a8ed55b8bad79600e3f9847286d",
     ".agents/scripts/forge_lib/coordination_digest.py": "6d9fca7cd8d7dc167be00333a06a3d6e84de883ec6c5be6627f6049243bba0f7",
     ".agents/scripts/forge_lib/coordination_evidence.py": "fff2f1354d9ece805ccd9af1d00574bb2c7e1d0010d89bd652ce0f61978cccb4",
@@ -35,6 +35,7 @@
     ".agents/scripts/forge_lib/release_ops.py": "2c0fceeed85ca1bf93b323e69e160dd434ca5db628fcad72ebacaa7bb9e18e59",
     ".agents/scripts/forge_lib/report_ops.py": "c5aea4beffe12ae5af7c9b2e7524e1916d73238a2102147405f83edf4b4fe11d",
     ".agents/scripts/forge_lib/research_evidence.py": "105353908c100d5d3dec47ba43659a95cd53e3c7b16e629fc8f3e7db2ce6752d",
+    ".agents/scripts/forge_lib/schema_compat.py": "458b8f079f96c7ba23e10e81da601d1b5052eba70e9cceb42ed9a6c963d5d901",
     ".agents/scripts/forge_lib/state_store.py": "41bc3bc8d304d55f71522644a71391cae87f8d97d0df40a1094f9ce227139890",
     ".agents/scripts/forge_lib/verify_signals.py": "ba92a7bc896d768c0f830d7be865c3fab1fa3191bfc854c18c1feceaac947cad",
     ".agents/scripts/forge_lib/writeback_ops.py": "d57dfd7c4fb9dc45cb3ea9cd78ed3f64f8cf6be250c7aee1a9eb8d2f739aabef",
@@ -43,7 +44,7 @@
     ".agents/scripts/proto.py": "7fbc447c495d929221cfa9f3d24654fa26b37e1e5a3dd4667e261efb9833be04",
     ".agents/skills/autodev-protocol/SKILL.md": "04cbbbb33a4a524bb950cf3ef3f51ba2a1450b84c7bf5f44e1ccfeb10119b012"
   },
-  "controller_sha": "038406f967b20387074092c66d4cc837d5db3397",
+  "controller_sha": "b9f35f21b238bf25ff740235697b7e611ce7f678",
   "controller_version": "0.5.28",
   "schema_version": 1
 }
