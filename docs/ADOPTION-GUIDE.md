@@ -20,9 +20,9 @@ Every tagged GitHub Release publishes a zero-dependency wheel (`agateon_forge-<v
 
 ```bash
 # 1. Install CLI from a pinned release wheel (or from source: python3 -m pip install git+https://github.com/agateon/forge.git)
-pipx install https://github.com/agateon/forge/releases/download/v0.5.27/agateon_forge-0.5.27-py3-none-any.whl
+pipx install https://github.com/agateon/forge/releases/download/v0.5.28/agateon_forge-0.5.28-py3-none-any.whl
 # Or run status ephemerally without global installation:
-uvx --from https://github.com/agateon/forge/releases/download/v0.5.27/agateon_forge-0.5.27-py3-none-any.whl forge status --brief
+uvx --from https://github.com/agateon/forge/releases/download/v0.5.28/agateon_forge-0.5.28-py3-none-any.whl forge status --brief
 
 # 2. Onboard your repository (full non-destructive host setup: AGENTS.md, CLAUDE.md, .agents/PLAYBOOK.md, .agents/config.json, runtime assets)
 forge install --repo-root . --json
@@ -35,7 +35,7 @@ forge init runtime --repo-root . --json
 
 ### Option B: Direct Repository Installer (`install.sh` + CI Templates)
 
-Use `install.sh` when you also want starter GitHub Actions workflows (`--with-ci`, `--with-auto-pr`) installed against a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.5.27`):
+Use `install.sh` when you also want starter GitHub Actions workflows (`--with-ci`, `--with-auto-pr`) installed against a pinned release tag or commit SHA (replace `<FORGE_TAG>` with the released tag, e.g. `v0.5.28`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/agateon/forge/<FORGE_TAG>/templates/install.sh | FORGE_REF=<FORGE_TAG> sh -s -- . --ref <FORGE_TAG> --require-sha --with-auto-pr
@@ -67,7 +67,7 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
 - Generates `.agents/config.json` from the single authoritative `forge_lib/config_policy.py` `DEFAULT_CONFIG` (with unified `state_files_prefix: ".agents/goals/"` and `protected_docs` covering `.agents/goals/*/GOAL.md` and `.agents/goals/*/ACCEPTANCE.json`).
 - Initializes a **genuine ready state** (`status: "halted"`, empty `.agents/coordination.json` / `.agents/goals/`, no fake `G1` Goal, no fake `ACCEPTANCE.json`) that passes `python3 .agents/scripts/proto.py check` immediately.
 - Non-destructively merges delimited `<!-- FORGE:BEGIN -->`...`<!-- FORGE:END -->` pointers into `AGENTS.md` and `CLAUDE.md`.
-- On **upgrade** (e.g. `v0.4.8` -> `v0.5.27`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and legacy `.agents/current/*` / `.agents/lock.json` during migration.
+- On **upgrade** (e.g. `v0.4.8` -> `v0.5.28`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and legacy `.agents/current/*` / `.agents/lock.json` during migration.
 
 ### Upgrading an Existing or Legacy (`v0.4.x`) Repository
 
@@ -97,12 +97,12 @@ Forge supports native Windows 10/11 (PowerShell or `cmd.exe`) with **no Bash or 
   2. **Harness dependencies (for autonomous LLM dispatch)**: `codex`, `claude`, `opencode`, or a custom `FORGE_HARNESS_CMD` available on `PATH`.
   3. **Project build/test dependencies (host repo)**: Whatever toolchain and test runner the host repository's `verify_cmd` and CI execute.
 
-1. **PowerShell quick start (`v0.5.27` release wheel or source)** — avoids Microsoft Store `WindowsApps` Python stubs automatically:
+1. **PowerShell quick start (`v0.5.28` release wheel or source)** — avoids Microsoft Store `WindowsApps` Python stubs automatically:
      ```powershell
      $env:PYTHONIOENCODING = "utf-8"
      # Optional if multiple Python interpreters are installed:
      $env:FORGE_PYTHON = "C:\Python311\python.exe"
-     python -m pip install https://github.com/agateon/forge/releases/download/v0.5.27/agateon_forge-0.5.27-py3-none-any.whl
+     python -m pip install https://github.com/agateon/forge/releases/download/v0.5.28/agateon_forge-0.5.28-py3-none-any.whl
      # Or from source: python -m pip install git+https://github.com/agateon/forge.git
      forge install --repo-root . --json
      python .agents/scripts/proto.py probe-capabilities --json
