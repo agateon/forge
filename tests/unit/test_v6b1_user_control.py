@@ -279,3 +279,249 @@ def test_rework_p1_driver_wait_markers_and_failed_termination_honesty(
     assert paused["native_git_takeover_ready"] is False
     assert paused["status"] == "PAUSED_INCOMPLETE"
     assert "error" in paused
+
+
+def _init_bare_and_two_nodes(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """Create a bare origin remote and two clones (node_a, node_b) on dev/auto-dev."""
+    bare = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True)
+
+    seed_wrap = tmp_path / "seed_wrap"
+    seed_wrap.mkdir()
+    seed = _init_git_repo(seed_wrap)
+    subprocess.run(["git", "checkout", "-B", "dev/auto-dev"], cwd=seed, check=True, capture_output=True)
+    subprocess.run(["git", "remote", "add", "origin", str(bare)], cwd=seed, check=True, capture_output=True)
+    subprocess.run(["git", "push", "-u", "origin", "dev/auto-dev"], cwd=seed, check=True, capture_output=True)
+
+    node_a = tmp_path / "node_a"
+    node_b = tmp_path / "node_b"
+    for node in (node_a, node_b):
+        subprocess.run(
+            ["git", "clone", "-b", "dev/auto-dev", str(bare), str(node)],
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(["git", "config", "user.email", "forge@test.local"], cwd=node, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Forge Test"], cwd=node, check=True, capture_output=True)
+    return bare, node_a, node_b
+
+
+def test_v6b1r2_remote_bootstrap_pushes_and_unblocks_loop_sync(tmp_path: Path) -> None:
+    """One-click forge run bootstrap pushes via Git CAS so loop_helpers.sync_integration succeeds and node_b sees the Goal."""
+    from forge_lib import loop_helpers
+
+    bare, node_a, node_b = _init_bare_and_two_nodes(tmp_path)
+
+    res = user_control.run_user_goal(
+        node_a,
+        prompt="Build a CLI calculator with add and divide",
+        goal_id="GREM1",
+        dry_run=True,
+    )
+    assert res["ok"] is True
+    assert res["bootstrapped"] is True
+    assert res["remote_synced"] is True
+    assert res["bootstrap_commit_sha"]
+
+    # Remote origin/dev/auto-dev matches local HEAD and forge-loop sync_integration passes!
+    remote_head = subprocess.run(
+        ["git", "rev-parse", "refs/heads/dev/auto-dev"],
+        cwd=bare,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert remote_head == res["bootstrap_commit_sha"]
+    assert loop_helpers.sync_integration(node_a) is True
+
+    # Node B immediately sees GREM1 on origin and blocks conflicting second Goal
+    conflict = user_control.run_user_goal(
+        node_b,
+        prompt="Conflicting second goal on same branch",
+        goal_id="GREM2",
+        dry_run=True,
+    )
+    assert conflict["ok"] is False
+    assert conflict["status"] == "ACTIVE_GOAL_CONFLICT"
+    assert conflict["goal_id"] == "GREM1"
+
+
+def test_v6b1r2_remote_bootstrap_rolls_back_on_cas_rejection(tmp_path: Path) -> None:
+    """If origin advances concurrently before bootstrap push, _bootstrap_autonomous_goal fails closed and rolls back."""
+    _, node_a, node_b = _init_bare_and_two_nodes(tmp_path)
+
+    # Node B advances origin/dev/auto-dev
+    (node_b / "other.txt").write_text("concurrent change\n", encoding="utf-8")
+    subprocess.run(["git", "add", "other.txt"], cwd=node_b, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "chore: concurrent commit"], cwd=node_b, check=True, capture_output=True)
+    subprocess.run(["git", "push", "origin", "dev/auto-dev"], cwd=node_b, check=True, capture_output=True)
+
+    # Uncommitted user edit on node_a must NEVER be clobbered when remote CAS bootstrap is rejected
+    (node_a / "README.md").write_text("LOCAL UNCOMMITTED USER EDIT\n", encoding="utf-8")
+    pre_head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=node_a, capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+    with pytest.raises(RuntimeError, match="Failed to push initialized Goal"):
+        user_control._bootstrap_autonomous_goal(
+            node_a,
+            raw_intent="Stale node bootstrap should fail closed",
+            goal_id="GSTALE1",
+        )
+
+    post_head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=node_a, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    assert post_head == pre_head
+    assert (node_a / "README.md").read_text(encoding="utf-8") == "LOCAL UNCOMMITTED USER EDIT\n"
+    assert not (node_a / ".agents" / "goals" / "GSTALE1").exists()
+
+
+def test_v6b1r2_cross_node_pause_revise_resume_and_stale_interception(tmp_path: Path) -> None:
+    """Cross-node pause, revise, and resume push via Git CAS and deterministically constrain node_a."""
+    from forge_lib import coordination_integration, coordination_leases, intent_control
+
+    _, node_a, node_b = _init_bare_and_two_nodes(tmp_path)
+
+    # 1. Node A initializes Goal GREM3 and pushes via Git CAS
+    boot = user_control.run_user_goal(
+        node_a,
+        prompt="Build calculator module",
+        goal_id="GREM3",
+        dry_run=True,
+    )
+    assert boot["ok"] is True and boot["remote_synced"] is True
+
+    # 2. Node A claims T000 against origin
+    claim_a = coordination_leases.claim_work_unit(
+        node_a,
+        goal_id="GREM3",
+        task_id="T000",
+        owner="worker-a",
+        remote="origin",
+        branch="dev/auto-dev",
+    )
+    assert claim_a["ok"] is True
+    lease_epoch = int(claim_a["lease_epoch"])
+
+    # 3. Node B (without manual git pull) pauses GREM3 via Git CAS -> revokes node_a lease on origin
+    p_res = user_control.pause_or_stop_goal(node_b, mode="pause", reason="cross-node hold")
+    assert p_res["ok"] is True
+    assert p_res["status"] == "PAUSED"
+    assert p_res["remote_synced"] is True
+    assert "GREM3/T000" in p_res["released_leases"]
+
+    # 4. Node A sees PAUSED via get_user_status, cannot claim, and cannot integrate its revoked lease
+    st_a = user_control.get_user_status(node_a)
+    assert st_a["status"] == "PAUSED"
+    assert st_a["authoritative_goal_status"] == "PAUSED"
+
+    claim_blocked = coordination_leases.claim_work_unit(
+        node_a,
+        goal_id="GREM3",
+        task_id="T000",
+        owner="worker-a2",
+        remote="origin",
+        branch="dev/auto-dev",
+    )
+    assert claim_blocked["ok"] is False
+    assert claim_blocked["code"] == "GOAL_PAUSED"
+
+    integ_blocked = coordination_integration.integrate_work_unit(
+        node_a,
+        goal_id="GREM3",
+        task_id="T000",
+        owner="worker-a",
+        lease_epoch=lease_epoch,
+        tx_id="tx-stale-pause",
+        remote="origin",
+        branch="dev/auto-dev",
+    )
+    assert integ_blocked["ok"] is False
+    assert integ_blocked["code"] == "LEASE_NOT_INTEGRATABLE"
+
+    # 5. Node B revises GREM3 via Git CAS -> bumps goal_revision to 2 on origin
+    rev_res = user_control.revise_user_goal(
+        node_b,
+        correction="Require division-by-zero ValueError handling in T101",
+        affected_tasks=["T101"],
+    )
+    assert rev_res["ok"] is True
+    assert rev_res["remote_synced"] is True
+    assert rev_res["goal_revision"] == 2
+
+    # Node A syncs and rejects stale revision 1
+    st_a2 = user_control.get_user_status(node_a)
+    assert st_a2["goal_revision"] == 2
+    rev_ok, _, rev_meta = intent_control.check_revision_currency(
+        node_a, "GREM3", claimed_revision=1, require_explicit=True
+    )
+    assert rev_ok is False
+    assert rev_meta["error_code"] == "STALE_GOAL_REVISION"
+
+    # 6. Node B resumes GREM3 via Git CAS -> Node A can claim again cleanly
+    res_b = user_control.resume_goal(node_b)
+    assert res_b["ok"] is True
+    assert res_b["remote_synced"] is True
+    assert res_b["status"] == "READY"
+    assert res_b["authoritative_goal_status"] == "ACTIVE"
+    # Forge's own pause/revise control commits must NOT be misclassified as manual user changes
+    assert res_b["manual_changes_detected"] is False
+    assert res_b["commits_since_pause"] == []
+
+    claim_after = coordination_leases.claim_work_unit(
+        node_a,
+        goal_id="GREM3",
+        task_id="T000",
+        owner="worker-a-resumed",
+        remote="origin",
+        branch="dev/auto-dev",
+    )
+    assert claim_after["ok"] is True
+    assert (claim_after.get("lease") or {}).get("claimed_goal_revision") == 2
+
+
+def test_v6b1r2_remote_manual_commit_during_pause_detected_by_stale_node_resume(tmp_path: Path) -> None:
+    """Manual commit pushed to origin on node_a during pause is detected by resume_goal on stale node_b."""
+    _, node_a, node_b = _init_bare_and_two_nodes(tmp_path)
+    boot = user_control.run_user_goal(node_a, prompt="Test remote resume detection", goal_id="GREM4", dry_run=True)
+    assert boot["ok"] is True and boot["remote_synced"] is True
+
+    p_res = user_control.pause_or_stop_goal(node_b, mode="pause", reason="takeover")
+    assert p_res["ok"] is True and p_res["remote_synced"] is True
+
+    # Node A pulls pause commit and pushes a manual user commit to origin
+    subprocess.run(["git", "pull", "--ff-only", "origin", "dev/auto-dev"], cwd=node_a, check=True, capture_output=True)
+    (node_a / "hotfix.txt").write_text("manual hotfix\n", encoding="utf-8")
+    subprocess.run(["git", "add", "hotfix.txt"], cwd=node_a, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "fix: manual hotfix during pause"], cwd=node_a, check=True, capture_output=True)
+    subprocess.run(["git", "push", "origin", "dev/auto-dev"], cwd=node_a, check=True, capture_output=True)
+
+    # Node B (WITHOUT manual git pull) calls resume_goal -> must detect manual commit at origin tip
+    res_b = user_control.resume_goal(node_b)
+    assert res_b["ok"] is True and res_b["remote_synced"] is True
+    assert res_b["manual_changes_detected"] is True
+    assert res_b["stale_evidence_flag"] is True
+    assert any("manual hotfix" in line for line in res_b["commits_since_pause"])
+
+
+def test_v6b1r2_dedicated_goal_branch_blocks_foreign_goal_bootstrap(tmp_path: Path) -> None:
+    """Remote bootstrap on dev/goal/G1 must fail closed when attempting to bootstrap foreign Goal G2."""
+    bare = tmp_path / "origin_ded.git"
+    subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True)
+    seed_wrap = tmp_path / "seed_ded"
+    seed_wrap.mkdir()
+    seed = _init_git_repo(seed_wrap)
+    subprocess.run(["git", "checkout", "-B", "dev/goal/G1"], cwd=seed, check=True, capture_output=True)
+    subprocess.run(["git", "remote", "add", "origin", str(bare)], cwd=seed, check=True, capture_output=True)
+    subprocess.run(["git", "push", "-u", "origin", "dev/goal/G1"], cwd=seed, check=True, capture_output=True)
+
+    clone = tmp_path / "node_ded"
+    subprocess.run(["git", "clone", "-b", "dev/goal/G1", str(bare), str(clone)], check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "forge@test.local"], cwd=clone, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "Forge Test"], cwd=clone, check=True, capture_output=True)
+
+    res = user_control.run_user_goal(clone, prompt="Wrong goal on dedicated branch", goal_id="G2", dry_run=True)
+    assert res["ok"] is False
+    assert res["status"] == "INIT_GOAL_FAILED"
+    assert "bound to 'G1'" in res["error"]
