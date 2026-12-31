@@ -539,7 +539,7 @@ def test_w525_c4_forge_install_pure_python_and_preserves_host_state(
 
     host = tmp_path / "host-repo"
     host.mkdir(parents=True, exist_ok=True)
-    rc1 = forge_cli.main(["install", "--repo-root", str(host), "--json"])
+    rc1 = forge_cli.main(["install", "--mode", "vendored", "--repo-root", str(host), "--json"])
     assert rc1 == 0
     receipt1 = json.loads(capsys.readouterr().out)
     assert receipt1["ok"] is True

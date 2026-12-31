@@ -113,7 +113,7 @@ def test_v0514_c4_research_index_layers_current_vs_historical_and_links_resolve(
 @pytest.mark.controller_sync
 def test_v0514_c5_version_consistency_and_promotion_invariants() -> None:
     version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    assert re.fullmatch(r"\d+\.\d+\.\d+", version), f"Invalid VERSION format: {version!r}"
+    assert re.fullmatch(r"\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?", version), f"Invalid VERSION format: {version!r}"
 
     # scripts/bump_version.py check must always pass cleanly
     proc = subprocess.run(
@@ -127,7 +127,7 @@ def test_v0514_c5_version_consistency_and_promotion_invariants() -> None:
     assert proc.returncode == 0, f"bump_version.py check failed: {proc.stdout}\n{proc.stderr}"
 
     # Once promoted to v0.5.14+, enforce byte-for-byte runtime -> .agents sync and unified root config
-    if tuple(int(p) for p in version.split(".")) >= (0, 5, 14):
+    if tuple(int(p) for p in version.split("-", 1)[0].split(".")) >= (0, 5, 14):
         manifest = json.loads((REPO_ROOT / "runtime" / "manifest.json").read_text(encoding="utf-8"))
         for entry in manifest.get("runtime_assets", []):
             src = REPO_ROOT / entry["src"]

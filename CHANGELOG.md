@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0-alpha.1] - 2026-12-31
+### Added (`W532` Thin-Repo Program/Data Separation & Canonical SemVer Prerelease Pipeline)
+- **Canonical SemVer 2.0.0 + PEP 440 Prerelease Pipeline (`W532-C1`)**: Extended `scripts/bump_version.py`, `scripts/build_release_artifacts.py`, and `.github/workflows/release.yml` to support `MAJOR.MINOR.PATCH-(alpha|beta|rc).N` versions, automatic PEP 440 wheel mapping (`0.6.0-alpha.1` -> `agateon_forge-0.6.0a1-py3-none-any.whl`), and automatic GitHub `--prerelease` release marking.
+- **Unified `forge` CLI & Startup Version Compatibility Guard (`W532-C2`)**: Expanded `src/agateon_forge/cli.py` with `forge proto`, `forge hygiene`, `forge loop`, `forge connector`, `forge skill`, `forge protocol`, `forge setup-host`, `forge vendor`, `forge doctor`, and `forge --version`. Added fail-closed startup `forge_version` compatibility enforcement (with `FORGE_SKIP_VERSION_CHECK=1` escape hatch) so an older local CLI cannot misinterpret newer project state.
+- **Thin-Repo Default Install, Lazy Schema Compatibility & Lossless Upgrade (`W532-C3`)**: Made `forge install` default to `--mode thin` (0 scripts vendored into host repos; `--mode vendored` and `forge vendor` retained for air-gapped/bare sandboxes). Added `runtime/scripts/forge_lib/schema_compat.py` for lazy backward-compatible normalization and `.agents/archive/` untouched exemption, plus ownership-verified `forge upgrade [--to <ver>] [--to-thin] [--dry-run]` to migrate vendored repos losslessly without touching project data, goals, archives, or user files.
+- **Thin-Repo CI Gate & Documentation (`W532-C4`)**: Upgraded `.github/workflows/protocol-gate.yml` to auto-detect Thin-Repo hosts (or `use_packaged_cli: true`) and execute gates via the pinned trusted `agateon-forge` CLI while preserving Split-Privilege security and vendored backward compatibility. Added `templates/.github/workflows/ci-thin.yml` and updated `README.md`, `README.zh-CN.md`, and `docs/ADOPTION-GUIDE.md`.
+
 ## [0.5.28] - 2026-12-31
 ### Changed
 - **Repository & Documentation Governance**: Pruned 17 obsolete v0.4.x template files, superseded pre-v0.5 research notes, and throwaway prototype scripts; aligned `docs/research/` indexes and `RELEASE_POLICY.md` with code-is-truth pointers.
@@ -457,7 +464,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.5.28...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.6.0-alpha.1...HEAD
+[0.6.0-alpha.1]: https://github.com/agateon/forge/compare/v0.5.28...v0.6.0-alpha.1
 [0.5.28]: https://github.com/agateon/forge/compare/v0.5.27...v0.5.28
 [0.5.27]: https://github.com/agateon/forge/compare/v0.5.26...v0.5.27
 [0.5.26]: https://github.com/agateon/forge/compare/v0.5.25...v0.5.26

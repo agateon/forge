@@ -2,10 +2,14 @@
 """Deterministic SemVer version & Keep a Changelog CLI for Agateon Forge.
 
 Zero third-party dependencies (Python 3.11+ stdlib only).
+Supports canonical SemVer 2.0.0 stable (MAJOR.MINOR.PATCH) and prerelease
+versions (MAJOR.MINOR.PATCH-(alpha|beta|rc).N where N >= 1) with PEP 440
+wheel version mapping (aN / bN / rcN).
+
 Commands:
-  - show:  Print current version and Git tag.
+  - show:  Print current version, PEP 440 wheel version, prerelease flag, and Git tag.
   - check: Validate VERSION (SemVer) and CHANGELOG.md consistency (optional --tag vX.Y.Z).
-  - bump:  Bump VERSION (major|minor|patch|X.Y.Z) and promote [Unreleased] in CHANGELOG.md.
+  - bump:  Bump VERSION (major|minor|patch|X.Y.Z|X.Y.Z-(alpha|beta|rc).N) and promote [Unreleased].
   - notes: Extract release notes body for a specific version from CHANGELOG.md.
 """
 
@@ -20,17 +24,54 @@ import sys
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REPO_URL = "https://github.com/agateon/forge"
 
-SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+SEMVER_RE = re.compile(
+    r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.([1-9]\d*))?$"
+)
+PRERELEASE_STAGE_RANK = {"alpha": 0, "beta": 1, "rc": 2, None: 3}
+PRERELEASE_PEP440_TAG = {"alpha": "a", "beta": "b", "rc": "rc"}
+
 UNRELEASED_HEADER_RE = re.compile(r"^## \[Unreleased\]\s*$", re.MULTILINE)
 SECTION_HEADER_RE = re.compile(r"^## \[([^\]]+)\](?: - (\d{4}-\d{2}-\d{2}))?\s*$", re.MULTILINE)
 LINK_DEF_RE = re.compile(r"^\[([^\]]+)\]:\s*(\S+)\s*$", re.MULTILINE)
 
 
-def parse_semver(raw: str) -> tuple[int, int, int]:
+def parse_semver_full(raw: str) -> tuple[int, int, int, str | None, int]:
+    """Parse canonical SemVer 2.0.0 (stable or -(alpha|beta|rc).N)."""
     m = SEMVER_RE.match(raw.strip())
     if not m:
-        raise ValueError(f"Invalid SemVer '{raw}'; expected MAJOR.MINOR.PATCH (e.g. 0.1.0)")
-    return int(m.group(1)), int(m.group(2)), int(m.group(3))
+        raise ValueError(
+            f"Invalid SemVer '{raw}'; expected MAJOR.MINOR.PATCH "
+            "or MAJOR.MINOR.PATCH-(alpha|beta|rc).N (e.g. 0.6.0 or 0.6.0-alpha.1)"
+        )
+    major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    stage = m.group(4)
+    pre_num = int(m.group(5)) if m.group(5) is not None else 0
+    return major, minor, patch, stage, pre_num
+
+
+def semver_sort_key(raw: str) -> tuple[int, int, int, int, int]:
+    """Strict total ordering key: alpha.1 < alpha.2 < beta.1 < rc.1 < stable."""
+    major, minor, patch, stage, pre_num = parse_semver_full(raw)
+    return major, minor, patch, PRERELEASE_STAGE_RANK[stage], pre_num
+
+
+def parse_semver(raw: str) -> tuple[int, int, int]:
+    """Return (major, minor, patch) for any valid stable or prerelease SemVer."""
+    major, minor, patch, _stage, _pre_num = parse_semver_full(raw)
+    return major, minor, patch
+
+
+def is_prerelease(raw: str) -> bool:
+    """Return True iff raw is a valid prerelease SemVer (-(alpha|beta|rc).N)."""
+    return parse_semver_full(raw)[3] is not None
+
+
+def semver_to_pep440(raw: str) -> str:
+    """Map canonical SemVer 2.0.0 to PEP 440 (e.g. 0.6.0-alpha.1 -> 0.6.0a1)."""
+    major, minor, patch, stage, pre_num = parse_semver_full(raw)
+    if stage is None:
+        return f"{major}.{minor}.{patch}"
+    return f"{major}.{minor}.{patch}{PRERELEASE_PEP440_TAG[stage]}{pre_num}"
 
 
 def read_version(repo_root: Path) -> str:
@@ -38,22 +79,24 @@ def read_version(repo_root: Path) -> str:
     if not vf.is_file():
         raise FileNotFoundError(f"Missing VERSION file: {vf}")
     ver = vf.read_text(encoding="utf-8").strip()
-    parse_semver(ver)
+    parse_semver_full(ver)
     return ver
 
 
 def compute_next_version(current: str, target: str) -> str:
-    major, minor, patch = parse_semver(current)
+    major, minor, patch, stage, _pre_num = parse_semver_full(current)
     if target == "major":
         return f"{major + 1}.0.0"
     if target == "minor":
         return f"{major}.{minor + 1}.0"
     if target == "patch":
+        if stage is not None:
+            return f"{major}.{minor}.{patch}"
         return f"{major}.{minor}.{patch + 1}"
-    next_tuple = parse_semver(target)
-    if next_tuple <= (major, minor, patch):
-        raise ValueError(f"Target version {target} must be greater than current version {current}")
-    return target.strip()
+    cleaned = target.strip().removeprefix("v")
+    if semver_sort_key(cleaned) <= semver_sort_key(current):
+        raise ValueError(f"Target version {cleaned} must be greater than current version {current}")
+    return cleaned
 
 
 def extract_section(changelog: str, heading: str) -> str | None:
@@ -151,7 +194,9 @@ def bump_changelog(
 
 def cmd_show(args: argparse.Namespace) -> int:
     ver = read_version(Path(args.repo_root))
-    print(f"version={ver} tag=v{ver}")
+    pep = semver_to_pep440(ver)
+    pre = "true" if is_prerelease(ver) else "false"
+    print(f"version={ver} tag=v{ver} pep440={pep} prerelease={pre}")
     return 0
 
 
@@ -221,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
     p_show.set_defaults(func=cmd_show)
 
     p_check = sub.add_parser("check", help="Validate VERSION and CHANGELOG.md consistency")
-    p_check.add_argument("--tag", default=None, help="Optional Git tag (e.g. v0.1.0) to match against VERSION")
+    p_check.add_argument("--tag", default=None, help="Optional Git tag (e.g. v0.6.0-alpha.1) to match against VERSION")
     p_check.set_defaults(func=cmd_check)
 
     p_notes = sub.add_parser("notes", help="Print release notes section for a version from CHANGELOG.md")
@@ -229,7 +274,7 @@ def main(argv: list[str] | None = None) -> int:
     p_notes.set_defaults(func=cmd_notes)
 
     p_bump = sub.add_parser("bump", help="Bump VERSION and promote [Unreleased] in CHANGELOG.md")
-    p_bump.add_argument("target", help="major | minor | patch | X.Y.Z")
+    p_bump.add_argument("target", help="major | minor | patch | X.Y.Z | X.Y.Z-(alpha|beta|rc).N")
     p_bump.add_argument("--date", default=None, help="Release date (YYYY-MM-DD, default: today)")
     p_bump.add_argument("--allow-empty", action="store_true", help="Allow bumping when [Unreleased] has no entries")
     p_bump.add_argument("--dry-run", action="store_true", help="Validate without modifying files")

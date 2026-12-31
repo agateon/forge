@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import re
+
 import hashlib
 import json
 import os
@@ -116,7 +118,7 @@ def test_wheel_bundles_runtime_without_namespace_pollution(tmp_path: Path) -> No
     # contract: V513-C5
     wheel_path = _build_wheel(tmp_path)
     expected_version = VERSION_PATH.read_text(encoding="utf-8").strip()
-    assert expected_version in wheel_path.name
+    assert re.sub(r"-(alpha|beta|rc)\.(\d+)$", lambda m: {"alpha": "a", "beta": "b", "rc": "rc"}[m.group(1)] + m.group(2), expected_version) in wheel_path.name
 
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     with zipfile.ZipFile(wheel_path, "r") as zf:
@@ -136,7 +138,8 @@ def test_wheel_bundles_runtime_without_namespace_pollution(tmp_path: Path) -> No
         # No top-level proto or forge_lib pollution
         assert not any(n.startswith("proto") or n.startswith("forge_lib") for n in names)
 
-        dist_info_prefix = f"agateon_forge-{expected_version}.dist-info/"
+        expected_pep440 = re.sub(r"-(alpha|beta|rc)\.(\d+)$", lambda m: {"alpha": "a", "beta": "b", "rc": "rc"}[m.group(1)] + m.group(2), expected_version)
+        dist_info_prefix = f"agateon_forge-{expected_pep440}.dist-info/"
         top_level = zf.read(f"{dist_info_prefix}top_level.txt").decode("utf-8").strip().splitlines()
         assert top_level == ["agateon_forge"]
 

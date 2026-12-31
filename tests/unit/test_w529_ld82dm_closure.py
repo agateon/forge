@@ -630,12 +630,12 @@ def test_w529_c4_version_unchanged_and_controller_sync_contract() -> None:
     import re
     repo_root = Path(__file__).resolve().parents[2]
     version = (repo_root / "VERSION").read_text(encoding="utf-8").strip()
-    assert re.fullmatch(r"\d+\.\d+\.\d+", version), f"VERSION must be valid SemVer; found {version!r}"
+    assert re.fullmatch(r"\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?", version), f"VERSION must be valid SemVer; found {version!r}"
 
     cv_path = repo_root / ".agents" / "controller-version.json"
     cv = json.loads(cv_path.read_text(encoding="utf-8"))
     assert isinstance(cv.get("assets"), dict) and len(cv["assets"]) > 0
-    assert re.fullmatch(r"\d+\.\d+\.\d+", str(cv.get("controller_version") or ""))
+    assert re.fullmatch(r"\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?", str(cv.get("controller_version") or ""))
 
 
 @pytest.mark.contract("W529-C4")

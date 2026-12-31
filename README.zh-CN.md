@@ -21,10 +21,10 @@
 在任意分支直接体验 Forge 的候选绑定验证回执与独立评审门禁，无需切分支，也无需立项完整 Goal：
 
 ```bash
-# 从固定版本 v0.5.28 GitHub Release wheel 安装零依赖 CLI（配合 SHA256SUMS.txt 校验）
-pipx install https://github.com/agateon/forge/releases/download/v0.5.28/agateon_forge-0.5.28-py3-none-any.whl
+# 从固定版本 v0.6.0-alpha.1 GitHub Release wheel 安装零依赖 CLI（配合 SHA256SUMS.txt 校验）
+pipx install https://github.com/agateon/forge/releases/download/v0.6.0-alpha.1/agateon_forge-0.6.0a1-py3-none-any.whl
 # 或通过 uvx 免安装直接运行：
-uvx --from https://github.com/agateon/forge/releases/download/v0.5.28/agateon_forge-0.5.28-py3-none-any.whl forge status --brief
+uvx --from https://github.com/agateon/forge/releases/download/v0.6.0-alpha.1/agateon_forge-0.6.0a1-py3-none-any.whl forge status --brief
 
 # 在任意仓库初始化、验证并检查
 forge guard init --verify-cmd "<你的测试命令>" --require-review
@@ -47,7 +47,7 @@ python3 examples/guard-demo/run_demo.py
 在你的 AI 编程工具中打开目标仓库，直接发一句话：
 
 ```text
-用 https://github.com/agateon/forge（稳定版 v0.5.28）接入本项目并验证可用性
+用 https://github.com/agateon/forge（稳定版 v0.6.0-alpha.1）接入本项目并验证可用性
 ```
 
 **方式 2 —— 跨平台 CLI 安装（`forge install`，macOS / Linux / Windows 通用，无需 Bash/WSL）**
@@ -55,7 +55,7 @@ python3 examples/guard-demo/run_demo.py
 从 `v0.5.25` 起，正式发布的 wheel 已原生包含纯 Python `forge install`（早期 `v0.5.24` wheel 不包含 `forge install`）：
 
 ```bash
-pipx install https://github.com/agateon/forge/releases/download/v0.5.28/agateon_forge-0.5.28-py3-none-any.whl
+pipx install https://github.com/agateon/forge/releases/download/v0.6.0-alpha.1/agateon_forge-0.6.0a1-py3-none-any.whl
 # 或从源码安装：python3 -m pip install git+https://github.com/agateon/forge.git
 
 forge install --json           # 完整非破坏式宿主接入（AGENTS.md、CLAUDE.md、.agents/PLAYBOOK.md、.agents/config.json、运行时资产）
@@ -69,9 +69,9 @@ forge init runtime --json
 
 ```bash
 # 在线安装（锁定版本标签）
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.5.28/templates/install.sh | FORGE_REF=v0.5.28 bash -s -- . --ref v0.5.28 --require-sha --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.6.0-alpha.1/templates/install.sh | FORGE_REF=v0.6.0-alpha.1 bash -s -- . --ref v0.6.0-alpha.1 --require-sha --with-ci
 
-# 气隙 / 离线包安装（从 GitHub Releases 下载 agateon-forge-0.5.28-offline.tar.gz 与 SHA256SUMS.txt）
+# 气隙 / 离线包安装（从 GitHub Releases 下载 agateon-forge-0.6.0-alpha.1-offline.tar.gz 与 SHA256SUMS.txt）
 sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/forge-bundle --require-sha --expected-sha <sha40> --expected-manifest-sha256 <sha256> --with-ci
 ```
 
@@ -84,13 +84,23 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 
 完整接入规范、`agateon-forge` 打包分发、离线包部署、非 GitHub 托管、可复用协议门禁与多端混用细则见：[docs/ADOPTION-GUIDE.md](docs/ADOPTION-GUIDE.md)。
 
+### Thin-Repo 程序/数据分离与无摩擦升级（v0.6+）
+
+从 v0.6 起，`forge install` 默认采用 **Thin-Repo** 模式（`--mode thin`）：Forge 程序逻辑由本地或 CI 安装的 `agateon-forge` 统一 CLI 提供（`forge proto` / `forge hygiene` / `forge loop` / `forge connector` / `forge skill` / `forge protocol`），业务仓库中只保留项目数据（`.agents/config.json`、`.agents/coordination.json`、`.agents/PLAYBOOK.md`、`.agents/goals/`、`.agents/archive/`），不再拷贝 30+ 份运行时脚本。
+
+- **本机全局 Skill 注册**：运行一次 `forge setup-host` 将协议 Skill 注册到 `~/.claude/skills/` 与 `~/.codex/skills/`。
+- **Thin-Repo 升级**：运行 `forge upgrade --to 0.6.0-alpha.1`，仅更新 `.agents/config.json` 的 `forge_version` 与 `.github/workflows/ci.yml` 的复用工作流 tag（`.agents/archive/` 历史归档严格免触碰）。
+- **旧版 Vendored 仓库无损迁移**：先运行 `forge upgrade --to-thin --dry-run` 预览，再运行 `forge upgrade --to-thin`，仅清理 `manifest.json` 归属核验通过的托管脚本，完整保留所有 Goal、归档、配置与 Playbook。
+- **气隙/纯裸沙箱兜底**：如需仓库内自带脚本，可使用 `forge install --mode vendored` 或 `forge vendor`。
+- **诊断与 Thin CI**：运行 `forge doctor` 检查安装模式、CLI 版本兼容性与漂移；CI 可直接采用 `templates/.github/workflows/ci-thin.yml`。
+
 ## 日常自然语言指令
 
 安装完成后，自发现、切分支、查锁、能力探测与门禁校验均已自包含在 `.agents/skills/autodev-protocol/SKILL.md` 与 `.agents/scripts/proto.py` 中，直接按意图对 Agent 说话即可：
 
 | 用户意图 | 直接对 Agent 说 |
 | :--- | :--- |
-| **新项目接入** | `用 https://github.com/agateon/forge（稳定版 v0.5.28）接入本项目并验证可用性` |
+| **新项目接入** | `用 https://github.com/agateon/forge（稳定版 v0.6.0-alpha.1）接入本项目并验证可用性` |
 | **启用与配置** | `按 Forge 为 <owner/repo> 配置持续维护并探测实际触发能力` |
 | **调整策略 / 目标** | `调整 Forge 运行策略（如切换模式或补充需求 X），保留既有验收义务` |
 | **看真实进度** | `按 Forge 看下当前进度` |
@@ -120,7 +130,7 @@ Forge 支持在 Windows 10/11（PowerShell 或 `cmd.exe`）上原生运行，**�
 - **PowerShell 快速接入**：
   ```powershell
   $env:PYTHONIOENCODING = "utf-8"
-  python -m pip install https://github.com/agateon/forge/releases/download/v0.5.28/agateon_forge-0.5.28-py3-none-any.whl
+  python -m pip install https://github.com/agateon/forge/releases/download/v0.6.0-alpha.1/agateon_forge-0.6.0a1-py3-none-any.whl
   forge install --json
   python .agents/scripts/proto.py probe-capabilities --json
   forge status --brief

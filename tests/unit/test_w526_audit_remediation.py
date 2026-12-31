@@ -590,7 +590,7 @@ def test_w526_c3_forge_install_full_and_nondestructive_upgrade(tmp_path: Path) -
 
     # Fresh full onboarding
     p1 = subprocess.run(
-        [sys.executable, "-m", "agateon_forge", "install", "--repo-root", str(host), "--json"],
+        [sys.executable, "-m", "agateon_forge", "install", "--mode", "vendored", "--repo-root", str(host), "--json"],
         cwd=host,
         env=env,
         capture_output=True,
@@ -625,7 +625,7 @@ def test_w526_c3_forge_install_full_and_nondestructive_upgrade(tmp_path: Path) -
     (host / ".agents" / "config.json").write_text(json.dumps(cfg_custom, indent=2) + "\n", encoding="utf-8")
 
     p2 = subprocess.run(
-        [sys.executable, "-m", "agateon_forge", "install", "--repo-root", str(host), "--json"],
+        [sys.executable, "-m", "agateon_forge", "install", "--mode", "vendored", "--repo-root", str(host), "--json"],
         cwd=host,
         env=env,
         capture_output=True,

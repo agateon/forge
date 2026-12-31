@@ -96,17 +96,41 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 
-def build_default_config(project_name: str | None = None) -> dict[str, Any]:
+def build_default_config(
+    project_name: str | None = None,
+    *,
+    install_mode: str | None = None,
+    forge_version: str | None = None,
+) -> dict[str, Any]:
     """Return a fresh deep copy of the single authoritative DEFAULT_CONFIG."""
     cfg = json.loads(json.dumps(DEFAULT_CONFIG))
     if project_name and str(project_name).strip():
         cfg["project_name"] = str(project_name).strip()
+    if install_mode and str(install_mode).strip():
+        cfg["install_mode"] = str(install_mode).strip().lower()
+    if forge_version and str(forge_version).strip():
+        cfg["forge_version"] = str(forge_version).strip()
     return cfg
 
 
-def render_default_config_json(project_name: str | None = None) -> str:
+def render_default_config_json(
+    project_name: str | None = None,
+    *,
+    install_mode: str | None = None,
+    forge_version: str | None = None,
+) -> str:
     """Serialize the single authoritative DEFAULT_CONFIG as formatted JSON."""
-    return json.dumps(build_default_config(project_name=project_name), indent=2) + "\n"
+    return (
+        json.dumps(
+            build_default_config(
+                project_name=project_name,
+                install_mode=install_mode,
+                forge_version=forge_version,
+            ),
+            indent=2,
+        )
+        + "\n"
+    )
 
 VALID_PROJECT_MODES = {"single_goal", "bounded_continuous"}
 MODE_ALIASES = {
@@ -270,8 +294,25 @@ def resolve_effective_integration_branch(
     return str(loaded.get("integration_branch") or "dev/auto-dev").strip()
 
 
+def _load_schema_compat_module():
+    """Load sibling schema_compat.py whether imported as a package or standalone module."""
+    if __package__:
+        from . import schema_compat as _sc
+        return _sc
+    import importlib.util as _ilu
+    sc_path = Path(__file__).resolve().with_name("schema_compat.py")
+    if not sc_path.is_file():
+        return None
+    spec = _ilu.spec_from_file_location("_forge_lib_schema_compat", sc_path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def load_config(repo_root: Path) -> dict[str, Any]:
-    """Load `.agents/config.json` merged with safe `DEFAULT_CONFIG` defaults."""
+    """Load `.agents/config.json` merged with safe `DEFAULT_CONFIG` defaults and lazy schema normalization."""
     cfg_path = repo_root / ".agents/config.json"
     merged = json.loads(json.dumps(DEFAULT_CONFIG))
     if cfg_path.is_file():
@@ -281,6 +322,9 @@ def load_config(repo_root: Path) -> dict[str, Any]:
                 merged[k].update(v)
             else:
                 merged[k] = v
+    sc_mod = _load_schema_compat_module()
+    if sc_mod is not None:
+        merged = sc_mod.normalize_config(merged)
     merged["integration_branches"] = get_allowed_integration_branches(merged)
     return merged
 

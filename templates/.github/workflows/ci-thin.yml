@@ -1,0 +1,21 @@
+# Thin-Repo CI shell for Forge v0.6+
+# Pin the reusable workflow to a released Forge tag (updated automatically by `forge upgrade --to <ver>`).
+name: Forge Thin-Repo CI
+
+on:
+  pull_request:
+    branches: [main, dev/auto-dev]
+  push:
+    branches: [main, dev/auto-dev]
+
+permissions:
+  contents: read
+
+jobs:
+  forge-gate:
+    uses: agateon/forge/.github/workflows/protocol-gate.yml@v0.6.0-alpha.1
+    with:
+      use_packaged_cli: true
+      run_verify_history: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
+      require_release: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
+      run_hygiene: true
