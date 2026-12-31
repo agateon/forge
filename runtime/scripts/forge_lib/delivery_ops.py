@@ -788,6 +788,60 @@ def cmd_deliver_result(
     except (OSError, ValueError) as exc:
         return _emit(False, {"errors": [f"INVALID_DELIVERY_JSON: {exc}"]}, 1)
 
+    # V6B1R1-C3: Fail-closed goal_revision enforcement on direct deliver-result path
+    _rev_gid = eff_goal_id or ""
+    _lease_has_rev = False
+    _lease_rev_val: int | None = None
+    _lease_rev_bad = False
+    if coordination.is_unified_state(repo_root):
+        _cd_rev = coordination.load_coordination(repo_root)
+        if not _rev_gid:
+            _rev_gid = str(coordination._resolve_default_goal_id(_cd_rev) or "").strip()
+        _uk_rev = f"{_rev_gid}/{active_task_id}" if _rev_gid else active_task_id
+        _lo_rev = (_cd_rev.get("leases") or {}).get(_uk_rev)
+        if isinstance(_lo_rev, dict) and "claimed_goal_revision" in _lo_rev:
+            _lease_has_rev = True
+            _raw_lr = _lo_rev.get("claimed_goal_revision")
+            if _raw_lr is None or isinstance(_raw_lr, bool):
+                _lease_rev_bad = True
+            else:
+                try:
+                    _lease_rev_val = int(_raw_lr)
+                except (ValueError, TypeError):
+                    _lease_rev_bad = True
+    if _rev_gid:
+        from . import intent_control as _ic_del
+
+        if _lease_has_rev:
+            if _lease_rev_bad:
+                return _emit(
+                    False,
+                    {"error_code": "INVALID_LEASE_GOAL_REVISION", "errors": ["INVALID_LEASE_GOAL_REVISION: Lease claimed_goal_revision is invalid."]},
+                    2,
+                )
+            _ok_lr, _err_lr, _meta_lr = _ic_del.check_revision_currency(
+                repo_root, _rev_gid, claimed_revision=_lease_rev_val, require_explicit=True
+            )
+            if not _ok_lr:
+                return _emit(False, {"error_code": str(_meta_lr.get("error_code") or "STALE_GOAL_REVISION"), "errors": [_err_lr], **_meta_lr}, 2)
+        _has_ic = _ic_del.intent_path(repo_root, _rev_gid).is_file() or _ic_del.get_current_goal_revision(repo_root, _rev_gid) > 1
+        _p_has_rev = isinstance(payload, dict) and "goal_revision" in payload
+        if _has_ic or _p_has_rev:
+            _raw_pr = payload.get("goal_revision") if isinstance(payload, dict) else None
+            _p_rev_val: int | None = None
+            if _raw_pr is not None:
+                if isinstance(_raw_pr, bool):
+                    return _emit(False, {"error_code": "INVALID_GOAL_REVISION", "errors": ["INVALID_GOAL_REVISION: Result goal_revision must be an integer."]}, 2)
+                try:
+                    _p_rev_val = int(_raw_pr)
+                except (ValueError, TypeError):
+                    return _emit(False, {"error_code": "INVALID_GOAL_REVISION", "errors": ["INVALID_GOAL_REVISION: Result goal_revision must be an integer."]}, 2)
+            _ok_pr, _err_pr, _meta_pr = _ic_del.check_revision_currency(
+                repo_root, _rev_gid, claimed_revision=_p_rev_val, require_explicit=True
+            )
+            if not _ok_pr:
+                return _emit(False, {"error_code": str(_meta_pr.get("error_code") or "STALE_GOAL_REVISION"), "errors": [_err_pr], **_meta_pr}, 2)
+
     allowed_auth_paths: set[str] = set()
     if active_task_id == "T999" and tasks_path.is_file():
         goal_rel_deliv = _PROTO._resolve_goal_rel(repo_root, goal_id=eff_goal_id)
@@ -977,7 +1031,7 @@ def cmd_deliver_result(
                         1,
                     )
 
-        if active_task_id == "T999" and norm.get("release_obligations") is not None:
+        if active_task_id == "T999" and isinstance(norm.get("release_obligations"), dict) and bool(norm.get("release_obligations")):
             rel_path = goal_dir / "RELEASE.json"
             rel_doc = {
                 "schema_version": 1,
@@ -1225,7 +1279,7 @@ def cmd_deliver_result(
         _append_handoff_note(repo_root, active_task_id, owner, active_epoch, dtype, norm["summary"], norm["recovery_condition"], goal_id=eff_goal_id)
 
     elif dtype == "accept":
-        if norm["release_obligations"] is not None:
+        if isinstance(norm.get("release_obligations"), dict) and bool(norm.get("release_obligations")):
             rel_path = goal_dir / "RELEASE.json"
             rel_doc = {
                 "schema_version": 1,

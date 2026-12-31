@@ -1735,10 +1735,12 @@ _HARNESS_NON_CREDENTIAL_CONFIG_PATHS = (
     (".codex", "config.toml"),
     (".claude", "settings.json"),
     (".config", "opencode", "opencode.json"),
+    (".config", "opencode", "opencode.jsonc"),
 )
 
 _HARNESS_AUTH_CONFIG_PATHS = (
     (".codex", "auth.json"),
+    (".local", "share", "opencode", "auth.json"),
 )
 
 
@@ -1896,3 +1898,14 @@ def compute_verify_env_fingerprint(repo_root: Path) -> str:
     }
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
+
+
+def normalize_verify_cmd_for_match(cmd: str) -> str:
+    """Canonicalize verify_cmd strings across POSIX/Windows shell quoting & path separators for proof matching."""
+    raw = str(cmd or "").strip()
+    if not raw:
+        return ""
+    cleaned = raw.replace('\\"', '"').replace("\\'", "'")
+    cleaned = re.sub(r"\\+", "/", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned

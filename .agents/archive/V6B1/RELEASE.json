@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "goal_id": "V6B1",
+  "candidate": "a4cc91ce3429d65468e41e4dafd901f31d048c8c",
+  "verifier_node": "v6b1-release-t999",
+  "verified_at": "2026-12-31T11:24:30Z",
+  "verdict": "PASS",
+  "results": {
+    "V6B1-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 -m pytest -q tests/unit/test_v6b1_baseline_and_hygiene.py && python3 scripts/sync_controller.py --check",
+      "observation": "7/7 V6B1-C1 tests passed (exit 0); max runtime/scripts/**/*.py is auto_exec.py at 1,972 lines (<= 2,000); SKILL.md is 12,004 bytes (<= 12,004); pyproject.toml dependencies=[]; .agents/.gitattributes enforces LF; Windows verify_cmd normalization, opencode/dsh discovery, and RELEASE_POLICY.md §2.3 verified; sync_controller.py --check OK (47 assets).",
+      "producer": "v6b1-audit-t998",
+      "verifier": "v6b1-release-t999",
+      "artifact": ".agents/goals/V6B1/evidence/verify-T101.json",
+      "sha256": "be210564117180bde462f8da02682f4caf478b2e2e60b7ee4a380f8eb47f1769"
+    },
+    "V6B1-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 -m pytest -q tests/unit/test_v6b1_intent_and_revision.py",
+      "observation": "3/3 V6B1-C2 tests passed (exit 0): original user intent bound to .agents/goals/<gid>/INTENT.json with controlled_ref redaction when sensitive=True, atomic goal_revision + fencing_token increment on revise, targeted evidence invalidation preserving unaffected evidence, and deterministic STALE_GOAL_REVISION interception at driver-settle.",
+      "producer": "v6b1-audit-t998",
+      "verifier": "v6b1-release-t999",
+      "artifact": ".agents/goals/V6B1/evidence/verify-T102.json",
+      "sha256": "5ac40864b2949fab1609483b4e215da6651c6873a69b5edb4739353d611d5020"
+    },
+    "V6B1-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 -m pytest -q tests/unit/test_v6b1_user_control.py",
+      "observation": "6/6 V6B1-C3 tests passed (exit 0): unified forge run/status/pause/stop/resume/revise CLI verified, natural language and --input file accepted, --detach background pid/log handling, lease fencing + subprocess tree cancellation on pause/stop, manual Git change and stale evidence detection on resume, and backward-compatible forge status --brief.",
+      "producer": "v6b1-audit-t998",
+      "verifier": "v6b1-release-t999",
+      "artifact": ".agents/goals/V6B1/evidence/verify-T103.json",
+      "sha256": "82df618b353893fa800c58c864b63e48f4147971d21a24404e820275f5c858ed"
+    },
+    "V6B1-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 -m pytest -q tests/unit/test_v6b1_telemetry_and_dispatch.py",
+      "observation": "4/4 V6B1-C4 tests passed (exit 0): automatic main/child session telemetry recorded to .agents/goals/<gid>/TELEMETRY.jsonl with explicit UNKNOWN fallback when token/cost unavailable, and compact_envelope dispatch output verified.",
+      "producer": "v6b1-audit-t998",
+      "verifier": "v6b1-release-t999",
+      "artifact": ".agents/goals/V6B1/evidence/verify-T104.json",
+      "sha256": "722d7f14c08bae86d513cc261ae6fa1fe892e6ec2fdb9c52070812c513c25206"
+    },
+    "V6B1-C5": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 -m pytest -q tests/unit/ && python3 .agents/scripts/hygiene_check.py --strict-contracts + live isolated Linux opencode 1.19.6 proof",
+      "observation": "Full unit test suite passed (0 failures, 1 skipped on candidate 83ea6f3); hygiene_check.py --strict-contracts OK (5/5 clauses, 196 Markdown files); live isolated-workspace proof in /tmp/forge_v6b1_e2e_proof with Linux opencode 1.19.6 + xrouter/nx5 (ses_d3447639effeXINpsOmhCD3GO8 & ses_d3447b536ffe0YCHMeQ0in6ao0) verified real run, live telemetry, revise/STALE_GOAL_REVISION, and pause->manual git->resume; net-gain report and v0.6.0-beta.1 docs published.",
+      "producer": "v6b1-audit-t998",
+      "verifier": "v6b1-release-t999",
+      "artifact": ".agents/goals/V6B1/evidence/verify-T105.json",
+      "sha256": "7d6bea78706b7e75cf87c8bbd34c71465f47e59b60e0c3c025a1b9d5ba3eb9c1"
+    }
+  }
+}

@@ -228,6 +228,7 @@ def test_w532_thin_ci_split_privilege_trusted_delivery_parity(tmp_path: Path) ->
     assert "${{ github.workflow_ref }}" not in gate_yml
 
     ci_thin = (REPO_ROOT / "templates" / ".github" / "workflows" / "ci-thin.yml").read_text(encoding="utf-8")
+    ver_tag = f"v{(REPO_ROOT / 'VERSION').read_text(encoding='utf-8').strip()}"
     for required_token in (
         "forge/connector/claim/**",
         "forge/connector/work/**",
@@ -236,9 +237,9 @@ def test_w532_thin_ci_split_privilege_trusted_delivery_parity(tmp_path: Path) ->
         "project-tests:",
         "connector-seal:",
         "trusted-tx-writeback:",
-        "FORGE_REF: v0.6.0-alpha.2",
-        "forge_ref: v0.6.0-alpha.2",
-        "protocol-gate.yml@v0.6.0-alpha.2",
+        f"FORGE_REF: {ver_tag}",
+        f"forge_ref: {ver_tag}",
+        f"protocol-gate.yml@{ver_tag}",
         "forge connector seal",
         "forge connector apply-cas",
     ):

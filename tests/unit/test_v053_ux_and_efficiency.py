@@ -147,7 +147,7 @@ def test_u6_c3_unfamiliar_agent_self_discovery_status_project_decide_dispatch(tm
     for key in ("action", "recommended_command", "reason", "active_goal_id", "state_layout", "orchestration_mode"):
         assert key in na_st and str(na_st[key]).strip(), f"status next_action missing {key}: {na_st}"
     assert na_st["action"] == "DISPATCH_SLICE"
-    assert "proto.py dispatch" in na_st["recommended_command"]
+    assert "proto.py dispatch" in na_st["recommended_command"] or "forge proto dispatch" in na_st["recommended_command"]
     assert na_st["active_goal_id"] == "G9"
     assert na_st["state_layout"] == "unified"
 
@@ -171,7 +171,7 @@ def test_u6_c3_unfamiliar_agent_self_discovery_status_project_decide_dispatch(tm
     assert na_pd["action"] == "DISPATCH_SLICE"
     assert na_pd["active_goal_id"] == "G9"
     assert na_pd["state_layout"] == "unified"
-    assert "proto.py dispatch" in na_pd["recommended_command"]
+    assert "proto.py dispatch" in na_pd["recommended_command"] or "forge proto dispatch" in na_pd["recommended_command"]
 
     disp_json = subprocess.run(
         [

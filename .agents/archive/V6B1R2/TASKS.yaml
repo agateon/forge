@@ -1,0 +1,86 @@
+goal_id: V6B1R2
+tasks:
+  - id: T000
+    milestone: V6B1R2
+    title: Verify baseline environment and test suite
+    status: DONE
+    context_files:
+      - .agents/PLAYBOOK.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: V6B1R2
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: DONE
+    context_files:
+      - .agents/goals/V6B1R2/GOAL.md
+      - .agents/goals/V6B1R2/TASKS.yaml
+    write_scope:
+      - .agents/goals/V6B1R2/GOAL.md
+      - .agents/goals/V6B1R2/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T101
+    milestone: V6B1R2
+    title: Remote Git CAS sync for forge run bootstrap and cross-node pause/stop/resume/revise
+    status: DONE
+    clauses:
+      - V6B1R2-C1
+    bdd_criteria:
+      - forge run bootstrap pushes initialized Goal commit to origin/<branch> via non-force Git CAS and rolls back cleanly on push rejection
+      - "forge pause, stop, resume, and revise execute via detached-worktree Git CAS push when origin exists and sync local branch cleanly"
+      - "Cross-node two-clone unit tests prove node_b pause/revise/resume constrains node_a claims, settlements, and integrations via origin"
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v6b1_user_control.py tests/unit/test_v6b1_intent_and_revision.py tests/unit/test_v0513_modular_kernel.py tests/unit/test_v04_auto_and_modules.py
+  - id: T102
+    milestone: V6B1R2
+    title: Complete thin-install remote two-node E2E full-delivery proof and candidate-bound report update
+    status: DONE
+    clauses:
+      - V6B1R2-C2
+    bdd_criteria:
+      - Thin-installed remote-backed two-node repo completes full Goal from single user prompt to COMPLETED + RELEASE.json + passing tests
+      - "Cross-node pause, revise, resume, and stale execution interception are genuinely proven against the shared bare remote"
+      - docs/research/v0.6-beta1-net-gain-and-verification.md records honest candidate-bound evidence
+    depends_on: [T101]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 runtime/scripts/hygiene_check.py --strict-contracts
+  - id: T998
+    milestone: V6B1R2
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: DONE
+    context_files:
+      - .agents/goals/V6B1R2/GOAL.md
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T102]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: pytest -q tests/unit/test_v6b1_user_control.py tests/unit/test_v6b1_intent_and_revision.py tests/unit/test_v0513_modular_kernel.py tests/unit/test_v04_auto_and_modules.py && python3 .agents/scripts/hygiene_check.py --strict-contracts
+  - id: T999
+    milestone: V6B1R2
+    title: Validate the release candidate in the target environment
+    status: DONE
+    context_files:
+      - .agents/goals/V6B1R2/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    write_scope:
+      - .agents/goals/V6B1R2/RELEASE.json
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release

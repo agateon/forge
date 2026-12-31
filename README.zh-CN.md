@@ -21,10 +21,10 @@
 在任意分支直接体验 Forge 的候选绑定验证回执与独立评审门禁，无需切分支，也无需立项完整 Goal：
 
 ```bash
-# 从固定版本 v0.6.0-alpha.2 GitHub Release wheel 安装零依赖 CLI（配合 SHA256SUMS.txt 校验）
-pipx install https://github.com/agateon/forge/releases/download/v0.6.0-alpha.2/agateon_forge-0.6.0a2-py3-none-any.whl
+# 从固定版本 v0.6.0-beta.1 GitHub Release wheel 安装零依赖 CLI（配合 SHA256SUMS.txt 校验）
+pipx install https://github.com/agateon/forge/releases/download/v0.6.0-beta.1/agateon_forge-0.6.0b1-py3-none-any.whl
 # 或通过 uvx 免安装直接运行：
-uvx --from https://github.com/agateon/forge/releases/download/v0.6.0-alpha.2/agateon_forge-0.6.0a2-py3-none-any.whl forge status --brief
+uvx --from https://github.com/agateon/forge/releases/download/v0.6.0-beta.1/agateon_forge-0.6.0b1-py3-none-any.whl forge status --brief
 
 # 在任意仓库初始化、验证并检查
 forge guard init --verify-cmd "<你的测试命令>" --require-review
@@ -47,7 +47,7 @@ python3 examples/guard-demo/run_demo.py
 在你的 AI 编程工具中打开目标仓库，直接发一句话：
 
 ```text
-用 https://github.com/agateon/forge（稳定版 v0.6.0-alpha.2）接入本项目并验证可用性
+用 https://github.com/agateon/forge（稳定版 v0.6.0-beta.1）接入本项目并验证可用性
 ```
 
 **方式 2 —— 跨平台 CLI 安装（`forge install`，macOS / Linux / Windows 通用，无需 Bash/WSL）**
@@ -55,7 +55,7 @@ python3 examples/guard-demo/run_demo.py
 从 `v0.5.25` 起，正式发布的 wheel 已原生包含纯 Python `forge install`（早期 `v0.5.24` wheel 不包含 `forge install`）：
 
 ```bash
-pipx install https://github.com/agateon/forge/releases/download/v0.6.0-alpha.2/agateon_forge-0.6.0a2-py3-none-any.whl
+pipx install https://github.com/agateon/forge/releases/download/v0.6.0-beta.1/agateon_forge-0.6.0b1-py3-none-any.whl
 # 或从源码安装：python3 -m pip install git+https://github.com/agateon/forge.git
 
 forge install --json           # 完整非破坏式宿主接入（AGENTS.md、CLAUDE.md、.agents/PLAYBOOK.md、.agents/config.json、运行时资产）
@@ -69,7 +69,7 @@ forge init runtime --json
 
 ```bash
 # 在线安装（锁定版本标签）
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.6.0-alpha.2/templates/install.sh | FORGE_REF=v0.6.0-alpha.2 bash -s -- . --ref v0.6.0-alpha.2 --require-sha --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.6.0-beta.1/templates/install.sh | FORGE_REF=v0.6.0-beta.1 bash -s -- . --ref v0.6.0-beta.1 --require-sha --with-ci
 
 # 气隙 / 离线包安装（从 GitHub Releases 下载 agateon-forge-0.6.0-alpha.2-offline.tar.gz 与 SHA256SUMS.txt）
 sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/forge-bundle --require-sha --expected-sha <sha40> --expected-manifest-sha256 <sha256> --with-ci
@@ -100,7 +100,7 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 
 | 用户意图 | 直接对 Agent 说 |
 | :--- | :--- |
-| **新项目接入** | `用 https://github.com/agateon/forge（稳定版 v0.6.0-alpha.2）接入本项目并验证可用性` |
+| **新项目接入** | `用 https://github.com/agateon/forge（稳定版 v0.6.0-beta.1）接入本项目并验证可用性` |
 | **启用与配置** | `按 Forge 为 <owner/repo> 配置持续维护并探测实际触发能力` |
 | **调整策略 / 目标** | `调整 Forge 运行策略（如切换模式或补充需求 X），保留既有验收义务` |
 | **看真实进度** | `按 Forge 看下当前进度` |
@@ -130,7 +130,7 @@ Forge 支持在 Windows 10/11（PowerShell 或 `cmd.exe`）上原生运行，**�
 - **PowerShell 快速接入**：
   ```powershell
   $env:PYTHONIOENCODING = "utf-8"
-  python -m pip install https://github.com/agateon/forge/releases/download/v0.6.0-alpha.2/agateon_forge-0.6.0a2-py3-none-any.whl
+  python -m pip install https://github.com/agateon/forge/releases/download/v0.6.0-beta.1/agateon_forge-0.6.0b1-py3-none-any.whl
   forge install --json
   python .agents/scripts/proto.py probe-capabilities --json
   forge status --brief
@@ -188,3 +188,16 @@ Native Git（GitHub、自托管 Gitea 或共享 bare Git）与 [Connector 适配
 ## 许可证
 
 [MIT](LICENSE)
+
+## 统一用户入口与控制面（`v0.6.0-beta.1`）
+
+使用统一的 `forge` 命令启动、查看、纠偏、暂停或原生 Git 接管任意 Goal：
+
+```bash
+forge run "实现功能 X 并补充单元测试"              # 无 ACTIVE Goal 时自动初始化并运行（支持 --input / --detach）
+forge status                                      # 查看活跃 Goal、修订版本、fencing、后台 PID 存活与手动 Git 改动
+forge revise "改为默认输出 JSON"                   # 原子递增 goal_revision 与 fencing_token 并定向失效受影响证据
+forge pause --reason "手动修改"                    # 失效租约、终止后台进程树，随时原生 Git 接管
+forge resume                                      # 恢复时自动检测手动提交/未提交改动并标记陈旧证据
+forge stop                                        # 停止当前 Goal
+```

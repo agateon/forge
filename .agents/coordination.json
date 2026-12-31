@@ -4,7 +4,7 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 415,
+  "fencing_token": 453,
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],

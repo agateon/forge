@@ -817,7 +817,17 @@ def probe_capabilities(
             continue
     forge_protocol_ready = bool(git_bin and in_repo and py_ok and prog_rt["proto_available"])
 
-    cli_harnesses = [name for name in ("codex", "claude", "opencode") if which_fn(name) is not None]
+    try:
+        from . import loop_helpers as _lh
+    except ImportError:
+        _lh = None  # type: ignore[assignment]
+
+    def _has_bin(name: str) -> bool:
+        if _lh is not None:
+            return _lh.discover_harness_binary(name, which_fn=which_fn) is not None
+        return which_fn(name) is not None
+
+    cli_harnesses = [name for name in ("codex", "claude", "opencode") if _has_bin(name)]
     custom_cmd_configured = bool((custom_harness_cmd or "").strip())
     has_cli_harness = bool(cli_harnesses or custom_cmd_configured)
     has_scheduler = crontab_available or systemctl_available
@@ -1259,7 +1269,7 @@ def probe_capabilities(
                         "enabled": is_session_continuation_enabled(repo_root),
                         "capture_flag": "--format json",
                         "resume_flag": "--session <session_id>",
-                        "binary_present": which_fn("opencode") is not None,
+                        "binary_present": _has_bin("opencode"),
                         "live_binary_verified": False,
                     },
                     "dsh": {
@@ -1273,7 +1283,7 @@ def probe_capabilities(
                 },
                 "external_native_automation": {
                     "dsh": {
-                        "binary_present": which_fn("dsh") is not None,
+                        "binary_present": _has_bin("dsh"),
                         "custom_cmd_configured": bool((custom_harness_cmd or "").strip()),
                         "available": bool((custom_harness_cmd or "").strip()),
                         "note": "DSH CLI flags vary by version; use DSH native automation or set FORGE_HARNESS_CMD.",

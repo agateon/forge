@@ -21,7 +21,7 @@ Forge strictly separates three distinct identities:
 3. **Pre-Releases (`alpha` / `beta` / `rc`)**:
    - Pre-releases are used **only** when external testing has genuine delivery value and is authorized by the Goal/project. Ordinary commits and rework rounds do not need pre-release tags.
    - Pre-releases MUST NEVER claim formal acceptance completion, trigger stable release promotion, or prematurely close/archive a Goal.
-   - **Current Tooling Boundary**: `scripts/bump_version.py` and `.github/workflows/release.yml` currently support 3-part stable SemVer (`MAJOR.MINOR.PATCH`) only. Pre-release packaging/tag/workflow support is **not yet implemented** and will only be adapted in a bounded change when an actual external pre-release need arises.
+   - **Current Tooling Support**: `scripts/bump_version.py`, `scripts/build_release_artifacts.py`, `pyproject.toml`, and `.github/workflows/release.yml` natively support SemVer 2.0.0 pre-releases (`MAJOR.MINOR.PATCH-(alpha|beta|rc).N`) with deterministic PEP 440 wheel mapping (`aN`/`bN`/`rcN`) and automatic GitHub `--prerelease` publication without overriding the latest stable release.
 4. **Formal Stable Release Gate & Closure Ordering**:
    - A formal stable release (`VERSION` bump, `CHANGELOG.md` promotion, `vX.Y.Z` tag, GitHub Release & release assets) is permitted **only** when ALL three conditions hold:
      1. Full Goal quality acceptance (`ACCEPTANCE.json` / `RELEASE.json` with `"verdict": "PASS"` / `T999` PASS, or explicitly waived/scoped obligations under project authority);

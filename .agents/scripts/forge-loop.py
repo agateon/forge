@@ -35,224 +35,25 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import proto  # noqa: E402
-from forge_lib import auto_exec, config_policy, coordination, liveness_ops, verify_signals  # noqa: E402
+from forge_lib import auto_exec, config_policy, coordination, liveness_ops, loop_helpers, verify_signals  # noqa: E402
 
-SUPPORTED_NATIVE_HARNESSES = ("codex", "claude", "opencode")
-KNOWN_HARNESSES = ("codex", "claude", "opencode", "dsh", "custom")
-
-
-def _has_origin(repo_root: Path) -> bool:
-    proc = subprocess.run(
-        ["git", "remote", "get-url", "origin"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    return proc.returncode == 0 and bool(proc.stdout.strip())
-
-
-def _integration_branch(repo_root: Path) -> str:
-    """Resolve concrete active integration branch via shared config_policy helper."""
-    return config_policy.resolve_effective_integration_branch(repo_root)
-
-
-def evaluate_cross_round_stall(
-    prev_fingerprint: tuple[str, str, str, str, int] | None,
-    curr_fingerprint: tuple[str, str, str, str, int],
-    consecutive_stalls: int,
-    max_stall_rounds: int = 3,
-) -> tuple[bool, int, str]:
-    """Return (should_stop, updated_stalls, reason_code) for cross-round no-progress detection."""
-    if max_stall_rounds <= 0:
-        return False, 0, "DISABLED"
-    if prev_fingerprint == curr_fingerprint:
-        updated = consecutive_stalls + 1
-        if updated >= max_stall_rounds:
-            return True, updated, "CROSS_ROUND_STALL_STOP"
-        return False, updated, "STALL_COUNTING"
-    return False, 0, "PROGRESS"
-
-
-def _stall_state_path(repo_root: Path) -> Path:
-    return repo_root / ".tmp" / "forge-loop-stall-state.json"
-
-
-def _load_stall_state(repo_root: Path) -> tuple[tuple[str, str, str, str, int] | None, int]:
-    path = _stall_state_path(repo_root)
-    if not path.is_file():
-        return None, 0
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            return None, 0
-        raw_fp = data.get("prev_round_fingerprint")
-        fp: tuple[str, str, str, str, int] | None = None
-        if isinstance(raw_fp, list) and len(raw_fp) == 5:
-            fp = (str(raw_fp[0]), str(raw_fp[1]), str(raw_fp[2]), str(raw_fp[3]), int(raw_fp[4]))
-        stalls = max(0, int(data.get("consecutive_stalls", 0) or 0))
-        return fp, stalls
-    except (OSError, ValueError, TypeError):
-        return None, 0
-
-
-def _save_stall_state(
-    repo_root: Path,
-    fingerprint: tuple[str, str, str, str, int],
-    consecutive_stalls: int,
-) -> None:
-    path = _stall_state_path(repo_root)
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "prev_round_fingerprint": list(fingerprint),
-            "consecutive_stalls": int(consecutive_stalls),
-            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        }
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-        tmp.replace(path)
-    except OSError:
-        pass
-
-
-def _compute_progress_fingerprint(
-    repo_root: Path,
-    project_action: str,
-    task_id: str,
-    decision: str,
-    pending_inputs_count: int,
-) -> tuple[str, str, str, str, int]:
-    """Compute stall fingerprint from effective product state rather than bare administrative HEAD."""
-    try:
-        from forge_lib import auto_exec as _ae
-        progress_token = str(_ae.compute_product_tree_digest(repo_root) or "")
-    except Exception:
-        progress_token = _git_head_sha(repo_root)
-    return (progress_token, project_action, task_id, decision, int(pending_inputs_count))
-
-
-def _git_head_sha(repo_root: Path) -> str:
-    proc = subprocess.run(
-        ["git", "rev-parse", "--verify", "HEAD"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    return proc.stdout.strip() if proc.returncode == 0 else ""
-
-
-def _sync_integration(repo_root: Path) -> bool:
-    branch = _integration_branch(repo_root)
-    cur = subprocess.run(
-        ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    active = cur.stdout.strip() if cur.returncode == 0 else ""
-    if active != branch:
-        return True
-    f = subprocess.run(
-        ["git", "fetch", "--no-tags", "origin", f"refs/heads/{branch}"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    if f.returncode != 0:
-        return False
-    m = subprocess.run(
-        ["git", "merge", "--ff-only", "FETCH_HEAD"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    if m.returncode != 0:
-        return False
-    h1 = _git_head_sha(repo_root)
-    fh = subprocess.run(
-        ["git", "rev-parse", "FETCH_HEAD"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    return bool(h1 and fh.returncode == 0 and h1 == fh.stdout.strip())
-
-
-def _read_fencing_token(repo_root: Path) -> int:
-    for rel in (".agents/coordination.json", ".agents/lock.json"):
-        p = repo_root / rel
-        if p.is_file():
-            try:
-                d = json.loads(p.read_text(encoding="utf-8"))
-                return int((d.get("fencing_token", 0) if isinstance(d, dict) else 0) or 0)
-            except Exception:
-                return 0
-    return 0
-
-
-def _state_lock_file(repo_root: Path) -> str:
-    return ".agents/coordination.json" if (repo_root / ".agents/coordination.json").is_file() else ".agents/lock.json"
-
-
-_STDOUT_LOCK = threading.Lock()
-
-
-def _capture_json_call(fn: Any, *args: Any, **kwargs: Any) -> tuple[int, dict[str, Any], str]:
-    buf = io.StringIO()
-    with _STDOUT_LOCK, contextlib.redirect_stdout(buf):
-        rc = fn(*args, **kwargs)
-    raw = buf.getvalue().strip()
-    data: dict[str, Any] = {}
-    if raw:
-        try:
-            parsed = json.loads(raw)
-            if isinstance(parsed, dict):
-                data = parsed
-        except Exception:
-            pass
-    return int(rc), data, raw
-
-
-def preflight_harness(harness: str, harness_cmd: str, *, adapter: str = "") -> tuple[bool, str]:
-    """Validate harness availability BEFORE claiming any lease (U6M7-C2)."""
-    if adapter == "connector-3d":
-        return False, "Adapter 'connector-3d' uses Connector transport (.agents/adapters/connector-3d.md), not Native Git forge-loop."
-    h = str(harness or "").strip().lower()
-    cmd = str(harness_cmd or "").strip()
-    if h == "dsh" and not cmd:
-        return (
-            False,
-            "DSH CLI flags vary by version; use DSH native automation or set FORGE_HARNESS_CMD before running forge-loop.",
-        )
-    if h == "custom" and not cmd:
-        return False, "Harness 'custom' requires FORGE_HARNESS_CMD to be set."
-    if h not in KNOWN_HARNESSES and not cmd:
-        return False, f"Unknown harness '{harness}'. Set FORGE_HARNESS_CMD for custom runners."
-    if h in SUPPORTED_NATIVE_HARNESSES and not cmd and shutil.which(h) is None:
-        py_cmd = verify_signals.default_python_cmd()
-        return False, (
-            f"Harness CLI '{h}' not found in PATH. Install '{h}' (or another native CLI: {'/'.join(SUPPORTED_NATIVE_HARNESSES)}), "
-            f"set FORGE_HARNESS_CMD, or use host-session Driver mode (`{py_cmd} .agents/scripts/proto.py driver-begin --owner <SLOT_ID> --json` + `driver-settle --json`)."
-        )
-    return True, ""
+SUPPORTED_NATIVE_HARNESSES = loop_helpers.SUPPORTED_NATIVE_HARNESSES
+KNOWN_HARNESSES = loop_helpers.KNOWN_HARNESSES
+_has_origin = loop_helpers.has_origin
+_integration_branch = loop_helpers.integration_branch
+evaluate_cross_round_stall = loop_helpers.evaluate_cross_round_stall
+_stall_state_path = loop_helpers.stall_state_path
+_load_stall_state = loop_helpers.load_stall_state
+_save_stall_state = loop_helpers.save_stall_state
+_compute_progress_fingerprint = loop_helpers.compute_progress_fingerprint
+_git_head_sha = loop_helpers.git_head_sha
+_sync_integration = loop_helpers.sync_integration
+_read_fencing_token = loop_helpers.read_fencing_token
+_state_lock_file = loop_helpers.state_lock_file
+_STDOUT_LOCK = loop_helpers._STDOUT_LOCK
+_capture_json_call = loop_helpers.capture_json_call
+discover_harness_binary = loop_helpers.discover_harness_binary
+preflight_harness = loop_helpers.preflight_harness
 
 
 _RATE_LIMIT_TOKENS = ("rate limit", "rate_limit", "ratelimit", "too many requests", "http 429", "429 too many", "retry-after")
@@ -619,6 +420,25 @@ def _run_harness_subprocess(
 
 
 
+def _read_lease_claimed_goal_revision(repo_root: Path, goal_id: str | None, task_id: str) -> int | None:
+    """Read program-owned claimed_goal_revision strictly from the authoritative claim lease (never live goal rev)."""
+    if not coordination.is_unified_state(repo_root):
+        return None
+    try:
+        cdoc = coordination.load_coordination(repo_root)
+        gid = str(goal_id or "").strip()
+        for lobj in (cdoc.get("leases") or {}).values():
+            if not isinstance(lobj, dict):
+                continue
+            if (not gid or str(lobj.get("goal_id") or "") == gid) and str(lobj.get("task_id") or "") == task_id:
+                raw = lobj.get("claimed_goal_revision")
+                if raw is not None and not isinstance(raw, bool):
+                    return int(raw)
+    except (OSError, ValueError, TypeError):
+        return None
+    return None
+
+
 def execute_deterministic_t000_slice(
     repo_root: Path,
     *,
@@ -628,10 +448,12 @@ def execute_deterministic_t000_slice(
     base_sha: str,
     goal_id: str | None,
     no_push: bool,
+    claimed_goal_revision: int | None = None,
 ) -> tuple[int, dict[str, Any], str]:
     """Execute T000 baseline verification deterministically inside the Driver with 0 LLM calls."""
     result_file.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
+    _t000_rev = claimed_goal_revision if claimed_goal_revision is not None else _read_lease_claimed_goal_revision(repo_root, goal_id, "T000")
+    payload: dict[str, Any] = {
         "schema_version": 1,
         "delivery_type": "implement",
         "task_id": "T000",
@@ -642,6 +464,8 @@ def execute_deterministic_t000_slice(
         "summary": "Deterministic driver T000 baseline verification (0-LLM).",
         "evidence_refs": [],
     }
+    if _t000_rev is not None:
+        payload["goal_revision"] = int(_t000_rev)
     result_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return _capture_json_call(
         proto.cmd_driver_settle,
@@ -1213,6 +1037,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         prog="forge-loop",
         description="Continuous fresh-session autonomous loop driver for Forge.",
     )
+    p.add_argument("--repo-root", default="", help="Target repository root (defaults to script parent repo)")
     p.add_argument("--harness", default=os.environ.get("FORGE_HARNESS", ""))
     p.add_argument("--adapter", default=os.environ.get("FORGE_ADAPTER", ""))
     p.add_argument("--owner", default=os.environ.get("FORGE_OWNER", "forge-loop"))
@@ -1247,7 +1072,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    global REPO_ROOT
     args = parse_args(argv)
+    if getattr(args, "repo_root", ""):
+        REPO_ROOT = Path(args.repo_root).resolve()
     os.chdir(REPO_ROOT)
 
     harness_cmd = os.environ.get("FORGE_HARNESS_CMD", "")
@@ -1659,6 +1487,11 @@ def main(argv: list[str] | None = None) -> int:
                 and not slice_write_scope
                 and driver_claimed
             ):
+                _t000_claimed_rev = (
+                    exec_contract.get("delivery_contract", {}).get("result_template", {}).get("goal_revision")
+                    if isinstance(exec_contract, dict)
+                    else None
+                )
                 s_rc, s_data, s_raw = execute_deterministic_t000_slice(
                     REPO_ROOT,
                     result_file=result_file,
@@ -1667,6 +1500,7 @@ def main(argv: list[str] | None = None) -> int:
                     base_sha=dispatch_base,
                     goal_id=claimed_goal_id,
                     no_push=not _has_origin(REPO_ROOT),
+                    claimed_goal_revision=int(_t000_claimed_rev) if _t000_claimed_rev is not None else None,
                 )
                 result_file.unlink(missing_ok=True)
                 if s_rc != 0 or not s_data.get("ok"):
@@ -1710,10 +1544,26 @@ def main(argv: list[str] | None = None) -> int:
                     active_session_home = None
                     active_session_role = ""
                 worker_home = _alloc_isolated_worker_home(REPO_ROOT, f"worker-home-{os.getpid()}-r{round_num}")
+            _claimed_goal_rev = (
+                exec_contract.get("delivery_contract", {}).get("result_template", {}).get("goal_revision")
+                if isinstance(exec_contract, dict)
+                else None
+            )
+            if _claimed_goal_rev is None and task_id:
+                _claimed_goal_rev = _read_lease_claimed_goal_revision(REPO_ROOT, claimed_goal_id or active_goal_id, task_id)
+            if args.driver_managed and _claimed_goal_rev is not None and "goal_revision" not in prompt:
+                _rel_rf = result_file.relative_to(REPO_ROOT).as_posix() if result_file.is_relative_to(REPO_ROOT) else str(result_file)
+                prompt = (
+                    f"{prompt}\n"
+                    f"- Mandatory final step before exiting: write valid JSON to `{_rel_rf}` (env `$FORGE_RESULT_FILE`) "
+                    f"including `\"goal_revision\": {int(_claimed_goal_rev)}` along with `schema_version`, `delivery_type`, "
+                    f"`task_id`, `owner`, `epoch`, `base_sha`, `verdict`, `summary`, and `evidence_refs`."
+                )
             env = build_isolated_worker_env(dict(os.environ), isolated_home=worker_home)
             env.update(
                 {
                     "FORGE_PROMPT": prompt,
+                    **({"FORGE_GOAL_REVISION": str(int(_claimed_goal_rev))} if _claimed_goal_rev is not None else {}),
                     "FORGE_PROJECT_ACTION": project_action,
                     "FORGE_DECISION": decision,
                     "FORGE_GOAL_ID": active_goal_id,
@@ -1918,6 +1768,14 @@ def main(argv: list[str] | None = None) -> int:
                     if extracted_sid:
                         active_session["native_session_id"] = extracted_sid
                 if args.driver_managed and project_action == "EXECUTE_SLICE" and task_id and driver_claimed:
+                    if result_file.is_file() and _claimed_goal_rev is not None:
+                        try:
+                            _rf_obj = json.loads(result_file.read_text(encoding="utf-8"))
+                            if isinstance(_rf_obj, dict) and "goal_revision" not in _rf_obj:
+                                _rf_obj["goal_revision"] = int(_claimed_goal_rev)
+                                result_file.write_text(json.dumps(_rf_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                        except (OSError, ValueError, TypeError):
+                            pass
                     s_rc, s_data, s_raw = _capture_json_call(
                         proto.cmd_driver_settle,
                         REPO_ROOT,

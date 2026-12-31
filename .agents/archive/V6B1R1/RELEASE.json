@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "goal_id": "V6B1R1",
+  "candidate": "3412c628a268a802037c3fd26352eeaa7a506890",
+  "verifier_node": "v6b1r1-rel-t999",
+  "verified_at": "2026-12-31T14:56:17Z",
+  "verdict": "PASS",
+  "results": {
+    "V6B1R1-C1": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 -m pytest -q tests/unit/test_v6b1_user_control.py",
+      "observation": "Verified forge run continuous --driver-managed loop with --repo-root, init-goal+activate_goal bootstrap, honest COMPLETED/WAIT_OR_NO_PROGRESS/detached semantics (6 passed, independent opencode APPROVE, plus live thin-install E2E GPROOF1).",
+      "verifier": "v6b1r1-rel-t999",
+      "artifact": ".agents/goals/V6B1R1/evidence/verify-T101.json",
+      "sha256": "ffd22b12c4a48990c06e9ce437275e0d57d4612be00f02f56e7cd55f38f4d92a"
+    },
+    "V6B1R1-C2": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 -m pytest -q tests/unit/test_v6b1_user_control.py",
+      "observation": "Verified authoritative coordination.json PAUSED/HALTED/ACTIVE transitions, lease revocation, project-decide refusal while paused, honest READY resume with real manual Git commit detection (excluding .agents/), and ACTIVE_GOAL_CONFLICT even under --dry-run (6 passed + live thin-install E2E).",
+      "verifier": "v6b1r1-rel-t999",
+      "artifact": ".agents/goals/V6B1R1/evidence/verify-T101.json",
+      "sha256": "ffd22b12c4a48990c06e9ce437275e0d57d4612be00f02f56e7cd55f38f4d92a"
+    },
+    "V6B1R1-C3": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 -m pytest -q tests/unit/test_v6b1_intent_and_revision.py",
+      "observation": "Verified program-owned claimed_goal_revision on authoritative leases (state_store.write_unified_lock + claim_work_unit), fail-closed driver-settle & deliver-result on stale/future/malformed/missing revisions, atomic forge revise with value-only NL task inference preserving unaffected DONE tasks, and evidence quarantine rejected by validate_verify_receipt & check --require-release (4 passed, independent opencode APPROVE + live thin-install E2E).",
+      "verifier": "v6b1r1-rel-t999",
+      "artifact": ".agents/goals/V6B1R1/evidence/verify-T102.json",
+      "sha256": "7304a8a598153b9ed3690445202c84462af1c1ff69cb0e641fb0d5184e4f385b"
+    },
+    "V6B1R1-C4": {
+      "execution": "OBSERVED",
+      "verdict": "PASS",
+      "environment": "TARGET",
+      "entrypoint": "python3 -m pytest -q tests/unit/test_v6b1_telemetry_and_dispatch.py tests/unit/test_v6b1_e2e_and_redlines.py",
+      "observation": "Verified live thin-installed isolated-repo E2E on fixed agateon-forge 0.6.0b1 with Linux opencode 1.19.6 + xrouter/nx5 (T000/T001/T101 + live pause/refuse/manual-git/resume + live revise/reopen/quarantine), honest non-bloated compact dispatch, updated docs/research/v0.6-beta1-net-gain-and-verification.md, all 3 hard redlines, and 84-file unit test suite green (7 passed, independent opencode APPROVE).",
+      "verifier": "v6b1r1-rel-t999",
+      "artifact": ".agents/goals/V6B1R1/evidence/verify-T103.json",
+      "sha256": "8a9711ffb82c17c176e521fe3b1f6e51c70eb37cd0e95da0c0d4a39f55942f59"
+    }
+  }
+}

@@ -1,0 +1,156 @@
+goal_id: V6B1R1
+tasks:
+  - id: T000
+    milestone: V6B1R1
+    title: Verify baseline environment and test suite
+    status: DONE
+    context_files:
+      - .agents/PLAYBOOK.md
+      - RELEASE_POLICY.md
+      - runtime/PROTOCOL.md
+      - runtime/manifest.json
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T001
+    milestone: V6B1R1
+    title: Holistic Goal kickoff quality review and acceptance baseline
+    status: DONE
+    context_files:
+      - .agents/goals/V6B1R1/GOAL.md
+      - .agents/goals/V6B1R1/TASKS.yaml
+      - RELEASE_POLICY.md
+      - runtime/PROTOCOL.md
+      - runtime/manifest.json
+    write_scope:
+      - .agents/goals/V6B1R1/GOAL.md
+      - .agents/goals/V6B1R1/ACCEPTANCE.json
+    bdd_criteria:
+      - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T101
+    milestone: V6B1R1
+    title: "P0-1 & P0-2: Unify forge run/status/pause/stop/resume onto authoritative coordination.json, init-goal, and target-repo forge loop --driver-managed"
+    status: DONE
+    clauses:
+      - V6B1R1-C1
+      - V6B1R1-C2
+    context_files:
+      - runtime/scripts/forge_lib/user_control.py
+      - runtime/scripts/forge_lib/coordination_goals.py
+      - runtime/scripts/forge-loop.py
+      - src/agateon_forge/cli.py
+      - tests/unit/test_v6b1_user_control.py
+    write_scope:
+      - runtime/scripts/forge_lib/user_control.py
+      - runtime/scripts/forge_lib/coordination_goals.py
+      - runtime/scripts/forge-loop.py
+      - src/agateon_forge/cli.py
+      - tests/unit/test_v6b1_user_control.py
+    bdd_criteria:
+      - forge run uses target-repo forge loop --driver-managed without --once and never equates exit 0 with COMPLETED when Goal is still ACTIVE
+      - forge pause/stop transitions coordination.json to PAUSED/HALTED so project-decide and forge loop refuse claims
+      - "forge resume returns READY (not fake RUNNING) unless runner is actually started, and detects manual Git changes"
+      - forge run rejects conflicting ACTIVE Goal on the same integration branch even with --dry-run
+    depends_on: [T001]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 -m pytest -q tests/unit/test_v6b1_user_control.py
+  - id: T102
+    milestone: V6B1R1
+    title: "P0-3: Bind program-owned claimed_goal_revision, fail-closed revision guard, atomic revise task/evidence mutation, and release-gate invalidation enforcement"
+    status: DONE
+    clauses:
+      - V6B1R1-C3
+    context_files:
+      - runtime/scripts/forge_lib/intent_control.py
+      - runtime/scripts/forge_lib/driver_ops.py
+      - runtime/scripts/forge_lib/check_ops.py
+      - runtime/scripts/forge_lib/coordination_leases.py
+      - runtime/scripts/forge_lib/state_store.py
+      - runtime/scripts/forge_lib/delivery_ops.py
+      - runtime/scripts/forge_lib/fsm_ops.py
+      - tests/unit/test_v6b1_intent_and_revision.py
+    write_scope:
+      - runtime/scripts/forge_lib/intent_control.py
+      - runtime/scripts/forge_lib/driver_ops.py
+      - runtime/scripts/forge_lib/check_ops.py
+      - runtime/scripts/forge_lib/coordination_leases.py
+      - runtime/scripts/forge_lib/state_store.py
+      - runtime/scripts/forge_lib/delivery_ops.py
+      - runtime/scripts/forge_lib/fsm_ops.py
+      - tests/unit/test_v6b1_intent_and_revision.py
+    bdd_criteria:
+      - driver-begin records program-owned claimed_goal_revision on the authoritative lease and result template
+      - "check_revision_currency rejects stale (<), future (>), and missing (None on v0.6+ claims) revisions"
+      - "revise_goal_intent atomically updates coordination.json + INTENT.json, reopens affected tasks in TASKS.yaml while preserving unaffected DONE tasks, and invalidates affected verify receipts so release-gate/verify-proof reject them"
+    depends_on: [T101]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 -m pytest -q tests/unit/test_v6b1_intent_and_revision.py
+  - id: T103
+    milestone: V6B1R1
+    title: Thin-install end-to-end proof on fixed v0.6.0-beta.1 candidate with Linux opencode 1.19.6 + honest compact dispatch & updated net-gain report
+    status: DONE
+    clauses:
+      - V6B1R1-C4
+    context_files:
+      - runtime/scripts/forge_lib/dispatch_ops.py
+      - docs/research/v0.6-beta1-net-gain-and-verification.md
+      - tests/unit/test_v6b1_telemetry_and_dispatch.py
+      - tests/unit/test_v6b1_e2e_and_redlines.py
+    write_scope:
+      - runtime/scripts/forge-loop.py
+      - runtime/scripts/forge_lib/init_goal_ops.py
+      - runtime/scripts/forge_lib/dispatch_ops.py
+      - docs/research/v0.6-beta1-net-gain-and-verification.md
+      - tests/unit/test_v6b1_telemetry_and_dispatch.py
+      - tests/unit/test_v6b1_e2e_and_redlines.py
+    bdd_criteria:
+      - Real thin-installed isolated repo completes multi-unit Goal via forge run with Linux opencode 1.19.6 + xrouter/nx5
+      - Live pause/refuse/manual-git/resume and revise/stale-rejection/re-settlement verified on candidate
+      - docs/research/v0.6-beta1-net-gain-and-verification.md updated with candidate-bound proof and honest compact_envelope + OS boundaries
+    depends_on: [T102]
+    fail_count: 0
+    review_rounds: 1
+    verify_cmd: python3 -m pytest -q tests/unit/test_v6b1_telemetry_and_dispatch.py tests/unit/test_v6b1_e2e_and_redlines.py
+  - id: T998
+    milestone: V6B1R1
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: DONE
+    context_files:
+      - .agents/goals/V6B1R1/GOAL.md
+      - RELEASE_POLICY.md
+      - runtime/PROTOCOL.md
+      - runtime/manifest.json
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T103]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
+  - id: T999
+    milestone: V6B1R1
+    title: Validate the release candidate in the target environment
+    status: DONE
+    context_files:
+      - .agents/goals/V6B1R1/GOAL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+      - RELEASE_POLICY.md
+      - runtime/PROTOCOL.md
+      - runtime/manifest.json
+    write_scope:
+      - .agents/goals/V6B1R1/RELEASE.json
+    bdd_criteria:
+      - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
+    depends_on: [T998]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check --require-release
