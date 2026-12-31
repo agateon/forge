@@ -268,6 +268,119 @@ def _git_committed_tampered_paths(
                     tampered.add(rel)
     return tampered
 
+
+def _verify_active_lease_for_plan_update(
+    repo_root: Path,
+    *,
+    goal_id: str | None,
+    lease_owner: str,
+    expected_epoch: int | None,
+) -> tuple[bool, str, set[str]]:
+    """Verify caller holds an active lease (owner + epoch) and return leased IN_PROGRESS task IDs."""
+    owner_clean = str(lease_owner or "").strip()
+    if not owner_clean:
+        return False, "IN_LEASE_AUTH_FAILED: --owner is required with --in-lease", set()
+    if expected_epoch is None or int(expected_epoch) <= 0:
+        return False, "IN_LEASE_AUTH_FAILED: --expected-epoch (>0) is required with --in-lease", set()
+    now_utc = datetime.now(UTC)
+    leased_tasks: set[str] = set()
+    if coordination.is_unified_state(repo_root):
+        coord = coordination._ensure_coord_defaults(coordination.load_coordination(repo_root))
+        leases = coord.get("leases") or {}
+        for uk, lobj in leases.items():
+            if not isinstance(lobj, dict) or not coordination._is_lease_active(lobj, now_utc):
+                continue
+            l_owner = str(lobj.get("owner") or "").strip()
+            l_epoch = int(lobj.get("lease_epoch") or lobj.get("fencing_token") or lobj.get("epoch") or 0)
+            l_gid = str(lobj.get("goal_id") or "").strip()
+            if goal_id and l_gid and l_gid != goal_id:
+                continue
+            if l_owner == owner_clean and l_epoch == int(expected_epoch):
+                tid = str(lobj.get("task_id") or "").strip()
+                if not tid:
+                    for sep in ("/", ":"):
+                        if sep in str(uk):
+                            tid = str(uk).split(sep, 1)[1].strip()
+                            break
+                if tid:
+                    leased_tasks.add(tid)
+        if leased_tasks:
+            return True, "", leased_tasks
+        return (
+            False,
+            f"IN_LEASE_AUTH_FAILED: no active lease matching owner={owner_clean!r} epoch={expected_epoch}",
+            set(),
+        )
+    lock_path = repo_root / ".agents/lock.json"
+    if lock_path.is_file():
+        try:
+            lock = json.loads(lock_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            lock = {}
+        l_status = str(lock.get("status") or "").strip()
+        l_owner = str(lock.get("owner") or "").strip()
+        l_epoch = int(lock.get("fencing_token") or 0)
+        l_tid = str(lock.get("task_id") or "").strip()
+        exp_dt = _PROTO._parse_iso_utc(str(lock.get("expire_at") or ""))
+        if (
+            l_status == "locked"
+            and exp_dt is not None
+            and now_utc < exp_dt
+            and l_owner == owner_clean
+            and l_epoch == int(expected_epoch)
+            and l_tid
+        ):
+            leased_tasks.add(l_tid)
+            return True, "", leased_tasks
+    return (
+        False,
+        f"IN_LEASE_AUTH_FAILED: no active lease matching owner={owner_clean!r} epoch={expected_epoch}",
+        set(),
+    )
+
+
+def evaluate_zero_gap_seal_eligibility(
+    repo_root: Path,
+    *,
+    goal_id: str | None = None,
+    t998_verdict: str = "DONE",
+    appended_tasks: list[str] | None = None,
+) -> dict[str, Any]:
+    """Determine whether zero-gap T998 completion can fast-handoff to T999 without re-running T998 checks.
+
+    Independent T999 review & RELEASE.json obligation sealing are NEVER bypassed; this only signals
+    that T998 converged with zero gaps/remediation tasks so T999 can avoid redundant build/hygiene reruns.
+    """
+    appended = list(appended_tasks or [])
+    if str(t998_verdict or "").upper() != "DONE":
+        return {"eligible": False, "reason": "T998_NOT_DONE", "requires_independent_t999": True}
+    if appended:
+        return {"eligible": False, "reason": "REMEDIATION_APPENDED", "requires_independent_t999": True}
+    goal_dir = _PROTO._resolve_goal_dir(repo_root, goal_id=goal_id)
+    tasks_path = goal_dir / "TASKS.yaml"
+    if not tasks_path.is_file():
+        return {"eligible": False, "reason": "MISSING_TASKS_YAML", "requires_independent_t999": True}
+    parsed = _PROTO.parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
+    tasks = [t for t in (parsed.get("tasks") or []) if isinstance(t, dict)]
+    incomplete = [
+        str(t.get("id") or "")
+        for t in tasks
+        if str(t.get("id") or "") not in {"T998", "T999"}
+        and str(t.get("status") or "").upper() != "DONE"
+    ]
+    if incomplete:
+        return {
+            "eligible": False,
+            "reason": f"INCOMPLETE_UPSTREAM_TASKS:{','.join(incomplete)}",
+            "requires_independent_t999": True,
+        }
+    return {
+        "eligible": True,
+        "reason": "ZERO_GAP_CONVERGED",
+        "requires_independent_t999": True,
+    }
+
+
 def _apply_plan_updates(
     repo_root: Path,
     *,
@@ -275,6 +388,7 @@ def _apply_plan_updates(
     plan_updates: dict[str, Any],
     owner: str = "driver",
     reason: str = "",
+    allow_in_progress_tasks: set[str] | None = None,
 ) -> tuple[bool, list[str], dict[str, Any]]:
     """Driver-validated dynamic plan_updates for T001/T998 (U6M7-C3)."""
     goal_dir = _PROTO._resolve_goal_dir(repo_root, goal_id=goal_id)
@@ -345,7 +459,9 @@ def _apply_plan_updates(
             errors.append(f"UNKNOWN_TASK_ID: cannot update unknown task {tid!r}")
             continue
         target = task_map[tid]
-        if str(target.get("status") or "") != "TODO":
+        cur_st = str(target.get("status") or "")
+        in_lease_allowed = cur_st == "IN_PROGRESS" and tid in (allow_in_progress_tasks or set())
+        if cur_st != "TODO" and not in_lease_allowed:
             errors.append(f"INVALID_TASK_UPDATE_STATE: task {tid!r} must be TODO to update (got {target.get('status')!r})")
             continue
         for k, v in item.items():
@@ -449,6 +565,9 @@ def cmd_plan_update(
     from_json: Path,
     goal_id: str | None = None,
     reason: str = "",
+    in_lease: bool = False,
+    lease_owner: str = "",
+    expected_epoch: int | None = None,
     as_json: bool = False,
 ) -> int:
     if not from_json.is_file():
@@ -461,12 +580,26 @@ def cmd_plan_update(
         msg = f"Invalid JSON in {from_json}: {exc}"
         print(json.dumps({"ok": False, "errors": [msg]}, indent=2) if as_json else f"[proto] FAIL: {msg}")
         return 1
+    allowed_in_prog: set[str] = set()
+    eff_owner = "driver"
+    if in_lease:
+        auth_ok, auth_err, allowed_in_prog = _verify_active_lease_for_plan_update(
+            repo_root,
+            goal_id=goal_id,
+            lease_owner=lease_owner,
+            expected_epoch=expected_epoch,
+        )
+        if not auth_ok:
+            print(json.dumps({"ok": False, "errors": [auth_err]}, indent=2) if as_json else f"[proto] FAIL: {auth_err}")
+            return 1
+        eff_owner = str(lease_owner).strip()
     ok, errs, res = _apply_plan_updates(
         repo_root,
         goal_id=goal_id,
         plan_updates=payload if isinstance(payload, dict) else {},
-        owner="driver",
+        owner=eff_owner,
         reason=reason,
+        allow_in_progress_tasks=allowed_in_prog,
     )
     out = {"ok": ok, "errors": errs, **res}
     if as_json:
