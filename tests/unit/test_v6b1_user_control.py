@@ -307,6 +307,7 @@ def _init_bare_and_two_nodes(tmp_path: Path) -> tuple[Path, Path, Path]:
 
 
 def test_v6b1r2_remote_bootstrap_pushes_and_unblocks_loop_sync(tmp_path: Path) -> None:
+    # contract: V6B1R2-C1
     """One-click forge run bootstrap pushes via Git CAS so loop_helpers.sync_integration succeeds and node_b sees the Goal."""
     from forge_lib import loop_helpers
 

@@ -100,3 +100,58 @@ def test_e2e_beta1_control_plane_lifecycle(tmp_path: Path) -> None:
     (repo / "manual.py").write_text("x = 1\n", encoding="utf-8")
     resumed = user_control.resume_goal(repo)
     assert resumed["ok"] is True and resumed["manual_changes_detected"] is True
+
+
+def test_v6b1r2_multigoal_t001_write_scope_allows_explicit_goal_and_acceptance():
+    # contract: V6B1R2-C2
+    from forge_lib import fsm_ops
+
+    scope = [".agents/goals/GFINAL1/GOAL.md", ".agents/goals/GFINAL1/ACCEPTANCE.json"]
+    protected = [".agents/goals/GFINAL1/GOAL.md", ".agents/goals/GFINAL1/ACCEPTANCE.json"]
+    assert fsm_ops._path_in_scope(".agents/goals/GFINAL1/GOAL.md", scope, ".agents/goals/GFINAL1/", protected)
+    assert fsm_ops._path_in_scope(".agents/goals/GFINAL1/ACCEPTANCE.json", scope, ".agents/goals/GFINAL1/", protected)
+    # Without explicit write_scope listing, protected GOAL.md/ACCEPTANCE.json remain blocked.
+    assert not fsm_ops._path_in_scope(".agents/goals/GFINAL1/GOAL.md", ["src/app.py"], ".agents/goals/GFINAL1/", protected)
+    assert not fsm_ops._path_in_scope(".agents/goals/GFINAL1/ACCEPTANCE.json", ["src/app.py"], ".agents/goals/GFINAL1/", protected)
+
+
+def test_v6b1r2_thin_mode_t999_is_meta_release_verify_cmd():
+    from forge_lib import auto_exec
+
+    assert auto_exec.is_meta_release_verify_cmd("T999", "forge proto check --require-release")
+    assert auto_exec.is_meta_release_verify_cmd("T999", "forge --repo-root . proto check --require-release")
+    assert auto_exec.is_meta_release_verify_cmd("T999", "python3 .agents/scripts/proto.py check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T998", "forge proto check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "pytest -q")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", 'echo "forge proto check --require-release"')
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "pytest -q && forge proto check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "pytest -q # forge proto check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "forge proto check --require-release $(evil)")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "forge proto check --require-release `evil`")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "forge proto check --require-release <(evil)")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "forge proto check --require-release;")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "forge proto check --require-release &&")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "python3 -c 'proto.py' check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "python3 -m proto.py check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "python3 /tmp/evil/proto.py check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "./evil/forge proto check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "forge --help proto check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "forge proto project-decide --json check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "forge proto --help check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "python3 --help .agents/scripts/proto.py check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "evil/bin/forge proto check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "python3 proto.py check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "forge proto --evil check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "forge proto check --require-release --evil")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "forge proto check --require-release extra")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "PATH=evil/bin forge proto check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "PYTHONPATH=/tmp/evil python3 .agents/scripts/proto.py check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "forge --repo-root --help proto check --require-release")
+    assert not auto_exec.is_meta_release_verify_cmd("T999", "forge proto --goal-id --evil check --require-release")
+
+
+def test_v6b1r2_empty_release_obligations_does_not_clobber_release_json():
+    """Verify delivery_ops.py guards RELEASE.json overwrite against empty {} from result_template."""
+    src_text = (Path(__file__).resolve().parents[2] / "runtime" / "scripts" / "forge_lib" / "delivery_ops.py").read_text(encoding="utf-8")
+    guard = 'isinstance(norm.get("release_obligations"), dict) and bool(norm.get("release_obligations"))'
+    assert src_text.count(guard) >= 2

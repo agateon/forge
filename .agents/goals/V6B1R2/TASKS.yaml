@@ -45,7 +45,7 @@ tasks:
   - id: T102
     milestone: V6B1R2
     title: Complete thin-install remote two-node E2E full-delivery proof and candidate-bound report update
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - V6B1R2-C2
     bdd_criteria:

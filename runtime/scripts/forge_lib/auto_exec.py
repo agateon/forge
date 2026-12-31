@@ -1513,9 +1513,34 @@ def compute_verify_receipt_digest(receipt: dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 def is_meta_release_verify_cmd(task_id: str, verify_cmd: str) -> bool:
-    """Return True for T999's self-referential `proto.py check --require-release` verify_cmd."""
-    cmd = str(verify_cmd or "")
-    return str(task_id or "").strip() == "T999" and "proto.py" in cmd and "--require-release" in cmd
+    """Return True only for T999's exact single-command `proto.py check --require-release` or `forge proto check --require-release`."""
+    raw = str(verify_cmd or "").strip()
+    if str(task_id or "").strip() != "T999" or not raw or raw.endswith((";", "&", "|")) or any(m in raw for m in ("$(", "`", "<(", ">(")):
+        return False
+    segs = _split_all_shell_segments(raw)
+    try:
+        toks = shlex.split(segs[0], comments=True) if len(segs) == 1 else []
+    except ValueError:
+        return False
+    if not toks: return False
+    tok0, j = toks[0], 1
+    if tok0 in {"python", "python3"}:
+        if j >= len(toks) or toks[j].replace("\\", "/") not in {".agents/scripts/proto.py", "runtime/scripts/proto.py"}: return False
+    elif tok0 in {"forge", "forge.exe"}:
+        while j < len(toks) and toks[j].startswith("-"):
+            if toks[j] == "--repo-root" and j + 1 < len(toks) and not toks[j + 1].startswith("-"): j += 2
+            elif toks[j].startswith("--repo-root=") and not toks[j].split("=", 1)[1].startswith("-"): j += 1
+            else: return False
+        if j >= len(toks) or toks[j] != "proto": return False
+    else: return False
+    j += 1
+    while j < len(toks) and toks[j].startswith("-"):
+        if toks[j] in _PROTO_VALUE_FLAGS and j + 1 < len(toks) and not toks[j + 1].startswith("-"): j += 2
+        elif any(toks[j].startswith(f"{pf}=") and not toks[j].split("=", 1)[1].startswith("-") for pf in _PROTO_VALUE_FLAGS): j += 1
+        else: return False
+    if j >= len(toks) or toks[j] != "check": return False
+    rest = toks[j + 1 :]
+    return "--require-release" in rest and all(t in {"--require-release", "--allow-pending-release-task", "--strict-lock", "--strict-soft-caps", "--json"} for t in rest)
 
 _SHELL_NOOP_COMMANDS = frozenset({"true", ":", "cd", "echo", "cat"})
 

@@ -350,6 +350,22 @@ def _is_doc_only_path(
     return any(_matches_glob(path_posix, g) for g in globs)
 
 _BASELINE_SCOPABLE_PATHS = {".agents/current/GOAL.md", ".agents/current/ACCEPTANCE.json"}
+_BASELINE_SCOPABLE_NAMES = {"GOAL.md", "ACCEPTANCE.json"}
+
+
+def _is_baseline_scopable_path(path_posix: str) -> bool:
+    if path_posix in _BASELINE_SCOPABLE_PATHS:
+        return True
+    parts = path_posix.split("/")
+    return (
+        len(parts) == 4
+        and parts[0] == ".agents"
+        and parts[1] == "goals"
+        and bool(parts[2])
+        and parts[2] not in {".", ".."}
+        and parts[3] in _BASELINE_SCOPABLE_NAMES
+    )
+
 
 def _path_in_scope(
     path_posix: str,
@@ -357,7 +373,7 @@ def _path_in_scope(
     state_prefix: str,
     protected_docs: list[str],
 ) -> bool:
-    if path_posix in _BASELINE_SCOPABLE_PATHS and path_posix in scope_entries:
+    if _is_baseline_scopable_path(path_posix) and path_posix in scope_entries:
         return True
     if _is_protected_doc(path_posix, protected_docs):
         return False
