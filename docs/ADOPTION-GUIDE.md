@@ -88,6 +88,28 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
 
 > **`forge install` vs `install.sh` summary**: Both install all `runtime/manifest.json` assets, merge `AGENTS.md`/`CLAUDE.md` pointer blocks, and mirror `.claude/skills/autodev-protocol/SKILL.md`. Use `install.sh` when you need starter GitHub Actions workflows (`--with-ci` / `--with-auto-pr`), atomic staged rollback on upgrade, or out-of-band `--offline --expected-manifest-sha256` verification; use `forge install` for zero-Bash native Windows or quick pure-Python onboarding.
 
+### Thin-Repo Mode & Lossless Migration (`v0.6+`)
+
+`forge install` now defaults to **Thin-Repo** mode (`--mode thin`), keeping 0 Forge scripts inside your repository while recording `install_mode: "thin"` and `forge_version` in `.agents/config.json`.
+
+```bash
+# New Thin-Repo onboarding
+forge install
+forge setup-host      # optional one-time global skill setup (~/.claude/skills, ~/.codex/skills)
+forge doctor          # inspect install mode & version compatibility
+
+# Lossless migration from a v0.5 vendored repository
+forge upgrade --to-thin --dry-run
+forge upgrade --to-thin
+
+# Air-gapped / bare sandbox fallback (vendors scripts into .agents/scripts/)
+forge install --mode vendored
+# or convert an existing repo to vendored:
+forge vendor
+```
+
+In GitHub Actions, Thin-Repo hosts can use `templates/.github/workflows/ci-thin.yml`, which calls `agateon/forge/.github/workflows/protocol-gate.yml@v0.6.0-alpha.1` with `use_packaged_cli: true` so CI runs the pinned trusted `agateon-forge` CLI directly without executing untrusted PR gate scripts.
+
 ### Native Windows Specifics
 
 Forge supports native Windows 10/11 (PowerShell or `cmd.exe`) with **no Bash or WSL required** (`sh templates/install.sh ...` via Git Bash remains optional):

@@ -174,7 +174,7 @@ def test_w525_c4_windows_real_onboarding_and_full_goal_lifecycle(tmp_path: pathl
     # 2. Run the real pure-Python cross-platform onboarding command (zero Bash/WSL).
     install_env = _utf8_env(include_src=True)
     inst_proc = _run(
-        [sys.executable, "-m", "agateon_forge", "install", "--repo-root", str(repo), "--json"],
+        [sys.executable, "-m", "agateon_forge", "install", "--mode", "vendored", "--repo-root", str(repo), "--json"],
         cwd=repo,
         env=install_env,
     )

@@ -39,17 +39,32 @@ on:
         type: boolean
         default: false
       run_hygiene:
-        description: Run `.agents/scripts/hygiene_check.py`
+        description: Run Forge repo hygiene & docs link gate
         required: false
         type: boolean
         default: true
       strict_contracts:
-        description: Pass `--strict-contracts` to `hygiene_check.py`
+        description: Pass `--strict-contracts` to `hygiene_check`
         required: false
         type: boolean
         default: false
       phase:
-        description: Optional Goal phase filter (e.g. P1, P2) for `hygiene_check.py --phase`
+        description: Optional Goal phase filter (e.g. P1, P2) for `hygiene_check --phase`
+        required: false
+        type: string
+        default: ""
+      use_packaged_cli:
+        description: Force running gates via pinned `agateon-forge` CLI package instead of vendored `.agents/scripts/`
+        required: false
+        type: boolean
+        default: false
+      forge_ref:
+        description: Optional `agateon/forge` tag or SHA for installing the trusted CLI in Thin-Repo mode (defaults to this workflow's ref)
+        required: false
+        type: string
+        default: ""
+      forge_wheel_url:
+        description: Optional direct URL to a pinned `agateon-forge` wheel release asset for Thin-Repo mode
         required: false
         type: string
         default: ""
@@ -70,6 +85,51 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ inputs.python_version }}
+      - name: Detect Thin-Repo vs Vendored gate runner
+        id: runner_mode
+        env:
+          FORCE_PACKAGED: ${{ inputs.use_packaged_cli }}
+          INPUT_FORGE_REF: ${{ inputs.forge_ref }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          if [ "$FORCE_PACKAGED" = "true" ] || [ ! -f .agents/scripts/proto.py ]; then
+            echo "use_cli=true" >> "$GITHUB_OUTPUT"
+            RESOLVED_REF="$INPUT_FORGE_REF"
+            if [ -z "$RESOLVED_REF" ]; then
+              # Extract @<ref> from owner/repo/.github/workflows/protocol-gate.yml@<ref>
+              RESOLVED_REF="${WORKFLOW_REF##*@}"
+              RESOLVED_REF="${RESOLVED_REF#refs/tags/}"
+              RESOLVED_REF="${RESOLVED_REF#refs/heads/}"
+            fi
+            echo "forge_ref=${RESOLVED_REF:-main}" >> "$GITHUB_OUTPUT"
+            echo "PROTO_CMD=forge proto" >> "$GITHUB_ENV"
+            echo "HYGIENE_CMD=forge hygiene" >> "$GITHUB_ENV"
+          else
+            echo "use_cli=false" >> "$GITHUB_OUTPUT"
+            echo "PROTO_CMD=python3 .agents/scripts/proto.py" >> "$GITHUB_ENV"
+            echo "HYGIENE_CMD=python3 .agents/scripts/hygiene_check.py" >> "$GITHUB_ENV"
+          fi
+      - name: Checkout trusted Agateon Forge CLI (Thin-Repo mode)
+        if: steps.runner_mode.outputs.use_cli == 'true' && inputs.forge_wheel_url == ''
+        uses: actions/checkout@v4
+        with:
+          repository: agateon/forge
+          ref: ${{ steps.runner_mode.outputs.forge_ref }}
+          path: .forge-trusted-cli
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install trusted Agateon Forge CLI (Thin-Repo mode)
+        if: steps.runner_mode.outputs.use_cli == 'true'
+        env:
+          FORGE_WHEEL_URL: ${{ inputs.forge_wheel_url }}
+        run: |
+          if [ -n "$FORGE_WHEEL_URL" ]; then
+            python3 -m pip install --no-deps "$FORGE_WHEEL_URL"
+          else
+            python3 -m pip install --no-deps --no-build-isolation ./.forge-trusted-cli
+            python3 -c "import shutil; shutil.rmtree('.forge-trusted-cli', ignore_errors=True)"
+          fi
+          forge --version
       - name: Forge protocol state-machine check
         env:
           EXPECTED_REF: ${{ inputs.ref }}
@@ -79,9 +139,9 @@ jobs:
             test "$(git rev-parse HEAD)" = "$EXPECTED_REF"
           fi
           if [ "$REQUIRE_RELEASE" = "true" ]; then
-            python3 .agents/scripts/proto.py check --require-release
+            $PROTO_CMD check --require-release
           else
-            python3 .agents/scripts/proto.py check
+            $PROTO_CMD check
           fi
       - name: Forge protocol history verification
         if: inputs.run_verify_history
@@ -113,9 +173,9 @@ jobs:
             exit 0
           fi
           if [ "$ALLOW_PENDING" = "true" ]; then
-            python3 .agents/scripts/proto.py verify-history --base-ref "$BASE" --head-ref "$HEAD_TARGET" --allow-pending-review
+            $PROTO_CMD verify-history --base-ref "$BASE" --head-ref "$HEAD_TARGET" --allow-pending-review
           else
-            python3 .agents/scripts/proto.py verify-history --base-ref "$BASE" --head-ref "$HEAD_TARGET"
+            $PROTO_CMD verify-history --base-ref "$BASE" --head-ref "$HEAD_TARGET"
           fi
       - name: Repo hygiene & docs link check
         if: inputs.run_hygiene
@@ -123,7 +183,7 @@ jobs:
           STRICT_CONTRACTS: ${{ inputs.strict_contracts }}
           PHASE: ${{ inputs.phase }}
         run: |
-          set -- python3 .agents/scripts/hygiene_check.py
+          set -- $HYGIENE_CMD
           if [ "$STRICT_CONTRACTS" = "true" ]; then
             set -- "$@" --strict-contracts
           fi

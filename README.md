@@ -84,6 +84,16 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 
 Full setup, `agateon-forge` packaging, air-gapped bundles, non-GitHub hosting, reusable workflow wiring, and multi-harness rules: [docs/ADOPTION-GUIDE.md](docs/ADOPTION-GUIDE.md).
 
+### Thin-Repo Mode & Zero-Friction Upgrades (v0.6+)
+
+By default, `forge install` initializes your repository in **Thin-Repo** mode (`--mode thin`): the Forge program stays in the installed `agateon-forge` CLI (`forge proto`, `forge hygiene`, `forge loop`, `forge connector`, `forge skill`, `forge protocol`), while your repo only stores project data (`.agents/config.json`, `.agents/coordination.json`, `.agents/PLAYBOOK.md`, `.agents/goals/`, `.agents/archive/`).
+
+- **One-time host skill registration**: `forge setup-host` installs global agent skills into `~/.claude/skills/` and `~/.codex/skills/`.
+- **Upgrade a Thin-Repo project**: `forge upgrade --to 0.6.0-alpha.1` (2-line update to `.agents/config.json` and `.github/workflows/ci.yml`; `.agents/archive/` is never touched).
+- **Migrate an existing vendored repo losslessly**: `forge upgrade --to-thin --dry-run` then `forge upgrade --to-thin` (removes only manifest-verified runtime scripts while preserving all Goals, archives, config, and playbook).
+- **Air-gapped / bare sandbox fallback**: `forge install --mode vendored` or `forge vendor` embeds runtime scripts into `.agents/scripts/` when needed.
+- **Health check & version guard**: `forge doctor` inspects install mode, version compatibility, and vendored drift. Use `templates/.github/workflows/ci-thin.yml` for a 20-line Thin-Repo GitHub Actions gate.
+
 ## Operating Modes & Scenario Matrix
 
 | Mode | When to Use | Entry Command |

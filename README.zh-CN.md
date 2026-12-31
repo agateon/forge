@@ -84,6 +84,16 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 
 完整接入规范、`agateon-forge` 打包分发、离线包部署、非 GitHub 托管、可复用协议门禁与多端混用细则见：[docs/ADOPTION-GUIDE.md](docs/ADOPTION-GUIDE.md)。
 
+### Thin-Repo 程序/数据分离与无摩擦升级（v0.6+）
+
+从 v0.6 起，`forge install` 默认采用 **Thin-Repo** 模式（`--mode thin`）：Forge 程序逻辑由本地或 CI 安装的 `agateon-forge` 统一 CLI 提供（`forge proto` / `forge hygiene` / `forge loop` / `forge connector` / `forge skill` / `forge protocol`），业务仓库中只保留项目数据（`.agents/config.json`、`.agents/coordination.json`、`.agents/PLAYBOOK.md`、`.agents/goals/`、`.agents/archive/`），不再拷贝 30+ 份运行时脚本。
+
+- **本机全局 Skill 注册**：运行一次 `forge setup-host` 将协议 Skill 注册到 `~/.claude/skills/` 与 `~/.codex/skills/`。
+- **Thin-Repo 升级**：运行 `forge upgrade --to 0.6.0-alpha.1`，仅更新 `.agents/config.json` 的 `forge_version` 与 `.github/workflows/ci.yml` 的复用工作流 tag（`.agents/archive/` 历史归档严格免触碰）。
+- **旧版 Vendored 仓库无损迁移**：先运行 `forge upgrade --to-thin --dry-run` 预览，再运行 `forge upgrade --to-thin`，仅清理 `manifest.json` 归属核验通过的托管脚本，完整保留所有 Goal、归档、配置与 Playbook。
+- **气隙/纯裸沙箱兜底**：如需仓库内自带脚本，可使用 `forge install --mode vendored` 或 `forge vendor`。
+- **诊断与 Thin CI**：运行 `forge doctor` 检查安装模式、CLI 版本兼容性与漂移；CI 可直接采用 `templates/.github/workflows/ci-thin.yml`。
+
 ## 日常自然语言指令
 
 安装完成后，自发现、切分支、查锁、能力探测与门禁校验均已自包含在 `.agents/skills/autodev-protocol/SKILL.md` 与 `.agents/scripts/proto.py` 中，直接按意图对 Agent 说话即可：
