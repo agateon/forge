@@ -1,0 +1,29 @@
+{
+  "goal_id": "W530",
+  "obligation_id": "W530-C2",
+  "candidate_sha": "78dd2ba82c6ff75097c096aa341e94fd647c7f98",
+  "verdict": "PASS",
+  "counterexamples": [
+    {
+      "id": "ce-tracked-dot-tmp",
+      "description": "Modifying Git-tracked .tmp/keep.txt changes WORKTREE product digest",
+      "detected": true
+    },
+    {
+      "id": "ce-tracked-custom-tmp",
+      "description": "Modifying Git-tracked file under custom local_tmp_dir changes WORKTREE product digest",
+      "detected": true
+    },
+    {
+      "id": "ce-untracked-scratch",
+      "description": "Untracked scratch files under .tmp/ and custom local_tmp_dir remain excluded from digest",
+      "excluded": true
+    },
+    {
+      "id": "ce-unsafe-prefixes",
+      "description": "Unsafe local_tmp_dir prefixes (., .., ../escape, /tmp/abs, a/../b) rejected by _excluded_product_prefixes",
+      "rejected": true
+    }
+  ],
+  "verified_by": "tests/unit/test_w530_hardening.py::test_compute_product_tree_digest_tracks_git_tracked_tmp_files_and_rejects_unsafe_prefixes"
+}
