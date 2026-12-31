@@ -1,0 +1,44 @@
+{
+  "goal_id": "W530",
+  "obligation_id": "W530-C1",
+  "candidate_sha": "78dd2ba82c6ff75097c096aa341e94fd647c7f98",
+  "verdict": "PASS",
+  "counterexamples": [
+    {
+      "id": "ce-empty-path",
+      "description": "Empty artifact path rejected when evidence_contract is active",
+      "rejected": true
+    },
+    {
+      "id": "ce-missing-file",
+      "description": "Nonexistent artifact path rejected when evidence_contract is active",
+      "rejected": true
+    },
+    {
+      "id": "ce-non-json",
+      "description": "Non-JSON .txt artifact rejected when format=='json'",
+      "rejected": true
+    },
+    {
+      "id": "ce-verify-proxy",
+      "description": "verify-*.json proxy substitution rejected under structured evidence_contract",
+      "rejected": true
+    },
+    {
+      "id": "ce-empty-json",
+      "description": "Empty JSON object {} rejected under structured evidence_contract",
+      "rejected": true
+    },
+    {
+      "id": "ce-missing-keys",
+      "description": "Partial JSON missing required_keys rejected",
+      "rejected": true
+    },
+    {
+      "id": "ce-contradictory-fail",
+      "description": "JSON declaring verdict=FAIL rejected as contradicting OBSERVED/PASS",
+      "rejected": true
+    }
+  ],
+  "verified_by": "tests/unit/test_w530_hardening.py::test_evidence_contract_enforces_empty_missing_format_and_verify_proxy"
+}
