@@ -112,7 +112,7 @@ tasks:
   - id: T106
     milestone: W531
     title: "W531 convergence remediation: update hardcoded 41 runtime_assets_count assertions in W525/W526 tests to match manifest (42)"
-    status: IN_REVIEW
+    status: DONE
     write_scope:
       - tests/unit/test_w525_windows_e2e.py
       - tests/unit/test_w526_audit_remediation.py
