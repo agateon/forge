@@ -136,7 +136,7 @@ tasks:
   - id: T108
     milestone: W531
     title: "W531 P1-1 remediation: hash full normalized process environment (minus volatile Forge/shell metadata) in compute_verify_env_fingerprint so project env changes never falsely reuse PASS"
-    status: IN_REVIEW
+    status: DONE
     write_scope:
       - runtime/scripts/forge_lib/auto_exec.py
       - runtime/scripts/forge_lib/fsm_ops.py
