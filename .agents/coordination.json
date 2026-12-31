@@ -10,27 +10,27 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 400,
+  "fencing_token": 401,
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
   "leases": {
-    "W531/T999": {
-      "acquired_at": "2026-12-31T00:15:50Z",
-      "base_sha": "b3b284c127629f7370b70b4041d2888170832d90",
-      "expires_at": "2026-12-31T01:00:50Z",
+    "W531/T107": {
+      "acquired_at": "2026-12-31T00:21:25Z",
+      "base_sha": "e3b53cfd9c5e1c6c3dcc2e2b82847322c5294145",
+      "expires_at": "2026-12-31T01:06:25Z",
       "goal_id": "W531",
-      "heartbeat_at": "2026-12-31T00:15:50Z",
-      "lease_epoch": 400,
-      "owner": "reviewer-w531-t999",
-      "plan_revision": 19,
+      "heartbeat_at": "2026-12-31T00:21:25Z",
+      "lease_epoch": 401,
+      "owner": "gemini-w531-t107",
+      "plan_revision": 20,
       "resources": [],
       "state": "ACTIVE",
-      "task_id": "T999"
+      "task_id": "T107"
     }
   },
   "max_concurrency": 1,
-  "plan_revision": 19,
+  "plan_revision": 20,
   "plan_revisions": [
     {
       "goal_id": "W528",
@@ -157,6 +157,13 @@
       "reason": "plan_updates by driver: appended=[] updated=['T998']",
       "recorded_at": "2026-12-31T00:00:16Z",
       "revision": 19
+    },
+    {
+      "goal_id": "W531",
+      "previous_revision": 19,
+      "reason": "plan_updates by driver: appended=['T107'] updated=['T999']",
+      "recorded_at": "2026-12-31T00:20:53Z",
+      "revision": 20
     }
   ],
   "resources": {},

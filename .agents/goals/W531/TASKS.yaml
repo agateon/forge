@@ -120,10 +120,23 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q tests/unit/test_w525_windows_e2e.py tests/unit/test_w526_audit_remediation.py
+  - id: T107
+    milestone: W531
+    title: Fix release_ops.py Goal clause extraction to prefer current goal_id prefix over historical cross-goal references in GOAL.md prose
+    status: TODO
+    write_scope:
+      - runtime/scripts/forge_lib/release_ops.py
+      - .agents/scripts/forge_lib/release_ops.py
+      - .agents/controller-version.json
+      - tests/unit/test_w531_control_plane.py
+    depends_on: [T106]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w531_control_plane.py tests/unit/test_w530_hardening.py tests/unit/test_v057_low_friction_and_tx.py
   - id: T998
     milestone: W531
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: DONE
+    status: TODO
     context_files:
       - .agents/goals/W531/GOAL.md
       - README.md
@@ -137,7 +150,7 @@ tasks:
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
-    depends_on: [T101, T102, T103, T104, T105, T106]
+    depends_on: [T101, T102, T103, T104, T105, T106, T107]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q
@@ -156,7 +169,7 @@ tasks:
       - .agents/goals/W531/evidence/**
     bdd_criteria:
       - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
-    depends_on: [T998]
+    depends_on: [T998, T107]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 .agents/scripts/proto.py check --require-release
