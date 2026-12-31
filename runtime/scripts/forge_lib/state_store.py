@@ -495,6 +495,17 @@ def write_unified_lock(
                 if uk != unit_key and lease_state(leases[uk]) in {"ACTIVE", "LOCKED", "RELEASING"}:
                     _release_lease_resources(leases[uk])
                     del leases[uk]
+        _claimed_rev = 1
+        _gmeta = coord["active_goals"].get(gid) if gid else None
+        if isinstance(_gmeta, dict):
+            try:
+                _claimed_rev = max(1, int(_gmeta.get("goal_revision", 1) or 1))
+            except (ValueError, TypeError):
+                _claimed_rev = 1
+        if gid:
+            from . import intent_control as _ic_lock
+
+            _claimed_rev = max(_claimed_rev, _ic_lock.get_current_goal_revision(root, gid))
         leases[unit_key] = {
             "goal_id": gid,
             "task_id": task_id,
@@ -503,6 +514,7 @@ def write_unified_lock(
             "state": "RELEASING" if norm_status == "releasing" else "ACTIVE",
             "base_sha": base_sha,
             "plan_revision": int(coord.get("plan_revision", 1) or 1),
+            "claimed_goal_revision": _claimed_rev,
             "resources": [],
             "acquired_at": acquired_at,
             "heartbeat_at": heartbeat_at,

@@ -193,3 +193,130 @@ def test_p0_3_fail_closed_revision_guard_rejects_stale_missing_and_future_and_bi
         out = json.loads(capsys.readouterr().out)
         assert out["ok"] is False
         assert out["error_code"] in {expected_code, "MISSING_GOAL_REVISION", "FUTURE_GOAL_REVISION"}
+
+
+def test_v6b1r1_write_unified_lock_and_deliver_result_fail_closed_and_inference(tmp_path: Path, capsys) -> None:
+    # contract: V6B1R1-C3
+    """Verify write_unified_lock binds claimed_goal_revision, NL inference ignores YAML keys/stopwords,
+    deliver-result + driver-settle reject missing/future/malformed revisions even without INTENT.json,
+    and validate_verify_receipt rejects restored invalidated verify receipts."""
+    from forge_lib import delivery_ops, driver_ops, fsm_ops, intent_control, state_store
+
+    _init_git_repo(tmp_path)
+    gdir = tmp_path / ".agents" / "goals" / "G2"
+    (gdir / "evidence").mkdir(parents=True, exist_ok=True)
+    tasks_yaml = (
+        "goal_id: G2\n"
+        "tasks:\n"
+        "  - id: T101\n"
+        "    milestone: M1\n"
+        "    title: Build arithmetic parser engine\n"
+        "    status: DONE\n"
+        "    depends_on: []\n"
+        "  - id: T102\n"
+        "    milestone: M1\n"
+        "    title: Build dark theme UI layout\n"
+        "    status: DONE\n"
+        "    depends_on: [T101]\n"
+    )
+    (gdir / "TASKS.yaml").write_text(tasks_yaml, encoding="utf-8")
+
+    # 1. NL inference MUST ignore YAML metadata keys (milestone/depends_on) and stopwords (to/on)
+    inferred_1 = intent_control._infer_affected_tasks_from_yaml(
+        tasks_yaml, "Switch calculator UI layout to scientific mode with dark theme"
+    )
+    assert inferred_1 == ["T102"], f"Expected only ['T102'], got {inferred_1}"
+    inferred_2 = intent_control._infer_affected_tasks_from_yaml(
+        tasks_yaml, "Turn on dark theme for the UI"
+    )
+    assert inferred_2 == ["T102"], f"Expected only ['T102'], got {inferred_2}"
+
+    # 2. state_store.write_unified_lock binds program-owned claimed_goal_revision on authoritative lease (no INTENT.json)
+    state_store.write_unified_lock(
+        tmp_path,
+        status="locked",
+        task_id="T102",
+        owner="worker-a",
+        fencing_token=15,
+        base_sha="0" * 40,
+        goal_id="G2",
+    )
+    coord = state_store.load_coordination(tmp_path)
+    lease = coord["leases"]["G2/T102"]
+    assert lease["claimed_goal_revision"] == 1
+
+    # 3. Active valid lease: v0.6+ INTENT.json goal rejects omitted/None/future/malformed goal_revision in BOTH driver-settle & deliver-result
+    intent_control.record_original_intent(tmp_path, "G2", raw_intent="Build calculator with dark UI")
+    rf = tmp_path / ".tmp" / "worker-result.json"
+    rf.parent.mkdir(parents=True, exist_ok=True)
+    for bad_val, expected_codes in [
+        ("__OMIT__", {"MISSING_GOAL_REVISION"}),
+        (None, {"MISSING_GOAL_REVISION"}),
+        (999, {"FUTURE_GOAL_REVISION"}),
+        ("not-an-int", {"INVALID_GOAL_REVISION"}),
+    ]:
+        payload = {
+            "schema_version": 1,
+            "delivery_type": "implement",
+            "task_id": "T102",
+            "owner": "worker-a",
+            "epoch": 15,
+            "base_sha": "0" * 40,
+            "verdict": "DONE",
+            "summary": "test",
+            "evidence_refs": [],
+        }
+        if bad_val != "__OMIT__":
+            payload["goal_revision"] = bad_val
+        rf.write_text(json.dumps(payload), encoding="utf-8")
+
+        rc_s = driver_ops.cmd_driver_settle(
+            tmp_path,
+            result_file=str(rf),
+            task_id="T102",
+            owner="worker-a",
+            expected_epoch=15,
+            goal_id="G2",
+            no_push=True,
+            as_json=True,
+        )
+        assert rc_s == 2
+        out_s = json.loads(capsys.readouterr().out)
+        assert out_s["error_code"] in expected_codes
+
+        rc_d = delivery_ops.cmd_deliver_result(
+            tmp_path,
+            result_file=rf,
+            unit_mode=True,
+            owner="worker-a",
+            expected_epoch=15,
+            base_sha="0" * 40,
+            goal_id="G2",
+            task_id="T102",
+            as_json=True,
+        )
+        assert rc_d == 2
+        out_d = json.loads(capsys.readouterr().out)
+        assert out_d["error_code"] in expected_codes
+
+    # 4. Quarantine & verify-proof rejection: restored invalidated verify-T102.json MUST be rejected by validate_verify_receipt
+    v_path = gdir / "evidence" / "verify-T102.json"
+    v_bytes = json.dumps({"task_id": "T102", "ok": True}).encode("utf-8")
+    v_path.write_bytes(v_bytes)
+    intent_control.revise_goal_intent(
+        tmp_path,
+        "G2",
+        correction="Turn on dark theme for the UI",
+        actor="user",
+    )
+    assert not v_path.exists()
+    # Simulate tampering / restoring the quarantined verify receipt
+    v_path.write_bytes(v_bytes)
+    v_errs = fsm_ops.validate_verify_receipt(
+        tmp_path,
+        "T102",
+        {"id": "T102", "verify_cmd": "pytest -q"},
+        goal_id="G2",
+        receipt_ref="WORKTREE",
+    )
+    assert any("INVALIDATED_EVIDENCE" in e for e in v_errs), f"Expected INVALIDATED_EVIDENCE error, got {v_errs}"

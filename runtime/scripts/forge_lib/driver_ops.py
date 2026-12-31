@@ -1159,6 +1159,8 @@ def cmd_driver_settle(
     # V6B1-C2 / V6B1R1-C3 (M4): Fail-closed revision concurrency guard at settle time
     _eff_gid_rev = str(goal_id or "").strip()
     _lease_claimed_rev: int | None = None
+    _lease_has_rev_key = False
+    _lease_rev_malformed = False
     if coordination.is_unified_state(repo_root):
         _c_rev = coordination.load_coordination(repo_root)
         if not _eff_gid_rev:
@@ -1173,21 +1175,33 @@ def cmd_driver_settle(
             if str(_lobj.get("goal_id") or "") == _eff_gid_rev and (
                 not _eff_tid_rev or str(_lobj.get("task_id") or "") == _eff_tid_rev
             ):
-                if _lobj.get("claimed_goal_revision") is not None:
-                    try:
-                        _lease_claimed_rev = int(_lobj["claimed_goal_revision"])
-                    except (ValueError, TypeError):
-                        _lease_claimed_rev = None
+                if "claimed_goal_revision" in _lobj:
+                    _lease_has_rev_key = True
+                    _raw_lr = _lobj.get("claimed_goal_revision")
+                    if _raw_lr is None or isinstance(_raw_lr, bool):
+                        _lease_rev_malformed = True
+                    else:
+                        try:
+                            _lease_claimed_rev = int(_raw_lr)
+                        except (ValueError, TypeError):
+                            _lease_rev_malformed = True
                 break
     _claimed_rev: int | None = None
     _result_has_rev_key = False
+    _result_rev_malformed = False
     if rf.is_file():
         try:
             _rp_rev = json.loads(rf.read_text(encoding="utf-8"))
             if isinstance(_rp_rev, dict) and "goal_revision" in _rp_rev:
                 _result_has_rev_key = True
-                if _rp_rev.get("goal_revision") is not None:
-                    _claimed_rev = int(_rp_rev["goal_revision"])
+                _raw_rr = _rp_rev.get("goal_revision")
+                if _raw_rr is None or isinstance(_raw_rr, bool):
+                    _claimed_rev = None
+                else:
+                    try:
+                        _claimed_rev = int(_raw_rr)
+                    except (ValueError, TypeError):
+                        _result_rev_malformed = True
         except (OSError, ValueError, TypeError):
             pass
     if _eff_gid_rev:
@@ -1197,8 +1211,21 @@ def cmd_driver_settle(
             _ic_settle.intent_path(repo_root, _eff_gid_rev).is_file()
             or _ic_settle.get_current_goal_revision(repo_root, _eff_gid_rev) > 1
         )
-        # 1. Verify program-bound lease revision if present
-        if _lease_claimed_rev is not None:
+        # 1. Verify program-bound lease revision (fail-closed if key exists, including malformed values)
+        if _lease_has_rev_key:
+            if _lease_rev_malformed:
+                return _emit(
+                    {
+                        "ok": False,
+                        "error_code": "INVALID_LEASE_GOAL_REVISION",
+                        "task_id": str(task_id or ""),
+                        "goal_id": _eff_gid_rev,
+                        "owner": eff_owner,
+                        "epoch": eff_epoch,
+                        "errors": ["INVALID_LEASE_GOAL_REVISION: Lease claimed_goal_revision is missing or non-integer."],
+                    },
+                    2,
+                )
             _l_ok, _l_err, _l_meta = _ic_settle.check_revision_currency(
                 repo_root, _eff_gid_rev, claimed_revision=_lease_claimed_rev, require_explicit=True
             )
@@ -1216,7 +1243,20 @@ def cmd_driver_settle(
                     },
                     2,
                 )
-        # 2. Verify result-declared revision (fail-closed when INTENT.json or goal_revision > 1 or explicitly provided)
+        # 2. Verify result-declared revision (fail-closed when lease binds revision, INTENT.json exists, rev > 1, or key provided)
+        if _result_rev_malformed:
+            return _emit(
+                {
+                    "ok": False,
+                    "error_code": "INVALID_GOAL_REVISION",
+                    "task_id": str(task_id or ""),
+                    "goal_id": _eff_gid_rev,
+                    "owner": eff_owner,
+                    "epoch": eff_epoch,
+                    "errors": ["INVALID_GOAL_REVISION: Result goal_revision must be an integer."],
+                },
+                2,
+            )
         if _has_intent_contract or _result_has_rev_key:
             _rev_ok, _rev_err, _rev_meta = _ic_settle.check_revision_currency(
                 repo_root, _eff_gid_rev, claimed_revision=_claimed_rev, require_explicit=True

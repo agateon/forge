@@ -182,14 +182,34 @@ def render_intent_brief(repo_root: Path, goal_id: str, *, max_chars: int = 700) 
     return text
 
 
+_INFER_STOPWORDS = {
+    "the", "and", "for", "with", "from", "into", "that", "this", "mode", "turn",
+    "use", "using", "add", "update", "change", "switch", "make", "set", "keep",
+    "only", "also", "all", "new", "old", "now", "task", "goal", "file", "files",
+    "to", "on", "in", "of", "at", "by", "as", "an", "or", "be", "is", "it",
+}
+
+
+def _extract_descriptive_tokens(text: str) -> set[str]:
+    """Extract whole-word semantic tokens (ASCII >=2 non-stopword, or CJK >=2 chars)."""
+    raw_words = re.findall(r"[a-z0-9]+|[\u4e00-\u9fff]{2,}", text.lower())
+    out: set[str] = set()
+    for w in raw_words:
+        if w in _INFER_STOPWORDS:
+            continue
+        if len(w) >= 2:
+            out.add(w)
+    return out
+
+
 def _infer_affected_tasks_from_yaml(tasks_text: str, correction: str) -> list[str]:
     """Deterministically infer affected non-meta task IDs from natural-language correction text."""
-    # Split tasks by "  - id: " blocks
     blocks = re.split(r"(?m)(?=^\s*-\s+id:\s*)", tasks_text)
-    tokens = {tok for tok in re.findall(r"[a-zA-Z0-9_\u4e00-\u9fff]{2,}", correction.lower())}
+    corr_tokens = _extract_descriptive_tokens(correction)
     matched: list[str] = []
     non_done: list[str] = []
     all_feature: list[str] = []
+    _desc_keys = {"title", "context_files", "write_scope", "bdd_criteria", "notes", "description"}
     for blk in blocks:
         m_id = re.search(r"^\s*-\s+id:\s*([A-Za-z0-9_-]+)", blk, re.MULTILINE)
         if not m_id:
@@ -202,8 +222,21 @@ def _infer_affected_tasks_from_yaml(tasks_text: str, correction: str) -> list[st
         st = m_st.group(1).strip() if m_st else "TODO"
         if st not in {"DONE", "DEFERRED"}:
             non_done.append(tid)
-        blk_low = blk.lower()
-        if any(tok in blk_low for tok in tokens):
+        desc_parts: list[str] = []
+        active_key = ""
+        for line in blk.splitlines():
+            m_kv = re.match(r"^\s*(?:-\s+)?([a-zA-Z0-9_]+):\s*(.*)$", line)
+            if m_kv:
+                active_key = m_kv.group(1).strip().lower()
+                val = m_kv.group(2).strip()
+                if active_key in _desc_keys and val:
+                    desc_parts.append(val)
+            elif active_key in _desc_keys:
+                stripped = line.strip().lstrip("-").strip()
+                if stripped:
+                    desc_parts.append(stripped)
+        task_tokens = _extract_descriptive_tokens(" ".join(desc_parts))
+        if corr_tokens and (corr_tokens & task_tokens):
             matched.append(tid)
     if matched:
         return matched

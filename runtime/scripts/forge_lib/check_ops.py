@@ -103,8 +103,8 @@ def _release_task_errors(
                     )
                     if not ok_ev:
                         rel_errs.append(f"release: {ob_id}: {ev_err}")
-            except Exception:
-                pass
+            except (OSError, ValueError, TypeError) as exc:
+                rel_errs.append(f"release: invalidated-evidence check failed: {exc}")
         return rel_errs
     return []
 
