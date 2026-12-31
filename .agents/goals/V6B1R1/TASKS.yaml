@@ -65,7 +65,7 @@ tasks:
   - id: T102
     milestone: V6B1R1
     title: "P0-3: Bind program-owned claimed_goal_revision, fail-closed revision guard, atomic revise task/evidence mutation, and release-gate invalidation enforcement"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V6B1R1-C3
     context_files:
