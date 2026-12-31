@@ -2,7 +2,7 @@
   "active_goals": {
     "W531": {
       "goal_dir": ".agents/goals/W531",
-      "status": "ACCEPTED",
+      "status": "ACTIVE",
       "umbrella_ref": null
     }
   },
@@ -16,7 +16,7 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 20,
+  "plan_revision": 21,
   "plan_revisions": [
     {
       "goal_id": "W528",
@@ -150,6 +150,13 @@
       "reason": "plan_updates by driver: appended=['T107'] updated=['T999']",
       "recorded_at": "2026-12-31T00:20:53Z",
       "revision": 20
+    },
+    {
+      "goal_id": "W531",
+      "previous_revision": 20,
+      "reason": "plan_updates by driver: appended=['T108', 'T109'] updated=[]",
+      "recorded_at": "2026-12-31T01:11:27Z",
+      "revision": 21
     }
   ],
   "resources": {},
