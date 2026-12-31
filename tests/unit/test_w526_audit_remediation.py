@@ -600,7 +600,7 @@ def test_w526_c3_forge_install_full_and_nondestructive_upgrade(tmp_path: Path) -
     r1 = json.loads(p1.stdout)
     assert r1["ok"] is True
     assert r1["mode"] == "full"
-    assert r1["runtime_assets_count"] == 41
+    assert r1["runtime_assets_count"] == len(json.loads((REPO_ROOT / "runtime/manifest.json").read_text(encoding="utf-8"))["runtime_assets"])
     assert r1["config_initialized"] is True
     assert r1["playbook_initialized"] is True
     for rel in (
@@ -667,7 +667,7 @@ def test_w526_c3_forge_init_runtime_only_reports_missing_entrypoints(tmp_path: P
     rec = json.loads(p.stdout)
     assert rec["ok"] is True
     assert rec["mode"] == "runtime_only"
-    assert rec["runtime_assets_count"] == 41
+    assert rec["runtime_assets_count"] == len(json.loads((REPO_ROOT / "runtime/manifest.json").read_text(encoding="utf-8"))["runtime_assets"])
     assert rec["missing_host_entrypoints"] == ["AGENTS.md", "CLAUDE.md", ".agents/PLAYBOOK.md", ".agents/config.json"]
     assert rec["next_steps"] and "forge install" in rec["next_steps"][0]
     for missing in rec["missing_host_entrypoints"]:
