@@ -31,7 +31,7 @@ tasks:
   - id: T101
     milestone: V6B1R2
     title: Remote Git CAS sync for forge run bootstrap and cross-node pause/stop/resume/revise
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V6B1R2-C1
     bdd_criteria:
