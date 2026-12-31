@@ -1128,6 +1128,7 @@ def cmd_run_verify(
     owner: str | None = None,
     fencing_token: int | None = None,
     allow_reuse: bool = True,
+    force_verify: bool = False,
     as_json: bool = False,
     now: datetime | None = None,
 ) -> int:
@@ -1272,8 +1273,94 @@ def cmd_run_verify(
         sig_cfg["high_blast_radius_globs"],
     )
 
+    env_force = os.environ.get("FORGE_FORCE_VERIFY", "").strip().lower() in {"1", "true", "yes"}
+    effective_force_verify = bool(force_verify or env_force)
+    current_env_fp = auto_exec.compute_verify_env_fingerprint(repo_root)
+    explicit_opt_out_reuse = (
+        task_obj.get("deterministic") is False
+        or task_obj.get("verify_deterministic") is False
+        or task_obj.get("reusable") is False
+    )
+
+    # W531-C2: Same-task conservative content-addressed verification reuse.
+    # Avoids driver-settle unconditionally re-running identical verify_cmd when
+    # (product_tree_digest, verify_cmd, env_fingerprint) and receipt integrity all match.
     if (
         allow_reuse
+        and not effective_force_verify
+        and not explicit_opt_out_reuse
+        and not has_invalid_fail_regex
+        and receipt_path.is_file()
+        and not receipt_path.is_symlink()
+    ):
+        try:
+            same_digest = compute_product_tree_digest(repo_root)
+        except ValueError:
+            same_digest = ""
+        if same_digest:
+            try:
+                prev_rec = json.loads(receipt_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                prev_rec = None
+            if (
+                isinstance(prev_rec, dict)
+                and type(prev_rec.get("schema_version")) is int
+                and prev_rec.get("schema_version") == 1
+                and str(prev_rec.get("goal_id") or "").strip() == goal_id
+                and str(prev_rec.get("task_id") or "").strip() == tid
+                and type(prev_rec.get("exit_code")) is int
+                and prev_rec.get("exit_code") == 0
+                and prev_rec.get("execution_source") in auto_exec.TRUSTED_VERIFY_EXECUTION_SOURCES
+                and str(prev_rec.get("verify_cmd") or "").strip() == verify_cmd
+                and str(prev_rec.get("product_tree_digest") or "").strip() == same_digest
+                and str(prev_rec.get("env_fingerprint") or "").strip() == current_env_fp
+                and str(prev_rec.get("receipt_sha256") or "").strip() == compute_verify_receipt_digest(prev_rec)
+                and prev_rec.get("warning_gate_failed") is not True
+                and (
+                    not sig_cfg["fail_on_warning_patterns"]
+                    or str(prev_rec.get("warning_config_sha256") or "").strip() == current_w_sha
+                )
+                and (
+                    not sig_cfg["invariant_cmds"]
+                    or (
+                        str(prev_rec.get("invariant_config_sha256") or "").strip() == current_i_sha
+                        and not (
+                            (blast_radius_hits or bool(prev_rec.get("blast_radius_hits")) or tid in {"T998", "T999"})
+                            and verify_signals.check_invariant_results_complete(
+                                sig_cfg["invariant_cmds"], prev_rec.get("invariant_results"), tid
+                            )
+                        )
+                    )
+                )
+            ):
+                now_utc = (now or datetime.now(UTC)).astimezone(UTC)
+                head_sha = _current_head_sha(repo_root)
+                receipt = dict(prev_rec)
+                receipt.pop("receipt_sha256", None)
+                receipt["head_sha"] = head_sha
+                receipt["reused_at"] = _format_iso_utc(now_utc)
+                receipt["reused_by"] = lock_owner
+                receipt["reused_fencing_token"] = eff_fencing_token
+                receipt["reused_from_task"] = tid
+                receipt["reused_same_task"] = True
+                receipt["reused_from_receipt"] = f"{goal_rel}/evidence/verify-{tid}.json"
+                receipt["reused_from_receipt_sha256"] = str(
+                    prev_rec.get("reused_from_receipt_sha256") or prev_rec.get("receipt_sha256") or ""
+                )
+                receipt["receipt_sha256"] = compute_verify_receipt_digest(receipt)
+                receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                if as_json:
+                    print(json.dumps(receipt, ensure_ascii=False, indent=2))
+                else:
+                    print(
+                        f"[proto] run-verify {tid}: PASS (reused_same_task={tid}, "
+                        f"digest={same_digest[:12]}, receipt={goal_rel}/evidence/verify-{tid}.json)"
+                    )
+                return 0
+
+    if (
+        allow_reuse
+        and not effective_force_verify
         and explicit_deterministic
         and not has_invalid_fail_regex
         and not _is_reuse_disqualified(tid, task_obj, verify_cmd)
@@ -1425,6 +1512,7 @@ def cmd_run_verify(
         "exit_code": effective_exit_code,
         "head_sha": head_sha,
         "product_tree_digest": tree_digest,
+        "env_fingerprint": current_env_fp,
         "executed_at": _format_iso_utc(now_utc),
         "owner": lock_owner,
         "fencing_token": eff_fencing_token,

@@ -4,16 +4,16 @@
   "goal_id": "W531",
   "task_id": "T998",
   "verify_cmd": "python3 -m pytest -q",
-  "exit_code": 1,
-  "head_sha": "6956ab6df252c3a583cf1eb9a860023dc33308a7",
-  "product_tree_digest": "eb3048a88aec4387fb38ad82060a3b2d3dad10e5bc86f1c15ea30c949dd09465",
+  "exit_code": 0,
+  "head_sha": "4ab8d0a9531ad4a4413020810beb95473cfa76f5",
+  "product_tree_digest": "08bf0da841f10c1168d0c52a64ab5563c0fd626c6d6cfd5f5cb901faaa4cc818",
   "env_fingerprint": "c64cafb2646ea02789e7c845e8cc37f8ce7d073c81c1cdd17b825d525e1dd859",
-  "executed_at": "2026-12-30T23:59:09Z",
+  "executed_at": "2026-12-31T00:14:50Z",
   "owner": "gemini-w531-t998",
-  "fencing_token": 396,
-  "output_sha256": "d63c8707e74aab1adb0721733c1c07d29590f682fb696299b207ddefebe8f254",
-  "output_truncated": true,
-  "stdout_tail": "pytest-32/test_w526_c3_forge_init_runtim0')\n\n    def test_w526_c3_forge_init_runtime_only_reports_missing_entrypoints(tmp_path: Path) -> None:\n        import os  # noqa: E402\n    \n        host = tmp_path / \"rt_only_repo\"\n        host.mkdir()\n        env = dict(os.environ)\n        env[\"PYTHONIOENCODING\"] = \"utf-8\"\n        src_dir = str(REPO_ROOT / \"src\")\n        env[\"PYTHONPATH\"] = f\"{src_dir}{os.pathsep}{env['PYTHONPATH']}\" if env.get(\"PYTHONPATH\") else src_dir\n    \n        p = subprocess.run(\n            [sys.executable, \"-m\", \"agateon_forge\", \"init\", \"runtime\", \"--repo-root\", str(host), \"--json\"],\n            cwd=host,\n            env=env,\n            capture_output=True,\n            text=True,\n            check=True,\n        )\n        rec = json.loads(p.stdout)\n        assert rec[\"ok\"] is True\n        assert rec[\"mode\"] == \"runtime_only\"\n>       assert rec[\"runtime_assets_count\"] == 41\nE       assert 42 == 41\n\ntests/unit/test_w526_audit_remediation.py:670: AssertionError\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED tests/unit/test_w525_windows_e2e.py::test_w525_c4_windows_real_onboarding_and_full_goal_lifecycle\nFAILED tests/unit/test_w526_audit_remediation.py::test_w526_c3_forge_install_full_and_nondestructive_upgrade\nFAILED tests/unit/test_w526_audit_remediation.py::test_w526_c3_forge_init_runtime_only_reports_missing_entrypoints\n",
+  "fencing_token": 399,
+  "output_sha256": "00055754506123a9e3da29d998555b6bee459085193417ce8a7ef20a34057ef6",
+  "output_truncated": false,
+  "stdout_tail": "........................................................................ [ 12%]\n........................................................................ [ 25%]\n...............................s........................................ [ 37%]\n........................................................................ [ 50%]\n........................................................................ [ 62%]\n........................................................................ [ 75%]\n........................................................................ [ 87%]\n.....................................................................    [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
   "stderr_tail": "",
   "warnings_detected": [],
   "warnings_count": 0,
@@ -24,5 +24,12 @@
   "blast_radius_hits": [
     ".github/workflows/ci.yml"
   ],
-  "receipt_sha256": "108d294d56b250634cca4b711ac44516beab519ee8a617a93f7f3ed4ef724093"
+  "reused_at": "2026-12-31T00:15:12Z",
+  "reused_by": "gemini-w531-t998",
+  "reused_fencing_token": 399,
+  "reused_from_task": "T998",
+  "reused_same_task": true,
+  "reused_from_receipt": ".agents/goals/W531/evidence/verify-T998.json",
+  "reused_from_receipt_sha256": "ae6a457c860d3e8536dac8d74ed623b626eabb8560934c402252f5b1fc2b6d71",
+  "receipt_sha256": "65536cbd349afb447b489d4029a74e5ff9d6e63583133bbf2ab05e536cb8b769"
 }
