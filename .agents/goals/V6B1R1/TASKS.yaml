@@ -107,6 +107,7 @@ tasks:
       - tests/unit/test_v6b1_e2e_and_redlines.py
     write_scope:
       - runtime/scripts/forge-loop.py
+      - runtime/scripts/forge_lib/init_goal_ops.py
       - runtime/scripts/forge_lib/dispatch_ops.py
       - docs/research/v0.6-beta1-net-gain-and-verification.md
       - tests/unit/test_v6b1_telemetry_and_dispatch.py
