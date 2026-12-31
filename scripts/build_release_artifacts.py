@@ -19,6 +19,19 @@ import venv
 from pathlib import Path
 
 
+
+def _semver_to_pep440(version: str) -> str:
+    """Convert SemVer 2.0.0 prerelease (0.6.0-alpha.1) to PEP 440 (0.6.0a1)."""
+    if "-" not in version:
+        return version
+    base, pre = version.split("-", 1)
+    parts = pre.split(".", 1)
+    stage_map = {"alpha": "a", "beta": "b", "rc": "rc"}
+    if len(parts) == 2 and parts[0] in stage_map and parts[1].isdigit():
+        return f"{base}{stage_map[parts[0]]}{int(parts[1])}"
+    return version
+
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as fh:
@@ -56,9 +69,12 @@ def build_offline_bundle(repo_root: Path, dist_dir: Path, *, ref: str = "") -> P
                 raise FileNotFoundError(f"Missing runtime asset in bundle stage: {src_rel}")
             asset_digests[src_rel] = sha256_file(asset_file)
 
+        pep440_version = _semver_to_pep440(version)
         bundle_meta = {
             "schema_version": 1,
             "version": version,
+            "pep440_version": pep440_version,
+            "prerelease": "-" in version,
             "ref": tag_ref,
             "manifest_sha256": sha256_file(stage / "runtime" / "manifest.json"),
             "asset_sha256": asset_digests,
