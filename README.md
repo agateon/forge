@@ -10,7 +10,9 @@
 | :--- | :--- | :--- |
 | **Try Forge without changing your workflow** | [Path A: Lightweight `forge guard`](#path-a-try-in-2-minutes-forge-guard-zero-branch-switch) (or run the zero-network demo) | ~2 min |
 | **Adopt full Forge in a repository** | [Path B: Full Repo Adoption](#path-b-adopt-full-forge-in-your-repository) (AI Agent, pure-Python `forge install`, or `install.sh --with-ci`) | ~5 min |
-| **Air-gapped / offline or Gitea / bare Git** | [Air-Gapped & Non-GitHub Hosting](docs/ADOPTION-GUIDE.md#4-ci-integration--non-github-hosting) | ~10 min |
+| **Air-gapped / offline or Gitea / GitLab / bare Git** | [Air-Gapped & Non-GitHub Hosting](docs/ADOPTION-GUIDE.md#4-ci-integration--non-github-hosting) | ~10 min |
+| **Upgrade an existing or legacy (`v0.4.x`) Forge repo** | [Upgrade Playbook](docs/ADOPTION-GUIDE.md#upgrading-an-existing-or-legacy-v04x-repository) (`forge install` / `install.sh` + `migrate-v05`) | ~3 min |
+| **New AI Agent cold-start in a Forge repo** | Read `AGENTS.md` / `CLAUDE.md` → run `python3 .agents/scripts/proto.py project-decide --json` → follow `.agents/skills/autodev-protocol/SKILL.md` | ~1 min |
 
 ## Quick Start
 
@@ -81,6 +83,17 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 4. **Start your first Goal**: Describe your Goal to your AI agent (or run `python3 .agents/scripts/proto.py init-goal --from-json <spec.json>`), then drive slices via your agent or `.agents/scripts/forge-loop.py --driver-managed`.
 
 Full setup, `agateon-forge` packaging, air-gapped bundles, non-GitHub hosting, reusable workflow wiring, and multi-harness rules: [docs/ADOPTION-GUIDE.md](docs/ADOPTION-GUIDE.md).
+
+## Operating Modes & Scenario Matrix
+
+| Mode | When to Use | Entry Command |
+| :--- | :--- | :--- |
+| **Standalone Guard** | Lightweight verification & independent review on any branch (zero Goal state) | `forge guard init --verify-cmd "<cmd>" --require-review` |
+| **Single-Goal (`dev/auto-dev`)** | Standard sequential autonomous development on one integration branch | `python3 .agents/scripts/proto.py init-goal --from-json <spec.json>` |
+| **Multi-Goal (`dev/goal/<id>`)** | Concurrent isolated Goals delivered via `Forge-Delivery-Projection: v1` | `python3 .agents/scripts/proto.py start-goal-branch --goal-id <GID>` |
+| **Parallel Work Units** | Concurrent non-overlapping slices in isolated Git worktrees | `python3 .agents/scripts/forge-loop.py --driver-managed --parallel --max-workers 2` |
+| **External Driver Loop** | Unattended local/offline runs (`codex`, `claude`, `opencode`, or Gemini/custom via `FORGE_HARNESS_CMD`) | `python3 .agents/scripts/forge-loop.py --driver-managed --harness-timeout 600` |
+| **Connector Turn (No Local Shell)** | Hosted / sandboxed agents submitting signed `.agents/connector-result.json` via split CI | `python3 .agents/scripts/connector_turn.py prepare --json` |
 
 ## Natural-Language Intent Commands
 

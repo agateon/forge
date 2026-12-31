@@ -280,6 +280,13 @@ def _install_runtime(repo_root: Path, *, json_out: bool = False, runtime_only: b
             else:
                 doc_path.write_bytes(_build_pointer_block(tmpl).replace("\r\n", "\n").encode("utf-8"))
 
+        # Mirror SKILL.md into .claude/skills/ for Claude Code auto-discovery (matching install.sh).
+        src_skill = target_dir / ".agents" / "skills" / "autodev-protocol" / "SKILL.md"
+        if src_skill.is_file():
+            claude_skill = target_dir / ".claude" / "skills" / "autodev-protocol" / "SKILL.md"
+            claude_skill.parent.mkdir(parents=True, exist_ok=True)
+            claude_skill.write_bytes(src_skill.read_bytes())
+
         # Initialize .agents/PLAYBOOK.md only when absent (never overwrite user edits).
         playbook_path = target_dir / ".agents" / "PLAYBOOK.md"
         if playbook_path.is_file():

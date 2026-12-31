@@ -19,7 +19,7 @@ on:
       - "forge/connector/claim/**"
       - "forge/connector/work/**"
     # Two-layer CI skip policy:
-    # 1) Workflow-level paths-ignore skips pure lease/archive churn only
+    # 1) Workflow-level paths-ignore is intentionally omitted so protocol-gate always validates coordination/archive changes only
     #    (.agents/coordination.json, .agents/archive/**).
     # 2) Job-level project-tests skip (classify-changes below) applies ONLY to
     #    explicit coordination/administrative state paths; product code, tests,

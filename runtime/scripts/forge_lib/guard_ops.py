@@ -54,7 +54,7 @@ jobs:
           elif python3 -c "import agateon_forge" >/dev/null 2>&1; then
             python3 -m agateon_forge guard check --json
           else
-            python3 -m pip install --quiet agateon-forge
+            python3 -m pip install --quiet "git+https://github.com/agateon/forge.git"
             python3 -m agateon_forge guard check --json
           fi
 """
