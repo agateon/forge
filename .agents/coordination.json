@@ -1,11 +1,5 @@
 {
-  "active_goals": {
-    "W532": {
-      "goal_dir": ".agents/goals/W532",
-      "status": "ACTIVE",
-      "umbrella_ref": null
-    }
-  },
+  "active_goals": {},
   "artifacts": {},
   "committed_tx_ids": [],
   "committed_tx_meta": {},

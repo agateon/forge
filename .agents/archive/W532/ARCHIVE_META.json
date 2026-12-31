@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "goal_id": "W532",
+  "disposition": "aborted_incomplete",
+  "reason": "W532 delivered in full for v0.6.0-alpha.1 release",
+  "unfulfilled_tasks": [
+    "T000",
+    "T101",
+    "T102",
+    "T103",
+    "T104",
+    "T105",
+    "T998",
+    "T999"
+  ],
+  "unfulfilled_release": true,
+  "release_errors": [
+    "release: T999 must be DONE with valid target-environment evidence"
+  ],
+  "archived_at": "2026-12-31T05:44:46Z",
+  "fencing_token": 415
+}
