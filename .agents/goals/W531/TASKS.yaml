@@ -157,6 +157,17 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q tests/unit/test_w531_liveness.py tests/unit/test_w528_i8stkx_hardening.py tests/unit/test_v0510_targeted_closure.py
+  - id: T110
+    milestone: W531
+    title: Move compute_verify_env_fingerprint to verify_signals.py and re-export from auto_exec.py to keep auto_exec.py <= 2000 lines
+    status: TODO
+    write_scope:
+      - runtime/scripts/forge_lib/auto_exec.py
+      - runtime/scripts/forge_lib/verify_signals.py
+    depends_on: [T108]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_w531_verify_reuse.py tests/unit/test_v0513_modular_kernel.py tests/unit/test_w527_correctness_and_neutrality.py
   - id: T998
     milestone: W531
     title: "Goal convergence audit, integration review, and repository hygiene"
@@ -174,7 +185,7 @@ tasks:
     bdd_criteria:
       - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
       - hygiene_check.py --strict-contracts passes
-    depends_on: [T101, T102, T103, T104, T105, T106, T107, T108, T109]
+    depends_on: [T101, T102, T103, T104, T105, T106, T107, T108, T109, T110]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q
