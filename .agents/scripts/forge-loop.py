@@ -1846,16 +1846,14 @@ def main(argv: list[str] | None = None) -> int:
             if h_rc != 0:
                 if codex_last_msg_file is not None:
                     codex_last_msg_file.unlink(missing_ok=True)
-                if used_native_sid and active_session is not None:
-                    active_session.pop("native_session_id", None)
-                    print(
-                        f"[forge:loop] WARN: Native session resume failed (harness={harness}, session_id={used_native_sid}, exit={h_rc}); cleared native_session_id for fresh recovery on next round.",
-                        file=sys.stderr,
-                    )
-                if active_session_home is not None:
-                    shutil.rmtree(active_session_home, ignore_errors=True)
-                    active_session_home = None
-                    active_session_role = ""
+                active_session_home, active_session_role, _sess_kept, _sess_reason = liveness_ops.handle_session_on_harness_failure(
+                    active_session, active_session_home, active_session_role,
+                    harness=harness, harness_cmd=harness_cmd, rc=h_rc, timed_out=timed_out,
+                    captured_stdout=captured_stdout, native_sc_enabled=native_sc_enabled,
+                    is_session_reuse=is_session_reuse, extract_sid_fn=_extract_native_session_id,
+                )
+                if used_native_sid and not _sess_kept:
+                    print(f"[forge:loop] WARN: Native session reset ({_sess_reason}, harness={harness}, exit={h_rc}).", file=sys.stderr)
                 _, cls_data, _ = _capture_json_call(
                     proto.cmd_classify_failure,
                     exit_code=h_rc,
@@ -1913,6 +1911,8 @@ def main(argv: list[str] | None = None) -> int:
                         pass
                 if codex_last_msg_file is not None:
                     codex_last_msg_file.unlink(missing_ok=True)
+                if active_session is not None:
+                    active_session["consecutive_failures"] = 0
                 if native_sc_enabled and is_session_reuse and active_session is not None and captured_stdout:
                     extracted_sid = _extract_native_session_id("custom" if harness_cmd.strip() else harness, captured_stdout)
                     if extracted_sid:

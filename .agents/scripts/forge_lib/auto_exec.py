@@ -42,6 +42,18 @@ except ImportError:  # pragma: no cover
     _coord_spec.loader.exec_module(coordination)
 
 try:
+    from . import verify_signals
+except ImportError:  # pragma: no cover
+    _vs_spec = importlib.util.spec_from_file_location(
+        "forge_lib_verify_signals",
+        Path(__file__).resolve().with_name("verify_signals.py"),
+    )
+    if _vs_spec is None or _vs_spec.loader is None:
+        raise
+    verify_signals = importlib.util.module_from_spec(_vs_spec)
+    _vs_spec.loader.exec_module(verify_signals)
+
+try:
     from . import auto_metrics
 except ImportError:  # pragma: no cover
     _am_spec = importlib.util.spec_from_file_location(
@@ -1487,28 +1499,8 @@ def compute_product_tree_digest(repo_root: Path, ref: str | None = None) -> str:
     return hasher.hexdigest()
 
 
-def compute_verify_env_fingerprint(repo_root: Path) -> str:
-    """Compute a conservative, stack-neutral environment fingerprint for verification reuse."""
-    import platform
-    payload = {
-        "schema_version": 1,
-        "platform": sys.platform,
-        "machine": platform.machine().lower(),
-        "python_ver": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
-        "python_exec": str(sys.executable or ""),
-        "path_sha256": hashlib.sha256(os.environ.get("PATH", "").encode("utf-8", errors="ignore")).hexdigest(),
-        "virtual_env": os.environ.get("VIRTUAL_ENV", ""),
-        "conda_prefix": os.environ.get("CONDA_PREFIX", ""),
-        "pythonpath": os.environ.get("PYTHONPATH", ""),
-        "pythonhome": os.environ.get("PYTHONHOME", ""),
-        "lang": os.environ.get("LANG", ""),
-        "lc_all": os.environ.get("LC_ALL", ""),
-        "verify_env_salt": os.environ.get("FORGE_VERIFY_ENV_SALT", ""),
-        "repo_root": str(repo_root.resolve()),
-    }
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()
-
+_VERIFY_ENV_VOLATILE_KEYS = verify_signals._VERIFY_ENV_VOLATILE_KEYS
+compute_verify_env_fingerprint = verify_signals.compute_verify_env_fingerprint
 
 def compute_verify_receipt_digest(receipt: dict[str, Any]) -> str:
     """Compute canonical SHA-256 over all receipt fields except `receipt_sha256`."""

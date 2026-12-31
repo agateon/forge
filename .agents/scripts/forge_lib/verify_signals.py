@@ -6,6 +6,7 @@ from __future__ import annotations
 # contract: V518-C2
 import ctypes
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -20,7 +21,17 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from . import config_policy
+try:
+    from . import config_policy
+except ImportError:  # pragma: no cover
+    _cp_spec = importlib.util.spec_from_file_location(
+        "forge_lib_config_policy",
+        Path(__file__).resolve().with_name("config_policy.py"),
+    )
+    if _cp_spec is None or _cp_spec.loader is None:
+        raise
+    config_policy = importlib.util.module_from_spec(_cp_spec)
+    _cp_spec.loader.exec_module(config_policy)
 
 # Full CSI ANSI escape sequence pattern (colors, cursor movement, line erase, etc.)
 ANSI_CSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
@@ -1809,3 +1820,79 @@ def build_isolated_worker_env(
         worker_env["PIP_CACHE_DIR"] = str(isolated_home / ".pip-cache")
         worker_env["FORGE_ISOLATED_HOME"] = str(isolated_home)
     return worker_env
+
+
+_VERIFY_ENV_VOLATILE_KEYS = frozenset({
+    "_",
+    "SHLVL",
+    "OLDPWD",
+    "PWD",
+    "TERM_SESSION_ID",
+    "WINDOWID",
+    "STY",
+    "TMUX",
+    "TMUX_PANE",
+    "SSH_TTY",
+    "GPG_TTY",
+    "LINES",
+    "COLUMNS",
+    "FORGE_OWNER",
+    "FORGE_EPOCH",
+    "FORGE_LEASE_EPOCH",
+    "FORGE_FENCING_TOKEN",
+    "FORGE_TASK_ID",
+    "FORGE_GOAL_ID",
+    "FORGE_BASE_SHA",
+    "FORGE_RESULT_FILE",
+    "FORGE_PROMPT_FILE",
+    "FORGE_EXECUTION_CONTRACT_FILE",
+    "FORGE_WORKER_PROMPT_FILE",
+    "FORGE_FORCE_VERIFY",
+})
+
+
+def compute_verify_env_fingerprint(repo_root: Path) -> str:
+    """Compute a conservative, stack-neutral, credential-safe environment fingerprint.
+
+    Hashes the full normalized process environment (excluding only volatile shell
+    and Forge invocation-envelope metadata) plus runtime/prefix metadata so any
+    project-defined env var change (e.g. APP_MODE, NODE_ENV, RUSTFLAGS, feature
+    flags) invalidates same-task verification reuse without hardcoding any
+    language/framework or leaking env keys/values into receipts or logs.
+    """
+    import platform
+
+    env_hasher = hashlib.sha256()
+    for k in sorted(os.environ.keys()):
+        if k in _VERIFY_ENV_VOLATILE_KEYS or k.startswith("FORGE_SESSION_"):
+            continue
+        v = os.environ.get(k, "")
+        env_hasher.update(k.encode("utf-8", errors="replace"))
+        env_hasher.update(b"\0")
+        env_hasher.update(v.encode("utf-8", errors="replace"))
+        env_hasher.update(b"\0")
+
+    prefix_mtimes: dict[str, int] = {}
+    for label, raw_dir in (
+        ("sys_prefix", str(sys.prefix or "")),
+        ("virtual_env", os.environ.get("VIRTUAL_ENV", "")),
+    ):
+        if raw_dir:
+            try:
+                st = Path(raw_dir).stat()
+                prefix_mtimes[label] = int(st.st_mtime_ns)
+            except OSError:
+                pass
+
+    payload = {
+        "schema_version": 2,
+        "platform": sys.platform,
+        "machine": platform.machine().lower(),
+        "python_ver": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
+        "python_exec": str(sys.executable or ""),
+        "env_sha256": env_hasher.hexdigest(),
+        "prefix_mtimes": prefix_mtimes,
+        "repo_root": str(repo_root.resolve()),
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()

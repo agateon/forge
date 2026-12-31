@@ -5,15 +5,15 @@
   "task_id": "T998",
   "verify_cmd": "python3 -m pytest -q",
   "exit_code": 0,
-  "head_sha": "0048e6107e6acf0efe2a69b6d07f37811f2fd4aa",
-  "product_tree_digest": "e50ebf6df09febede5efd55c68a9f4f30aad2403f773d937f1ff4cefde1f65f4",
-  "env_fingerprint": "c64cafb2646ea02789e7c845e8cc37f8ce7d073c81c1cdd17b825d525e1dd859",
-  "executed_at": "2026-12-31T00:34:37Z",
+  "head_sha": "2ba18f4e6fb2ced0cf7ef8bd64b69acaacca7783",
+  "product_tree_digest": "e42be43be1d08c9aafe5c5db5125c4b7c9d9ff09900e5774795c6f66630230f1",
+  "env_fingerprint": "f6761526a26ea9b50c11bdd16fd100cd6329767e8416d2e59b060cb74fd92c9a",
+  "executed_at": "2026-12-31T01:51:32Z",
   "owner": "gemini-w531-t998",
-  "fencing_token": 403,
-  "output_sha256": "3004b1c5f9655a181074883d4786dbe0de6f10c5f05d736b9516786efce14f3c",
+  "fencing_token": 413,
+  "output_sha256": "e31721dc2248df49aee22fa589b665ead81ace48c8b9ddcd077f37e05b890e6a",
   "output_truncated": false,
-  "stdout_tail": "........................................................................ [ 12%]\n........................................................................ [ 25%]\n...............................s........................................ [ 37%]\n........................................................................ [ 50%]\n........................................................................ [ 62%]\n........................................................................ [ 75%]\n........................................................................ [ 87%]\n......................................................................   [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
+  "stdout_tail": "........................................................................ [ 12%]\n........................................................................ [ 24%]\n...............................s........................................ [ 37%]\n........................................................................ [ 49%]\n........................................................................ [ 62%]\n........................................................................ [ 74%]\n........................................................................ [ 87%]\n........................................................................ [ 99%]\n..                                                                       [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n",
   "stderr_tail": "",
   "warnings_detected": [],
   "warnings_count": 0,
@@ -24,12 +24,5 @@
   "blast_radius_hits": [
     ".github/workflows/ci.yml"
   ],
-  "reused_at": "2026-12-31T00:36:42Z",
-  "reused_by": "reviewer-w531-t998",
-  "reused_fencing_token": 404,
-  "reused_from_task": "T998",
-  "reused_same_task": true,
-  "reused_from_receipt": ".agents/goals/W531/evidence/verify-T998.json",
-  "reused_from_receipt_sha256": "b13a486292043eac6996a138d7b5d275e18101a62914af031ef2e067f052ce7e",
-  "receipt_sha256": "752c31603d28feaa5fea4c162a75041c40875ec810329d8194ff519aa058e2b0"
+  "receipt_sha256": "e23d0cf29a26862472fba3c2e8ac56cfe532c4eca908b0ca9f046145ca26cd68"
 }
