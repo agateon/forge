@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "goal_id": "W532",
+  "goal_obligation_digest": "b91b99cf8932580139728f867d833cc31801939a2b76a9edaf83d5355581d63b",
+  "obligations": {
+    "W532-C1": {
+      "criterion": "Canonical SemVer 2.0.0 + PEP 440 prerelease pipeline: bump_version.py, build_release_artifacts.py, pyproject.toml, and release.yml support MAJOR.MINOR.PATCH[-(alpha|beta|rc).N] with strict ordering, PEP 440 wheel mapping (aN/bN/rcN), and automatic --prerelease release tagging.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "W532-C2": {
+      "criterion": "Unified forge CLI, Agent cold-start & version guard: src/agateon_forge/cli.py exposes proto/hygiene/loop/connector/skill/protocol/setup-host/vendor/doctor and enforces forge_version compatibility on startup.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "W532-C3": {
+      "criterion": "Thin-Repo default mode, schema_compat & lossless upgrade: forge install defaults to --mode thin (0 vendored scripts), preserves --mode vendored, adds schema_compat.py + archive untouched-exemption, and implements ownership-verified forge upgrade [--to <ver>] [--to-thin] [--dry-run].",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "W532-C4": {
+      "criterion": "Thin-shell trusted CI & onboarding alignment: protocol-gate.yml runs pinned agateon-forge package without executing untrusted PR gate scripts, templates/.github/workflows/ci-thin.yml added, and onboarding docs + existing tests aligned.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "W532-C5": {
+      "criterion": "Dogfooding E2E verification & v0.6.0-alpha.1 release readiness: Thin-Repo + Vendored dual-mode E2E, lossless migration, controller sync, hygiene strict-contracts, Windows smoke compatibility, and prerelease wheel/offline bundle smoke build all pass.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    }
+  }
+}
