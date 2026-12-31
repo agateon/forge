@@ -1433,7 +1433,7 @@ def _build_next_action(
 
     py_cmd = verify_signals.default_python_cmd()
     _na_prog = config_policy.resolve_program_runtime(repo_root, py_cmd=py_cmd)
-    proto_cmd = _na_prog["proto_cmd"] or f"{proto_cmd}"
+    proto_cmd = _na_prog["proto_cmd"] or f"{py_cmd} .agents/scripts/proto.py"
     slot_owner = owner.strip() if owner.strip() else "<SLOT_ID>"
 
     if project_action == "WRONG_BRANCH":
