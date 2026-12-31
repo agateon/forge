@@ -38,7 +38,7 @@ Forge strictly separates three distinct identities:
    - Their closure sequence is simply: quality acceptance (`T999`, `RELEASE.json` `"verdict": "PASS"`) → trusted delivery projection to `main` → archive.
 6. **Immutability of Published Releases**:
    - Never delete, overwrite, move, or reuse any published Git tag or GitHub Release artifact (including historical tags `v0.5.17`–`v0.5.23`).
-   - Current baseline: `v0.5.23` is the published stable baseline (`v0.5.17`–`v0.5.22` remain untouched). Ongoing Goal iterations stay under `CHANGELOG.md` `## [Unreleased]` without bumping `VERSION` until full acceptance and release authorization.
+   - Current baseline: root [`VERSION`](VERSION) and [GitHub Releases](https://github.com/agateon/forge/releases) are the single source of truth for the published stable baseline (all historical tags `v0.5.17`+ remain immutable). Ongoing Goal iterations stay under `CHANGELOG.md` `## [Unreleased]` without bumping `VERSION` until full acceptance and release authorization.
 
 ## 3. Verification & Host Enforcement Boundaries
 

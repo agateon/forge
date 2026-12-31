@@ -69,6 +69,25 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
 - Non-destructively merges delimited `<!-- FORGE:BEGIN -->`...`<!-- FORGE:END -->` pointers into `AGENTS.md` and `CLAUDE.md`.
 - On **upgrade** (e.g. `v0.4.8` -> `v0.5.27`), atomically updates runtime assets with automatic rollback on failure while preserving your active Goal, `.agents/goals/*`, `.agents/coordination.json`, `.agents/archive/*`, `.agents/config.json`, `.agents/PLAYBOOK.md`, and legacy `.agents/current/*` / `.agents/lock.json` during migration.
 
+### Upgrading an Existing or Legacy (`v0.4.x`) Repository
+
+1. **Refresh runtime assets** (non-destructive — preserves `.agents/config.json`, `.agents/PLAYBOOK.md`, active Goals, archives, and your existing `AGENTS.md`/`CLAUDE.md` content outside `<!-- FORGE:BEGIN -->`...`<!-- FORGE:END -->`):
+   - Cross-platform CLI (macOS / Linux / Windows): install the target wheel from [GitHub Releases](https://github.com/agateon/forge/releases/latest) and run `forge install --repo-root . --json`.
+   - Shell installer (adds atomic staged rollback, `--with-ci` / `--with-auto-pr` workflow refresh, and `--offline --expected-manifest-sha256` verification): re-run `install.sh --ref <FORGE_TAG> --require-sha`.
+2. **Migrate legacy `v0.4.x` layout (only if `.agents/lock.json` or `.agents/current/` exists)**:
+   ```bash
+   python3 .agents/scripts/proto.py migrate-v05 --dry-run
+   python3 .agents/scripts/proto.py migrate-v05
+   ```
+   Idempotently migrates legacy `.agents/lock.json` + `.agents/current/` into unified `.agents/coordination.json` + `.agents/goals/<goal_id>/`.
+3. **Verify post-upgrade health**:
+   ```bash
+   python3 .agents/scripts/proto.py check
+   python3 .agents/scripts/hygiene_check.py --strict-contracts
+   ```
+
+> **`forge install` vs `install.sh` summary**: Both install all `runtime/manifest.json` assets, merge `AGENTS.md`/`CLAUDE.md` pointer blocks, and mirror `.claude/skills/autodev-protocol/SKILL.md`. Use `install.sh` when you need starter GitHub Actions workflows (`--with-ci` / `--with-auto-pr`), atomic staged rollback on upgrade, or out-of-band `--offline --expected-manifest-sha256` verification; use `forge install` for zero-Bash native Windows or quick pure-Python onboarding.
+
 ### Native Windows Specifics
 
 Forge supports native Windows 10/11 (PowerShell or `cmd.exe`) with **no Bash or WSL required** (`sh templates/install.sh ...` via Git Bash remains optional):
@@ -112,7 +131,7 @@ Forge supports native Windows 10/11 (PowerShell or `cmd.exe`) with **no Bash or 
 - **Full unified Goal initialization (`.agents/goals/<goal_id>/`)**: Never author fake placeholder tasks during installation. Start a real Goal via `proto.py init-goal` (or ask your AI agent to initialize one from your natural-language request), which creates `.agents/goals/<goal_id>/` (`GOAL.md`, `TASKS.yaml`, `ACCEPTANCE.json`, `PROGRESS.jsonl`, `HANDOFF.md`, `DECISIONS.md`):
 
 ```bash
-python3 .agents/scripts/proto.py init-goal --from-json goal_spec.json --acceptance-mode task
+python3 .agents/scripts/proto.py init-goal --from-json goal_spec.json --acceptance-mode task --scaffold-acceptance --check-release-ancestor
 python3 .agents/scripts/proto.py check
 ```
 
@@ -137,8 +156,8 @@ jobs:
       require_release: ${{ inputs.candidate_sha != '' || (github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch) }}
 ```
 
-Keep your project's own test job (`project-tests`) separate from `protocol-gate` so Auto-PR enforces both protocol integrity and project tests on the exact merged commit SHA. `ci.yml` enforces a two-layer narrow skip policy:
-- **Workflow-level `paths-ignore`**: skips pure lease/archive churn only (`.agents/lock.json`, `.agents/coordination.json`, `.agents/archive/**`).
+Keep your project's own test job (`project-tests`) separate from `protocol-gate` so Auto-PR enforces both protocol integrity and project tests on the exact merged commit SHA. `ci.yml` enforces a single-layer, fail-closed skip policy:
+- **No workflow-level `paths-ignore`**: intentionally omitted so `protocol-gate` ALWAYS validates every PR and push—including changes touching `.agents/coordination.json` or `.agents/archive/**`.
 - **Job-level `project-tests` skip (`classify-changes`)**: skips `project-tests` ONLY when every changed file in a push matches the explicit coordination/administrative state allowlist (`.agents/coordination.json`, `.agents/lock.json`, `.agents/archive/**`, `.agents/state/**`, `.agents/research/run-handles/**`, and `.agents/goals/*/{TASKS.yaml,PROGRESS.jsonl,HANDOFF.md,DECISIONS.md,evidence/**}`—plus legacy `.agents/current/` during migration). Any change to product/test code or `.agents/scripts/**`, `.agents/config.json`, `.agents/controller-version.json`, `.agents/PROTOCOL.md`, `.agents/PLAYBOOK.md`, `.agents/skills/**`, `.agents/adapters/**`, `GOAL.md`, `ACCEPTANCE.json`, or `RELEASE.json` sets `product_changed=true` and runs `project-tests`.
 
 ### Non-GitHub Hosting (Self-Hosted Gitea & Shared Bare Git)
@@ -147,11 +166,12 @@ Forge does not require GitHub. Run `python3 .agents/scripts/proto.py inspect-aut
 
 - **Self-Hosted Gitea**: Configure your Gitea remote as `origin` and use the unified lifecycle commands `proto.py discover-inputs`, `proto.py integrate-gitea` (RELEASE/policy-gated PR, status, review, and merge), and idempotent `proto.py execute-writeback` backed by `forge_lib/hosting.py` (`GiteaClient`).
 - **Shared Bare Git Repositories**: Run `proto.py setup-bare-guard` to install the non-force CAS / protocol receive-hook guard on the bare remote and `proto.py integrate-bare` for RELEASE/policy-gated atomic `git update-ref` integration without any hosted web forge.
+- **GitLab / Bitbucket / Other Git Hosts**: Use standard Git transport with `Forge-Delivery-Projection: v1` (`proto.py build-delivery-projection` → push projection branch → merge with **merge commit only**, never squash/rebase → `proto.py verify-landed-delivery`). Automated PR API integration is built in for GitHub and Gitea; other Git hosts operate via standard Git + host PR UI.
 
 ## 5. Autonomous Execution
 
 - **Capability-Based Driver Selection (Platform-Neutral Core)**:
-  - *Shell can spawn Worker subprocesses*: Run `sh .agents/scripts/forge-loop.sh --driver-managed --harness-timeout 600 --once --owner <node-name>` (thin POSIX wrapper exec-ing `forge-loop.py`, unified across native `codex`/`claude`/`opencode`, `FORGE_HARNESS_CMD`, or external native automation like DSH). Pre-claim capability preflight exits `2` cleanly before acquiring any lease when a harness is unavailable. The Driver owns `driver-begin` / `driver-settle` with scoped staging (never blind `git add -A`), optional **experimental (disabled by default)** same-role native CLI session continuation (opt-in via `--enable-experimental-session-continuation`, `FORGE_EXPERIMENTAL_SESSION_CONTINUATION=1`, or `.agents/config.json` `session_continuation.enabled: true`; cleared on resume failure and never passed at `T001`/`REVIEW`/`T998`/`T999` evaluation boundaries), process-group `--harness-timeout` classified as non-logic `unknown_timeout`, `T001` baseline validation (`IN_REVIEW` when `ACCEPTANCE.json`/`GOAL.md` changes, single-pass `DONE` only when pre-existing and unchanged), and `T998` closed-loop re-convergence (`plan_updates` always wire remediation tasks into `T998.depends_on` and keep `T998` in `TODO` until re-convergence passes). `probe-capabilities` honestly reports `experimental: true`, `enabled: false` (by default), and `live_binary_verified: false` (and `native_cli_resume: false` for DSH); stub contract tests do not replace live host CLI verification.
+  - *Shell can spawn Worker subprocesses*: Run `sh .agents/scripts/forge-loop.sh --driver-managed --harness-timeout 600 --once --owner <node-name>` (thin POSIX wrapper exec-ing `forge-loop.py`, unified across native `codex`/`claude`/`opencode`, Gemini CLI or any custom agent via `FORGE_HARNESS_CMD`, or external native automation like DSH; multi-signal liveness monitoring in `forge_lib/liveness_ops.py` supports `FORGE_STALL_TIMEOUT` and `FORGE_REPEAT_STALL_THRESHOLD` with argument-aware repeat detection and recoverable-timeout session preservation). Pre-claim capability preflight exits `2` cleanly before acquiring any lease when a harness is unavailable. The Driver owns `driver-begin` / `driver-settle` with scoped staging (never blind `git add -A`), optional **experimental (disabled by default)** same-role native CLI session continuation (opt-in via `--enable-experimental-session-continuation`, `FORGE_EXPERIMENTAL_SESSION_CONTINUATION=1`, or `.agents/config.json` `session_continuation.enabled: true`; cleared on resume failure and never passed at `T001`/`REVIEW`/`T998`/`T999` evaluation boundaries), process-group `--harness-timeout` classified as non-logic `unknown_timeout`, `T001` baseline validation (`IN_REVIEW` when `ACCEPTANCE.json`/`GOAL.md` changes, single-pass `DONE` only when pre-existing and unchanged), and `T998` closed-loop re-convergence (`plan_updates` always wire remediation tasks into `T998.depends_on` and keep `T998` in `TODO` until re-convergence passes). `probe-capabilities` honestly reports `experimental: true`, `enabled: false` (by default), and `live_binary_verified: false` (and `native_cli_resume: false` for DSH); stub contract tests do not replace live host CLI verification.
   - *Main session orchestrates SubAgents directly (shell cannot spawn SubAgents / no nested SubAgents)*: Use the 2-call compound commands `python3 .agents/scripts/proto.py driver-begin --owner <node-name> --json` (sync -> dispatch -> lock -> commit -> push, returning compact `worker_prompt`, post-lock `Base SHA`, non-prefilled `result_template`, and `session_policy`) -> run/reuse SubAgent -> `python3 .agents/scripts/proto.py driver-settle --json` (atomic protocol rollback on hook/commit failure, scoped staging, `verify-diff`, readable commit, push).
   - *No local shell*: Use Connector Adapter 3D (`connector_turn.py` + `.agents/connector-result.json`).
 - **Scheduled Agent Platforms**: Use the thin wake pointer in `.agents/TEMPLATES.md` and the platform adapter in `.agents/adapters/`.
@@ -160,7 +180,7 @@ Forge does not require GitHub. Run `python3 .agents/scripts/proto.py inspect-aut
   - `forge guard init` / `forge guard verify` / `forge guard check` (stateless verification & independent review guard)
   - `python3 .agents/scripts/proto.py run-verify --task-id <ID> [--no-reuse]` (records candidate-bound `verify_cmd` proof under `.agents/goals/<gid>/evidence/verify-<ID>.json`; fails closed by default and only reuses same-candidate receipts when `verify_deterministic: true` is declared with no disqualifiers, preserving original provenance unless `--no-reuse` is passed)
   - `python3 .agents/scripts/proto.py check --require-release [--allow-pending-release-task]` (use `--allow-pending-release-task` for intra-`T999` checks before `T999` itself flips to `DONE`; strict mode remains unchanged)
-  - `python3 .agents/scripts/proto.py plan-update --goal-id <GID> --from-json <FILE>` (Driver-validated dynamic plan amendment with cycle/duplicate checks and `plan_revision` bump)
+  - `python3 .agents/scripts/proto.py plan-update --goal-id <GID> --from-json <FILE> [--in-lease --owner <OWNER> --expected-epoch <N>]` (Driver-validated dynamic plan amendment with cycle/duplicate checks and `plan_revision` bump)
   - `python3 .agents/scripts/proto.py activate-goal [--goal-id <GID>] [--authorization-ref <REF>]` (audited unlock for halted legacy hosts / unified activation)
   - `python3 .agents/scripts/proto.py complete-release [--goal-id <GID>] [--merge-sha <SHA>] [--no-fetch]` (protected transition to `completed`/`COMPLETED` after `check --require-release` passes AND actual delivery onto the authoritative `default_branch` is verified, prior to `proto.py archive`)
   - `python3 .agents/scripts/proto.py inspect-authority --json`

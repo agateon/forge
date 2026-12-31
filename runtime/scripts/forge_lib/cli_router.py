@@ -641,7 +641,7 @@ def main(argv: list[str] | None = None) -> int:
     p_cf.add_argument("--context", default="", help="Optional operation context")
     p_cf.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
-    p_rres = sub.add_parser("record-research", help="Record structured verifiable research evidence into .agents/current/evidence/ and DECISIONS.md")
+    p_rres = sub.add_parser("record-research", help="Record structured verifiable research evidence into the active Goal's evidence/ directory and DECISIONS.md")
     p_rres.add_argument("--from-json", required=True, help="Path to research evidence JSON file or inline JSON string")
     p_rres.add_argument("--no-decision", action="store_true", help="Do not append summary entry to .agents/current/DECISIONS.md")
     p_rres.add_argument("--json", action="store_true", dest="as_json", help="JSON output")

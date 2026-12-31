@@ -4,3 +4,11 @@ __pycache__/
 .pytest_cache/
 .venv/
 .DS_Store
+dist/
+build/
+*.egg-info/
+*.whl
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
