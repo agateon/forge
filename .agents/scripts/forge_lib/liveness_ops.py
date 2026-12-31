@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -18,7 +19,39 @@ from pathlib import Path
 from typing import Any
 
 STRUCTURED_EVENT_HARNESSES = frozenset({"codex", "claude", "opencode", "dsh"})
-_BENIGN_REPEAT_KINDS = frozenset({"lifecycle", "heartbeat"})
+_BENIGN_REPEAT_KINDS = frozenset({"lifecycle", "heartbeat", "tool_unbounded"})
+_VOLATILE_EVENT_KEYS = frozenset({
+    "id",
+    "call_id",
+    "tool_use_id",
+    "event_id",
+    "timestamp",
+    "ts",
+    "time",
+    "created_at",
+    "seq",
+    "sequence",
+    "index",
+    "session_id",
+    "thread_id",
+    "turn_id",
+    "request_id",
+    "type",
+    "event",
+    "kind",
+    "tool_name",
+    "name",
+})
+_FATAL_SESSION_ERROR_TOKENS = (
+    "session not found",
+    "invalid session",
+    "unknown session",
+    "session expired",
+    "resume failed",
+    "cannot resume",
+    "corrupt session",
+    "no such session",
+)
 _MAX_SUMMARY_LEN = 160
 
 
@@ -85,8 +118,26 @@ def parse_harness_stream_line(line: str) -> StreamEvent | None:
                 return StreamEvent("exit", _truncate(str(payload.get("status") or payload.get("subtype") or raw_type)), raw_type)
             if "tool" in raw_type or payload.get("tool_name") or payload.get("name"):
                 name = str(payload.get("tool_name") or payload.get("name") or raw_type)
-                return StreamEvent("tool", _truncate(name), raw_type or "tool")
+                semantic = {
+                    k: v
+                    for k, v in payload.items()
+                    if k not in _VOLATILE_EVENT_KEYS and v is not None and v != "" and v != {} and v != []
+                }
+                if not semantic:
+                    return StreamEvent("tool_unbounded", _truncate(name), raw_type or "tool")
+                arg_raw = json.dumps(semantic, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+                arg_sig = hashlib.sha256(arg_raw.encode("utf-8", errors="replace")).hexdigest()[:16]
+                return StreamEvent("tool", _truncate(f"{name}:{arg_sig}"), raw_type or "tool")
             text = str(payload.get("text") or payload.get("summary") or payload.get("status") or raw_type or "json_event")
+            semantic_ev = {
+                k: v
+                for k, v in payload.items()
+                if k not in _VOLATILE_EVENT_KEYS and v is not None and v != "" and v != {} and v != []
+            }
+            if semantic_ev:
+                ev_raw = json.dumps(semantic_ev, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+                ev_sig = hashlib.sha256(ev_raw.encode("utf-8", errors="replace")).hexdigest()[:16]
+                return StreamEvent("event", _truncate(f"{text}:{ev_sig}"), raw_type or "event")
             return StreamEvent("event", _truncate(text), raw_type or "event")
     return StreamEvent("plain_text", _truncate(stripped), "plain_text")
 
@@ -135,6 +186,13 @@ class StructuredEventTracker:
                     self._loop_stalled = True
                     self._max_repeat_run = max(self._max_repeat_run, self._repeat_threshold)
         return ev
+
+    def reset_repeat_state(self) -> None:
+        """Reset repeat-loop tracking when independent workspace progress is observed."""
+        self._last_sig = None
+        self._recent_sigs.clear()
+        self._repeat_run = 0
+        self._loop_stalled = False
 
     @property
     def loop_stalled(self) -> bool:
@@ -373,6 +431,8 @@ class MultiSignalLivenessMonitor:
             if ws_fp:
                 self._last_ws_fp = ws_fp
 
+            if ws_changed:
+                self._tracker.reset_repeat_state()
             if cpu_delta > 0 or sample.descendant_count > 0 or ws_changed:
                 self._last_activity_ts = ts
                 return LivenessDecision(
@@ -393,3 +453,52 @@ class MultiSignalLivenessMonitor:
                     workspace_changed=False,
                 )
             return LivenessDecision("continue", "within_stall_grace_window")
+
+
+def handle_session_on_harness_failure(
+    active_session: dict[str, Any] | None,
+    active_session_home: Path | None,
+    active_session_role: str,
+    *,
+    harness: str,
+    harness_cmd: str,
+    rc: int,
+    timed_out: bool,
+    captured_stdout: str,
+    native_sc_enabled: bool,
+    is_session_reuse: bool,
+    extract_sid_fn: Any = None,
+    max_recoverable_failures: int = 1,
+) -> tuple[Path | None, str, bool, str]:
+    """Preserve native session ID and worker home on first recoverable failure; cold-reset only when unrecoverable."""
+    if (
+        native_sc_enabled
+        and is_session_reuse
+        and active_session is not None
+        and captured_stdout
+        and callable(extract_sid_fn)
+    ):
+        extracted = extract_sid_fn("custom" if str(harness_cmd or "").strip() else harness, captured_stdout)
+        if extracted:
+            active_session["native_session_id"] = extracted
+
+    low_out = str(captured_stdout or "").lower()
+    fatal_session_err = any(tok in low_out for tok in _FATAL_SESSION_ERROR_TOKENS)
+    prev_failures = int((active_session or {}).get("consecutive_failures") or 0)
+    is_recoverable = (
+        active_session is not None
+        and not fatal_session_err
+        and prev_failures < max(1, int(max_recoverable_failures))
+        and (bool(timed_out) or int(rc) == 124 or int(rc) > 0)
+    )
+    if is_recoverable and active_session is not None:
+        active_session["consecutive_failures"] = prev_failures + 1
+        return active_session_home, active_session_role, True, "recoverable_failure_preserved"
+
+    if active_session is not None:
+        active_session.pop("native_session_id", None)
+        active_session["consecutive_failures"] = 0
+    if active_session_home is not None:
+        shutil.rmtree(active_session_home, ignore_errors=True)
+    reason = "fatal_session_error" if fatal_session_err else "repeated_session_failure"
+    return None, "", False, reason
