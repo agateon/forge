@@ -5,7 +5,7 @@
   "task_id": "T103",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_v6b1_telemetry_and_dispatch.py tests/unit/test_v6b1_e2e_and_redlines.py",
   "exit_code": 0,
-  "head_sha": "f8f220ff15d43f1f065211b716e2ca44bc069077",
+  "head_sha": "6b55c35ecf1dc8c273e0f6ce368114342cc4301f",
   "product_tree_digest": "361fdc26bbcaf5d936afae431d59771d712af232970be73710c93d5491bbfb17",
   "env_fingerprint": "f6761526a26ea9b50c11bdd16fd100cd6329767e8416d2e59b060cb74fd92c9a",
   "executed_at": "2026-12-31T14:33:56Z",
@@ -22,5 +22,12 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "524da7b431e7927971f792390b0df12e76fe8777c3f4a40e54b6f101818d56e4"
+  "reused_at": "2026-12-31T14:35:55Z",
+  "reused_by": "v6b1r1-rev2-t103",
+  "reused_fencing_token": 451,
+  "reused_from_task": "T103",
+  "reused_same_task": true,
+  "reused_from_receipt": ".agents/goals/V6B1R1/evidence/verify-T103.json",
+  "reused_from_receipt_sha256": "524da7b431e7927971f792390b0df12e76fe8777c3f4a40e54b6f101818d56e4",
+  "receipt_sha256": "c235c1bb55b7467d5f3c038dd6b7042a3ab43c8ce4d709e261742c406c95f459"
 }
