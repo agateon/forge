@@ -2775,7 +2775,10 @@ def test_t202_dispatch_unifies_project_decide_actions_and_stop_recovery(
     assert plan_roll["action"] == "DISPATCH"
     assert plan_roll["project_action"] == "ROLLOVER_ARCHIVE_AND_TRIAGE"
     assert plan_roll["decision"] == "ROLLOVER_ARCHIVE_AND_TRIAGE"
-    assert "proto.py archive" in plan_roll["worker_prompt"]
+    assert (
+        "proto.py archive" in plan_roll["worker_prompt"]
+        or "proto archive" in plan_roll["worker_prompt"]
+    )
     assert "discover-inputs" in plan_roll["worker_prompt"]
     assert "triage-input" in plan_roll["worker_prompt"]
     assert "init-goal" in plan_roll["worker_prompt"]

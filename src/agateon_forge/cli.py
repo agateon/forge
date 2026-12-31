@@ -22,6 +22,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 from typing import Any
@@ -66,6 +67,14 @@ _DEFAULT_PLAYBOOK_MD = """# Project Playbook
 
 _WORKFLOW_GATE_REF_RE = re.compile(
     r"(agateon/forge/\.github/workflows/protocol-gate\.yml@)v?[0-9A-Za-z._-]+"
+)
+_WORKFLOW_FORGE_REF_RE = re.compile(
+    r"(^\s*FORGE_REF:\s*)v?[0-9A-Za-z._-]+",
+    re.MULTILINE,
+)
+_WORKFLOW_INPUT_FORGE_REF_RE = re.compile(
+    r"(^\s*forge_ref:\s*)v?[0-9A-Za-z._-]+",
+    re.MULTILINE,
 )
 
 _MANAGED_EXTRA_FILES = (
@@ -819,22 +828,99 @@ def _collect_managed_runtime_paths(manifest: dict[str, Any]) -> tuple[list[str],
     return managed, src_by_dst
 
 
+def _load_install_receipt_assets(target_dir: Path) -> dict[str, str]:
+    """Load verified per-asset SHA-256 digests from `.agents/forge-install.json` if present."""
+    receipt_path = target_dir / ".agents" / "forge-install.json"
+    if not receipt_path.is_file():
+        return {}
+    try:
+        data = json.loads(receipt_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    assets = data.get("assets")
+    if not isinstance(assets, dict):
+        return {}
+    return {
+        str(k).replace("\\", "/"): str(v).strip().lower()
+        for k, v in assets.items()
+        if isinstance(v, str) and len(v.strip()) == 64
+    }
+
+
+def _is_verified_managed_file(
+    target_dir: Path,
+    rel: str,
+    src_by_dst: dict[str, str],
+    runtime_dir: Path,
+    receipt_assets: dict[str, str],
+) -> tuple[bool, bool]:
+    """Return ``(ownership_verified, matches_current_bundle)`` for an existing managed path.
+
+    A file is ownership-verified ONLY if its SHA-256 matches either:
+    1. the current bundled runtime asset digest, OR
+    2. the digest recorded in `.agents/forge-install.json` at install time (for older versions).
+    Metadata JSON files (forge-install.json, controller-version.json) are verified structurally.
+    """
+    fp = target_dir / rel
+    raw = fp.read_bytes()
+    actual_sha = hashlib.sha256(raw).hexdigest()
+
+    if rel in (".agents/forge-install.json", ".agents/controller-version.json"):
+        try:
+            meta = json.loads(raw.decode("utf-8"))
+            ok_meta = (
+                isinstance(meta, dict)
+                and meta.get("schema_version") == 1
+                and ("manifest_sha256" in meta or meta.get("source_origin") == "agateon-forge")
+            )
+            return ok_meta, ok_meta
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return False, False
+
+    if rel == ".claude/skills/autodev-protocol/SKILL.md":
+        bundled_skill = runtime_dir / "skills" / "autodev-protocol" / "SKILL.md"
+        bundled_sha = hashlib.sha256(bundled_skill.read_bytes()).hexdigest() if bundled_skill.is_file() else ""
+        recorded_sha = receipt_assets.get(".agents/skills/autodev-protocol/SKILL.md", "")
+        matches_bundle = bool(bundled_sha and actual_sha == bundled_sha)
+        verified = matches_bundle or bool(recorded_sha and actual_sha == recorded_sha)
+        return verified, matches_bundle
+
+    src_rel = src_by_dst.get(rel)
+    bundled_sha = ""
+    if src_rel:
+        src_p = runtime_dir / src_rel.removeprefix("runtime/")
+        if src_p.is_file():
+            bundled_sha = hashlib.sha256(src_p.read_bytes()).hexdigest()
+    recorded_sha = receipt_assets.get(rel, "")
+    matches_bundle = bool(bundled_sha and actual_sha == bundled_sha)
+    verified = matches_bundle or bool(recorded_sha and actual_sha == recorded_sha)
+    return verified, matches_bundle
+
+
 def _detect_repo_mode(target_dir: Path, manifest: dict[str, Any]) -> dict[str, Any]:
-    """Inspect a repository to determine its install_mode, vendored files, and drift."""
+    """Inspect a repository to determine its install_mode, vendored files, ownership, and drift."""
     managed, src_by_dst = _collect_managed_runtime_paths(manifest)
     runtime_dir = get_runtime_dir()
+    receipt_assets = _load_install_receipt_assets(target_dir)
     present_managed: list[str] = []
+    verified_managed: list[str] = []
+    unverified_managed: list[str] = []
     drifted_files: list[str] = []
     for rel in managed:
         p = target_dir / rel
         if p.is_file():
             present_managed.append(rel)
-            src_rel = src_by_dst.get(rel)
-            if src_rel:
-                src_p = runtime_dir / src_rel.removeprefix("runtime/")
-                if src_p.is_file():
-                    if hashlib.sha256(p.read_bytes()).hexdigest() != hashlib.sha256(src_p.read_bytes()).hexdigest():
-                        drifted_files.append(rel)
+            verified, matches_bundle = _is_verified_managed_file(
+                target_dir, rel, src_by_dst, runtime_dir, receipt_assets
+            )
+            if verified:
+                verified_managed.append(rel)
+            else:
+                unverified_managed.append(rel)
+            if not matches_bundle and rel in src_by_dst:
+                drifted_files.append(rel)
 
     cfg_path = target_dir / ".agents" / "config.json"
     cfg_data: dict[str, Any] = {}
@@ -860,6 +946,8 @@ def _detect_repo_mode(target_dir: Path, manifest: dict[str, Any]) -> dict[str, A
         "declared_mode": declared_mode or None,
         "config": cfg_data,
         "present_managed": present_managed,
+        "verified_managed": verified_managed,
+        "unverified_managed": unverified_managed,
         "drifted_files": drifted_files,
     }
 
@@ -876,6 +964,8 @@ def _update_ci_workflow_refs(target_dir: Path, target_version: str, *, dry_run: 
             continue
         text = yml.read_text(encoding="utf-8")
         new_text = _WORKFLOW_GATE_REF_RE.sub(rf"\g<1>{tag}", text)
+        new_text = _WORKFLOW_FORGE_REF_RE.sub(rf"\g<1>{tag}", new_text)
+        new_text = _WORKFLOW_INPUT_FORGE_REF_RE.sub(rf"\g<1>{tag}", new_text)
         if new_text != text:
             rel = yml.relative_to(target_dir).as_posix()
             updated.append(rel)
@@ -993,6 +1083,16 @@ def _handle_upgrade_command(args: list[str], leading_repo_root: str | None) -> i
         action="store_true",
         help="Preview changes without writing or removing any files.",
     )
+    parser.add_argument(
+        "--force-remove-modified",
+        action="store_true",
+        help="Allow --to-thin to remove managed paths whose content was locally modified or lacks a trusted install digest (still backed up first).",
+    )
+    parser.add_argument(
+        "--backup-dir",
+        default="",
+        help="Optional directory for recoverable pre-migration backup snapshot (defaults to .tmp/forge-migration-backup-<ts>).",
+    )
     parser.add_argument("--json", action="store_true", help="Emit a JSON receipt.")
     ns = parser.parse_args(args)
 
@@ -1028,13 +1128,52 @@ def _handle_upgrade_command(args: list[str], leading_repo_root: str | None) -> i
 
     removed_files: list[str] = []
     updated_files: list[str] = []
+    backup_dir_str = ""
 
     if ns.to_thin:
-        # Ownership-verified removal: ONLY files explicitly listed in manifest.json runtime_assets
-        # plus managed metadata/mirror files. Never touches preserved host paths or user files.
-        for rel in info["present_managed"]:
-            if sc_mod.is_archived_path(rel):
-                continue
+        unverified = [r for r in info["unverified_managed"] if not sc_mod.is_archived_path(r)]
+        if unverified and not ns.force_remove_modified:
+            msg = (
+                f"Refusing --to-thin: {len(unverified)} managed path(s) have local modifications "
+                f"or lack a verified Forge install digest ({', '.join(unverified[:5])}). "
+                "Inspect/preserve your customizations, or re-run with --force-remove-modified "
+                "(a recoverable backup snapshot will still be written)."
+            )
+            payload = {
+                "ok": False,
+                "error": "unverified_or_modified_managed_files",
+                "message": msg,
+                "repo_root": str(target_dir),
+                "unverified_or_modified_files": unverified,
+                "verified_files_count": len(info["verified_managed"]),
+                "preserved_host_paths": preserved_list,
+            }
+            if ns.json:
+                print(json.dumps(payload, indent=2))
+            else:
+                print(f"ERROR: {msg}", file=sys.stderr)
+            return 2
+
+        candidates = [r for r in info["present_managed"] if not sc_mod.is_archived_path(r)]
+
+        # Write recoverable backup snapshot before deleting any file.
+        if not ns.dry_run and candidates:
+            ts = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            backup_root = (
+                Path(ns.backup_dir).resolve()
+                if ns.backup_dir
+                else (target_dir / ".tmp" / f"forge-migration-backup-{ts}")
+            )
+            backup_root.mkdir(parents=True, exist_ok=True)
+            for rel in candidates + [".agents/config.json", "AGENTS.md", "CLAUDE.md"]:
+                src_p = target_dir / rel
+                if src_p.is_file():
+                    dst_p = backup_root / rel
+                    dst_p.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src_p, dst_p)
+            backup_dir_str = str(backup_root)
+
+        for rel in candidates:
             removed_files.append(rel)
             if not ns.dry_run:
                 fp = target_dir / rel
@@ -1129,6 +1268,7 @@ def _handle_upgrade_command(args: list[str], leading_repo_root: str | None) -> i
         "removed_files": removed_files,
         "updated_files": updated_files,
         "preserved_host_paths": preserved_list,
+        "backup_dir": backup_dir_str,
     }
     if ns.json:
         print(json.dumps(receipt, indent=2))

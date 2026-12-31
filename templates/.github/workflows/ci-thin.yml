@@ -1,21 +1,146 @@
-# Thin-Repo CI shell for Forge v0.6+
-# Pin the reusable workflow to a released Forge tag (updated automatically by `forge upgrade --to <ver>`).
-name: Forge Thin-Repo CI
+# Thin-Repo CI Template for Forge v0.6+ (Full Split-Privilege Trusted Delivery)
+# Pins the trusted `agateon/forge` program identity via `FORGE_REF` and reusable workflow tag
+# (updated automatically by `forge upgrade --to <ver>`). Candidate branches cannot swap the
+# gate or writeback program.
+name: CI
 
 on:
-  pull_request:
-    branches: [main, dev/auto-dev]
   push:
-    branches: [main, dev/auto-dev]
+    branches:
+      - main
+      - "dev/**"
+      - "feat/**"
+      - "fix/**"
+      - "chore/**"
+      - "refactor/**"
+      - "docs/**"
+      - "forge/connector/claim/**"
+      - "forge/connector/work/**"
+  pull_request:
+    branches:
+      - main
+      - "dev/**"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      candidate_sha:
+        required: true
+        type: string
+    outputs:
+      required_checks:
+        value: ${{ jobs.protocol-gate.result == 'success' && jobs.project-tests.result == 'success' }}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ inputs.candidate_sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 permissions:
   contents: read
 
+env:
+  FORGE_REF: v0.6.0-alpha.2
+
 jobs:
-  forge-gate:
-    uses: agateon/forge/.github/workflows/protocol-gate.yml@v0.6.0-alpha.1
+  # 1. Protocol, Connector staging prepare/verify & hygiene gate (runs trusted packaged `forge` CLI)
+  protocol-gate:
+    uses: agateon/forge/.github/workflows/protocol-gate.yml@v0.6.0-alpha.2
     with:
+      ref: ${{ inputs.candidate_sha || github.sha }}
       use_packaged_cli: true
-      run_verify_history: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
-      require_release: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
+      forge_ref: v0.6.0-alpha.2
+      run_verify_history: ${{ inputs.candidate_sha != '' || github.event_name == 'pull_request' }}
+      allow_pending_review: ${{ inputs.candidate_sha == '' && github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch }}
+      require_release: ${{ inputs.candidate_sha != '' || (github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch) }}
       run_hygiene: true
+
+  # 2. Real project build & test suite (required before connector-seal, trusted-tx-writeback, and auto-pr merge)
+  project-tests:
+    timeout-minutes: 30
+    needs: [protocol-gate]
+    if: always() && needs.protocol-gate.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test the exact claim base
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/claim/')
+        run: git checkout --detach HEAD^
+      - name: Run project build & test suite
+        run: |
+          echo "ERROR: Configure your real project build/test command in .github/workflows/ci.yml (project-tests job) before enabling auto-merge." >&2
+          exit 1
+
+  # 3. Low-privilege Connector seal (contents: read; installs pinned trusted `forge` CLI from agateon/forge)
+  connector-seal:
+    timeout-minutes: 15
+    needs: [protocol-gate, project-tests]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/checkout@v4
+        with:
+          repository: agateon/forge
+          ref: ${{ env.FORGE_REF }}
+          path: .forge-trusted-cli
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install trusted Forge CLI & seal verified Connector turn (low-privilege)
+        run: |
+          python3 -m pip install --no-deps --no-build-isolation ./.forge-trusted-cli
+          python3 -c "import shutil; shutil.rmtree('.forge-trusted-cli', ignore_errors=True)"
+          forge connector seal --candidate "$GITHUB_SHA" --output-json /tmp/forge-sealed-tx.json --repo-root .
+      - name: Upload sealed transaction artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-sealed-tx-${{ github.run_id }}
+          path: /tmp/forge-sealed-tx.json
+          retention-days: 1
+
+  # 4. High-privilege trusted transaction writeback (checks out ONLY default_branch; NEVER executes candidate code)
+  trusted-tx-writeback:
+    timeout-minutes: 10
+    needs: [protocol-gate, project-tests, connector-seal]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/forge/connector/work/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/checkout@v4
+        with:
+          repository: agateon/forge
+          ref: ${{ env.FORGE_REF }}
+          path: .forge-trusted-cli
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Download sealed transaction artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: forge-sealed-tx-${{ github.run_id }}
+          path: /tmp
+      - name: Install trusted Forge CLI & atomically apply verified sealed payload via expected-head CAS
+        run: |
+          python3 -m pip install --no-deps --no-build-isolation ./.forge-trusted-cli
+          python3 -c "import shutil; shutil.rmtree('.forge-trusted-cli', ignore_errors=True)"
+          git fetch --no-tags origin "$GITHUB_SHA"
+          forge connector apply-cas --tx-action seal --candidate "$GITHUB_SHA" --sealed-payload /tmp/forge-sealed-tx.json --push --repo-root .

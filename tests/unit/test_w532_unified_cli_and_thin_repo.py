@@ -178,3 +178,107 @@ def test_w532_c5_runtime_and_controller_in_sync_and_skill_within_budget() -> Non
     assert any(a.get("src") == "runtime/scripts/forge_lib/schema_compat.py" for a in manifest["runtime_assets"])
     skill_bytes = len((REPO_ROOT / "runtime" / "skills" / "autodev-protocol" / "SKILL.md").read_bytes())
     assert skill_bytes <= 12089
+
+
+def test_w532_thin_repo_probe_capabilities_and_autonomous_loop_dry_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Regression for 0jjs7w Finding #2: Thin-Repo probe_capabilities & real autonomous loop/dispatch."""
+    scripts_dir = str(REPO_ROOT / "runtime" / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from forge_lib import config_policy
+
+    repo = tmp_path / "thin_auto_host"
+    repo.mkdir()
+    _init_git_repo(repo)
+    (repo / "README.md").write_text("# Thin Auto\n", encoding="utf-8")
+    assert cli.main(["install", "--repo-root", str(repo), "--json"]) == 0
+    capsys.readouterr()
+    assert not (repo / ".agents" / "scripts").exists()
+
+    # Controlled external-tool simulation with `forge`, `git`, `codex`, `crontab` present
+    sim_bins = {"git": "/usr/bin/git", "codex": "/usr/bin/codex", "crontab": "/usr/bin/crontab", "forge": "/usr/bin/forge"}
+    probe = config_policy.probe_capabilities(repo, check_remote=False, which_fn=lambda name: sim_bins.get(name))
+    assert probe["forge_protocol_ready"] is True
+    assert probe["highest_supported_tier"] == "tier_2"
+    assert "forge-loop.py|forge-loop.sh" not in probe["missing_capabilities"]
+
+    # Real Thin-Repo autonomous entrypoint (`project-decide --json` + `forge loop --once --dry-run`)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init thin repo"], cwd=repo, check=True, capture_output=True)
+    assert cli.main(["proto", "--repo-root", str(repo), "project-decide", "--json"]) == 0
+    decide_out = json.loads(capsys.readouterr().out)
+    assert "next_action" in decide_out
+    assert ".agents/scripts/proto.py" not in json.dumps(decide_out.get("next_action", {}))
+
+    rc_loop = cli.main(["--repo-root", str(repo), "loop", "--once", "--dry-run"])
+    assert rc_loop == 0
+    capsys.readouterr()
+
+
+def test_w532_thin_ci_split_privilege_trusted_delivery_parity(tmp_path: Path) -> None:
+    """Regression for 0jjs7w Finding #3 & xbxwod: Thin CI pins called workflow identity and syncs gate/seal/writeback refs."""
+    gate_yml = (REPO_ROOT / ".github" / "workflows" / "protocol-gate.yml").read_text(encoding="utf-8")
+    assert "CONNECTOR_CMD=forge connector" in gate_yml
+    assert "Prepare Connector claim" in gate_yml
+    assert "Verify Connector work candidate" in gate_yml
+    assert "WORKFLOW_REF: ${{ job.workflow_ref }}" in gate_yml
+    assert "WORKFLOW_SHA: ${{ job.workflow_sha }}" in gate_yml
+    assert "${{ github.workflow_ref }}" not in gate_yml
+
+    ci_thin = (REPO_ROOT / "templates" / ".github" / "workflows" / "ci-thin.yml").read_text(encoding="utf-8")
+    for required_token in (
+        "forge/connector/claim/**",
+        "forge/connector/work/**",
+        "workflow_call:",
+        "candidate_sha:",
+        "project-tests:",
+        "connector-seal:",
+        "trusted-tx-writeback:",
+        "FORGE_REF: v0.6.0-alpha.2",
+        "forge_ref: v0.6.0-alpha.2",
+        "protocol-gate.yml@v0.6.0-alpha.2",
+        "forge connector seal",
+        "forge connector apply-cas",
+    ):
+        assert required_token in ci_thin, f"Missing {required_token!r} in templates/.github/workflows/ci-thin.yml"
+
+    # Replay the exact ref-resolution shell logic against a caller Connector work branch
+    # to confirm job.workflow_ref (never caller github.workflow_ref) determines forge_ref.
+    out_file = tmp_path / "github_output.txt"
+    env_file = tmp_path / "github_env.txt"
+    script = """
+    set -eu
+    FORCE_PACKAGED=true
+    INPUT_FORGE_REF=""
+    WORKFLOW_REF="agateon/forge/.github/workflows/protocol-gate.yml@refs/tags/v0.6.0-alpha.2"
+    WORKFLOW_SHA="2a014dd3109543fd0980324f76d9ee65b4a3239f"
+    GITHUB_OUTPUT="$1"
+    GITHUB_ENV="$2"
+    if [ "$FORCE_PACKAGED" = "true" ] || [ ! -f .agents/scripts/proto.py ]; then
+      RESOLVED_REF="$INPUT_FORGE_REF"
+      if [ -z "$RESOLVED_REF" ]; then
+        case "$WORKFLOW_REF" in
+          *@*)
+            RESOLVED_REF="${WORKFLOW_REF##*@}"
+            RESOLVED_REF="${RESOLVED_REF#refs/tags/}"
+            RESOLVED_REF="${RESOLVED_REF#refs/heads/}"
+            ;;
+        esac
+      fi
+      if [ -z "$RESOLVED_REF" ]; then
+        RESOLVED_REF="$WORKFLOW_SHA"
+      fi
+      echo "forge_ref=${RESOLVED_REF}" >> "$GITHUB_OUTPUT"
+    fi
+    """
+    res = subprocess.run(
+        ["bash", "-c", script, "bash", str(out_file), str(env_file)],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0
+    assert "forge_ref=v0.6.0-alpha.2" in out_file.read_text(encoding="utf-8").splitlines()

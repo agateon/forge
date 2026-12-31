@@ -1429,9 +1429,11 @@ def _build_next_action(
     else:
         orch_mode = "harness_session"
 
-    from . import verify_signals
+    from . import config_policy, verify_signals
 
     py_cmd = verify_signals.default_python_cmd()
+    _na_prog = config_policy.resolve_program_runtime(repo_root, py_cmd=py_cmd)
+    proto_cmd = _na_prog["proto_cmd"] or f"{py_cmd} .agents/scripts/proto.py"
     slot_owner = owner.strip() if owner.strip() else "<SLOT_ID>"
 
     if project_action == "WRONG_BRANCH":
@@ -1440,7 +1442,7 @@ def _build_next_action(
         act_reason = reason or f"Switch to integration branch {expected_branch} before running Forge commands."
     elif project_action == "STOP_REVOKED":
         action = "STOP_REVOKED"
-        cmd = f"{py_cmd} .agents/scripts/proto.py configure --resume --json"
+        cmd = f"{proto_cmd} configure --resume --json"
         act_reason = reason or "Project operation is stopped or revoked; resume only when explicitly authorized."
     elif (
         isinstance(pre_claim_anomaly, dict)
@@ -1448,39 +1450,39 @@ def _build_next_action(
         and pre_claim_anomaly.get("safe_auto_recoverable")
     ):
         action = "RECOVER_PRECLAIM"
-        cmd = f"{py_cmd} .agents/scripts/proto.py recover-preclaim"
+        cmd = f"{proto_cmd} recover-preclaim"
         act_reason = "Uncommitted coordination/lock file detected from a stalled pre-claim; recover safely before dispatching."
     elif execution_mode == "AUTO":
         action = "RUN_AUTO"
-        cmd = f"{py_cmd} .agents/scripts/proto.py run-auto --apply --json"
+        cmd = f"{proto_cmd} run-auto --apply --json"
         act_reason = reason or "Deterministic AUTO action available without waking an LLM."
     elif project_action == "EXECUTE_SLICE":
         action = "DISPATCH_SLICE"
-        cmd = f"{py_cmd} .agents/scripts/proto.py dispatch --owner {slot_owner} --json"
+        cmd = f"{proto_cmd} dispatch --owner {slot_owner} --json"
         act_reason = reason or (f"Claim and execute slice {task_id}." if task_id else "Claim and execute the next ready slice.")
     elif project_action == "RELEASE_OR_RECOVER":
         action = "RELEASE_OR_RECOVER"
-        cmd = f"{py_cmd} .agents/scripts/proto.py check --require-release"
+        cmd = f"{proto_cmd} check --require-release"
         act_reason = reason or "Goal is ready for release or recovery; verify release gates."
     elif project_action == "TRIAGE_AND_INIT_GOAL":
         action = "TRIAGE_AND_INIT_GOAL"
-        cmd = f"{py_cmd} .agents/scripts/proto.py discover-inputs --json"
+        cmd = f"{proto_cmd} discover-inputs --json"
         act_reason = reason or "Actionable inputs detected; discover, triage, and initialize the next Goal."
     elif project_action == "WAIT_ACTIVE_LEASE":
         action = "WAIT_ACTIVE_LEASE"
-        cmd = f"{py_cmd} .agents/scripts/proto.py status --json"
+        cmd = f"{proto_cmd} status --json"
         act_reason = reason or "Active lease held by another worker; wait or re-check status."
     elif project_action == "BLOCKED_GOAL":
         action = "BLOCKED_GOAL"
-        cmd = f"{py_cmd} .agents/scripts/proto.py check"
+        cmd = f"{proto_cmd} check"
         act_reason = reason or "Active Goal is blocked; inspect check diagnostics and unresolved blockers."
     elif project_action in {"STOP_GOAL_COMPLETED", "WAIT_FOR_WORK"}:
         action = project_action
-        cmd = f"{py_cmd} .agents/scripts/proto.py status --json"
+        cmd = f"{proto_cmd} status --json"
         act_reason = reason or "No runnable work right now; await new Goal authorization or inputs."
     else:
         action = project_action or "CHECK_STATUS"
-        cmd = f"{py_cmd} .agents/scripts/proto.py check"
+        cmd = f"{proto_cmd} check"
         act_reason = reason or "Inspect Forge state-machine invariants."
 
     rr = runtime_resolution if isinstance(runtime_resolution, dict) else {}
@@ -1493,13 +1495,13 @@ def _build_next_action(
     )
     entry_hint = ""
     if action == "DISPATCH_SLICE":
-        driver_cmd = rr_driver_cmd or f"{py_cmd} .agents/scripts/proto.py driver-begin --owner {slot_owner} --json"
+        driver_cmd = rr_driver_cmd or f"{proto_cmd} driver-begin --owner {slot_owner} --json"
     elif action in {"STOP_GOAL_COMPLETED", "WAIT_FOR_WORK"}:
-        driver_cmd = f"{py_cmd} .agents/scripts/proto.py init-goal --from-json <spec.json>"
+        driver_cmd = f"{proto_cmd} init-goal --from-json <spec.json>"
         entry_hint = (
             "No active Goal is running. If the user authorized a new development objective, "
-            f"run `{py_cmd} .agents/scripts/proto.py init-goal --schema` for the spec template, "
-            f"initialize a Forge Goal via `{py_cmd} .agents/scripts/proto.py init-goal --from-json <spec.json>`, "
+            f"run `{proto_cmd} init-goal --schema` for the spec template, "
+            f"initialize a Forge Goal via `{proto_cmd} init-goal --from-json <spec.json>`, "
             "and re-run `project-decide --json` instead of bypassing Forge with ad-hoc coding."
         )
     else:

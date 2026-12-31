@@ -156,3 +156,42 @@ def test_upgrade_to_thin_dry_run_and_lossless_migration(
     assert bump_receipt["removed_files_count"] == 0
     assert set(bump_receipt["updated_files"]) == {".agents/config.json", ".github/workflows/ci.yml"}
     assert "@v0.6.0-alpha.2" in ci_yml.read_text(encoding="utf-8")
+
+
+def test_upgrade_to_thin_refuses_silently_deleting_unverified_or_modified_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Regression for 0jjs7w Finding #1: custom/modified managed path must fail-closed, never silently deleted."""
+    repo = tmp_path / "custom_proto_host"
+    repo.mkdir()
+    _init_git_repo(repo)
+    assert cli.main(["install", "--repo-root", str(repo), "--json"]) == 0
+    capsys.readouterr()
+
+    # Create a custom project-modified .agents/scripts/proto.py (no matching install digest)
+    custom_proto = repo / ".agents" / "scripts" / "proto.py"
+    custom_proto.parent.mkdir(parents=True, exist_ok=True)
+    custom_body = "# custom project script - MUST NOT BE DELETED\nprint('custom')\n"
+    custom_proto.write_text(custom_body, encoding="utf-8")
+
+    # Default --to-thin MUST fail-closed (rc=2) and keep custom_proto intact
+    rc = cli.main(["upgrade", "--to-thin", "--repo-root", str(repo), "--json"])
+    assert rc == 2
+    err = json.loads(capsys.readouterr().out)
+    assert err["ok"] is False
+    assert err["error"] == "unverified_or_modified_managed_files"
+    assert ".agents/scripts/proto.py" in err["unverified_or_modified_files"]
+    assert custom_proto.is_file()
+    assert custom_proto.read_text(encoding="utf-8") == custom_body
+
+    # Explicit --force-remove-modified succeeds AND saves a recoverable backup snapshot
+    backup_dir = tmp_path / "recovery_backup"
+    rc_force = cli.main([
+        "upgrade", "--to-thin", "--force-remove-modified",
+        "--backup-dir", str(backup_dir), "--repo-root", str(repo), "--json",
+    ])
+    assert rc_force == 0
+    ok_res = json.loads(capsys.readouterr().out)
+    assert ok_res["ok"] is True
+    assert ok_res["backup_dir"] == str(backup_dir.resolve())
+    assert (backup_dir / ".agents" / "scripts" / "proto.py").read_text(encoding="utf-8") == custom_body
