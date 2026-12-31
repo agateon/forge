@@ -250,19 +250,24 @@ def pause_goal(
     *,
     goal_id: str,
     reason: str = "",
+    target_status: str = "PAUSED",
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Explicitly pause an ACTIVE Goal, revoking its active leases and bumping fencing_token."""
+    """Explicitly pause or halt an ACTIVE/PAUSED Goal, revoking its active leases and bumping fencing_token."""
     root = Path(repo_root)
     if not _COORD.is_unified_state(root):
         return {"ok": False, "code": "UNIFIED_STATE_REQUIRED", "error": "Unified state required."}
     gid = str(goal_id or "").strip()
+    tgt = str(target_status or "PAUSED").strip().upper()
+    if tgt not in {"PAUSED", "HALTED"}:
+        return {"ok": False, "code": "INVALID_TARGET_STATUS", "error": f"Unsupported target status: {tgt!r}"}
     coord = _COORD._ensure_coord_defaults(_COORD.load_coordination(root))
     entry = coord["active_goals"].get(gid)
     if not isinstance(entry, dict):
         return {"ok": False, "code": "GOAL_NOT_FOUND", "error": f"Goal {gid!r} not registered."}
     cur_st = str(entry.get("status", "")).strip().upper()
-    if cur_st != "ACTIVE":
+    allowed_from = {"ACTIVE", "PAUSED"} if tgt == "HALTED" else {"ACTIVE"}
+    if cur_st not in allowed_from:
         return {
             "ok": False,
             "code": "INVALID_PAUSE_TRANSITION",
@@ -277,10 +282,10 @@ def pause_goal(
         if lgid == gid and str(lv.get("state", "ACTIVE")).strip().upper() in {"ACTIVE", "LOCKED", "RELEASING"}:
             lv["state"] = "REVOKED"
             lv["revoked_at"] = now_iso
-            lv["revoke_reason"] = reason or "goal_paused"
+            lv["revoke_reason"] = reason or ("goal_stopped" if tgt == "HALTED" else "goal_paused")
             revoked.append(uk)
     coord["fencing_token"] = int(coord.get("fencing_token", 0) or 0) + 1
-    entry["status"] = "PAUSED"
+    entry["status"] = tgt
     entry["paused_at"] = now_iso
     if reason:
         entry["pause_reason"] = str(reason).strip()
@@ -288,9 +293,9 @@ def pause_goal(
     _COORD.save_coordination(root, coord)
     return {
         "ok": True,
-        "code": "PAUSED",
+        "code": tgt,
         "goal_id": gid,
-        "status": "PAUSED",
+        "status": tgt,
         "fencing_token": coord["fencing_token"],
         "revoked_leases": revoked,
     }
@@ -312,11 +317,11 @@ def resume_goal(
     if not isinstance(entry, dict):
         return {"ok": False, "code": "GOAL_NOT_FOUND", "error": f"Goal {gid!r} not registered."}
     cur_st = str(entry.get("status", "")).strip().upper()
-    if cur_st != "PAUSED":
+    if cur_st not in {"PAUSED", "HALTED"}:
         return {
             "ok": False,
             "code": "INVALID_RESUME_TRANSITION",
-            "error": f"Only a PAUSED Goal can be resumed (Goal {gid!r} is {cur_st!r}).",
+            "error": f"Only a PAUSED or HALTED Goal can be resumed (Goal {gid!r} is {cur_st!r}).",
         }
     other_current = [
         ogid for ogid, oentry in sorted(coord["active_goals"].items())

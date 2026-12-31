@@ -1014,6 +1014,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         prog="forge-loop",
         description="Continuous fresh-session autonomous loop driver for Forge.",
     )
+    p.add_argument("--repo-root", default="", help="Target repository root (defaults to script parent repo)")
     p.add_argument("--harness", default=os.environ.get("FORGE_HARNESS", ""))
     p.add_argument("--adapter", default=os.environ.get("FORGE_ADAPTER", ""))
     p.add_argument("--owner", default=os.environ.get("FORGE_OWNER", "forge-loop"))
@@ -1048,7 +1049,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    global REPO_ROOT
     args = parse_args(argv)
+    if getattr(args, "repo_root", ""):
+        REPO_ROOT = Path(args.repo_root).resolve()
     os.chdir(REPO_ROOT)
 
     harness_cmd = os.environ.get("FORGE_HARNESS_CMD", "")

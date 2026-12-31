@@ -1454,6 +1454,7 @@ def _handle_run_command(args: list[str], leading_root: str | None) -> int:
     parser.add_argument("--harness", default="", help="Preferred harness (opencode, codex, claude, gemini, dsh).")
     parser.add_argument("--detach", action="store_true", help="Run in background with tracked PID and log file.")
     parser.add_argument("--sensitive", action="store_true", help="Store only a controlled ref in INTENT.json instead of raw text.")
+    parser.add_argument("--max-rounds", type=int, default=None, help="Optional maximum loop rounds.")
     parser.add_argument("--dry-run", action="store_true", help="Resolve goal/harness/command without spawning execution.")
     parser.add_argument("--json", action="store_true", help="Emit JSON output.")
     ns = parser.parse_args(args)
@@ -1472,6 +1473,7 @@ def _handle_run_command(args: list[str], leading_root: str | None) -> int:
         detach=bool(ns.detach),
         sensitive=bool(ns.sensitive),
         dry_run=bool(ns.dry_run),
+        max_rounds=ns.max_rounds,
         loop_script=get_scripts_dir() / "forge-loop.py",
     )
     if ns.json:
@@ -1569,6 +1571,9 @@ def _handle_resume_command(args: list[str], leading_root: str | None) -> int:
     )
     parser.add_argument("--repo-root", default=leading_root or os.getcwd(), help="Target repository root.")
     parser.add_argument("--goal", dest="goal_id", default="", help="Optional Goal ID.")
+    parser.add_argument("--run", dest="run_now", action="store_true", help="Immediately invoke forge run after resuming.")
+    parser.add_argument("--detach", action="store_true", help="Immediately spawn detached runner after resuming.")
+    parser.add_argument("--harness", default="", help="Optional harness when combined with --run/--detach.")
     parser.add_argument("--json", action="store_true", help="Emit JSON output.")
     ns = parser.parse_args(args)
 
@@ -1577,7 +1582,13 @@ def _handle_resume_command(args: list[str], leading_root: str | None) -> int:
     if compat_rc is not None:
         return compat_rc
     uc = _load_user_control_module()
-    res = uc.resume_goal(repo_root, goal_id=ns.goal_id or None)
+    res = uc.resume_goal(
+        repo_root,
+        goal_id=ns.goal_id or None,
+        run_now=bool(ns.run_now),
+        detach=bool(ns.detach),
+        harness=ns.harness,
+    )
     if ns.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
     else:
