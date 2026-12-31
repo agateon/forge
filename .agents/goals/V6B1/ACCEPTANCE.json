@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "goal_id": "V6B1",
+  "goal_obligation_digest": "e6f2fd0aea66ff6827610b178a8a65d79399d1561f3cb029ad9d5298ce81d067",
+  "obligations": {
+    "V6B1-C1": {
+      "criterion": "Modularize forge-loop.py so every runtime/scripts/**/*.py stays <= 2,000 lines, enforce project-local .agents/.gitattributes LF evidence fidelity, harden Windows verify_cmd escaping & stale proof refresh, add first-class dsh/deepseek-harness discovery, and align RELEASE_POLICY.md §2.3 with SemVer pre-release tooling.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "V6B1-C2": {
+      "criterion": "Implement original user intent preservation (raw input or controlled ref bound to Goal and passed on demand to Workers and independent Reviewers) and deterministic user correction concurrency guard (atomic goal_revision increment, stale-revision interception at deliver-result/settle, targeted evidence invalidation preserving unaffected work).",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "V6B1-C3": {
+      "criterion": "Implement unified user CLI entrypoint and control surface (forge run, status, pause, stop, resume, revise) supporting natural language or --input file, optional --detach background run, honest status semantics, lease/fencing + subprocess cancellation on stop/pause, and manual Git change detection on resume.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "V6B1-C4": {
+      "criterion": "Implement automatic main/child session telemetry recording (run_id, goal_id, harness, model/provider, failure_type, elapsed_ms, settle_status, tokens/cost with UNKNOWN fallback) and low-friction compact dispatch output reducing unnecessary .agents/ source reads.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    },
+    "V6B1-C5": {
+      "criterion": "Run real isolated-workspace verification of the v0.6.0-beta.1 candidate with Linux opencode CLI, publish concise user run/control docs and traceable net-gain/limitations summary, pass all hard redlines (<=2,000 LOC, SKILL.md <=12,004 bytes, zero third-party deps) and full unit test + CI gates for v0.6.0-beta.1.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    }
+  }
+}
