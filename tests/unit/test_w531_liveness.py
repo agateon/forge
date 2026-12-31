@@ -186,3 +186,140 @@ def test_production_env_wiring_in_run_harness_subprocess(tmp_path: Path):
     assert timed_out is True
     assert rc == 124
     assert (time.monotonic() - t0) < 8.0
+
+
+def test_p1_2_same_tool_name_with_different_arguments_completes_normally(tmp_path: Path):
+    """W531-C3 / P1-2: Consecutive tool calls with the same tool name but different arguments must NOT be killed as a loop."""
+    script = tmp_path / "normal_reads.py"
+    script.write_text(
+        "import json, time\n"
+        "for path in ('README.md', 'app.txt', 'verify.py', 'config.json'):\n"
+        "    print(json.dumps({'type': 'tool_call', 'name': 'read_file', 'arguments': {'path': path}}), flush=True)\n"
+        "    time.sleep(0.05)\n"
+        "print(json.dumps({'type': 'exit', 'status': 'ok'}), flush=True)\n",
+        encoding="utf-8",
+    )
+    fl = _load_forge_loop()
+    rc, timed_out, out = fl._run_harness_subprocess(
+        [sys.executable, str(script)],
+        cwd=tmp_path,
+        env=dict(os.environ),
+        timeout_secs=10,
+        capture_stdout=True,
+        stall_timeout_secs=0,
+        repeat_stall_threshold=3,
+    )
+    assert rc == 0, out
+    assert timed_out is False
+    assert "verify.py" in out
+
+
+def test_p1_2_bare_tool_events_without_args_fail_open_and_identical_args_still_kill(tmp_path: Path):
+    """W531-C3 / P1-2: Bare tool events without args never false-kill; identical tool+args repeats still terminate."""
+    bare = tmp_path / "bare_tools.py"
+    bare.write_text(
+        "import json, time\n"
+        "for _ in range(5):\n"
+        "    print(json.dumps({'type': 'tool_call', 'name': 'read_file'}), flush=True)\n"
+        "    time.sleep(0.02)\n",
+        encoding="utf-8",
+    )
+    fl = _load_forge_loop()
+    rc_bare, to_bare, _ = fl._run_harness_subprocess(
+        [sys.executable, str(bare)],
+        cwd=tmp_path,
+        env=dict(os.environ),
+        timeout_secs=10,
+        capture_stdout=True,
+        stall_timeout_secs=0,
+        repeat_stall_threshold=3,
+    )
+    assert rc_bare == 0
+    assert to_bare is False
+
+    dup = tmp_path / "dup_tools.py"
+    dup.write_text(
+        "import json, time\n"
+        "for i in range(20):\n"
+        "    print(json.dumps({'type': 'tool_call', 'id': f'call-{i}', 'name': 'read_file', 'arguments': {'path': 'same.py'}}), flush=True)\n"
+        "    time.sleep(0.05)\n",
+        encoding="utf-8",
+    )
+    rc_dup, to_dup, _ = fl._run_harness_subprocess(
+        [sys.executable, str(dup)],
+        cwd=tmp_path,
+        env=dict(os.environ),
+        timeout_secs=10,
+        capture_stdout=True,
+        stall_timeout_secs=0,
+        repeat_stall_threshold=3,
+    )
+    assert rc_dup == 124
+    assert to_dup is True
+
+
+def test_p1_2_recoverable_failure_preserves_native_session_and_home(tmp_path: Path):
+    """W531-C3 / P1-2: First recoverable timeout preserves native_session_id and worker home; fatal or repeated failure resets."""
+    home = tmp_path / "session_home"
+    home.mkdir()
+    (home / "memory.txt").write_text("state", encoding="utf-8")
+    sess = {"native_session_id": "sid-abc"}
+
+    # 1st recoverable timeout -> preserves session ID and home directory
+    h1, r1, kept1, reason1 = liveness_ops.handle_session_on_harness_failure(
+        sess,
+        home,
+        "implementer",
+        harness="codex",
+        harness_cmd="",
+        rc=124,
+        timed_out=True,
+        captured_stdout="working...",
+        native_sc_enabled=True,
+        is_session_reuse=True,
+    )
+    assert kept1 is True
+    assert reason1 == "recoverable_failure_preserved"
+    assert sess["native_session_id"] == "sid-abc"
+    assert h1 == home and home.is_dir() and (home / "memory.txt").is_file()
+    assert r1 == "implementer"
+
+    # 2nd consecutive failure -> unrecoverable, clears session ID and removes home
+    h2, r2, kept2, reason2 = liveness_ops.handle_session_on_harness_failure(
+        sess,
+        home,
+        "implementer",
+        harness="codex",
+        harness_cmd="",
+        rc=124,
+        timed_out=True,
+        captured_stdout="stalled again",
+        native_sc_enabled=True,
+        is_session_reuse=True,
+    )
+    assert kept2 is False
+    assert reason2 == "repeated_session_failure"
+    assert "native_session_id" not in sess
+    assert h2 is None and not home.exists()
+    assert r2 == ""
+
+    # Fatal session-not-found error resets immediately on 1st failure
+    home2 = tmp_path / "session_home_2"
+    home2.mkdir()
+    sess2 = {"native_session_id": "sid-bad"}
+    h3, r3, kept3, reason3 = liveness_ops.handle_session_on_harness_failure(
+        sess2,
+        home2,
+        "implementer",
+        harness="codex",
+        harness_cmd="",
+        rc=1,
+        timed_out=False,
+        captured_stdout="Error: session not found",
+        native_sc_enabled=True,
+        is_session_reuse=True,
+    )
+    assert kept3 is False
+    assert reason3 == "fatal_session_error"
+    assert "native_session_id" not in sess2
+    assert h3 is None and not home2.exists()
