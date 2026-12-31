@@ -1,0 +1,62 @@
+{
+  "goal_id": "W531",
+  "obligation_id": "W531-C3",
+  "candidate_sha": "9dca429c5afa30453c458110dcd28b89b7f5052c",
+  "product_tree_digest": "e50ebf6df09febede5efd55c68a9f4f30aad2403f773d937f1ff4cefde1f65f4",
+  "verdict": "PASS",
+  "verifier": "reviewer-w531-t999",
+  "commands_run": [
+    "python3 -m pytest -v --no-header tests/unit/test_w531_control_plane.py tests/unit/test_w531_verify_reuse.py tests/unit/test_w531_liveness.py tests/unit/test_w530_hardening.py"
+  ],
+  "counterexamples": [
+    {
+      "id": "C3-CE1",
+      "test": "tests/unit/test_w531_liveness.py::test_adapter_capability_detection_and_custom_harness_fallback",
+      "case": "Gracefully falls back to cross-platform activity monitoring when structured JSONL events are unsupported.",
+      "result": "PASSED"
+    },
+    {
+      "id": "C3-CE2",
+      "test": "tests/unit/test_w531_liveness.py::test_structured_event_tracker_detects_repeat_loop_but_ignores_heartbeats",
+      "case": "Detects repeat loops in structured JSONL events without falsely triggering on heartbeats.",
+      "result": "PASSED"
+    },
+    {
+      "id": "C3-CE3",
+      "test": "tests/unit/test_w531_liveness.py::test_silent_active_build_with_child_process_is_not_falsely_killed",
+      "case": "Avoids false kills on silent active builds exhibiting child-process activity.",
+      "result": "PASSED"
+    },
+    {
+      "id": "C3-CE4",
+      "test": "tests/unit/test_w531_liveness.py::test_true_silent_hang_is_detected_terminated_and_preserves_workspace_state",
+      "case": "Detects and cleanly terminates a true silent hang while preserving workspace state.",
+      "result": "PASSED"
+    },
+    {
+      "id": "C3-CE5",
+      "test": "tests/unit/test_w531_liveness.py::test_noisy_logical_infinite_loop_is_caught_by_repeat_detector",
+      "case": "Catches and terminates a noisy logical infinite loop via repeat detection.",
+      "result": "PASSED"
+    },
+    {
+      "id": "C3-CE6",
+      "test": "tests/unit/test_w531_liveness.py::test_alternating_two_cycle_loop_detection",
+      "case": "Detects alternating two-cycle logical loops.",
+      "result": "PASSED"
+    },
+    {
+      "id": "C3-CE7",
+      "test": "tests/unit/test_w531_liveness.py::test_unsupported_os_probe_fails_open_never_false_kills",
+      "case": "Fails open on unsupported OS probes so active processes are never falsely killed.",
+      "result": "PASSED"
+    },
+    {
+      "id": "C3-CE8",
+      "test": "tests/unit/test_w531_liveness.py::test_production_env_wiring_in_run_harness_subprocess",
+      "case": "Verifies production environment wiring in run_harness_subprocess.",
+      "result": "PASSED"
+    }
+  ],
+  "observed_summary": "All 8 W531-C3 liveness tests passed (within 20/20 pytest run in 7.65s). Verified JSONL event/repeat-loop tracking, custom harness fallback, silent active build protection, clean hang/loop termination preserving workspace state, and OS probe fail-open behavior."
+}
