@@ -65,7 +65,7 @@ tasks:
   - id: T102
     milestone: V6B1R1
     title: "P0-3: Bind program-owned claimed_goal_revision, fail-closed revision guard, atomic revise task/evidence mutation, and release-gate invalidation enforcement"
-    status: IN_REVIEW
+    status: TODO
     clauses:
       - V6B1R1-C3
     context_files:
@@ -86,7 +86,7 @@ tasks:
       - "revise_goal_intent atomically updates coordination.json + INTENT.json, reopens affected tasks in TASKS.yaml while preserving unaffected DONE tasks, and invalidates affected verify receipts so release-gate/verify-proof reject them"
     depends_on: [T101]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 -m pytest -q tests/unit/test_v6b1_intent_and_revision.py
   - id: T103
     milestone: V6B1R1
