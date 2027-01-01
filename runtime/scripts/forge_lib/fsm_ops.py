@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import auto_exec, verify_signals, config_policy, coordination, hosting, research_evidence, state_store
+    from . import auto_exec, verify_signals, config_policy, coordination, hosting, research_evidence, state_store, verify_binding
 else:
     import importlib.util as _importlib_util
     from pathlib import Path as _Path
@@ -40,6 +40,7 @@ else:
     config_policy = _load_sibling('config_policy')
     coordination = _load_sibling('coordination')
     hosting = _load_sibling('hosting')
+    verify_binding = _load_sibling('verify_binding')
     research_evidence = _load_sibling('research_evidence')
     state_store = _load_sibling('state_store')
 
@@ -1151,6 +1152,20 @@ def validate_verify_receipt(
             goal_rel=effective_goal_rel,
         )
     )
+    errors.extend(
+        verify_binding.validate_receipt_binding(
+            repo_root,
+            receipt,
+            goal_id=goal_id or _eff_gid_inv,
+            task_id=tid,
+            task_obj=task_obj,
+            verify_cmd=expected_cmd,
+            env_fingerprint=str(receipt.get("env_fingerprint") or ""),
+            candidate_ref=str(ref or "") if ref and str(ref).upper() != "WORKTREE" else "",
+            ref=str(ref or "") if ref and str(ref).upper() != "WORKTREE" else "",
+            check_digest=check_digest,
+        )
+    )
     return errors
 
 def cmd_run_verify(
@@ -1314,6 +1329,17 @@ def cmd_run_verify(
         or task_obj.get("verify_deterministic") is False
         or task_obj.get("reusable") is False
     )
+    try:
+        current_binding = verify_binding.compute_verification_binding(
+            repo_root,
+            goal_id=goal_id,
+            task_id=tid,
+            verify_cmd=verify_cmd,
+            task_obj=task_obj,
+            env_fingerprint=current_env_fp,
+        )
+    except Exception:
+        current_binding = {}
 
     # W531-C2: Same-task conservative content-addressed verification reuse.
     # Avoids driver-settle unconditionally re-running identical verify_cmd when
@@ -1349,6 +1375,15 @@ def cmd_run_verify(
                 and str(prev_rec.get("env_fingerprint") or "").strip() == current_env_fp
                 and str(prev_rec.get("receipt_sha256") or "").strip() == compute_verify_receipt_digest(prev_rec)
                 and prev_rec.get("warning_gate_failed") is not True
+                and not verify_binding.reuse_binding_errors(
+                    repo_root,
+                    prev_rec,
+                    goal_id=goal_id,
+                    task_id=tid,
+                    task_obj=task_obj,
+                    verify_cmd=verify_cmd,
+                    env_fingerprint=current_env_fp,
+                )
                 and (
                     not sig_cfg["fail_on_warning_patterns"]
                     or str(prev_rec.get("warning_config_sha256") or "").strip() == current_w_sha
@@ -1370,7 +1405,9 @@ def cmd_run_verify(
                 head_sha = _current_head_sha(repo_root)
                 receipt = dict(prev_rec)
                 receipt.pop("receipt_sha256", None)
+                receipt["original_candidate_sha"] = str(prev_rec.get("candidate_sha") or prev_rec.get("head_sha") or "")
                 receipt["head_sha"] = head_sha
+                verify_binding.attach_binding_fields(receipt, current_binding or {})
                 receipt["reused_at"] = _format_iso_utc(now_utc)
                 receipt["reused_by"] = lock_owner
                 receipt["reused_fencing_token"] = eff_fencing_token
@@ -1430,6 +1467,16 @@ def cmd_run_verify(
                     continue
                 if str(other_rec.get("receipt_sha256") or "").strip() != compute_verify_receipt_digest(other_rec):
                     continue
+                if verify_binding.reuse_binding_errors(
+                    repo_root,
+                    other_rec,
+                    goal_id=goal_id,
+                    task_id=other_tid,
+                    task_obj=task_map.get(other_tid),
+                    verify_cmd=verify_cmd,
+                    env_fingerprint=current_env_fp,
+                ):
+                    continue
                 if _is_reuse_disqualified(other_tid, task_map.get(other_tid), verify_cmd):
                     continue
                 if other_rec.get("warning_gate_failed") is True:
@@ -1480,8 +1527,10 @@ def cmd_run_verify(
                     "reused_from_receipt_sha256": str(other_rec.get("receipt_sha256") or ""),
                     "original_head_sha": str(other_rec.get("head_sha") or ""),
                     "original_execution_source": str(other_rec.get("execution_source") or ""),
+                    "original_candidate_sha": str(other_rec.get("candidate_sha") or other_rec.get("head_sha") or ""),
                     "reuse_basis": "explicit_deterministic_same_candidate",
                 }
+                verify_binding.attach_binding_fields(receipt, current_binding or {})
                 receipt["receipt_sha256"] = compute_verify_receipt_digest(receipt)
                 ev_dir.mkdir(parents=True, exist_ok=True)
                 receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -1561,6 +1610,7 @@ def cmd_run_verify(
         "invariant_config_sha256": current_i_sha,
         "blast_radius_hits": blast_radius_hits,
     }
+    verify_binding.attach_binding_fields(receipt, current_binding or {})
     if warn_sig.get("invalid_fail_on_patterns"):
         receipt["invalid_fail_on_patterns"] = warn_sig["invalid_fail_on_patterns"]
     receipt["receipt_sha256"] = compute_verify_receipt_digest(receipt)

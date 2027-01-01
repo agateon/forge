@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import auto_exec, branch_ops, config_policy, coordination, hosting, research_evidence, state_store
+    from . import auto_exec, branch_ops, config_policy, coordination, gates_ops, hosting, research_evidence, state_store
 else:
     import importlib.util as _importlib_util
     from pathlib import Path as _Path
@@ -41,6 +41,7 @@ else:
     branch_ops = _load_sibling('branch_ops')
     config_policy = _load_sibling('config_policy')
     coordination = _load_sibling('coordination')
+    gates_ops = _load_sibling('gates_ops')
     hosting = _load_sibling('hosting')
     research_evidence = _load_sibling('research_evidence')
     state_store = _load_sibling('state_store')
@@ -1162,6 +1163,16 @@ def verify_diff(
             if new_progress_text.startswith(old_progress_text)
             else []
         )
+        if added_prog_entries:
+            errors.extend(
+                gates_ops.validate_progress_causality(
+                    repo_root,
+                    old_prog_entries + added_prog_entries,
+                    ref=target_ref or "HEAD",
+                    report_from_index=len(old_prog_entries),
+                    goal_id=new_goal_id or old_goal_id,
+                )
+            )
         def _read_lock_diff_at(ref_name: str | None) -> dict[str, Any]:
             c_raw = read_file(coordination.COORDINATION_REL, ref_name)
             if c_raw:

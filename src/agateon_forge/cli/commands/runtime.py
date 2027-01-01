@@ -2,7 +2,59 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
+from agateon_forge.cli.contracts import ForgeArgumentParser, error_envelope, print_json
+from agateon_forge.engine.gates.review_packet import build_review_packet
 from agateon_forge.runners.registry import resolve_executor
+
+
+def handle_review_packet(args: list[str], leading_root: str | None) -> int:
+    json_mode = "--json" in args
+    parser = ForgeArgumentParser(
+        prog="forge review-packet",
+        description="Build a targeted review package for one task (read-only).",
+        json_mode=json_mode,
+        command="review-packet",
+    )
+    parser.add_argument("--repo-root", default=leading_root or os.getcwd(), help="Target repository root.")
+    parser.add_argument("--task-id", required=True, help="Task ID to package for targeted review.")
+    parser.add_argument("--goal-id", default=None, help="Optional Goal ID (defaults to active Goal).")
+    parser.add_argument("--base-ref", default="auto", help="Diff base ref (auto resolves lock base/HEAD).")
+    parser.add_argument("--head-ref", default="HEAD", help="Diff head ref / candidate.")
+    parser.add_argument("--json", action="store_true", help="Emit JSON review packet.")
+    ns = parser.parse_args(args)
+    packet = build_review_packet(
+        Path(ns.repo_root).resolve(),
+        task_id=ns.task_id,
+        goal_id=ns.goal_id,
+        base_ref=ns.base_ref,
+        head_ref=ns.head_ref,
+    )
+    if not packet.get("ok"):
+        if ns.json:
+            print_json(
+                error_envelope(
+                    "review-packet",
+                    str(packet.get("error") or "review packet failed"),
+                    error_code=str(packet.get("error_code") or "REVIEW_PACKET_FAILED"),
+                    extra=packet,
+                )
+            )
+        else:
+            print(f"ERROR: {packet.get('error') or packet.get('error_code')}")
+        return 2
+    if ns.json:
+        print_json(packet)
+    else:
+        scope = packet["targeted_review_scope"]
+        print(
+            f"[forge review-packet] {packet['goal_id']}/{packet['task_id']} "
+            f"changed={len(scope['changed_files'])} in_scope={len(scope['in_scope_changed_files'])} "
+            f"gates_ok={packet['gates']['ok']}"
+        )
+    return 0
 
 
 def _run_registered(name: str, args: list[str], leading_root: str | None) -> int:

@@ -20,6 +20,7 @@ from .config_store import (
     write_config_json,
 )
 from .coordination_store import (
+    CoordinationCorruptError,
     default_coordination_payload,
     find_active_goals_for_migration,
     init_coordination_if_absent,
@@ -47,6 +48,7 @@ from .runtime_bundle import (
 __all__ = [
     "AtomicLedger",
     "AtomicWriteError",
+    "CoordinationCorruptError",
     "LedgerCorruptionError",
     "LedgerError",
     "LedgerLockTimeout",

@@ -316,7 +316,7 @@ def test_section_4_4_ce1_g50_t998_direct_jump_rejected_native_and_connector(tmp_
     tasks_p.write_text(tasks_p.read_text(encoding="utf-8").replace("status: TODO", "status: IN_REVIEW", 1), encoding="utf-8")
     _append_progress(host, {
         "ts": "2026-12-11T00:00:00Z", "node": "impl-a", "epoch": 1, "task_id": "T010",
-        "action": "implement", "commit": "pending", "verify_exit": 0, "summary": "set OK=True",
+        "action": "implement", "commit": _git(host, "rev-parse", "HEAD").stdout.strip()[:12], "verify_exit": 0, "summary": "set OK=True",
     })
     assert _proto(host, "run-verify", "--task-id", "T010").returncode == 0
     assert _proto(host, "unlock", "--require-verify-proof").returncode == 0
@@ -484,7 +484,7 @@ def test_section_4_4_ce4_self_review_impersonation_rejected_native_and_connector
     tasks_p.write_text(tasks_p.read_text(encoding="utf-8").replace("status: TODO", "status: IN_REVIEW", 1), encoding="utf-8")
     _append_progress(host, {
         "ts": "2026-12-11T00:00:00Z", "node": "impl-same", "epoch": 1, "task_id": "T010",
-        "action": "implement", "commit": "pending", "verify_exit": 0, "summary": "implement T010",
+        "action": "implement", "commit": _git(host, "rev-parse", "HEAD").stdout.strip()[:12], "verify_exit": 0, "summary": "implement T010",
     })
     assert _proto(host, "run-verify", "--task-id", "T010").returncode == 0
     assert _proto(host, "unlock", "--require-verify-proof").returncode == 0
@@ -517,7 +517,7 @@ def test_section_4_4_ce4_self_review_impersonation_rejected_native_and_connector
     tasks_p.write_text(tasks_p.read_text(encoding="utf-8").replace("status: IN_REVIEW", "status: DONE", 1), encoding="utf-8")
     _append_progress(host, {
         "ts": "2026-12-11T00:05:00Z", "node": "impl-same", "epoch": 2, "task_id": "T010",
-        "action": "review_pass", "commit": "pending", "verify_exit": 0, "summary": "self-approved",
+        "action": "review_pass", "commit": _git(host, "rev-parse", "HEAD").stdout.strip()[:12], "verify_exit": 0, "summary": "self-approved",
     })
     vd = _proto(host, "verify-diff", "--base-ref", "auto", "--task-id", "T010")
     assert vd.returncode == 1

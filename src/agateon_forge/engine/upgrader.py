@@ -19,7 +19,10 @@ from agateon_forge.gitops.repository import detect_repo_mode
 from agateon_forge.gitops.workflows import update_ci_workflow_refs
 from agateon_forge.runners.bridge import load_schema_compat
 from agateon_forge.store.config_store import config_path
-from agateon_forge.store.coordination_store import find_active_goals_for_migration
+from agateon_forge.store.coordination_store import (
+    CoordinationCorruptError,
+    find_active_goals_for_migration,
+)
 from agateon_forge.store.runtime_bundle import load_manifest
 
 from .installer import install_runtime, render_initial_config
@@ -60,7 +63,18 @@ def upgrade_repository(
     backup_dir_str = ""
 
     if to_thin:
-        active_goals = find_active_goals_for_migration(target_dir)
+        try:
+            active_goals = find_active_goals_for_migration(target_dir)
+        except CoordinationCorruptError as exc:
+            return 2, {
+                "ok": False,
+                "error": "coordination_corrupt",
+                "error_code": "COORDINATION_CORRUPT",
+                "message": f"Refusing --to-thin: {exc}",
+                "repo_root": str(target_dir),
+                "active_goals": [],
+                "preserved_host_paths": preserved_list,
+            }
         if active_goals:
             msg = (
                 f"Refusing --to-thin while active Goal(s) exist ({', '.join(active_goals)}). "

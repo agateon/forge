@@ -252,7 +252,7 @@ else:
                     "epoch": epoch,
                     "task_id": tid,
                     "action": "implement",
-                    "commit": "pending",
+                    "commit": subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()[:12],
                     "verify_exit": 0,
                     "summary": "implemented unlocked T2",
                 }
@@ -307,7 +307,7 @@ prog.write_text(
             "epoch": epoch,
             "task_id": tid,
             "action": "implement",
-            "commit": "pending",
+            "commit": subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()[:12],
             "verify_exit": 0,
             "summary": "serial edit",
         }

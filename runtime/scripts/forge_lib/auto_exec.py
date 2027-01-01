@@ -1965,6 +1965,7 @@ def validate_verify_receipt(
                 )
     from . import verify_signals
     errors.extend(verify_signals.validate_receipt_signals(repo_root, receipt, tid, ref=ref, base_ref=require_head_descendant_of, goal_rel=goal_rel))
+    errors.extend(verify_signals.validate_receipt_binding_legacy(repo_root, receipt, task_id=tid, task_obj=task_obj, goal_id=str(goal_id or ""), verify_cmd=expected_cmd, ref=ref, check_digest=check_digest))
     return errors
 
 # Re-exports from forge_lib.auto_metrics (backward compatibility)

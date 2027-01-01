@@ -32,6 +32,7 @@ _COMMAND_OUTPUT_KEYS: dict[str, list[str]] = {
     "lock": ["ok", "status", "owner", "task_id", "fencing_token"],
     "unlock": ["ok", "status", "fencing_token"],
     "run-verify": ["ok", "task_id", "exit_code", "receipt_path", "reused"],
+    "review-packet": ["ok", "goal_id", "task_id", "targeted_review_scope", "gates", "review_contract"],
     "archive": ["ok", "goal_id", "archive_path", "fencing_token"],
     "verify-landed-delivery": ["ok", "code", "goal_id", "base_ref", "base_sha", "projection_ref", "candidate_ref", "errors"],
     "cleanup-goal-branch": ["ok", "code", "branch", "goal_id", "message", "errors"],
@@ -196,6 +197,13 @@ _COMMAND_EXAMPLES: dict[str, list[dict[str, Any]]] = {
         {
             "argv": ["verify-landed-delivery", "--goal", "G1", "--base-ref", "main", "--projection-ref", "forge/deliver/G1", "--json"],
             "response_keys": ["ok", "code", "goal_id", "base_ref", "base_sha", "errors"],
+        }
+    ],
+    "review-packet": [
+        {
+            "argv": ["review-packet", "--task-id", "T101", "--base-ref", "auto", "--json"],
+            "response_keys": ["ok", "goal_id", "task_id", "targeted_review_scope", "gates"],
+            "note": "Targeted review package includes protected write_scope, BDD criteria, mapped obligations, scoped diff, and gate report.",
         }
     ],
     "cleanup-goal-branch": [

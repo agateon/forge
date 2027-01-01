@@ -287,6 +287,33 @@ COMMAND_SCHEMAS: dict[str, dict[str, Any]] = {
             }
         ],
     },
+    "review-packet": {
+        "description": "Build a targeted review package for one task (read-only).",
+        "group": "runtime",
+        "options": [
+            _opt("--repo-root", "Target repository root directory."),
+            _opt("--task-id", "Task ID to package for targeted review.", required=True),
+            _opt("--goal-id", "Optional Goal ID (defaults to active Goal)."),
+            _opt("--base-ref", "Diff base ref (auto resolves lock base/HEAD)."),
+            _opt("--head-ref", "Diff head ref / candidate."),
+            _opt("--json", "Emit JSON review packet.", kind="flag"),
+            _opt("--schema", "Print this command schema and exit.", kind="flag"),
+        ],
+        "output_keys": [
+            "ok",
+            "goal_id",
+            "task_id",
+            "targeted_review_scope",
+            "gates",
+            "review_contract",
+        ],
+        "examples": [
+            {
+                "argv": ["review-packet", "--task-id", "T101", "--base-ref", "auto", "--json"],
+                "response_keys": ["ok", "task_id", "targeted_review_scope", "gates"],
+            }
+        ],
+    },
     "settle": {
         "description": "Explicit settlement command routing strictly through existing driver-settle.",
         "group": "runtime",

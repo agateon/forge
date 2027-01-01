@@ -492,8 +492,13 @@ tasks:
     (repo / ".agents/current/TASKS.yaml").write_text(tasks_v0, encoding="utf-8")
     (repo / "tests").mkdir(exist_ok=True)
     (repo / "tests/test_app.py").write_text("# contract: M1-C1\ndef test_ready():\n    assert True\n", encoding="utf-8")
+    (repo / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "unlocked", "owner": "", "task_id": "", "fencing_token": 1, "expire_at": ""}) + "\n",
+        encoding="utf-8",
+    )
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "bootstrap host repo")
+    bootstrap_head = _git(repo, "rev-parse", "HEAD").stdout.strip()
     _git(repo, "checkout", "-b", "dev/auto-dev")
 
     # Feature branch proposes ACCEPTANCE.json (pending review) while dev/auto-dev advances PROGRESS.jsonl
@@ -516,7 +521,7 @@ tasks:
         prog.read_text(encoding="utf-8")
         + json.dumps({
             "ts": "2026-12-08T01:00:00Z", "node": "author-a", "epoch": 1,
-            "task_id": "T001", "action": "implement", "commit": "abc",
+            "task_id": "T001", "action": "implement", "commit": bootstrap_head,
             "verify_exit": 0, "summary": "propose baseline",
         }) + "\n",
         encoding="utf-8",
@@ -549,13 +554,20 @@ tasks:
 
     # Formal delivery PR: complete independent review, implementation, evidence, and T999 DONE
     _git(repo, "checkout", "feat/baseline-proposal")
+    (repo / ".agents/lock.json").write_text(
+        json.dumps({"schema_version": 2, "status": "unlocked", "owner": "", "task_id": "", "fencing_token": 2, "expire_at": ""}) + "\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".agents/lock.json")
+    _git(repo, "commit", "-m", "advance fencing epoch for review")
+    review_epoch_head = _git(repo, "rev-parse", "HEAD").stdout.strip()
     prog = repo / ".agents/current/PROGRESS.jsonl"
     tasks_reviewed = tasks_v0.replace("status: TODO", "status: DONE", 1)
     (repo / ".agents/current/TASKS.yaml").write_text(tasks_reviewed, encoding="utf-8")
     with prog.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps({
             "ts": "2026-12-08T01:10:00Z", "node": "reviewer-b", "epoch": 2,
-            "task_id": "T001", "action": "review_pass", "commit": feat_head,
+            "task_id": "T001", "action": "review_pass", "commit": review_epoch_head,
             "verify_exit": 0, "summary": "approve baseline",
         }) + "\n")
     _git(repo, "add", ".")
@@ -787,7 +799,7 @@ def test_subagent_dispatch_distinct_worker_owners_and_child_process_delegation(t
         "tp.write_text(tp.read_text(encoding='utf-8').replace('status: TODO', 'status: IN_REVIEW', 1), encoding='utf-8')\n"
         "lock = json.loads(Path('.agents/lock.json').read_text())\n"
         "with Path('.agents/current/PROGRESS.jsonl').open('a') as progress:\n"
-        "    progress.write(json.dumps(dict(ts='2026-01-01T00:00:00Z', node=owner, epoch=lock['fencing_token'], task_id='T000', action='implement', commit='pending', verify_exit=0, summary='Implemented T000')) + '\\n')\n"
+        "    progress.write(json.dumps(dict(ts='2026-01-01T00:00:00Z', node=owner, epoch=lock['fencing_token'], task_id='T000', action='implement', commit=subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()[:12], verify_exit=0, summary='Implemented T000')) + '\\n')\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'run-verify', '--task-id', 'T000'], check=True)\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'unlock'], check=True)\n"
         "subprocess.run(['git', 'add', '.agents/current/TASKS.yaml', '.agents/current/PROGRESS.jsonl', '.agents/current/evidence', '.agents/lock.json'], check=True)\n"
@@ -1036,7 +1048,7 @@ def test_dispatch_stale_rejection_failure_propagation_and_real_implement_review_
         "tp = Path('.agents/current/TASKS.yaml')\n"
         "tp.write_text(tp.read_text(encoding='utf-8').replace('status: TODO', 'status: IN_REVIEW', 1), encoding='utf-8')\n"
         "with Path('.agents/current/PROGRESS.jsonl').open('a', encoding='utf-8') as f:\n"
-        "    f.write(json.dumps({'ts': '2026-12-09T00:00:00Z', 'node': owner, 'epoch': 1, 'task_id': tid, 'action': 'implement', 'commit': 'pending', 'verify_exit': 0, 'summary': 'updated VALUE to 2'}) + '\\n')\n"
+        "    f.write(json.dumps({'ts': '2026-12-09T00:00:00Z', 'node': owner, 'epoch': 1, 'task_id': tid, 'action': 'implement', 'commit': subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()[:12], 'verify_exit': 0, 'summary': 'updated VALUE to 2'}) + '\\n')\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'run-verify', '--task-id', tid], check=True)\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'check'], check=True)\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'verify-diff', '--base-ref', 'auto', '--task-id', tid, '--strict-scope'], check=True)\n"
@@ -1096,7 +1108,7 @@ def test_dispatch_stale_rejection_failure_propagation_and_real_implement_review_
         "tp = Path('.agents/current/TASKS.yaml')\n"
         "tp.write_text(tp.read_text(encoding='utf-8').replace('status: IN_REVIEW', 'status: DONE', 1), encoding='utf-8')\n"
         "with Path('.agents/current/PROGRESS.jsonl').open('a', encoding='utf-8') as f:\n"
-        "    f.write(json.dumps({'ts': '2026-12-09T00:01:00Z', 'node': owner, 'epoch': 2, 'task_id': tid, 'action': 'review_pass', 'commit': 'pending', 'verify_exit': 0, 'summary': 'verified VALUE == 2'}) + '\\n')\n"
+        "    f.write(json.dumps({'ts': '2026-12-09T00:01:00Z', 'node': owner, 'epoch': 2, 'task_id': tid, 'action': 'review_pass', 'commit': subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()[:12], 'verify_exit': 0, 'summary': 'verified VALUE == 2'}) + '\\n')\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'run-verify', '--task-id', tid], check=True)\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'check'], check=True)\n"
         "subprocess.run([sys.executable, '.agents/scripts/proto.py', 'verify-diff', '--base-ref', 'auto', '--task-id', tid], check=True)\n"

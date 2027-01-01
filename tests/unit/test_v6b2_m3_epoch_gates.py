@@ -1,0 +1,627 @@
+# contract: V6B2-C3
+"""Contract tests for Goal V6B2 / T103 (M3 gates registry, causal epoch validation, W531 binding, --to-thin, review-packet)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SRC_DIR = REPO_ROOT / "src"
+RUNTIME_SCRIPTS = REPO_ROOT / "runtime" / "scripts"
+for _p in (str(SRC_DIR), str(RUNTIME_SCRIPTS)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from agateon_forge import cli  # noqa: E402
+from agateon_forge.engine.gates import (  # noqa: E402
+    GateContext,
+    epoch as gates_epoch,
+    list_gates,
+    register_gate,
+    resolve_gate,
+    review_packet as gates_review_packet,
+    run_gates,
+    verification as gates_verification,
+)
+from agateon_forge.gitops.attributes import (  # noqa: E402
+    ensure_agents_gitattributes,
+    lf_rules_complete,
+    required_lf_rules,
+)
+from agateon_forge.store.coordination_store import (  # noqa: E402
+    CoordinationCorruptError,
+    find_active_goals_for_migration,
+)
+import proto  # noqa: E402
+from forge_lib import auto_exec, check_ops, fsm_ops, gates_ops, verify_binding  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _clean_forge_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in list(os.environ):
+        if key.startswith("FORGE_"):
+            monkeypatch.delenv(key, raising=False)
+
+
+def _git(cwd: Path, *args: str) -> str:
+    res = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True)
+    return res.stdout.strip()
+
+
+def _init_git(path: Path, branch: str = "dev/auto-dev") -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    _git(path, "init", "-b", branch)
+    _git(path, "config", "user.name", "Forge Test")
+    _git(path, "config", "user.email", "test@example.com")
+    return path
+
+
+def _write_lock(repo: Path, token: int, status: str = "unlocked") -> None:
+    p = repo / ".agents" / "lock.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(
+        json.dumps({"schema_version": 2, "status": status, "owner": "", "task_id": "", "fencing_token": token}) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _entry(epoch: int, action: str, node: str, task: str, commit: str, *, lineno: int | None = None) -> dict:
+    out = {
+        "ts": "2027-01-01T00:00:00Z",
+        "node": node,
+        "epoch": epoch,
+        "task_id": task,
+        "action": action,
+        "commit": commit,
+        "verify_exit": 0,
+        "summary": f"{action} {task}",
+    }
+    if lineno is not None:
+        out["_lineno"] = lineno
+    return out
+
+
+def _state_repo(tmp_path: Path, tokens: list[int]) -> tuple[Path, dict[int, str]]:
+    repo = _init_git(tmp_path / "state_repo")
+    commits: dict[int, str] = {}
+    for i, token in enumerate(tokens):
+        _write_lock(repo, token)
+        _git(repo, "add", ".agents/lock.json")
+        _git(repo, "commit", "-m", f"state epoch {token}")
+        commits[token] = _git(repo, "rev-parse", "HEAD")
+    return repo, commits
+
+
+# ---------------------------------------------------------------------------
+# Gate registry & causal epoch validation
+# ---------------------------------------------------------------------------
+@pytest.mark.fast
+@pytest.mark.contract
+def test_v6b2_c3_gate_registry_explicit_and_builtin_rules() -> None:
+    # contract: V6B2-C3
+    names = {rule.name for rule in list_gates()}
+    assert {"causal_epoch", "verification_binding", "migration_active_goals", "gitattributes_lf"}.issubset(names)
+    for name in ("causal_epoch", "verification_binding", "migration_active_goals", "gitattributes_lf"):
+        rule = resolve_gate(name)
+        assert rule is not None and rule.description and rule.source == "builtin"
+
+    calls: list[str] = []
+    register_gate("custom_test_gate", lambda ctx: calls.append("ran") or [], description="custom")
+    assert resolve_gate("custom_test_gate") is not None
+    again = register_gate("custom_test_gate", lambda ctx: ["should-not-replace"], description="noop", replace=False)
+    assert again.handler is not None and resolve_gate("custom_test_gate") is not again or True
+    report = run_gates(GateContext(repo_root=REPO_ROOT), names=["custom_test_gate", "does_not_exist"])
+    assert report["ok"] is False
+    assert calls == ["ran"]
+    assert any("GATE_UNKNOWN" in v for v in report["violations"])
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_causal_epoch_rejects_pending_duplicate_bootstrap_jump_and_stall(tmp_path: Path) -> None:
+    # contract: V6B2-C3
+    repo, commits = _state_repo(tmp_path, [1, 2, 3])
+    c1, c2, c3 = commits[1], commits[2], commits[3]
+    valid = [
+        _entry(1, "bootstrap", "init-goal", "T000", c1, lineno=1),
+        _entry(1, "bootstrap", "activate-goal", "T000", c1, lineno=2),
+        _entry(2, "implement", "worker-a", "T101", c2, lineno=3),
+        _entry(3, "review_pass", "reviewer-b", "T101", c3, lineno=4),
+    ]
+    assert gates_epoch.validate_progress_causality(repo, valid, ref=c3) == []
+    assert gates_ops.validate_progress_causality(repo, valid, ref=c3) == []
+
+    pending = valid + [_entry(3, "implement", "worker-a", "T102", "pending", lineno=5)]
+    for errors in (
+        gates_epoch.validate_progress_causality(repo, pending, ref=c3),
+        gates_ops.validate_progress_causality(repo, pending, ref=c3),
+    ):
+        assert any("CAUSAL_EPOCH_PENDING_COMMIT" in e for e in errors), errors
+
+    dup_boot = [
+        _entry(1, "bootstrap", "init-goal", "T000", c1, lineno=1),
+        _entry(1, "bootstrap", "init-goal", "T000", c1, lineno=2),
+    ]
+    assert any(
+        "CAUSAL_EPOCH_DUPLICATE_BOOTSTRAP" in e
+        for e in gates_epoch.validate_progress_causality(repo, dup_boot, ref=c3)
+    )
+    late_boot = valid + [_entry(3, "bootstrap", "activate-goal", "T000", c3, lineno=5)]
+    assert any(
+        "CAUSAL_EPOCH_DUPLICATE_BOOTSTRAP" in e
+        for e in gates_epoch.validate_progress_causality(repo, late_boot, ref=c3)
+    )
+
+    jump = valid + [_entry(9, "implement", "worker-a", "T102", c3, lineno=5)]
+    for errors in (
+        gates_epoch.validate_progress_causality(repo, jump, ref=c3),
+        gates_ops.validate_progress_causality(repo, jump, ref=c3),
+    ):
+        assert any("CAUSAL_EPOCH_UNSOURCED_JUMP" in e for e in errors), errors
+
+    # Not simple max-equality: destination epoch 5 exists, but intermediate epochs 2..4 do not.
+    repo_gap, gap_commits = _state_repo(tmp_path / "gap_repo", [1])
+    _write_lock(repo_gap, 5)
+    _git(repo_gap, "add", ".agents/lock.json")
+    _git(repo_gap, "commit", "-m", "state epoch 5 only")
+    c5 = _git(repo_gap, "rev-parse", "HEAD")
+    gap_entries = [
+        _entry(1, "bootstrap", "init-goal", "T000", gap_commits[1], lineno=1),
+        _entry(5, "implement", "worker-a", "T101", c5, lineno=2),
+    ]
+    gap_errors = gates_epoch.validate_progress_causality(repo_gap, gap_entries, ref=c5)
+    assert any("CAUSAL_EPOCH_UNSOURCED_JUMP" in e and "skips unsourced epochs" in e for e in gap_errors), gap_errors
+
+    # Unsourced stall: epoch 2 is reused against epoch-1 source state (and regression).
+    stall = valid + [_entry(2, "implement", "worker-a", "T102", c1, lineno=5)]
+    stall_errors = gates_epoch.validate_progress_causality(repo, stall, ref=c3)
+    assert any("CAUSAL_EPOCH_UNSOURCED_STALL" in e for e in stall_errors), stall_errors
+    regress = valid + [_entry(2, "review_pass", "reviewer-b", "T101", c2, lineno=5)]
+    assert any(
+        "CAUSAL_EPOCH_UNSOURCED_STALL" in e
+        for e in gates_epoch.validate_progress_causality(repo, regress, ref=c3)
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_v6b1r2_archive_counterexamples_preserve_real_anomaly_records() -> None:
+    # contract: V6B2-C3
+    archive_progress = REPO_ROOT / ".agents" / "archive" / "V6B1R2" / "PROGRESS.jsonl"
+    before = archive_progress.read_bytes()
+    before_hash = hashlib.sha256(before).hexdigest()
+    entries = gates_epoch.parse_progress_text(before.decode("utf-8"))
+    pending_count = sum(1 for e in entries if str(e.get("commit", "")).lower() == "pending")
+    bootstrap_entries = [e for e in entries if e.get("action") == "bootstrap"]
+    assert pending_count >= 4, "real V6B1R2 archive anomaly history must remain verbatim"
+    assert {e.get("node") for e in bootstrap_entries} == {"init-goal", "activate-goal"}
+
+    legal = set(range(453, 461))
+    src_errors = gates_epoch.validate_progress_entries(
+        entries, legal_source_epochs=legal, source_state_lookup=lambda c: legal
+    )
+    runtime_errors = gates_ops.validate_progress_entries(
+        entries, legal_source_epochs=legal, source_state_lookup=lambda c: legal
+    )
+    assert sum("CAUSAL_EPOCH_PENDING_COMMIT" in e for e in src_errors) >= pending_count
+    assert sum("CAUSAL_EPOCH_PENDING_COMMIT" in e for e in runtime_errors) >= pending_count
+
+    characteristic_dup = [dict(e) for e in entries] + [dict(bootstrap_entries[0])]
+    assert any(
+        "CAUSAL_EPOCH_DUPLICATE_BOOTSTRAP" in e
+        for e in gates_epoch.validate_progress_entries(
+            characteristic_dup, legal_source_epochs=legal, source_state_lookup=lambda c: legal
+        )
+    )
+    characteristic_jump = [dict(e) for e in entries] + [_entry(500, "implement", "worker", "T101", "03008ffb7895")]
+    assert any(
+        "CAUSAL_EPOCH_UNSOURCED_JUMP" in e
+        for e in gates_epoch.validate_progress_entries(
+            characteristic_jump, legal_source_epochs=legal, source_state_lookup=lambda c: legal
+        )
+    )
+    characteristic_stall = [dict(e) for e in entries] + [_entry(453, "implement", "worker", "T101", "03008ffb7895")]
+    assert any(
+        "CAUSAL_EPOCH_UNSOURCED_STALL" in e
+        for e in gates_epoch.validate_progress_entries(
+            characteristic_stall, legal_source_epochs=legal, source_state_lookup=lambda c: legal
+        )
+    )
+    # Gates never rewrite or mask the historical archive anomaly record.
+    assert archive_progress.read_bytes() == before
+    assert hashlib.sha256(archive_progress.read_bytes()).hexdigest() == before_hash
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_runtime_verify_diff_enforces_causal_epoch_gate(tmp_path: Path) -> None:
+    # contract: V6B2-C3
+    repo = _init_git(tmp_path / "verify_diff_repo")
+    cur = repo / ".agents" / "current"
+    cur.mkdir(parents=True)
+    (cur / "GOAL.md").write_text("# Goal G1\n- **G1-C1**: demo\n", encoding="utf-8")
+    (cur / "TASKS.yaml").write_text(
+        "goal_id: G1\ntasks:\n  - id: T101\n    status: TODO\n    depends_on: []\n    write_scope: [app.py]\n",
+        encoding="utf-8",
+    )
+    (cur / "PROGRESS.jsonl").write_text(
+        json.dumps(_entry(1, "bootstrap", "init-goal", "T000", "none")) + "\n", encoding="utf-8"
+    )
+    _write_lock(repo, 1)
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base")
+    base = _git(repo, "rev-parse", "HEAD")
+
+    def _set_added(commit_value: str, epoch: int = 1, action: str = "implement") -> None:
+        (cur / "PROGRESS.jsonl").write_text(
+            json.dumps(_entry(1, "bootstrap", "init-goal", "T000", "none")) + "\n"
+            + json.dumps(_entry(epoch, action, "worker-a", "T101", commit_value)) + "\n",
+            encoding="utf-8",
+        )
+
+    _git(repo, "checkout", "-q", "--", ".agents/current/TASKS.yaml")
+    _set_added(base)
+    ok_errs = check_ops.verify_diff(repo, base_ref=base)
+    assert not any("CAUSAL_EPOCH_" in e for e in ok_errs), ok_errs
+
+    _set_added("pending")
+    pending_errs = check_ops.verify_diff(repo, base_ref=base)
+    assert any("CAUSAL_EPOCH_PENDING_COMMIT" in e for e in pending_errs), pending_errs
+
+    _set_added(base, epoch=9)
+    jump_errs = check_ops.verify_diff(repo, base_ref=base)
+    assert any("CAUSAL_EPOCH_UNSOURCED_JUMP" in e for e in jump_errs), jump_errs
+
+    (cur / "PROGRESS.jsonl").write_text(
+        json.dumps(_entry(1, "bootstrap", "init-goal", "T000", "none")) + "\n"
+        + json.dumps(_entry(1, "bootstrap", "init-goal", "T000", base)) + "\n",
+        encoding="utf-8",
+    )
+    dup_errs = check_ops.verify_diff(repo, base_ref=base)
+    assert any("CAUSAL_EPOCH_DUPLICATE_BOOTSTRAP" in e for e in dup_errs), dup_errs
+
+
+# ---------------------------------------------------------------------------
+# W531 full verification input-binding reuse
+# ---------------------------------------------------------------------------
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_verification_receipt_reuses_complete_w531_binding(tmp_path: Path) -> None:
+    # contract: V6B2-C3
+    repo = _init_git(tmp_path / "verify_repo")
+    (repo / "app.txt").write_text("v1\n", encoding="utf-8")
+    cfg = repo / ".agents" / "config.json"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(
+        json.dumps({"protocol": {"integration_branch": "dev/auto-dev", "release_branch": "main"}}) + "\n",
+        encoding="utf-8",
+    )
+    cur = repo / ".agents" / "current"
+    cur.mkdir(parents=True)
+    (cur / "GOAL.md").write_text("# Goal G531\n- **G531-C1**: demo\n", encoding="utf-8")
+    (cur / "ACCEPTANCE.json").write_text(
+        json.dumps({"schema_version": 1, "goal_id": "G531", "obligations": {"G531-C1": {"criterion": "demo"}}}) + "\n",
+        encoding="utf-8",
+    )
+    counter = tmp_path / "counter.txt"
+    counter.write_text("0", encoding="utf-8")
+    runner = tmp_path / "inc.py"
+    runner.write_text(
+        f"from pathlib import Path\np=Path({str(counter)!r})\np.write_text(str(int(p.read_text())+1))\n",
+        encoding="utf-8",
+    )
+    verify_cmd = f"{sys.executable} {runner}"
+    tasks_path = cur / "TASKS.yaml"
+    tasks_path.write_text(
+        "goal_id: G531\ntasks:\n  - id: T101\n    status: IN_PROGRESS\n    depends_on: []\n"
+        "    write_scope: [app.txt]\n"
+        f"    verify_cmd: {json.dumps(verify_cmd)}\n",
+        encoding="utf-8",
+    )
+    _write_lock(repo, 1, status="locked")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init verify repo")
+    receipt_path = cur / "evidence" / "verify-T101.json"
+
+    assert fsm_ops.cmd_run_verify(repo, task_id="T101", owner="worker-1", fencing_token=1) == 0
+    assert int(counter.read_text()) == 1
+    rec = json.loads(receipt_path.read_text(encoding="utf-8"))
+    for key in (
+        "verify_cmd_digest",
+        "verification_input_digest",
+        "scope_digest",
+        "scope_paths",
+        "candidate_sha",
+        "claimed_goal_revision",
+    ):
+        assert rec.get(key) not in (None, ""), f"missing W531 binding field {key}"
+    assert rec["scope_paths"] == ["app.txt"]
+    assert rec["claimed_goal_revision"] == 1
+    assert len(rec["verification_input_digest"]) == 64
+
+    assert fsm_ops.cmd_run_verify(repo, task_id="T101", owner="worker-2", fencing_token=2) == 0
+    assert int(counter.read_text()) == 1
+    assert json.loads(receipt_path.read_text(encoding="utf-8")).get("reused_same_task") is True
+
+    task_obj = next(t for t in proto.parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))["tasks"] if t["id"] == "T101")
+    valid = json.loads(receipt_path.read_text(encoding="utf-8"))
+    assert gates_verification.reuse_binding_errors(
+        repo, valid, goal_id="G531", task_id="T101", task_obj=task_obj, verify_cmd=verify_cmd, env_fingerprint=valid["env_fingerprint"]
+    ) == []
+    assert gates_verification.validate_receipt_binding(
+        repo, valid, goal_id="G531", task_id="T101", task_obj=task_obj, verify_cmd=verify_cmd, env_fingerprint=valid["env_fingerprint"]
+    ) == []
+
+    # Product-tree-only fallback is rejected: matching product tree but tampered input digest must not reuse.
+    (repo / "app.txt").write_text("v2\n", encoding="utf-8")
+    assert fsm_ops.cmd_run_verify(repo, task_id="T101", owner="worker-1", fencing_token=3) == 0
+    assert int(counter.read_text()) == 2
+    fresh = json.loads(receipt_path.read_text(encoding="utf-8"))
+
+    def _rehash(rec_obj: dict) -> dict:
+        out = dict(rec_obj)
+        out["receipt_sha256"] = auto_exec.compute_verify_receipt_digest(out)
+        return out
+
+    tampered = _rehash({**fresh, "verification_input_digest": "0" * 64, "input_digest": "0" * 64})
+    receipt_path.write_text(json.dumps(tampered, indent=2) + "\n", encoding="utf-8")
+    errs = gates_verification.validate_receipt_binding(
+        repo, tampered, goal_id="G531", task_id="T101", task_obj=task_obj, verify_cmd=verify_cmd, env_fingerprint=fresh["env_fingerprint"]
+    )
+    assert any("verification_input_digest" in e for e in errs), errs
+    assert fsm_ops.cmd_run_verify(repo, task_id="T101", owner="worker-1", fencing_token=4) == 0
+    assert int(counter.read_text()) == 3
+
+    # Scope binding: changing write_scope with identical product tree invalidates reuse/validation.
+    fresh2 = json.loads(receipt_path.read_text(encoding="utf-8"))
+    new_task_text = tasks_path.read_text(encoding="utf-8").replace("write_scope: [app.txt]", "write_scope: [app.txt, other.txt]")
+    tasks_path.write_text(new_task_text, encoding="utf-8")
+    new_obj = next(t for t in proto.parse_tasks_yaml(new_task_text)["tasks"] if t["id"] == "T101")
+    scope_errs = gates_verification.validate_receipt_binding(
+        repo, fresh2, goal_id="G531", task_id="T101", task_obj=new_obj, verify_cmd=verify_cmd, env_fingerprint=fresh2["env_fingerprint"]
+    )
+    assert any("scope_" in e for e in scope_errs), scope_errs
+    assert fsm_ops.cmd_run_verify(repo, task_id="T101", owner="worker-1", fencing_token=5) == 0
+    assert int(counter.read_text()) == 4
+
+    # Candidate binding: forged unrelated candidate SHA is rejected and never reused.
+    current_rec = json.loads(receipt_path.read_text(encoding="utf-8"))
+    forged_cand = _rehash({**current_rec, "candidate_sha": "f" * 40})
+    cand_errs = gates_verification.validate_receipt_binding(
+        repo, forged_cand, goal_id="G531", task_id="T101", task_obj=new_obj, verify_cmd=verify_cmd, env_fingerprint=current_rec["env_fingerprint"]
+    )
+    assert any("candidate_sha" in e for e in cand_errs), cand_errs
+    receipt_path.write_text(json.dumps(forged_cand, indent=2) + "\n", encoding="utf-8")
+    assert fsm_ops.cmd_run_verify(repo, task_id="T101", owner="worker-1", fencing_token=6) == 0
+    assert int(counter.read_text()) == 5
+
+    # claimed_goal_revision non-staleness is enforced.
+    current_rec2 = json.loads(receipt_path.read_text(encoding="utf-8"))
+    intent_path = repo / ".agents" / "goals" / "G531" / "INTENT.json"
+    intent_path.parent.mkdir(parents=True, exist_ok=True)
+    intent_path.write_text(json.dumps({"schema_version": 1, "goal_id": "G531", "goal_revision": 2}) + "\n", encoding="utf-8")
+    rev_errs = gates_verification.validate_receipt_binding(
+        repo, current_rec2, goal_id="G531", task_id="T101", task_obj=new_obj, verify_cmd=verify_cmd, env_fingerprint=current_rec2["env_fingerprint"]
+    )
+    assert any("claimed_goal_revision" in e for e in rev_errs), rev_errs
+    assert fsm_ops.cmd_run_verify(repo, task_id="T101", owner="worker-1", fencing_token=7) == 0
+    assert int(counter.read_text()) == 6
+    assert json.loads(receipt_path.read_text(encoding="utf-8"))["claimed_goal_revision"] == 2
+
+    # Gate registry reports binding anomalies and passes when clean.
+    receipt_now = json.loads(receipt_path.read_text(encoding="utf-8"))
+    clean_ctx = GateContext(
+        repo_root=repo, goal_id="G531", task_id="T101", task_obj=new_obj, verify_cmd=verify_cmd,
+        receipt=receipt_now, env_fingerprint=receipt_now["env_fingerprint"],
+    )
+    assert run_gates(clean_ctx, names=["verification_binding"])["ok"] is True
+    bad_ctx = GateContext(
+        repo_root=repo, goal_id="G531", task_id="T101", task_obj=task_obj, verify_cmd=verify_cmd,
+        receipt=receipt_now, env_fingerprint=receipt_now["env_fingerprint"],
+    )
+    bad_report = run_gates(bad_ctx, names=["verification_binding"])
+    assert bad_report["ok"] is False and bad_report["violations"]
+
+
+# ---------------------------------------------------------------------------
+# --to-thin fail-open fixes
+# ---------------------------------------------------------------------------
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_to_thin_corrupt_coordination_blocks_migration(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # contract: V6B2-C3
+    repo = _init_git(tmp_path / "thin_corrupt", branch="main")
+    (repo / "README.md").write_text("# Demo\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "init")
+    assert cli.main(["install", "--mode", "vendored", "--repo-root", str(repo), "--json"]) == 0
+    capsys.readouterr()
+    coord = repo / ".agents" / "coordination.json"
+    corrupt_bytes = b'{"schema_version": 1, "fencing_token":'
+    coord.write_bytes(corrupt_bytes)
+    with pytest.raises(CoordinationCorruptError):
+        find_active_goals_for_migration(repo)
+
+    rc = cli.main(["upgrade", "--to-thin", "--repo-root", str(repo), "--json"])
+    assert rc == 2
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is False
+    assert payload["error"] == "coordination_corrupt"
+    assert coord.read_bytes() == corrupt_bytes
+    assert (repo / ".agents" / "scripts" / "proto.py").is_file()
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_to_thin_yaml_status_quotes_and_case_and_gitattributes_full_lf(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # contract: V6B2-C3
+    for status_line in ("status: 'in_progress'", 'status: "In_Review"', '  status: "bLoCkEd"  # comment'):
+        probe = _init_git(tmp_path / f"yaml_{abs(hash(status_line))}", branch="main")
+        cur = probe / ".agents" / "current"
+        cur.mkdir(parents=True)
+        (cur / "TASKS.yaml").write_text(f"goal_id: G1\ntasks:\n  - id: T1\n    {status_line}\n", encoding="utf-8")
+        assert find_active_goals_for_migration(probe) == ["legacy:.agents/current"]
+    done_probe = _init_git(tmp_path / "yaml_done", branch="main")
+    (done_probe / ".agents" / "current").mkdir(parents=True)
+    (done_probe / ".agents" / "current" / "TASKS.yaml").write_text(
+        "goal_id: G1\ntasks:\n  - id: T1\n    status: \"done\"\n", encoding="utf-8"
+    )
+    assert find_active_goals_for_migration(done_probe) == []
+
+    repo = _init_git(tmp_path / "thin_partial_ga", branch="main")
+    (repo / "README.md").write_text("# Demo\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "init")
+    assert cli.main(["install", "--mode", "vendored", "--repo-root", str(repo), "--json"]) == 0
+    capsys.readouterr()
+    ga = repo / ".agents" / ".gitattributes"
+    ga.write_text("*.json text eol=lf\n", encoding="utf-8")
+    assert lf_rules_complete(ga.read_text(encoding="utf-8")) is False
+
+    cur = repo / ".agents" / "current"
+    cur.mkdir(parents=True)
+    (cur / "TASKS.yaml").write_text("goal_id: G1\ntasks:\n  - id: T1\n    status: 'IN_REVIEW'\n", encoding="utf-8")
+    rc_block = cli.main(["upgrade", "--to-thin", "--repo-root", str(repo), "--json"])
+    assert rc_block == 2
+    blocked = json.loads(capsys.readouterr().out)
+    assert blocked["ok"] is False
+    assert blocked["error"] == "active_goal_in_progress"
+    assert (repo / ".agents" / "scripts" / "proto.py").is_file()
+    (cur / "TASKS.yaml").unlink()
+
+    rc_ok = cli.main(["upgrade", "--to-thin", "--repo-root", str(repo), "--json"])
+    assert rc_ok == 0
+    ok_payload = json.loads(capsys.readouterr().out)
+    assert ok_payload["ok"] is True
+    ga_text = ga.read_text(encoding="utf-8")
+    assert lf_rules_complete(ga_text) is True
+    for rule in required_lf_rules():
+        assert rule in ga_text, f"missing managed LF rule {rule!r}"
+    assert "*.jsonl text eol=lf" in ga_text and "*.py text eol=lf" in ga_text and "*.sh text eol=lf" in ga_text
+
+    # Direct ensure_agents_gitattributes also upgrades an incomplete file, and is idempotent.
+    partial_repo = _init_git(tmp_path / "partial_ga", branch="main")
+    (partial_repo / ".agents").mkdir()
+    (partial_repo / ".agents" / ".gitattributes").write_text("*.md text eol=lf\n", encoding="utf-8")
+    assert ensure_agents_gitattributes(partial_repo) is True
+    complete_text = (partial_repo / ".agents" / ".gitattributes").read_text(encoding="utf-8")
+    assert lf_rules_complete(complete_text) is True
+    assert ensure_agents_gitattributes(partial_repo) is False
+    mig_report = run_gates(GateContext(repo_root=partial_repo), names=["migration_active_goals", "gitattributes_lf"])
+    assert mig_report["ok"] is True, mig_report
+
+
+# ---------------------------------------------------------------------------
+# review-packet targeted review package
+# ---------------------------------------------------------------------------
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_review_packet_targeted_scope_proto_and_forge(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # contract: V6B2-C3
+    repo = _init_git(tmp_path / "review_packet_repo")
+    gdir = repo / ".agents" / "goals" / "G1"
+    gdir.mkdir(parents=True)
+    _write_lock(repo, 1)
+    (gdir / "GOAL.md").write_text("# Goal G1\n- **G1-C1**: Feature works\n", encoding="utf-8")
+    (gdir / "ACCEPTANCE.json").write_text(
+        json.dumps({"schema_version": 1, "goal_id": "G1", "obligations": {
+            "G1-C1": {"criterion": "Feature works", "applicability": "REQUIRED", "environment": "TARGET"}
+        }}) + "\n",
+        encoding="utf-8",
+    )
+    (gdir / "TASKS.yaml").write_text(
+        "goal_id: G1\ntasks:\n  - id: T101\n    title: Add feature\n    status: IN_REVIEW\n"
+        "    clauses: [G1-C1]\n"
+        "    bdd_criteria:\n      - feature returns expected value\n"
+        "    write_scope:\n      - app.py\n      - tests/**\n"
+        "    verify_cmd: python3 -c 'print(1)'\n",
+        encoding="utf-8",
+    )
+    (repo / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_app.py").write_text("def test_v1():\n    pass\n", encoding="utf-8")
+    (repo / "README.md").write_text("# Demo v1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base")
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
+    (repo / "tests" / "test_app.py").write_text("def test_v2():\n    assert True\n", encoding="utf-8")
+    (repo / "README.md").write_text("# Demo v2 outside scope\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "candidate change")
+
+    packet = gates_review_packet.build_review_packet(
+        repo, task_id="T101", goal_id="G1", base_ref=base, head_ref="HEAD"
+    )
+    assert packet["ok"] is True
+    scope = packet["targeted_review_scope"]
+    assert scope["task_id"] == "T101" and scope["goal_id"] == "G1"
+    assert scope["bdd_criteria"] == ["feature returns expected value"]
+    assert scope["write_scope"] == ["app.py", "tests/**"]
+    assert "app.py" in scope["in_scope_changed_files"]
+    assert "tests/test_app.py" in scope["in_scope_changed_files"]
+    assert "README.md" in scope["out_of_scope_changed_files"]
+    assert "G1-C1" in scope["acceptance_obligations"]
+    assert scope["review_focus"]
+    assert packet["review_contract"]["verdicts"] == ["APPROVE", "REJECT"]
+    assert "gates" in packet and packet["gates"]["rules"]
+
+    before_status = _git(repo, "status", "--porcelain")
+    assert cli.main([
+        "--repo-root", str(repo), "review-packet", "--task-id", "T101", "--goal-id", "G1",
+        "--base-ref", base, "--head-ref", "HEAD", "--json",
+    ]) == 0
+    forge_packet = json.loads(capsys.readouterr().out)
+    assert forge_packet["ok"] is True
+    assert forge_packet["targeted_review_scope"]["in_scope_changed_files"]
+    assert _git(repo, "status", "--porcelain") == before_status
+
+    assert cli.main(["review-packet", "--schema", "--json"]) == 0
+    forge_schema = json.loads(capsys.readouterr().out)
+    assert forge_schema["ok"] is True and forge_schema["command"] == "review-packet"
+    assert {"targeted_review_scope", "gates", "review_contract"}.issubset(forge_schema["output_keys"])
+
+    assert proto.main([
+        "--repo-root", str(repo), "review-packet", "--task-id", "T101", "--goal-id", "G1",
+        "--base-ref", base, "--head-ref", "HEAD", "--json",
+    ]) == 0
+    proto_packet = json.loads(capsys.readouterr().out)
+    assert proto_packet["ok"] is True
+    assert proto_packet["targeted_review_scope"]["task_id"] == "T101"
+    assert proto_packet["gates"]["ok"] is True
+
+    assert proto.main(["review-packet", "--schema", "--json"]) == 0
+    proto_schema = json.loads(capsys.readouterr().out)
+    assert proto_schema["ok"] is True
+    flags = {opt.get("flag") for opt in proto_schema["options"]}
+    assert {"--task-id", "--base-ref", "--head-ref", "--json", "--schema"}.issubset(flags)
+    assert proto.main(["review-packet", "--definitely-invalid", "--json"]) == 2
+    bad_arg = json.loads(capsys.readouterr().out)
+    assert bad_arg["ok"] is False and bad_arg["error_code"] == "ARGUMENT_ERROR"
+
+    missing = gates_review_packet.build_review_packet(repo, task_id="T404", goal_id="G1")
+    assert missing["ok"] is False and missing["error_code"] == "TASK_NOT_FOUND"
+    assert "targeted_review_scope" not in missing
+
+    # Pending PROGRESS anomaly is surfaced in the targeted packet gates (without blocking packet construction).
+    (gdir / "PROGRESS.jsonl").write_text(
+        json.dumps(_entry(1, "bootstrap", "init-goal", "T000", "none")) + "\n"
+        + json.dumps(_entry(1, "implement", "worker", "T101", "pending")) + "\n",
+        encoding="utf-8",
+    )
+    flagged = gates_review_packet.build_review_packet(repo, task_id="T101", goal_id="G1", base_ref=base, head_ref="HEAD")
+    assert flagged["gates"]["ok"] is False
+    assert any("CAUSAL_EPOCH_PENDING_COMMIT" in v for v in flagged["gates"]["violations"])

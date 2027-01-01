@@ -435,7 +435,7 @@ def test_verify_progress_and_forge_loop_auto_first_and_no_progress_guard(tmp_pat
     with (host / ".agents/current/PROGRESS.jsonl").open("a", encoding="utf-8") as stream:
         stream.write(json.dumps({
             "ts":"2026-12-10T00:00:00Z", "node":"w", "epoch":2, "task_id":"T001",
-            "action":"implement", "commit":"pending", "verify_exit":0, "summary":"implemented",
+            "action":"implement", "commit":_git(host, "rev-parse", "HEAD").stdout.strip()[:12], "verify_exit":0, "summary":"implemented",
         }) + "\n")
     assert _host_proto(host, "run-verify", "--task-id", "T001").returncode == 0
     _git(host, "add", "-A")

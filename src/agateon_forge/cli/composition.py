@@ -199,6 +199,12 @@ def register_default_commands() -> None:
         description="Explicit settlement command routing strictly through existing driver-settle.",
         group="runtime",
     )
+    register_command(
+        "review-packet",
+        runtime.handle_review_packet,
+        description="Build a targeted review package for one task (read-only).",
+        group="runtime",
+    )
 
 
 def _invoke(command: str, spec: CommandSpec, args: list[str], leading_root: str | None) -> int:

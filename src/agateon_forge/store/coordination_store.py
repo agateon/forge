@@ -10,6 +10,18 @@ from typing import Any
 from agateon_forge.store.ledger import AtomicLedger, default_coordination_payload
 
 
+class CoordinationCorruptError(ValueError):
+    """Raised when authoritative coordination.json exists but cannot be parsed safely."""
+
+    error_code = "COORDINATION_CORRUPT"
+
+
+_TASKS_ACTIVE_STATUS_RE = re.compile(
+    r"^\s*(?:-\s*)?status\s*:\s*['\"]?(TODO|IN_PROGRESS|IN_REVIEW|BLOCKED)['\"]?\s*(?:#.*)?$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
 def init_coordination_if_absent(target_dir: Path) -> bool:
     """Idempotently bootstrap unified empty coordination state without dual state."""
     receipt = AtomicLedger(Path(target_dir)).bootstrap()
@@ -23,9 +35,19 @@ def find_active_goals_for_migration(target_dir: Path) -> list[str]:
     if coord_path.is_file():
         try:
             coord = json.loads(coord_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            coord = {}
-        active_goals = coord.get("active_goals") if isinstance(coord, dict) else None
+        except (OSError, ValueError) as exc:
+            raise CoordinationCorruptError(
+                f"corrupt {coord_path}: cannot safely determine active Goals before --to-thin ({exc})"
+            ) from exc
+        if not isinstance(coord, dict):
+            raise CoordinationCorruptError(
+                f"corrupt {coord_path}: expected a JSON object before --to-thin"
+            )
+        active_goals = coord.get("active_goals")
+        if active_goals is not None and not isinstance(active_goals, dict):
+            raise CoordinationCorruptError(
+                f"corrupt {coord_path}: active_goals must be a JSON object before --to-thin"
+            )
         if isinstance(active_goals, dict):
             for gid, meta in active_goals.items():
                 status = str(meta.get("status", "")).strip().upper() if isinstance(meta, dict) else ""
@@ -39,7 +61,7 @@ def find_active_goals_for_migration(target_dir: Path) -> list[str]:
     if legacy_tasks.is_file():
         try:
             raw_tasks = legacy_tasks.read_text(encoding="utf-8", errors="replace")
-            if re.search(r"^\s*status:\s*(TODO|IN_PROGRESS|IN_REVIEW|BLOCKED)\b", raw_tasks, re.MULTILINE):
+            if _TASKS_ACTIVE_STATUS_RE.search(raw_tasks):
                 legacy_active = True
         except OSError:
             pass
@@ -57,6 +79,7 @@ def find_active_goals_for_migration(target_dir: Path) -> list[str]:
 
 
 __all__ = [
+    "CoordinationCorruptError",
     "default_coordination_payload",
     "find_active_goals_for_migration",
     "init_coordination_if_absent",

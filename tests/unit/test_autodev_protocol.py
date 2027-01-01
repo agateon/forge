@@ -944,7 +944,7 @@ def test_multiturn_goal_is_released_after_baseline_review_and_actual_run(tmp_pat
         git("commit", "-qm", title)
         return git("rev-parse", "HEAD")
 
-    lock = {"schema_version": 2, "status": "unlocked", "fencing_token": 0}
+    lock = {"schema_version": 2, "status": "unlocked", "fencing_token": 1}
     task_spec = """goal_id: G1
 tasks:
   - id: T001
@@ -3064,7 +3064,7 @@ tasks:
 """
     _write_min_repo(
         tmp_path,
-        lock_payload={"schema_version": 2, "status": "unlocked", "fencing_token": 9},
+        lock_payload={"schema_version": 2, "status": "unlocked", "fencing_token": 1},
         tasks_yaml=done_tasks,
         goal_md="# Goal G1\n- G1-C1 [P1] ship cleanly\n",
     )
@@ -3103,12 +3103,12 @@ tasks:
     }
     (tmp_path / ".agents/current/RELEASE.json").write_text(json.dumps(release_payload), encoding="utf-8")
     (tmp_path / ".agents/lock.json").write_text(
-        json.dumps({"schema_version": 2, "status": "completed", "fencing_token": 10}),
+        json.dumps({"schema_version": 2, "status": "completed", "fencing_token": 2}),
         encoding="utf-8",
     )
     release_base_sha = commit("release verified G1")
 
-    # dev/auto-dev still holds releasing Goal state (fencing_token=10)
+    # dev/auto-dev still holds releasing Goal state (fencing_token=2)
     git("checkout", "-qb", "dev/auto-dev")
     (tmp_path / ".agents/lock.json").write_text(
         json.dumps({
@@ -3116,7 +3116,7 @@ tasks:
             "status": "releasing",
             "owner": "release-bot",
             "task_id": "T999",
-            "fencing_token": 10,
+            "fencing_token": 2,
             "expire_at": "2026-12-10T12:00:00Z",
         }),
         encoding="utf-8",
@@ -3126,7 +3126,7 @@ tasks:
             json.dumps({
                 "ts": "2026-12-10T01:00:00Z",
                 "node": "release-bot",
-                "epoch": 10,
+                "epoch": 2,
                 "task_id": "T999",
                 "action": "release",
                 "commit": release_base_sha,
@@ -3137,7 +3137,7 @@ tasks:
         )
     dev_release_sha = commit("dev/auto-dev releasing G1")
 
-    # Clean archived main branch via real proto.cmd_archive (halted, fencing_token=11)
+    # Clean archived main branch via real proto.cmd_archive (halted, fencing_token=3)
     git("checkout", "-qb", "archived-main", release_base_sha)
     assert proto.cmd_archive(tmp_path) == 0
     main_archived_sha = commit("archive G1 on main")
@@ -3152,16 +3152,16 @@ tasks:
         if p.exists():
             p.unlink()
     (tmp_path / ".agents/lock.json").write_text(
-        json.dumps({"schema_version": 2, "status": "halted", "fencing_token": 11}),
+        json.dumps({"schema_version": 2, "status": "halted", "fencing_token": 3}),
         encoding="utf-8",
     )
     unarchived_sha = commit("dormant without archive")
 
-    # Tampered branch 2: archived G1 cleanly, but fencing_token regressed (10 -> 5)
+    # Tampered branch 2: archived G1 cleanly, but fencing_token regressed (2 -> 1)
     git("checkout", "-qb", "regressed-main", release_base_sha)
     assert proto.cmd_archive(tmp_path) == 0
     (tmp_path / ".agents/lock.json").write_text(
-        json.dumps({"schema_version": 2, "status": "halted", "fencing_token": 5}),
+        json.dumps({"schema_version": 2, "status": "halted", "fencing_token": 1}),
         encoding="utf-8",
     )
     regressed_sha = commit("archive with regressed fencing_token")
@@ -3193,7 +3193,7 @@ tasks:
     errs_unarch = proto.verify_history(tmp_path, release_base_sha, unarchived_merge_sha, require_reviewed_baseline=False)
     assert f"{unarchived_merge_sha[:12]}: history: resolve divergent Goal state in a separate audited turn" in errs_unarch, errs_unarch
 
-    # 4. Merge regressing fencing_token (10 -> 5) is REJECTED
+    # 4. Merge regressing fencing_token (2 -> 1) is REJECTED
     regressed_merge_sha = perform_sync_merge(regressed_sha)
     errs_reg = proto.verify_history(tmp_path, release_base_sha, regressed_merge_sha, require_reviewed_baseline=False)
     assert f"{regressed_merge_sha[:12]}: history: resolve divergent Goal state in a separate audited turn" in errs_reg, errs_reg

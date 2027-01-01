@@ -41,6 +41,7 @@ from forge_lib import (  # noqa: E402
     dispatch_ops,
     driver_ops,
     fsm_ops,
+    gates_ops,
     hosting,
     init_goal_ops,
     release_ops,
@@ -58,6 +59,7 @@ _SUBMODULES = (
     writeback_ops,
     driver_ops,
     delivery_ops,
+    gates_ops,
     cli_router,
 )
 

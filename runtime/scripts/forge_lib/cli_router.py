@@ -120,6 +120,7 @@ PRIMARY_GROUP_ROUTES: dict[str, dict[str, tuple[str, str]]] = {
         "task": ("run-verify", "Execute exact TASKS.yaml verify_cmd and record proof"),
         "diff": ("verify-diff", "Blocking transition & write_scope audit"),
         "history": ("verify-history", "Audit the separate turns of a proposed merge"),
+        "packet": ("review-packet", "Build targeted review packet for a task"),
         "progress": ("verify-progress", "Verify Git/protocol state advanced since snapshot"),
         "artifact": ("verify-artifact", "Dual-phase verification for controlled artifacts"),
         "research": ("check-research-freshness", "Check research evidence freshness triggers"),
@@ -522,6 +523,13 @@ def main(argv: list[str] | None = None) -> int:
     p_pupdate.add_argument("--owner", default="", help="Active lease owner (required with --in-lease)")
     p_pupdate.add_argument("--expected-epoch", type=int, default=None, help="Active lease epoch (required with --in-lease)")
     p_pupdate.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_rp = sub.add_parser("review-packet", help="Build targeted review packet for a task")
+    p_rp.add_argument("--task-id", required=True, help="Task ID to package for targeted review")
+    p_rp.add_argument("--goal-id", default=None, help="Optional Goal ID (defaults to active Goal)")
+    p_rp.add_argument("--base-ref", default="auto", help="Diff base ref (auto resolves lock base/HEAD)")
+    p_rp.add_argument("--head-ref", default="HEAD", help="Diff head ref / candidate (default HEAD)")
+    p_rp.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_vdiff = sub.add_parser("verify-diff", help="Blocking transition & write_scope audit")
     p_vdiff.add_argument("--base-ref", default="HEAD~1", help="Git ref to diff against (or 'auto' to use lock.json base_sha)")
@@ -1292,6 +1300,9 @@ def main(argv: list[str] | None = None) -> int:
         if not problems:
             print("[proto] OK: Proposed history passed its turn-level guardrails.")
         return int(bool(problems))
+
+    if args.cmd == "review-packet":
+        return _PROTO.cmd_review_packet(repo_root, task_id=args.task_id, goal_id=args.goal_id, base_ref=args.base_ref, head_ref=args.head_ref, as_json=args.as_json)
 
     if args.cmd == "verify-diff":
         errs = _PROTO.verify_diff(
