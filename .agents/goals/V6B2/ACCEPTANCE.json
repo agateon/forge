@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "goal_id": "V6B2",
+  "goal_obligation_digest": "11f89e9d9aebf1fc758940cb111b33a62dc31684da75a39964ebe958afa8bced",
+  "obligations": {
+    "V6B2-C1": {
+      "criterion": "Deliver and verify user goal: Forge v0.6.0-beta.2 任务书（修订定稿，Recteon: or9owg）",
+      "applicability": "REQUIRED",
+      "environment": "TARGET"
+    }
+  }
+}

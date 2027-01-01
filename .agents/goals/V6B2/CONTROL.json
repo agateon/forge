@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "goal_id": "V6B2",
+  "state": "READY",
+  "goal_revision": 1,
+  "fencing_token": 460,
+  "head_sha_at_start": "c8ecd39d3431d2ae1c86f4d9b256ddd603e2ec85",
+  "head_sha_at_pause": "",
+  "reason": "",
+  "updated_at": "2027-01-01T02:45:44Z"
+}
