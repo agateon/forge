@@ -613,6 +613,50 @@ raise SystemExit(1 if bad else 0)
     assert "--schema" in err_payload["hint"]
 
 
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c2_proto_json_emits_unified_envelope_for_command_exceptions(
+    tmp_path: Path,
+) -> None:
+    # contract: V6B2-C2
+    # Regression: direct `proto.py --json` must catch operational exceptions
+    # (for example PermissionError/FileExistsError from state persistence) and
+    # emit the unified JSON error envelope instead of an empty stdout traceback.
+    repo = tmp_path / "blocked_repo"
+    repo.mkdir()
+    (repo / ".agents").write_text("not a directory\n", encoding="utf-8")
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(RUNTIME_SCRIPTS / "proto.py"),
+            "--repo-root",
+            str(repo),
+            "configure",
+            "--mode",
+            "single_goal",
+            "--json",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 1
+    assert "Traceback" not in proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["ok"] is False
+    assert payload["command"] == "configure"
+    assert payload["error_code"] == "COMMAND_ERROR"
+    assert payload["error"]
+    assert payload["errors"] == [payload["error"]]
+    assert "FileExistsError" in payload["error"]
+    assert "--schema" in payload["hint"]
+    assert {"ok", "error", "error_code", "errors", "hint"}.issubset(
+        set(payload["error_keys"])
+    )
+
+
 # ---------------------------------------------------------------------------
 # SKILL migration + zero SQLite / zero third-party runtime deps
 # ---------------------------------------------------------------------------

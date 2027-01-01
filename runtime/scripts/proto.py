@@ -200,6 +200,21 @@ def _normalize_proto_json(argv: list[str], output: str, rc: int) -> str:
     return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
 
 
+def _proto_exception_json(argv: list[str], exc: Exception) -> str:
+    cmd_name = _proto_command_name(argv)
+    message = f"{type(exc).__name__}: {exc}"
+    payload = {
+        "ok": False,
+        "command": cmd_name,
+        "error": message,
+        "error_code": "COMMAND_ERROR",
+        "errors": [message],
+        "hint": f"Run `proto.py {cmd_name} --schema` for valid options and error keys.",
+        "error_keys": dict(_PROTO_ERROR_KEYS),
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+
+
 def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     json_mode = any(tok in ("--json", "--json-output") for tok in raw_argv)
@@ -207,12 +222,19 @@ def main(argv: list[str] | None = None) -> int:
         return _BASE_MAIN(raw_argv)
     buf = io.StringIO()
     rc = 1
+    caught: Exception | None = None
     try:
         with contextlib.redirect_stdout(buf):
             rc = _BASE_MAIN(raw_argv)
     except SystemExit as exc:
         code = exc.code
         rc = int(code) if isinstance(code, int) else (0 if code is None else 1)
+    except Exception as exc:
+        caught = exc
+        rc = 1
+    if caught is not None:
+        sys.stdout.write(_proto_exception_json(raw_argv, caught))
+        return rc
     output = buf.getvalue()
     sys.stdout.write(_normalize_proto_json(raw_argv, output, rc))
     return rc

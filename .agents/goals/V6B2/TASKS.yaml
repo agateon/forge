@@ -58,7 +58,7 @@ tasks:
   - id: T102
     milestone: V6B2
     title: "M2: Atomic store ledger, unified driver-settle settlement, JSON/schema contract, idempotent bootstrap"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - V6B2-C2
     context_files:
