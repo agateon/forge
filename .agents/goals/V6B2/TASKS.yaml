@@ -25,7 +25,7 @@ tasks:
     bdd_criteria:
       - "Independent reviewer verifies semantic completeness of user intent, specs, design, plan, and ACCEPTANCE.json"
     depends_on: [T000]
-    fail_count: 0
+    fail_count: 1
     review_rounds: 0
     verify_cmd: python3 .agents/scripts/proto.py check
   - id: T101
