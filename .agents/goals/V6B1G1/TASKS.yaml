@@ -15,7 +15,7 @@ tasks:
   - id: T101
     milestone: V6B1G1
     title: Harden forge upgrade --to-thin and Thin-Repo Agent entrypoint
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - V6B1G1-C1
     depends_on: [T000]

@@ -48,7 +48,8 @@ _DEFAULT_THIN_HOST_ENTRYPOINT_MD = """# Forge Autonomous Engineering Entrypoint 
 This repository uses **Forge** in **Thin-Repo** mode (program lives in the installed `forge` CLI; only project data lives under `.agents/`).
 
 - **Single deterministic entrypoint (any engineering/development goal)**: Sync `integration_branch`, run `forge project-decide --json`, and execute the returned `next_action.driver_command` (or `next_action.recommended_command` / `runtime_resolution`) directly. Do **not** bypass Forge by ad-hoc planning, editing product code, or hand-maintaining task state outside a Forge Goal/lease.
-- **Active workflow & intent routing**: run `forge skill` (or read your global `~/.claude/skills/autodev-protocol/SKILL.md` installed via `forge setup-host`).
+- **Control surface & diagnostics**: `forge run`, `forge status`, `forge pause` / `forge resume` / `forge revise`, and `forge doctor` (run `forge --help` for all subcommands).
+- **Active workflow & intent routing**: run `forge skill` (or read your global `~/.claude/skills/autodev-protocol/SKILL.md` / `~/.codex/skills/autodev-protocol/SKILL.md` installed via `forge setup-host`).
 - **Full protocol reference**: run `forge protocol` (and `forge protocol --list` for release acceptance, templates, and adapters).
 - **Project-local conventions & state**: `.agents/PLAYBOOK.md`, `.agents/config.json`, `.agents/coordination.json`, and `.agents/goals/<gid>/`.
 """
@@ -240,6 +241,7 @@ def _merge_forge_pointer_block(
     template_text: str,
     *,
     force_update_existing: bool = False,
+    prepend_on_legacy: bool = False,
 ) -> str:
     """Non-destructively merge or update the delimited Forge pointer block in AGENTS.md / CLAUDE.md."""
     block = _build_pointer_block(template_text)
@@ -250,18 +252,63 @@ def _merge_forge_pointer_block(
         if after_end < len(existing_text) and existing_text[after_end] == "\n":
             after_end += 1
         return existing_text[:begin_idx] + block + existing_text[after_end:]
-    if not force_update_existing and (
+    has_legacy_vendored = (
         "proto.py project-decide" in existing_text
-        or "forge project-decide" in existing_text
         or ".agents/skills/autodev-protocol/SKILL.md" in existing_text
-    ):
+    )
+    has_thin_pointer = "forge project-decide" in existing_text
+    if not force_update_existing and (has_legacy_vendored or has_thin_pointer):
+        return existing_text
+    if force_update_existing and has_thin_pointer and not has_legacy_vendored:
         return existing_text
     if not existing_text.strip():
         return block
+    if prepend_on_legacy and has_legacy_vendored:
+        return block + "\n" + existing_text.lstrip("\n")
     sep = "\n\n" if not existing_text.endswith("\n\n") else ""
     if existing_text.endswith("\n") and sep == "\n\n":
         sep = "\n"
     return existing_text + sep + block
+
+
+def _find_active_goals_for_migration(target_dir: Path) -> list[str]:
+    """Return active/in-progress Goal IDs that must be completed or archived before `--to-thin`."""
+    active: list[str] = []
+    coord_path = target_dir / ".agents" / "coordination.json"
+    if coord_path.is_file():
+        try:
+            coord = json.loads(coord_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            coord = {}
+        active_goals = coord.get("active_goals") if isinstance(coord, dict) else None
+        if isinstance(active_goals, dict):
+            for gid, meta in active_goals.items():
+                status = str(meta.get("status", "")).strip().upper() if isinstance(meta, dict) else ""
+                if status not in {"ARCHIVED", "COMPLETED"}:
+                    active.append(str(gid))
+
+    # Legacy v0.4.x layout (.agents/current/TASKS.yaml or active .agents/lock.json)
+    legacy_tasks = target_dir / ".agents" / "current" / "TASKS.yaml"
+    legacy_lock = target_dir / ".agents" / "lock.json"
+    legacy_active = False
+    if legacy_tasks.is_file():
+        try:
+            raw_tasks = legacy_tasks.read_text(encoding="utf-8", errors="replace")
+            if re.search(r"^\s*status:\s*(TODO|IN_PROGRESS|IN_REVIEW|BLOCKED)\b", raw_tasks, re.MULTILINE):
+                legacy_active = True
+        except OSError:
+            pass
+    if not legacy_active and legacy_lock.is_file():
+        try:
+            lock_data = json.loads(legacy_lock.read_text(encoding="utf-8"))
+            lock_status = str(lock_data.get("status", "")).strip().lower() if isinstance(lock_data, dict) else ""
+            if lock_status not in {"", "halted", "completed"}:
+                legacy_active = True
+        except (OSError, json.JSONDecodeError):
+            pass
+    if legacy_active:
+        active.append("legacy:.agents/current")
+    return active
 
 
 def _load_manifest() -> tuple[dict[str, Any], str]:
@@ -1163,6 +1210,27 @@ def _handle_upgrade_command(args: list[str], leading_repo_root: str | None) -> i
     backup_dir_str = ""
 
     if ns.to_thin:
+        active_goals = _find_active_goals_for_migration(target_dir)
+        if active_goals:
+            msg = (
+                f"Refusing --to-thin while active Goal(s) exist ({', '.join(active_goals)}). "
+                "Complete and archive the active Goal first (`forge archive` / `proto.py archive`) "
+                "so in-flight tasks do not lose vendored script paths mid-Goal."
+            )
+            payload = {
+                "ok": False,
+                "error": "active_goal_in_progress",
+                "message": msg,
+                "repo_root": str(target_dir),
+                "active_goals": active_goals,
+                "preserved_host_paths": preserved_list,
+            }
+            if ns.json:
+                print(json.dumps(payload, indent=2))
+            else:
+                print(f"ERROR: {msg}", file=sys.stderr)
+            return 2
+
         unverified = [r for r in info["unverified_managed"] if not sc_mod.is_archived_path(r)]
         if unverified and not ns.force_remove_modified:
             msg = (
@@ -1240,13 +1308,21 @@ def _handle_upgrade_command(args: list[str], leading_repo_root: str | None) -> i
             cfg_path.parent.mkdir(parents=True, exist_ok=True)
             cfg_path.write_bytes((json.dumps(cfg_data, indent=2) + "\n").encode("utf-8"))
 
+        # Ensure deterministic LF line endings for .agents/ evidence & state files
+        if _ensure_agents_gitattributes(target_dir, dry_run=bool(ns.dry_run)):
+            updated_files.append(".agents/.gitattributes")
+
         # Update AGENTS.md / CLAUDE.md pointer blocks to Thin-Repo pointers
+        # (including legacy un-delimited vendored files without losing custom user prose)
         for doc_rel in ("AGENTS.md", "CLAUDE.md"):
             doc_path = target_dir / doc_rel
             if doc_path.is_file():
                 existing = doc_path.read_text(encoding="utf-8")
                 merged = _merge_forge_pointer_block(
-                    existing, _DEFAULT_THIN_HOST_ENTRYPOINT_MD, force_update_existing=False
+                    existing,
+                    _DEFAULT_THIN_HOST_ENTRYPOINT_MD,
+                    force_update_existing=True,
+                    prepend_on_legacy=True,
                 )
                 if merged != existing:
                     updated_files.append(doc_rel)

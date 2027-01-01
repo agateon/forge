@@ -195,3 +195,84 @@ def test_upgrade_to_thin_refuses_silently_deleting_unverified_or_modified_files(
     assert ok_res["ok"] is True
     assert ok_res["backup_dir"] == str(backup_dir.resolve())
     assert (backup_dir / ".agents" / "scripts" / "proto.py").read_text(encoding="utf-8") == custom_body
+
+
+# contract: V6B1G1-C1
+def test_upgrade_to_thin_blocks_active_goal_creates_gitattributes_and_upgrades_legacy_agents_md(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """V6B1G1-C1: fail closed on active Goal, create .agents/.gitattributes, and upgrade un-delimited AGENTS.md."""
+    repo = tmp_path / "v6b1g1_c1_host"
+    repo.mkdir()
+    _init_git_repo(repo)
+
+    assert cli.main(["install", "--mode", "vendored", "--repo-root", str(repo), "--json"]) == 0
+    capsys.readouterr()
+
+    # Remove .agents/.gitattributes if vendored install created it, to prove --to-thin ensures it
+    ga_path = repo / ".agents" / ".gitattributes"
+    if ga_path.exists():
+        ga_path.unlink()
+
+    # Replace AGENTS.md with a legacy un-delimited vendored entrypoint + custom user prose
+    legacy_agents = (
+        "# Legacy Host Rules\n\n"
+        "Run `python3 .agents/scripts/proto.py project-decide --json` and follow "
+        "`.agents/skills/autodev-protocol/SKILL.md`.\n\n"
+        "## Custom Team Conventions\n"
+        "Always run `pytest -q` before merging.\n"
+    )
+    (repo / "AGENTS.md").write_text(legacy_agents, encoding="utf-8")
+
+    # 1. Inject an active Goal in coordination.json -> --to-thin must fail closed (rc=2)
+    coord_path = repo / ".agents" / "coordination.json"
+    coord = json.loads(coord_path.read_text(encoding="utf-8"))
+    coord["active_goals"] = {"G99": {"status": "ACTIVE"}}
+    coord_path.write_text(json.dumps(coord, indent=2) + "\n", encoding="utf-8")
+
+    rc_active_dry = cli.main(["upgrade", "--to-thin", "--dry-run", "--repo-root", str(repo), "--json"])
+    assert rc_active_dry == 2
+    err_active = json.loads(capsys.readouterr().out)
+    assert err_active["ok"] is False
+    assert err_active["error"] == "active_goal_in_progress"
+    assert "G99" in err_active["active_goals"]
+    assert (repo / ".agents" / "scripts" / "proto.py").is_file()
+
+    # Clear unified active_goals and verify legacy .agents/current/TASKS.yaml also fails closed
+    coord["active_goals"] = {}
+    coord_path.write_text(json.dumps(coord, indent=2) + "\n", encoding="utf-8")
+    legacy_tasks = repo / ".agents" / "current" / "TASKS.yaml"
+    legacy_tasks.parent.mkdir(parents=True, exist_ok=True)
+    legacy_tasks.write_text("tasks:\n  - id: T1\n    status: IN_PROGRESS\n", encoding="utf-8")
+
+    rc_legacy_active = cli.main(["upgrade", "--to-thin", "--repo-root", str(repo), "--json"])
+    assert rc_legacy_active == 2
+    err_legacy = json.loads(capsys.readouterr().out)
+    assert err_legacy["ok"] is False
+    assert err_legacy["error"] == "active_goal_in_progress"
+    assert "legacy:.agents/current" in err_legacy["active_goals"]
+
+    # Complete/remove legacy active task -> migration now succeeds
+    legacy_tasks.unlink()
+    rc_ok = cli.main(["upgrade", "--to-thin", "--repo-root", str(repo), "--json"])
+    assert rc_ok == 0
+    ok_res = json.loads(capsys.readouterr().out)
+    assert ok_res["ok"] is True
+    assert ".agents/.gitattributes" in ok_res["updated_files"]
+    assert "AGENTS.md" in ok_res["updated_files"]
+
+    # Verify .agents/.gitattributes LF contract
+    assert ga_path.is_file()
+    assert "eol=lf" in ga_path.read_text(encoding="utf-8")
+
+    # Verify un-delimited AGENTS.md got delimited Thin-Repo block prepended while preserving custom prose
+    updated_agents = (repo / "AGENTS.md").read_text(encoding="utf-8")
+    assert updated_agents.startswith(cli.FORGE_POINTER_BEGIN)
+    assert "forge project-decide --json" in updated_agents
+    assert "forge run" in updated_agents
+    assert "forge doctor" in updated_agents
+    assert "Always run `pytest -q` before merging." in updated_agents
+
+    # Verify Thin-Repo entrypoint template has no hardcoded version numbers
+    import re
+    assert re.search(r"\bv?\d+\.\d+\.\d+", cli._DEFAULT_THIN_HOST_ENTRYPOINT_MD) is None
