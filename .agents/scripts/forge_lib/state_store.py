@@ -11,7 +11,9 @@ control-state persistence, and lock-file path resolution.
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -20,6 +22,61 @@ COORDINATION_REL = ".agents/coordination.json"
 GOALS_DIR_REL = ".agents/goals"
 LEGACY_CURRENT_REL = ".agents/current"
 LEGACY_LOCK_REL = ".agents/lock.json"
+
+
+def _atomic_write_text(path: Path, text: str) -> Path:
+    """Crash-safe sibling temp-file write + atomic replace (stdlib-only, vendored-safe)."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd = -1
+    tmp_path = ""
+    try:
+        fd, tmp_path = tempfile.mkstemp(
+            dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp"
+        )
+        with os.fdopen(fd, "wb") as handle:
+            fd = -1
+            handle.write(text.encode("utf-8"))
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.chmod(tmp_path, target.stat().st_mode & 0o777)
+        except OSError:
+            pass
+        os.replace(tmp_path, target)
+        tmp_path = ""
+        if os.name != "nt":
+            try:
+                dfd = os.open(str(target.parent), os.O_RDONLY)
+                try:
+                    os.fsync(dfd)
+                finally:
+                    os.close(dfd)
+            except OSError:
+                pass
+    finally:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+    return target
+
+
+def atomic_write_json(path: Path, payload: dict[str, Any], *, sort_keys: bool = False) -> Path:
+    rendered = json.dumps(
+        payload,
+        ensure_ascii=False,
+        indent=2,
+        sort_keys=sort_keys,
+    ) + "\n"
+    return _atomic_write_text(path, rendered)
+
 
 AUTHORITATIVE_GOAL_FILENAMES = frozenset({
     "TASKS.yaml",
@@ -171,12 +228,7 @@ def save_coordination(repo_root: Path, coord: dict[str, Any]) -> Path:
     """Persist `.agents/coordination.json` deterministically."""
     root = Path(repo_root)
     coord_path = root / COORDINATION_REL
-    coord_path.parent.mkdir(parents=True, exist_ok=True)
-    coord_path.write_text(
-        json.dumps(coord, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-    return coord_path
+    return atomic_write_json(coord_path, coord, sort_keys=True)
 
 
 def load_control_state(repo_root: Path) -> dict[str, Any]:
@@ -198,9 +250,7 @@ def save_control_state(repo_root: Path, payload: dict[str, Any]) -> Path:
     if is_unified_state(root):
         return save_coordination(root, payload)
     lock_path = root / LEGACY_LOCK_REL
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    return lock_path
+    return atomic_write_json(lock_path, payload)
 
 
 CURRENT_GOAL_STATUSES = frozenset({"ACTIVE", "ACCEPTED", "COMPLETED"})
@@ -581,8 +631,7 @@ def save_lock_state(
         )
         return
     lock_path = root / LEGACY_LOCK_REL
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path.write_text(json.dumps(lock_payload, indent=2) + "\n", encoding="utf-8")
+    atomic_write_json(lock_path, lock_payload)
 
 
 # Backwards-compatible aliases matching coordination.py naming

@@ -877,6 +877,47 @@ def validate_receipt_signals(
     return errors
 
 
+def validate_receipt_binding_legacy(
+    repo_root: Path,
+    receipt: dict[str, Any],
+    *,
+    task_id: str,
+    task_obj: dict[str, Any] | None,
+    goal_id: str = "",
+    verify_cmd: str = "",
+    ref: str | None = None,
+    check_digest: bool = True,
+    allow_descendant_candidate: bool = False,
+) -> list[str]:
+    """Validate complete W531 verification binding for legacy auto_exec receipts."""
+    try:
+        from . import verify_binding as _vb
+    except ImportError:  # pragma: no cover
+        import importlib.util as _iu
+
+        _p = Path(__file__).resolve().with_name("verify_binding.py")
+        _spec = _iu.spec_from_file_location("forge_lib_verify_binding", _p)
+        if _spec is None or _spec.loader is None:
+            return []
+        _vb = _iu.module_from_spec(_spec)
+        _spec.loader.exec_module(_vb)
+    env_fp = str(receipt.get("env_fingerprint") or "")
+    ref_clean = str(ref or "") if ref and str(ref).upper() != "WORKTREE" else ""
+    return _vb.validate_receipt_binding(
+        repo_root,
+        receipt,
+        goal_id=str(goal_id or "").strip(),
+        task_id=str(task_id or "").strip(),
+        task_obj=task_obj,
+        verify_cmd=str(verify_cmd or "").strip(),
+        env_fingerprint=env_fp,
+        candidate_ref=ref_clean,
+        ref=ref_clean,
+        check_digest=check_digest,
+        allow_descendant_candidate=allow_descendant_candidate,
+    )
+
+
 def _extract_receipt_warnings(data: dict[str, Any]) -> list[str]:
     """Extract deduplicated warnings from top-level warnings_detected and invariant_results[].warnings_detected."""
     out: list[str] = []

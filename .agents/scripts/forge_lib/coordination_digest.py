@@ -899,6 +899,237 @@ _CONTROLLER_TREE_EXACT = frozenset({
     ".agents/controller-version.json",
 })
 
+def _excluded_product_prefixes(repo_root: Path) -> tuple[str, ...]:
+    """Return normalized prefixes excluded from product tree digests (mirrors auto_exec)."""
+    prefixes: list[str] = [".agents", ".tmp"]
+    cfg_path = repo_root / ".agents" / "config.json"
+    if cfg_path.is_file():
+        try:
+            raw_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(raw_cfg, dict):
+                paths_cfg = raw_cfg.get("paths")
+                custom = (
+                    (paths_cfg.get("local_tmp_dir") if isinstance(paths_cfg, dict) else None)
+                    or raw_cfg.get("local_tmp_dir")
+                )
+                if isinstance(custom, str):
+                    raw_custom = custom.strip().replace("\\", "/")
+                    if raw_custom and not raw_custom.startswith("/") and not re.match(r"^[A-Za-z]:", raw_custom):
+                        norm = re.sub(r"^(?:\./)+", "", raw_custom).rstrip("/")
+                        parts = [seg for seg in norm.split("/") if seg]
+                        if (
+                            norm
+                            and norm not in {".", ".git"}
+                            and ".." not in parts
+                            and parts[0] != ".git"
+                            and norm not in prefixes
+                        ):
+                            prefixes.append(norm)
+        except (OSError, ValueError):
+            pass
+    return tuple(prefixes)
+
+
+def _is_excluded_product_path(rel: str, prefixes: tuple[str, ...]) -> bool:
+    norm = re.sub(r"^(?:\./)+", "", rel.replace("\\", "/"))
+    for prefix in prefixes:
+        if norm == prefix or norm.startswith(prefix + "/"):
+            return True
+    return False
+
+
+def _normalized_content_hash(data: bytes, rel: str) -> str:
+    return hashlib.sha256(normalize_lf_bytes(data, path=rel)).hexdigest()
+
+
+def _product_file_hashes(repo_root: Path, ref: str = "") -> dict[str, str]:
+    """Content-addressed non-.agents product file hashes, identical for worktree and commit refs."""
+    root = Path(repo_root)
+    prefixes = _excluded_product_prefixes(root)
+    raw_ref = str(ref or "").strip()
+    out: dict[str, str] = {}
+    if raw_ref and raw_ref.upper() != "WORKTREE":
+        ls = subprocess.run(
+            ["git", "-C", str(root), "ls-tree", "-r", "-z", raw_ref],
+            capture_output=True,
+            check=False,
+        )
+        if ls.returncode != 0:
+            return out
+        entries: list[tuple[str, str, str]] = []
+        for raw in ls.stdout.split(b"\0"):
+            if not raw or b"\t" not in raw:
+                continue
+            meta_raw, path_raw = raw.split(b"\t", 1)
+            meta = meta_raw.decode("ascii", errors="replace").split(" ")
+            if len(meta) != 3 or meta[1] != "blob":
+                continue
+            rel = os.fsdecode(path_raw).replace("\\", "/")
+            if _is_excluded_product_path(rel, prefixes):
+                continue
+            entries.append((rel, meta[2], meta[0]))
+        entries.sort(key=lambda item: item[0])
+        if not entries:
+            return out
+        batch_in = ("\n".join(sha for _, sha, _ in entries) + "\n").encode("ascii")
+        cat = subprocess.run(
+            ["git", "-C", str(root), "cat-file", "--batch"],
+            input=batch_in,
+            capture_output=True,
+            check=False,
+        )
+        if cat.returncode != 0:
+            return out
+        buf = cat.stdout
+        pos = 0
+        for rel, _sha, mode in entries:
+            nl = buf.find(b"\n", pos)
+            if nl == -1:
+                break
+            header = buf[pos:nl].decode("ascii", errors="replace").split(" ")
+            pos = nl + 1
+            if len(header) != 3 or header[1] == "missing":
+                break
+            size = int(header[2])
+            content = buf[pos : pos + size]
+            pos += size + 1
+            if mode == "120000":
+                out[rel] = hashlib.sha256(content).hexdigest()
+            else:
+                out[rel] = _normalized_content_hash(content, rel)
+        return out
+
+    paths: set[str] = set()
+    for args in (("ls-files", "-z"), ("ls-files", "--others", "--exclude-standard", "-z")):
+        proc = subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode == 0:
+            for raw in proc.stdout.split(b"\0"):
+                if not raw:
+                    continue
+                rel = os.fsdecode(raw).replace("\\", "/")
+                if not _is_excluded_product_path(rel, prefixes):
+                    paths.add(rel)
+    for rel in sorted(paths):
+        fp = root / rel
+        if fp.is_symlink():
+            try:
+                out[rel] = hashlib.sha256(os.readlink(fp).encode("utf-8")).hexdigest()
+            except OSError:
+                continue
+        elif fp.is_file():
+            try:
+                out[rel] = _normalized_content_hash(fp.read_bytes(), rel)
+            except OSError:
+                continue
+    return out
+
+
+def _canonical_product_tree_digest(repo_root: Path, ref: str = "") -> str:
+    """Use the canonical auto_exec product-tree digest (content-addressed across worktree/ref)."""
+    raw_ref = str(ref or "").strip()
+    ref_arg = raw_ref if raw_ref and raw_ref.upper() != "WORKTREE" else None
+    try:
+        from . import auto_exec as _auto_exec
+    except Exception:
+        import importlib.util as _importlib_util
+        import sys as _sys
+
+        mod_name = "forge_lib_auto_exec"
+        _auto_exec = _sys.modules.get(mod_name)
+        if _auto_exec is None:
+            spec = _importlib_util.spec_from_file_location(
+                mod_name, Path(__file__).resolve().with_name("auto_exec.py")
+            )
+            if spec is None or spec.loader is None:
+                raise
+            _auto_exec = _importlib_util.module_from_spec(spec)
+            _sys.modules[mod_name] = _auto_exec
+            spec.loader.exec_module(_auto_exec)
+    return _auto_exec.compute_product_tree_digest(repo_root, ref=ref_arg)
+
+
+def _controller_content_digest(repo_root: Path, ref: str = "") -> str:
+    """Content-addressed controller asset digest, identical for worktree and commit refs."""
+    root = Path(repo_root)
+    raw_ref = str(ref or "").strip()
+    entries: list[str] = []
+    if raw_ref and raw_ref.upper() != "WORKTREE":
+        ls = subprocess.run(
+            ["git", "-C", str(root), "ls-tree", "-r", "-z", raw_ref],
+            capture_output=True,
+            check=False,
+        )
+        if ls.returncode != 0:
+            return "controller-none"
+        selected: list[tuple[str, str, str]] = []
+        for raw in ls.stdout.split(b"\0"):
+            if not raw or b"\t" not in raw:
+                continue
+            meta_raw, path_raw = raw.split(b"\t", 1)
+            meta = meta_raw.decode("ascii", errors="replace").split(" ")
+            if len(meta) != 3 or meta[1] != "blob":
+                continue
+            rel = os.fsdecode(path_raw).replace("\\", "/")
+            if "__pycache__" in rel.split("/"):
+                continue
+            if rel in _CONTROLLER_TREE_EXACT or rel.startswith(".agents/scripts/"):
+                selected.append((rel, meta[2], meta[0]))
+        selected.sort(key=lambda item: item[0])
+        if not selected:
+            return "controller-none"
+        batch_in = ("\n".join(sha for _, sha, _ in selected) + "\n").encode("ascii")
+        cat = subprocess.run(
+            ["git", "-C", str(root), "cat-file", "--batch"],
+            input=batch_in,
+            capture_output=True,
+            check=False,
+        )
+        if cat.returncode != 0:
+            return "controller-none"
+        buf = cat.stdout
+        pos = 0
+        for rel, _sha, _mode in selected:
+            nl = buf.find(b"\n", pos)
+            if nl == -1:
+                break
+            header = buf[pos:nl].decode("ascii", errors="replace").split(" ")
+            pos = nl + 1
+            if len(header) != 3 or header[1] == "missing":
+                break
+            size = int(header[2])
+            content = buf[pos : pos + size]
+            pos += size + 1
+            entries.append(f"{rel}:{_normalized_content_hash(content, rel)}")
+    else:
+        paths: list[Path] = []
+        for rel in _CONTROLLER_TREE_EXACT:
+            fp = root / rel
+            if fp.is_file():
+                paths.append(fp)
+        scripts_dir = root / ".agents" / "scripts"
+        if scripts_dir.is_dir():
+            paths.extend(
+                p for p in scripts_dir.rglob("*") if p.is_file() and "__pycache__" not in p.parts
+            )
+        seen: set[str] = set()
+        for fp in sorted(paths, key=lambda p: p.relative_to(root).as_posix()):
+            rel = fp.relative_to(root).as_posix()
+            if rel in seen:
+                continue
+            seen.add(rel)
+            try:
+                entries.append(f"{rel}:{_normalized_content_hash(fp.read_bytes(), rel)}")
+            except OSError:
+                continue
+    if not entries:
+        return "controller-none"
+    return _sha256_json(sorted(entries))
+
+
 def compute_repo_verification_input_digest(
     repo_root: Path,
     *,
@@ -913,59 +1144,29 @@ def compute_repo_verification_input_digest(
 ) -> dict[str, Any]:
     """Compute a repository's six-tuple `verification_input_digest` excluding coordination churn.
 
-    When `scope_paths` is provided, also computes a scoped digest restricted to `scope_paths`
-    plus `shared_contract_paths` (defaulting to `DEFAULT_SHARED_CONTRACT_PATHS`).
+    Product/config/controller/obligation inputs are content-addressed so the same
+    tree yields the identical digest from a worktree and from a Git commit ref.
+    When `scope_paths` is provided, also computes a scoped digest restricted to
+    `scope_paths` plus `shared_contract_paths` (defaulting to
+    `DEFAULT_SHARED_CONTRACT_PATHS`).
     """
     root = Path(repo_root)
-    product_entries: list[str] = []
-    product_pairs: list[tuple[str, str]] = []
-    config_entries: list[str] = []
-    ctrl_tree_lines: list[str] = []
-
-    if ref:
-        raw_tree = _git_output(root, "ls-tree", "-r", ref)
-        for line in sorted(raw_tree.splitlines()):
-            if "\t" not in line:
-                continue
-            meta, path = line.split("\t", 1)
-            if path.startswith(".agents/"):
-                if path.startswith(".agents/scripts/") or path in _CONTROLLER_TREE_EXACT:
-                    ctrl_tree_lines.append(line)
-                continue
-            entry = f"{meta}\t{path}"
-            product_entries.append(entry)
-            product_pairs.append((path, entry))
-            if Path(path).name in BUILD_TEST_CONFIG_FILENAMES:
-                config_entries.append(entry)
-    else:
-        raw_ls = _git_output(root, "ls-files", "-s")
-        for line in sorted(raw_ls.splitlines()):
-            if "\t" not in line:
-                continue
-            meta, path = line.split("\t", 1)
-            if path.startswith(".agents/"):
-                continue
-            fp = root / path
-            if fp.is_file():
-                blob_sha = hashlib.sha256(normalize_lf_bytes(fp.read_bytes(), path=fp)).hexdigest()
-                entry = f"{path}:{blob_sha}"
-                product_entries.append(entry)
-                product_pairs.append((path, entry))
-                if fp.name in BUILD_TEST_CONFIG_FILENAMES:
-                    config_entries.append(entry)
-
-    product_tree_digest = _sha256_json(product_entries)
+    raw_ref = str(ref or "").strip()
+    effective_ref = raw_ref if raw_ref and raw_ref.upper() != "WORKTREE" else ""
+    product_hashes = _product_file_hashes(root, effective_ref)
+    product_tree_digest = _canonical_product_tree_digest(root, effective_ref)
+    config_entries = [
+        f"{path}:{digest}"
+        for path, digest in sorted(product_hashes.items())
+        if Path(path).name in BUILD_TEST_CONFIG_FILENAMES
+    ]
     build_test_config_digest = _sha256_json(config_entries)
 
     goal_dir = resolve_active_goal_dir(root, goal_id=goal_id)
     goal_rel = resolve_active_goal_rel(root, goal_id=goal_id)
-    if ref:
-        goal_md_text = _git_output(root, "show", f"{ref}:{goal_rel}/GOAL.md")
-        if not goal_md_text and (goal_dir / "GOAL.md").is_file():
-            goal_md_text = (goal_dir / "GOAL.md").read_text(encoding="utf-8")
-        acceptance_text = _git_output(root, "show", f"{ref}:{goal_rel}/ACCEPTANCE.json")
-        if not acceptance_text and (goal_dir / "ACCEPTANCE.json").is_file():
-            acceptance_text = (goal_dir / "ACCEPTANCE.json").read_text(encoding="utf-8")
+    if effective_ref:
+        goal_md_text = _git_output(root, "show", f"{effective_ref}:{goal_rel}/GOAL.md")
+        acceptance_text = _git_output(root, "show", f"{effective_ref}:{goal_rel}/ACCEPTANCE.json")
     else:
         goal_md_text = (goal_dir / "GOAL.md").read_text(encoding="utf-8") if (goal_dir / "GOAL.md").is_file() else ""
         acceptance_text = (
@@ -982,10 +1183,7 @@ def compute_repo_verification_input_digest(
 
     ctrl_sha = str(trusted_controller_sha or "").strip()
     if not ctrl_sha:
-        if ref:
-            ctrl_sha = _sha256_json(sorted(ctrl_tree_lines)) if ctrl_tree_lines else "controller-none"
-        else:
-            ctrl_sha = _git_output(root, "rev-parse", "HEAD").strip()
+        ctrl_sha = _controller_content_digest(root, effective_ref)
     env_fp = str(env_fingerprint or "").strip()
     norm_deps = _normalize_dep_digests(dep_digests)
     digest = compute_verification_input_digest(
@@ -1009,10 +1207,10 @@ def compute_repo_verification_input_digest(
         "task_id": str(task_id or "").strip(),
     }
 
-    norm_scope = sorted(
-        {_normalize_rel_path(str(p)) for p in (scope_paths or []) if _normalize_rel_path(str(p))}
-    )
-    if norm_scope:
+    if scope_paths is not None or shared_contract_paths is not None:
+        norm_scope = sorted(
+            {_normalize_rel_path(str(p)) for p in (scope_paths or []) if _normalize_rel_path(str(p))}
+        )
         eff_shared = (
             list(shared_contract_paths)
             if shared_contract_paths is not None
@@ -1022,8 +1220,8 @@ def compute_repo_verification_input_digest(
             {_normalize_rel_path(str(p)) for p in eff_shared if _normalize_rel_path(str(p))}
         )
         scoped_entries = [
-            entry
-            for path, entry in product_pairs
+            f"{path}:{digest}"
+            for path, digest in sorted(product_hashes.items())
             if _path_matches_any_scope(path, norm_scope) or _path_matches_any_scope(path, norm_shared)
         ]
         scoped_tree_digest = _sha256_json(scoped_entries)

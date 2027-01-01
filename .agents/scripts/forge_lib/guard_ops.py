@@ -21,11 +21,38 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from . import cli_schema
+else:
+    import importlib.util as _importlib_util
+
+    _schema_path = Path(__file__).resolve().with_name("cli_schema.py")
+    _schema_spec = _importlib_util.spec_from_file_location("forge_lib_cli_schema", _schema_path)
+    if _schema_spec is None or _schema_spec.loader is None:
+        raise ImportError(f"Unable to load cli_schema from {_schema_path}")
+    cli_schema = _importlib_util.module_from_spec(_schema_spec)
+    _schema_spec.loader.exec_module(cli_schema)
+
 GUARD_DIR_NAME = ".forge-guard"
 GUARD_CONFIG_REL = f"{GUARD_DIR_NAME}/config.json"
 GUARD_RECEIPT_REL = f"{GUARD_DIR_NAME}/receipt.json"
 GUARD_CI_REL = ".github/workflows/forge-guard.yml"
 GUARD_SCHEMA_VERSION = 1
+_GUARD_ACTIONS = ("init", "verify", "check")
+_GUARD_OPTIONS_WITH_VALUES = frozenset(
+    {
+        "--repo-root",
+        "--verify-cmd",
+        "--cmd",
+        "--receipt",
+        "--session-id",
+        "--actor",
+        "--timeout",
+        "--override-reason",
+        "--review-file",
+        "--reviewer-session-id",
+    }
+)
 
 _CI_WORKFLOW_TEMPLATE = """name: Forge Guard Check
 
@@ -675,19 +702,53 @@ def check_guard(
     }
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="proto.py guard",
+def _detect_guard_action(argv: list[str]) -> str:
+    skip_next = False
+    for tok in argv:
+        if skip_next:
+            skip_next = False
+            continue
+        if tok == "--":
+            break
+        if tok in _GUARD_OPTIONS_WITH_VALUES:
+            skip_next = True
+            continue
+        if tok.startswith("--") and "=" in tok:
+            continue
+        if tok in _GUARD_ACTIONS:
+            return tok
+    return ""
+
+
+def build_parser(prog: str = "proto.py guard") -> argparse.ArgumentParser:
+    parser = cli_schema._CliArgumentParser(
+        prog=prog,
         description="Stateless lightweight Forge guard (never mutates .agents/ state or switches branches).",
+        command="guard",
     )
     parser.add_argument(
         "--repo-root",
         default=str(Path.cwd()),
         help="Repository root directory (default: cwd)",
     )
+    parser.add_argument(
+        "--schema",
+        action="store_true",
+        dest="schema_output",
+        help="Print command schema JSON and exit",
+    )
     sub = parser.add_subparsers(dest="action", required=True)
+    repo_root_kwargs: dict[str, Any] = {
+        "default": argparse.SUPPRESS,
+        "help": "Repository root directory (default: cwd)",
+    }
 
-    p_init = sub.add_parser("init", help="Initialize lightweight guard config under .forge-guard/")
+    p_init = sub.add_parser(
+        "init",
+        description="Initialize lightweight guard config under .forge-guard/ (stateless; never touches .agents/).",
+        help="Initialize lightweight guard config under .forge-guard/",
+    )
+    p_init.add_argument("--repo-root", **repo_root_kwargs)
     p_init.add_argument("--with-ci", action="store_true", help="Also generate .github/workflows/forge-guard.yml")
     p_init.add_argument("--verify-cmd", default="", help="Optional default verify command to record")
     p_init.add_argument(
@@ -697,8 +758,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_init.add_argument("--force", action="store_true", help="Overwrite existing guard config/workflow")
     p_init.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+    p_init.add_argument("--schema", action="store_true", dest="schema_output", help="Print command schema JSON and exit")
+    p_init._command_name = "guard init"
 
-    p_verify = sub.add_parser("verify", help="Run verification command and emit candidate-bound receipt")
+    p_verify = sub.add_parser(
+        "verify",
+        description="Run verification command and emit candidate-bound receipt under .forge-guard/.",
+        help="Run verification command and emit candidate-bound receipt",
+    )
+    p_verify.add_argument("--repo-root", **repo_root_kwargs)
     p_verify.add_argument(
         "--cmd",
         default="",
@@ -711,8 +779,15 @@ def main(argv: list[str] | None = None) -> int:
     p_verify.add_argument("--allow-cmd-override", action="store_true", help="Allow authorized override of required_verify_cmd")
     p_verify.add_argument("--override-reason", default="", help="Reason recorded when --allow-cmd-override is used")
     p_verify.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+    p_verify.add_argument("--schema", action="store_true", dest="schema_output", help="Print command schema JSON and exit")
+    p_verify._command_name = "guard verify"
 
-    p_check = sub.add_parser("check", help="Validate fresh receipt and independent review status")
+    p_check = sub.add_parser(
+        "check",
+        description="Validate fresh receipt and independent review status (read-only).",
+        help="Validate fresh receipt and independent review status",
+    )
+    p_check.add_argument("--repo-root", **repo_root_kwargs)
     p_check.add_argument("--receipt", default=None, help=f"Receipt path (default: {GUARD_RECEIPT_REL})")
     p_check.add_argument("--review-file", default=None, help="Optional independent review JSON file")
     p_check.add_argument(
@@ -729,8 +804,44 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_check.add_argument("--reviewer-session-id", default=None, help="Override reviewer session ID")
     p_check.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+    p_check.add_argument("--schema", action="store_true", dest="schema_output", help="Print command schema JSON and exit")
+    p_check._command_name = "guard check"
+    return parser
 
-    args = parser.parse_args(argv)
+
+def emit_schema(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    action = _detect_guard_action(raw_argv)
+    if action:
+        parser = build_parser()
+        sub_action = cli_schema._subparsers_action(parser)
+        subparser = sub_action.choices.get(action) if sub_action is not None else None
+        if subparser is not None:
+            schema = cli_schema._schema_for_subparser(f"guard {action}", subparser)
+            print(json.dumps(schema, ensure_ascii=False, indent=2))
+            return 0
+    routes = {
+        "init": ("guard init", "Initialize lightweight guard config under .forge-guard/"),
+        "verify": ("guard verify", "Run verification command and emit candidate-bound receipt"),
+        "check": ("guard check", "Validate fresh receipt and independent review status"),
+    }
+    schema = cli_schema._schema_for_group(
+        "guard",
+        routes,
+        "Stateless lightweight guard (never mutates authoritative state).",
+    )
+    print(json.dumps(schema, ensure_ascii=False, indent=2))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    cli_schema._JSON_MODE = any(tok in ("--json", "--json-output") for tok in raw_argv)
+    if "--schema" in raw_argv:
+        return emit_schema(raw_argv)
+    parser = build_parser()
+    args = parser.parse_args(raw_argv)
+
     repo_root = Path(args.repo_root).resolve()
 
     if args.action == "init":

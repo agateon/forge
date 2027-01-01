@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import auto_exec, branch_ops, config_policy, coordination, hosting, research_evidence, state_store
+    from . import auto_exec, branch_ops, cli_schema, config_policy, coordination, hosting, research_evidence, state_store
 else:
     import importlib.util as _importlib_util
     from pathlib import Path as _Path
@@ -37,6 +37,7 @@ else:
         return _mod
 
     auto_exec = _load_sibling('auto_exec')
+    cli_schema = _load_sibling('cli_schema')
     branch_ops = _load_sibling('branch_ops')
     config_policy = _load_sibling('config_policy')
     coordination = _load_sibling('coordination')
@@ -45,6 +46,25 @@ else:
     state_store = _load_sibling('state_store')
 
 _PROTO: Any = None
+_JSON_MODE = False
+
+_CliArgumentParser = cli_schema._CliArgumentParser
+
+
+def _emit_cli_failure(message: str, *, error_code: str = "COMMAND_ERROR", hint: str = "") -> int:
+    return cli_schema._emit_cli_failure(message, error_code=error_code, hint=hint)
+
+
+def _augment_subcommand_contracts(parser: argparse.ArgumentParser) -> argparse._SubParsersAction | None:
+    return cli_schema._augment_subcommand_contracts(parser)
+
+
+def _detect_command_token(argv: list[str], choices: dict[str, Any]) -> str | None:
+    return cli_schema._detect_command_token(argv, choices)
+
+
+def _schema_for_subparser(name: str, subparser: argparse.ArgumentParser) -> dict[str, Any]:
+    return cli_schema._schema_for_subparser(name, subparser)
 
 
 def bind_facade(facade: Any) -> None:
@@ -100,6 +120,7 @@ PRIMARY_GROUP_ROUTES: dict[str, dict[str, tuple[str, str]]] = {
         "task": ("run-verify", "Execute exact TASKS.yaml verify_cmd and record proof"),
         "diff": ("verify-diff", "Blocking transition & write_scope audit"),
         "history": ("verify-history", "Audit the separate turns of a proposed merge"),
+        "packet": ("review-packet", "Build targeted review packet for a task"),
         "progress": ("verify-progress", "Verify Git/protocol state advanced since snapshot"),
         "artifact": ("verify-artifact", "Dual-phase verification for controlled artifacts"),
         "research": ("check-research-freshness", "Check research evidence freshness triggers"),
@@ -203,6 +224,10 @@ INTERNAL_COMMANDS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
             ("check-umbrella", "Verify umbrella REQUIRED obligations & candidate"),
             ("record-umbrella-acceptance", "Record verified umbrella acceptance"),
             ("check-release-gate", "Anti-piggyback release gate for shared branches"),
+            ("start-goal-branch", "Create/recover an on-demand dev/goal/<goal_id> branch"), ("cleanup-goal-branch", "Guarded cleanup of delivered/archived Goal branch"), ("verify-landed-delivery", "Verify post-merge default-branch ancestry/neutrality"),
+            ("check-neutral", "Verify default-branch ref has no live Goal state/leases"), ("build-delivery-projection", "Build trusted delivery projection commit from (M, C)"), ("verify-delivery-projection", "Verify trusted Forge delivery projection commit"),
+            ("land-delivery-projection", "Conditionally land verified projection via strict CAS"), ("archive-goal-main", "Idempotent archive-only follow-up sync onto main"), ("sync-goal-branch", "Sync active Goal branch with latest main"),
+            ("pause-goal", "Pause ACTIVE Goal and revoke active leases"), ("resume-goal", "Resume PAUSED Goal when current slot is free"), ("revise-goal", "Record Goal correction and bump goal_revision"),
         ),
     ),
 )
@@ -307,7 +332,10 @@ def _dispatch_guard(prefix: list[str], rest: list[str], prog: str) -> int:
     except (ImportError, FileNotFoundError):
         guard_mod = None
     if guard_mod is not None and hasattr(guard_mod, "main"):
-        return int(guard_mod.main(prefix + rest))
+        guard_argv = prefix + rest
+        if "--schema" in rest and hasattr(guard_mod, "emit_schema"):
+            return int(guard_mod.emit_schema(guard_argv))
+        return int(guard_mod.main(guard_argv))
     print(
         "[proto] INFO: `guard` subcommand is registered in the dual-layer CLI; "
         "full guard_ops implementation is scheduled in task T203 (V513-C4).",
@@ -317,7 +345,10 @@ def _dispatch_guard(prefix: list[str], rest: list[str], prog: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    global _JSON_MODE
     raw_argv = list(sys.argv[1:] if argv is None else argv)
+    _JSON_MODE = any(tok in ("--json", "--json-output") for tok in raw_argv)
+    cli_schema._JSON_MODE = _JSON_MODE
     prog = Path(sys.argv[0]).name if sys.argv else "proto.py"
     prefix, rest = _extract_global_prefix(raw_argv)
 
@@ -342,12 +373,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         inner_cmd = cmd_args[0]
         if inner_cmd not in _ALL_INTERNAL_NAMES:
-            print(
-                f"[proto] FAIL: Unknown internal subcommand {inner_cmd!r}. "
-                f"Run `{prog} internal --help` to list available primitives.",
-                file=sys.stderr,
+            return _emit_cli_failure(
+                f"Unknown internal subcommand {inner_cmd!r}. Run `{prog} internal --help` to list available primitives.",
+                error_code="UNKNOWN_SUBCOMMAND",
+                hint=f"Run `{prog} internal --help` or this command with --schema.",
             )
-            return 2
         argv = prefix + cmd_args
     elif cmd_tok == "guard":
         return _dispatch_guard(prefix, cmd_args, prog)
@@ -357,20 +387,22 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if cmd_args else 2
         action = cmd_args[0]
         routes = PRIMARY_GROUP_ROUTES[cmd_tok]
+        if "--schema" in cmd_args and action not in routes:
+            print(json.dumps(cli_schema._schema_for_group(cmd_tok, routes, dict(PRIMARY_COMMANDS).get(cmd_tok, "")), ensure_ascii=False, indent=2))
+            return 0
         if action not in routes:
             valid = ", ".join(routes.keys())
-            print(
-                f"[proto] FAIL: Unknown action {action!r} for `{cmd_tok}`. "
-                f"Valid actions: {valid}.",
-                file=sys.stderr,
+            return _emit_cli_failure(
+                f"Unknown action {action!r} for `{cmd_tok}`. Valid actions: {valid}.",
+                error_code="UNKNOWN_ACTION",
+                hint=f"Run `{prog} {cmd_tok} --help` or this command with --schema.",
             )
-            return 2
         legacy_target = routes[action][0]
         argv = prefix + [legacy_target] + cmd_args[1:]
     else:
         argv = raw_argv
 
-    parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
+    parser = _CliArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
     parser.add_argument(
         "--repo-root",
         default=str(Path(__file__).resolve().parents[3]),
@@ -491,6 +523,13 @@ def main(argv: list[str] | None = None) -> int:
     p_pupdate.add_argument("--owner", default="", help="Active lease owner (required with --in-lease)")
     p_pupdate.add_argument("--expected-epoch", type=int, default=None, help="Active lease epoch (required with --in-lease)")
     p_pupdate.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
+
+    p_rp = sub.add_parser("review-packet", help="Build targeted review packet for a task")
+    p_rp.add_argument("--task-id", required=True, help="Task ID to package for targeted review")
+    p_rp.add_argument("--goal-id", default=None, help="Optional Goal ID (defaults to active Goal)")
+    p_rp.add_argument("--base-ref", default="auto", help="Diff base ref (auto resolves lock base/HEAD)")
+    p_rp.add_argument("--head-ref", default="HEAD", help="Diff head ref / candidate (default HEAD)")
+    p_rp.add_argument("--json", action="store_true", dest="as_json", help="JSON output")
 
     p_vdiff = sub.add_parser("verify-diff", help="Blocking transition & write_scope audit")
     p_vdiff.add_argument("--base-ref", default="HEAD~1", help="Git ref to diff against (or 'auto' to use lock.json base_sha)")
@@ -990,12 +1029,23 @@ def main(argv: list[str] | None = None) -> int:
     p_sgb.add_argument("--worktree", default="")
     p_sgb.add_argument("--json", action="store_true", dest="as_json")
 
+    p_vld = sub.add_parser("verify-landed-delivery", help="Verify post-merge actual default-branch ancestry and neutrality for a landed Goal delivery")
+    p_vld.add_argument("--repo-root", default=argparse.SUPPRESS, help="Repository root path (defaults to repository root).")
+    p_vld.add_argument("--goal", "--goal-id", dest="goal_id", required=True, help="Goal ID to verify.")
+    p_vld.add_argument("--base-ref", default="main", help="Actual default branch/ref to check (default: main).")
+    p_vld.add_argument("--projection-ref", default="", help="Optional delivery projection commit SHA/ref.")
+    p_vld.add_argument("--candidate-ref", default="", help="Optional source candidate commit SHA/ref.")
+    p_vld.add_argument("--json", dest="as_json", action="store_true", help="Emit unified JSON output.")
+
     p_cgb = sub.add_parser("cleanup-goal-branch", help="Guarded cleanup of a delivered and archived dev/goal/<goal_id> branch")
+    p_cgb.add_argument("--repo-root", default=argparse.SUPPRESS, help="Repository root path (defaults to repository root).")
     p_cgb.add_argument("--goal", required=True, dest="goal_id")
     p_cgb.add_argument("--base-branch", default="main")
     p_cgb.add_argument("--remote", default="origin")
     p_cgb.add_argument("--expected-remote-sha", default="")
     p_cgb.add_argument("--worktree", default="")
+    p_cgb.add_argument("--projection-ref", default="", help="Optional delivery projection commit SHA/ref.")
+    p_cgb.add_argument("--allow-legacy-non-projection", action="store_true", help="Allow cleanup only for genuine legacy non-projection goals without any projection ref.")
     p_cgb.add_argument("--json", action="store_true", dest="as_json")
 
     p_pg = sub.add_parser("pause-goal", help="Explicitly pause an ACTIVE Goal and revoke active leases")
@@ -1047,7 +1097,17 @@ def main(argv: list[str] | None = None) -> int:
     p_agm.add_argument("--remote", default="origin")
     p_agm.add_argument("--json", action="store_true", dest="as_json")
 
+    sub_action = _augment_subcommand_contracts(parser)
+    if "--schema" in argv and sub_action is not None:
+        schema_cmd = _detect_command_token(argv, sub_action.choices)
+        if schema_cmd and schema_cmd != "init-goal":
+            print(json.dumps(_schema_for_subparser(schema_cmd, sub_action.choices[schema_cmd]), ensure_ascii=False, indent=2))
+            return 0
+
     args = parser.parse_args(argv)
+    json_flag = bool(getattr(args, "as_json", False) or getattr(args, "json_output", False))
+    if hasattr(args, "as_json"):
+        args.as_json = json_flag
     repo_root = Path(args.repo_root).resolve()
 
     if args.cmd == "revise-goal":
@@ -1061,8 +1121,11 @@ def main(argv: list[str] | None = None) -> int:
                     gid = str(g)
                     break
         if not gid:
-            print("[proto] FAIL: No active Goal found to revise.", file=sys.stderr)
-            return 2
+            return _emit_cli_failure(
+                "No active Goal found to revise.",
+                error_code="NO_ACTIVE_GOAL",
+                hint="Run `proto.py status --json` or pass `--goal <GOAL_ID>`.",
+            )
         out = _ic_cli.revise_goal_intent(
             repo_root,
             gid,
@@ -1072,7 +1135,7 @@ def main(argv: list[str] | None = None) -> int:
             invalidate_evidence=args.invalidate_evidence,
             authorization_change=args.authorization_change,
         )
-        if args.json_output:
+        if json_flag:
             print(json.dumps(out, indent=2, ensure_ascii=False))
         else:
             print(f"[proto] Revised Goal {gid} -> goal_revision={out['goal_revision']} (fencing_token={out['fencing_token']})")
@@ -1229,11 +1292,17 @@ def main(argv: list[str] | None = None) -> int:
             repo_root, args.base_ref, args.head_ref,
             require_reviewed_baseline=not args.allow_pending_review,
         )
+        if json_flag:
+            print(json.dumps({"ok": not problems, "errors": problems, "problems": problems, "base_ref": args.base_ref, "head_ref": args.head_ref}, ensure_ascii=False, indent=2))
+            return int(bool(problems))
         for problem in problems:
             print(f"[proto] FAIL: {problem}")
         if not problems:
             print("[proto] OK: Proposed history passed its turn-level guardrails.")
         return int(bool(problems))
+
+    if args.cmd == "review-packet":
+        return _PROTO.cmd_review_packet(repo_root, task_id=args.task_id, goal_id=args.goal_id, base_ref=args.base_ref, head_ref=args.head_ref, as_json=args.as_json)
 
     if args.cmd == "verify-diff":
         errs = _PROTO.verify_diff(
@@ -1242,6 +1311,9 @@ def main(argv: list[str] | None = None) -> int:
             task_id=args.task_id,
             strict_scope=args.strict_scope,
         )
+        if json_flag:
+            print(json.dumps({"ok": not errs, "errors": errs, "base_ref": args.base_ref, "task_id": args.task_id}, ensure_ascii=False, indent=2))
+            return 1 if errs else 0
         if errs:
             print("[proto] FAIL: Transition/scope guardrail violations:")
             for e in errs:
@@ -1870,7 +1942,14 @@ def main(argv: list[str] | None = None) -> int:
             repo_root, args.goal_id, base_branch=args.base_branch, remote=args.remote,
             expected_remote_sha=args.expected_remote_sha,
             worktree_path=Path(args.worktree) if args.worktree else None,
+            projection_ref=args.projection_ref or None,
+            allow_legacy_non_projection=bool(args.allow_legacy_non_projection),
         ), args.as_json)
+
+    if args.cmd == "verify-landed-delivery":
+        return _emit_res(branch_ops.verify_landed_delivery(
+            repo_root, goal_id=args.goal_id, base_ref=args.base_ref, projection_ref=args.projection_ref,
+            candidate_ref=args.candidate_ref), args.as_json)
 
     if args.cmd == "pause-goal":
         return _emit_res(coordination.pause_goal(repo_root, goal_id=args.goal_id, reason=args.reason), args.as_json)

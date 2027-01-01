@@ -180,7 +180,7 @@ def test_ordinary_candidate_turn_cannot_tamper_root_controller_or_ci(tmp_path: P
                         "epoch": 2,
                         "task_id": "T101",
                         "action": "implement",
-                        "commit": "wip",
+                        "commit": claim_sha,
                         "verify_exit": 0,
                         "summary": "edited",
                     }

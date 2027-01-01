@@ -1195,3 +1195,118 @@ def test_v6b2_c3_gitattributes_rejects_later_lf_overrides_and_repairs(tmp_path: 
         assert lf_rules_complete(repaired) is True
         assert ensure_agents_gitattributes(repo) is False
         assert run_gates(GateContext(repo_root=repo), names=["gitattributes_lf"])["ok"] is True
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_vendored_entrypoint_mirrors_runtime_and_reproduces_w531_binding(tmp_path: Path) -> None:
+    # contract: V6B2-C3
+    vendored = REPO_ROOT / ".agents" / "scripts"
+    runtime = REPO_ROOT / "runtime" / "scripts"
+    for rel in (
+        "proto.py",
+        "forge_lib/cli_router.py",
+        "forge_lib/cli_schema.py",
+        "forge_lib/fsm_ops.py",
+        "forge_lib/gates_ops.py",
+        "forge_lib/verify_binding.py",
+        "forge_lib/coordination_digest.py",
+    ):
+        assert (vendored / rel).is_file(), rel
+        assert (vendored / rel).read_bytes() == (runtime / rel).read_bytes(), rel
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("FORGE_")}
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env.pop("PYTHONPATH", None)
+    schema_res = subprocess.run(
+        [sys.executable, str(vendored / "proto.py"), "review-packet", "--schema", "--json"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert schema_res.returncode == 0, schema_res.stderr
+    schema = json.loads(schema_res.stdout)
+    assert schema["ok"] is True and schema["command"] == "review-packet"
+
+    repo = _init_git(tmp_path / "vendored_verify_repo")
+    cfg = repo / ".agents" / "config.json"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(
+        json.dumps({"protocol": {"integration_branch": "dev/auto-dev", "release_branch": "main"}}) + "\n",
+        encoding="utf-8",
+    )
+    cur = repo / ".agents" / "current"
+    cur.mkdir(parents=True)
+    (cur / "GOAL.md").write_text("# Goal G531\n- **G531-C1**: demo\n", encoding="utf-8")
+    (cur / "ACCEPTANCE.json").write_text(
+        json.dumps({"schema_version": 1, "goal_id": "G531", "obligations": {"G531-C1": {"criterion": "demo"}}}) + "\n",
+        encoding="utf-8",
+    )
+    verify_cmd = "python3 -c 'print(1)'"
+    (cur / "TASKS.yaml").write_text(
+        "goal_id: G531\ntasks:\n  - id: T101\n    title: Demo\n    status: IN_PROGRESS\n    depends_on: []\n"
+        "    write_scope: [app.txt]\n"
+        f"    verify_cmd: {json.dumps(verify_cmd)}\n",
+        encoding="utf-8",
+    )
+    _write_lock(repo, 1, status="locked")
+    (repo / "app.txt").write_text("v1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base")
+    base_sha = _git(repo, "rev-parse", "HEAD")
+    (repo / "app.txt").write_text("v2\n", encoding="utf-8")
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(vendored / "proto.py"),
+            "--repo-root",
+            str(repo),
+            "run-verify",
+            "--task-id",
+            "T101",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    receipt = json.loads(proc.stdout)
+    assert receipt["exit_code"] == 0
+    assert receipt["candidate_sha"] == base_sha
+    assert receipt["verification_input_digest"] == receipt["input_digest"]
+
+    canonical = coordination_digest.compute_verification_input_digest(
+        product_tree_digest=receipt["product_tree_digest"],
+        build_test_config_digest=receipt["build_test_config_digest"],
+        trusted_controller_sha=receipt["trusted_controller_sha"],
+        obligation_and_contract_digest=receipt["obligation_and_contract_digest"],
+        dep_digests=receipt.get("dep_digests", []),
+        env_fingerprint=receipt["env_fingerprint"],
+    )
+    assert canonical == receipt["verification_input_digest"]
+    wt = coordination_digest.compute_repo_verification_input_digest(
+        repo,
+        goal_id="G531",
+        task_id="T101",
+        env_fingerprint=receipt["env_fingerprint"],
+        dep_digests=[],
+        scope_paths=receipt["scope_paths"],
+    )
+    assert wt["verification_input_digest"] == receipt["verification_input_digest"]
+    assert wt["scoped_digest"] == receipt["scope_digest"]
+
+    (cur / "TASKS.yaml").write_text(
+        (cur / "TASKS.yaml").read_text(encoding="utf-8").replace("status: IN_PROGRESS", "status: IN_REVIEW"),
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "forge(implement): G531/T101 [epoch=1] (DONE)")
+    candidate_sha = _git(repo, "rev-parse", "HEAD")
+    packet = gates_review_packet.build_review_packet(
+        repo, task_id="T101", goal_id="G531", base_ref=base_sha, head_ref=candidate_sha
+    )
+    assert packet["ok"] is True, packet
+    assert packet["gates"]["ok"] is True, packet["gates"]

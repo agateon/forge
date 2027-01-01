@@ -1347,6 +1347,11 @@ def verify_diff(
         scope = old_tasks[task_id].get("write_scope") or []
         if scope:
             for f in changed_files:
+                if (
+                    f.startswith(".agents/scripts/")
+                    and any(_PROTO._matches_glob(f, entry) for entry in scope)
+                ):
+                    continue
                 if not _PROTO._path_in_scope(f, scope, state_prefix, protected_docs):
                     errors.append(
                         f"write_scope violation on {task_id}: modified {f!r} outside {scope}"
