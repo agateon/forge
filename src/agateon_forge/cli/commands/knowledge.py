@@ -2,27 +2,33 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from pathlib import Path
 
+from agateon_forge.cli.contracts import ForgeArgumentParser, error_envelope, print_json
 from agateon_forge.domain.entrypoints import PROTOCOL_TOPICS
 from agateon_forge.domain.version import __version__
 from agateon_forge.store.runtime_bundle import get_runtime_dir
 
 
 def handle_skill(args: list[str], leading_repo_root: str | None = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = ForgeArgumentParser(
         prog="forge skill",
         description="Print the bundled Forge autodev-protocol SKILL.md (or its file path).",
+        json_mode="--json" in args,
+        command="skill",
     )
     parser.add_argument("--path", action="store_true", help="Print only the bundled SKILL.md path.")
     parser.add_argument("--json", action="store_true", help="Emit JSON metadata and content.")
     ns = parser.parse_args(args)
     skill_path = get_runtime_dir() / "skills" / "autodev-protocol" / "SKILL.md"
     if not skill_path.is_file():
-        print(f"ERROR: Bundled SKILL.md not found at {skill_path}", file=sys.stderr)
+        msg = f"Bundled SKILL.md not found at {skill_path}"
+        if ns.json:
+            print_json(error_envelope("skill", msg, error_code="SKILL_NOT_FOUND"))
+        else:
+            print(f"ERROR: {msg}", file=sys.stderr)
         return 2
     if ns.path:
         print(str(skill_path))
@@ -49,9 +55,11 @@ def handle_skill(args: list[str], leading_repo_root: str | None = None) -> int:
 
 
 def handle_protocol(args: list[str], leading_repo_root: str | None = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = ForgeArgumentParser(
         prog="forge protocol",
         description="Print bundled Forge protocol documentation (PROTOCOL.md, RELEASE-ACCEPTANCE.md, templates, adapters).",
+        json_mode="--json" in args,
+        command="protocol",
     )
     parser.add_argument(
         "--topic",
@@ -77,14 +85,18 @@ def handle_protocol(args: list[str], leading_repo_root: str | None = None) -> in
     if rel is None:
         msg = f"Unknown protocol topic {topic!r}. Available: {', '.join(sorted(PROTOCOL_TOPICS))}"
         if ns.json:
-            print(json.dumps({"ok": False, "error": msg}, indent=2))
+            print_json(error_envelope("protocol", msg, error_code="UNKNOWN_PROTOCOL_TOPIC"))
         else:
             print(f"ERROR: {msg}", file=sys.stderr)
         return 2
 
     doc_path = get_runtime_dir() / rel
     if not doc_path.is_file():
-        print(f"ERROR: Bundled protocol doc not found at {doc_path}", file=sys.stderr)
+        msg = f"Bundled protocol doc not found at {doc_path}"
+        if ns.json:
+            print_json(error_envelope("protocol", msg, error_code="PROTOCOL_DOC_NOT_FOUND"))
+        else:
+            print(f"ERROR: {msg}", file=sys.stderr)
         return 2
     if ns.path:
         print(str(doc_path))
@@ -111,9 +123,11 @@ def handle_protocol(args: list[str], leading_repo_root: str | None = None) -> in
 
 
 def handle_setup_host(args: list[str], leading_repo_root: str | None = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = ForgeArgumentParser(
         prog="forge setup-host",
         description="Install global user-level Forge skill files (~/.claude/skills, ~/.codex/skills) for Thin-Repo auto-discovery.",
+        json_mode="--json" in args,
+        command="setup-host",
     )
     parser.add_argument(
         "--home",
@@ -134,7 +148,7 @@ def handle_setup_host(args: list[str], leading_repo_root: str | None = None) -> 
     if not skill_src.is_file():
         msg = f"Bundled SKILL.md not found at {skill_src}"
         if ns.json:
-            print(json.dumps({"ok": False, "error": msg}, indent=2))
+            print_json(error_envelope("setup-host", msg, error_code="SKILL_NOT_FOUND"))
         else:
             print(f"ERROR: {msg}", file=sys.stderr)
         return 2

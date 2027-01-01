@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import sys
 from pathlib import Path
 
+from agateon_forge.cli.contracts import ForgeArgumentParser
 from agateon_forge.domain.paths import (
     extract_repo_root_from_argv,
     has_repo_root_flag,
@@ -17,9 +17,11 @@ from agateon_forge.runners import bridge, version_guard
 
 
 def handle_run(args: list[str], leading_root: str | None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = ForgeArgumentParser(
         prog="forge run",
         description="Unified one-command entrypoint: run an active Goal or autonomously initialize one from natural language / --input file.",
+        json_mode="--json" in args,
+        command="run",
     )
     parser.add_argument("prompt", nargs="*", help="Natural-language goal request (optional if an ACTIVE Goal exists).")
     parser.add_argument("--repo-root", default=leading_root or os.getcwd(), help="Target repository root.")
@@ -74,9 +76,11 @@ def handle_user_status(args: list[str], leading_root: str | None) -> int:
         proto_mod = bridge.load_proto_module()
         return int(proto_mod.main(proto_args))
 
-    parser = argparse.ArgumentParser(
+    parser = ForgeArgumentParser(
         prog="forge status",
         description="Inspect active Goal status, control state, detached PID liveness, and manual Git changes.",
+        json_mode="--json" in args,
+        command="status",
     )
     parser.add_argument("--repo-root", default=leading_root or os.getcwd(), help="Target repository root.")
     parser.add_argument("--goal", dest="goal_id", default="", help="Optional Goal ID.")
@@ -110,9 +114,11 @@ def handle_user_status(args: list[str], leading_root: str | None) -> int:
 
 
 def handle_pause_stop(args: list[str], leading_root: str | None, *, mode: str) -> int:
-    parser = argparse.ArgumentParser(
+    parser = ForgeArgumentParser(
         prog=f"forge {mode}",
         description=f"{mode.capitalize()} the active Goal: fence leases, terminate detached subprocesses, and leave Git ready for takeover.",
+        json_mode="--json" in args,
+        command=mode,
     )
     parser.add_argument("--repo-root", default=leading_root or os.getcwd(), help="Target repository root.")
     parser.add_argument("--goal", dest="goal_id", default="", help="Optional Goal ID.")
@@ -143,9 +149,11 @@ def handle_pause_stop(args: list[str], leading_root: str | None, *, mode: str) -
 
 
 def handle_resume(args: list[str], leading_root: str | None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = ForgeArgumentParser(
         prog="forge resume",
         description="Resume a paused/stopped Goal, detecting manual Git changes and flagging stale evidence.",
+        json_mode="--json" in args,
+        command="resume",
     )
     parser.add_argument("--repo-root", default=leading_root or os.getcwd(), help="Target repository root.")
     parser.add_argument("--goal", dest="goal_id", default="", help="Optional Goal ID.")
@@ -179,9 +187,11 @@ def handle_resume(args: list[str], leading_root: str | None) -> int:
 
 
 def handle_revise(args: list[str], leading_root: str | None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = ForgeArgumentParser(
         prog="forge revise",
         description="Inject a user correction into the active Goal, bumping goal_revision + fencing_token atomically.",
+        json_mode="--json" in args,
+        command="revise",
     )
     parser.add_argument("correction", nargs="+", help="Correction text to apply to the active Goal.")
     parser.add_argument("--repo-root", default=leading_root or os.getcwd(), help="Target repository root.")

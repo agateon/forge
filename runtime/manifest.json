@@ -122,6 +122,12 @@
       "executable": false
     },
     {
+      "src": "runtime/scripts/forge_lib/cli_schema.py",
+      "dst": ".agents/scripts/forge_lib/cli_schema.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
       "src": "runtime/scripts/forge_lib/state_store.py",
       "dst": ".agents/scripts/forge_lib/state_store.py",
       "overwrite": true,

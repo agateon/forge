@@ -16,7 +16,7 @@ from .version_guard import enforce_project_version_compat
 
 
 def _run_hygiene(args: list[str], leading_root: str | None) -> int:
-    effective_args = list(args)
+    effective_args = [tok for tok in args if tok != "--json"]
     if not has_repo_root_flag(effective_args) and not any(t in ("-h", "--help") for t in effective_args):
         effective_args = ["--repo-root", leading_root or os.getcwd(), *effective_args]
     repo_root = extract_repo_root_from_argv(effective_args, leading_root)
@@ -28,14 +28,15 @@ def _run_hygiene(args: list[str], leading_root: str | None) -> int:
 
 def _run_loop(args: list[str], leading_root: str | None) -> int:
     repo_root = Path(leading_root or os.getcwd()).resolve()
+    effective_args = [tok for tok in args if tok != "--json"]
     compat_rc = enforce_project_version_compat(repo_root, args)
     if compat_rc is not None:
         return compat_rc
-    return bridge.run_bundled_loop(repo_root, args)
+    return bridge.run_bundled_loop(repo_root, effective_args)
 
 
 def _run_connector(args: list[str], leading_root: str | None) -> int:
-    effective_args = list(args)
+    effective_args = [tok for tok in args if tok != "--json"]
     if not has_repo_root_flag(effective_args) and not any(t in ("-h", "--help") for t in effective_args):
         effective_args = ["--repo-root", leading_root or os.getcwd(), *effective_args]
     repo_root = extract_repo_root_from_argv(effective_args, leading_root)

@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import auto_exec, branch_ops, config_policy, coordination, hosting, research_evidence, state_store
+    from . import auto_exec, branch_ops, cli_schema, config_policy, coordination, hosting, research_evidence, state_store
 else:
     import importlib.util as _importlib_util
     from pathlib import Path as _Path
@@ -37,6 +37,7 @@ else:
         return _mod
 
     auto_exec = _load_sibling('auto_exec')
+    cli_schema = _load_sibling('cli_schema')
     branch_ops = _load_sibling('branch_ops')
     config_policy = _load_sibling('config_policy')
     coordination = _load_sibling('coordination')
@@ -45,6 +46,25 @@ else:
     state_store = _load_sibling('state_store')
 
 _PROTO: Any = None
+_JSON_MODE = False
+
+_CliArgumentParser = cli_schema._CliArgumentParser
+
+
+def _emit_cli_failure(message: str, *, error_code: str = "COMMAND_ERROR", hint: str = "") -> int:
+    return cli_schema._emit_cli_failure(message, error_code=error_code, hint=hint)
+
+
+def _augment_subcommand_contracts(parser: argparse.ArgumentParser) -> argparse._SubParsersAction | None:
+    return cli_schema._augment_subcommand_contracts(parser)
+
+
+def _detect_command_token(argv: list[str], choices: dict[str, Any]) -> str | None:
+    return cli_schema._detect_command_token(argv, choices)
+
+
+def _schema_for_subparser(name: str, subparser: argparse.ArgumentParser) -> dict[str, Any]:
+    return cli_schema._schema_for_subparser(name, subparser)
 
 
 def bind_facade(facade: Any) -> None:
@@ -289,6 +309,24 @@ def _extract_global_prefix(argv: list[str]) -> tuple[list[str], list[str]]:
 
 def _dispatch_guard(prefix: list[str], rest: list[str], prog: str) -> int:
     """Route `guard` subcommands to forge_lib.guard_ops when installed (V513-C4)."""
+    if rest and "--schema" in rest:
+        action = next((tok for tok in rest if tok in ("init", "verify", "check")), "")
+        payload = {
+            "schema_version": 1,
+            "ok": True,
+            "command": f"guard {action}".strip(),
+            "description": "Stateless lightweight guard (never mutates authoritative state).",
+            "options": [
+                {"flag": "--schema", "dest": "schema_output", "required": False, "type": "flag", "description": "Print command schema JSON and exit"},
+                {"flag": "--json", "dest": "as_json", "required": False, "type": "flag", "description": "Emit unified JSON output envelope"},
+                {"flag": "--repo-root", "dest": "repo_root", "required": False, "type": "string", "description": "Repository root directory"},
+            ],
+            "output_keys": ["ok"],
+            "error_keys": dict(cli_schema._ERROR_KEY_HINTS),
+            "examples": [{"argv": ["guard", action or "check", "--json"]}],
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
     if not rest or rest[0] in ("-h", "--help"):
         print(
             f"usage: {prog} [--repo-root REPO_ROOT] guard <action> [args...]\n\n"
@@ -317,7 +355,10 @@ def _dispatch_guard(prefix: list[str], rest: list[str], prog: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    global _JSON_MODE
     raw_argv = list(sys.argv[1:] if argv is None else argv)
+    _JSON_MODE = any(tok in ("--json", "--json-output") for tok in raw_argv)
+    cli_schema._JSON_MODE = _JSON_MODE
     prog = Path(sys.argv[0]).name if sys.argv else "proto.py"
     prefix, rest = _extract_global_prefix(raw_argv)
 
@@ -342,12 +383,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         inner_cmd = cmd_args[0]
         if inner_cmd not in _ALL_INTERNAL_NAMES:
-            print(
-                f"[proto] FAIL: Unknown internal subcommand {inner_cmd!r}. "
-                f"Run `{prog} internal --help` to list available primitives.",
-                file=sys.stderr,
+            return _emit_cli_failure(
+                f"Unknown internal subcommand {inner_cmd!r}. Run `{prog} internal --help` to list available primitives.",
+                error_code="UNKNOWN_SUBCOMMAND",
+                hint=f"Run `{prog} internal --help` or this command with --schema.",
             )
-            return 2
         argv = prefix + cmd_args
     elif cmd_tok == "guard":
         return _dispatch_guard(prefix, cmd_args, prog)
@@ -357,20 +397,22 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if cmd_args else 2
         action = cmd_args[0]
         routes = PRIMARY_GROUP_ROUTES[cmd_tok]
+        if "--schema" in cmd_args and action not in routes:
+            print(json.dumps(cli_schema._schema_for_group(cmd_tok, routes, dict(PRIMARY_COMMANDS).get(cmd_tok, "")), ensure_ascii=False, indent=2))
+            return 0
         if action not in routes:
             valid = ", ".join(routes.keys())
-            print(
-                f"[proto] FAIL: Unknown action {action!r} for `{cmd_tok}`. "
-                f"Valid actions: {valid}.",
-                file=sys.stderr,
+            return _emit_cli_failure(
+                f"Unknown action {action!r} for `{cmd_tok}`. Valid actions: {valid}.",
+                error_code="UNKNOWN_ACTION",
+                hint=f"Run `{prog} {cmd_tok} --help` or this command with --schema.",
             )
-            return 2
         legacy_target = routes[action][0]
         argv = prefix + [legacy_target] + cmd_args[1:]
     else:
         argv = raw_argv
 
-    parser = argparse.ArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
+    parser = _CliArgumentParser(description="AutoDev Protocol deterministic FSM CLI")
     parser.add_argument(
         "--repo-root",
         default=str(Path(__file__).resolve().parents[3]),
@@ -1047,7 +1089,17 @@ def main(argv: list[str] | None = None) -> int:
     p_agm.add_argument("--remote", default="origin")
     p_agm.add_argument("--json", action="store_true", dest="as_json")
 
+    sub_action = _augment_subcommand_contracts(parser)
+    if "--schema" in argv and sub_action is not None:
+        schema_cmd = _detect_command_token(argv, sub_action.choices)
+        if schema_cmd and schema_cmd != "init-goal":
+            print(json.dumps(_schema_for_subparser(schema_cmd, sub_action.choices[schema_cmd]), ensure_ascii=False, indent=2))
+            return 0
+
     args = parser.parse_args(argv)
+    json_flag = bool(getattr(args, "as_json", False) or getattr(args, "json_output", False))
+    if hasattr(args, "as_json"):
+        args.as_json = json_flag
     repo_root = Path(args.repo_root).resolve()
 
     if args.cmd == "revise-goal":
@@ -1061,8 +1113,11 @@ def main(argv: list[str] | None = None) -> int:
                     gid = str(g)
                     break
         if not gid:
-            print("[proto] FAIL: No active Goal found to revise.", file=sys.stderr)
-            return 2
+            return _emit_cli_failure(
+                "No active Goal found to revise.",
+                error_code="NO_ACTIVE_GOAL",
+                hint="Run `proto.py status --json` or pass `--goal <GOAL_ID>`.",
+            )
         out = _ic_cli.revise_goal_intent(
             repo_root,
             gid,
@@ -1072,7 +1127,7 @@ def main(argv: list[str] | None = None) -> int:
             invalidate_evidence=args.invalidate_evidence,
             authorization_change=args.authorization_change,
         )
-        if args.json_output:
+        if json_flag:
             print(json.dumps(out, indent=2, ensure_ascii=False))
         else:
             print(f"[proto] Revised Goal {gid} -> goal_revision={out['goal_revision']} (fencing_token={out['fencing_token']})")
@@ -1229,6 +1284,9 @@ def main(argv: list[str] | None = None) -> int:
             repo_root, args.base_ref, args.head_ref,
             require_reviewed_baseline=not args.allow_pending_review,
         )
+        if json_flag:
+            print(json.dumps({"ok": not problems, "errors": problems, "problems": problems, "base_ref": args.base_ref, "head_ref": args.head_ref}, ensure_ascii=False, indent=2))
+            return int(bool(problems))
         for problem in problems:
             print(f"[proto] FAIL: {problem}")
         if not problems:
@@ -1242,6 +1300,9 @@ def main(argv: list[str] | None = None) -> int:
             task_id=args.task_id,
             strict_scope=args.strict_scope,
         )
+        if json_flag:
+            print(json.dumps({"ok": not errs, "errors": errs, "base_ref": args.base_ref, "task_id": args.task_id}, ensure_ascii=False, indent=2))
+            return 1 if errs else 0
         if errs:
             print("[proto] FAIL: Transition/scope guardrail violations:")
             for e in errs:

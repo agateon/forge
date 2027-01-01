@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import sys
 from pathlib import Path
 
+from agateon_forge.cli.contracts import ForgeArgumentParser
 from agateon_forge.domain.version import __version__
 from agateon_forge.engine.doctor import build_doctor_report
 from agateon_forge.engine.installer import install_runtime, install_thin
@@ -21,7 +21,12 @@ def handle_install(args: list[str], leading_repo_root: str | None, *, runtime_on
         if runtime_only
         else "Initialize Forge in a repository (Thin-Repo by default; use --mode vendored for air-gapped sandboxes)."
     )
-    parser = argparse.ArgumentParser(prog=prog, description=desc)
+    parser = ForgeArgumentParser(
+        prog=prog,
+        description=desc,
+        json_mode="--json" in args,
+        command="install",
+    )
     parser.add_argument(
         "--repo-root",
         default=leading_repo_root or os.getcwd(),
@@ -48,9 +53,11 @@ def handle_install(args: list[str], leading_repo_root: str | None, *, runtime_on
 
 
 def handle_vendor(args: list[str], leading_repo_root: str | None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = ForgeArgumentParser(
         prog="forge vendor",
         description="Vendor bundled Forge runtime scripts into .agents/ for air-gapped or bare-sandbox repos.",
+        json_mode="--json" in args,
+        command="vendor",
     )
     parser.add_argument(
         "--repo-root",
@@ -68,9 +75,11 @@ def handle_vendor(args: list[str], leading_repo_root: str | None) -> int:
 
 
 def handle_doctor(args: list[str], leading_repo_root: str | None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = ForgeArgumentParser(
         prog="forge doctor",
         description="Inspect Forge installation mode, version compatibility, vendored drift, and host health.",
+        json_mode="--json" in args,
+        command="doctor",
     )
     parser.add_argument(
         "--repo-root",
@@ -108,9 +117,11 @@ def handle_doctor(args: list[str], leading_repo_root: str | None) -> int:
 
 
 def handle_upgrade(args: list[str], leading_repo_root: str | None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = ForgeArgumentParser(
         prog="forge upgrade",
         description="Upgrade Forge project metadata/CI refs, or migrate vendored repos losslessly to Thin-Repo (--to-thin).",
+        json_mode="--json" in args,
+        command="upgrade",
     )
     parser.add_argument(
         "--repo-root",

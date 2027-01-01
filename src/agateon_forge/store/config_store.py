@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from agateon_forge.store.atomic import atomic_write_json
+
 
 def config_path(repo_root: Path) -> Path:
     return Path(repo_root) / ".agents" / "config.json"
@@ -24,10 +26,7 @@ def load_config_dict(repo_root: Path) -> dict[str, Any]:
 
 
 def write_config_json(repo_root: Path, data: dict[str, Any]) -> Path:
-    path = config_path(repo_root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes((json.dumps(data, indent=2) + "\n").encode("utf-8"))
-    return path
+    return atomic_write_json(config_path(repo_root), data, sort_keys=False)
 
 
 def default_config_fallback_json(

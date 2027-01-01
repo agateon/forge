@@ -11,6 +11,7 @@ from .control import (
 )
 from .knowledge import handle_protocol, handle_setup_host, handle_skill
 from .lifecycle import handle_doctor, handle_install, handle_upgrade, handle_vendor
+from .settlement import handle_bootstrap, handle_settle
 from .runtime import (
     run_connector,
     run_hygiene,
@@ -20,11 +21,13 @@ from .runtime import (
 )
 
 __all__ = [
+    "handle_bootstrap",
     "handle_doctor",
     "handle_install",
     "handle_pause_stop",
     "handle_protocol",
     "handle_resume",
+    "handle_settle",
     "handle_revise",
     "handle_run",
     "handle_setup_host",

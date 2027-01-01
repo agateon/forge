@@ -6,6 +6,14 @@ through this layer rather than reaching into filesystem paths directly.
 
 from __future__ import annotations
 
+from .atomic import (
+    AtomicWriteError,
+    LedgerLockTimeout,
+    atomic_write_bytes,
+    atomic_write_json,
+    atomic_write_text,
+    file_lock,
+)
 from .config_store import (
     default_config_fallback_json,
     load_config_dict,
@@ -15,6 +23,12 @@ from .coordination_store import (
     default_coordination_payload,
     find_active_goals_for_migration,
     init_coordination_if_absent,
+)
+from .ledger import (
+    AtomicLedger,
+    LedgerCorruptionError,
+    LedgerError,
+    LedgerMissingError,
 )
 from .installation import (
     collect_managed_runtime_paths,
@@ -31,9 +45,19 @@ from .runtime_bundle import (
 )
 
 __all__ = [
+    "AtomicLedger",
+    "AtomicWriteError",
+    "LedgerCorruptionError",
+    "LedgerError",
+    "LedgerLockTimeout",
+    "LedgerMissingError",
+    "atomic_write_bytes",
+    "atomic_write_json",
+    "atomic_write_text",
     "collect_managed_runtime_paths",
     "default_config_fallback_json",
     "default_coordination_payload",
+    "file_lock",
     "find_active_goals_for_migration",
     "get_runtime_dir",
     "get_scripts_dir",

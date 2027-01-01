@@ -38,11 +38,7 @@ Run `python3 .agents/scripts/proto.py probe-capabilities --json` (reads no secre
 
 ## Verifiable Setup Receipt (Install / Configure / Upgrade)
 
-Emit a concise receipt backed by real tool output:
-1. **Installed identity**: version & commit SHA from `.agents/forge-install.json`.
-2. **Policy & authorization**: `effective_mode`, `authorization_ref`, `allowed_sources`, `warnings` from `proto.py configure ... --json`.
-3. **Probed capability**: `highest_supported_tier`, `zero_idle_model_cost`, `missing_capabilities`, `degradation_reason` from `proto.py probe-capabilities --json`.
-4. **Operational status**: `active` / `waiting` / `degraded` / `blocked` plus required external auth or user decision.
+Discover options, output keys, and error keys via `--schema --json` (`proto.py configure --schema --json`, `proto.py probe-capabilities --schema --json`, `forge install --schema --json`). Emit a concise receipt from real tool output: installed identity, policy/authorization (`effective_mode`, `authorization_ref`, `allowed_sources`, `warnings`), probed capability (`highest_supported_tier`, `zero_idle_model_cost`, `missing_capabilities`, `degradation_reason`), and operational status (`active`/`waiting`/`degraded`/`blocked`).
 
 ## User Intent Routing
 

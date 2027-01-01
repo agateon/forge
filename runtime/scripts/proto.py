@@ -189,9 +189,91 @@ def _dispatch_cleanup_goal_branch(argv: list[str]) -> int:
     return 0 if result.get("ok") else 1
 
 
-def main(argv: list[str] | None = None) -> int:
-    raw_argv = list(sys.argv[1:] if argv is None else argv)
-    # Extract optional leading --repo-root before checking subcommand name.
+_PROTO_ERROR_KEYS = {
+    "ok": "Boolean success indicator for every JSON response.",
+    "error": "Human-readable error message for failed commands.",
+    "error_code": "Stable machine-readable failure code.",
+    "errors": "List of validation or settlement errors.",
+    "hint": "Corrective hint, usually pointing at --schema.",
+}
+
+
+def _proto_command_name(argv: list[str]) -> str:
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if tok == "--repo-root":
+            i += 2
+            continue
+        if tok.startswith("--repo-root="):
+            i += 1
+            continue
+        if tok.startswith("-"):
+            i += 1
+            continue
+        return tok
+    return "proto"
+
+
+def _normalize_proto_json(argv: list[str], output: str, rc: int) -> str:
+    cmd_name = _proto_command_name(argv)
+    stripped = output.strip()
+    payload: dict[str, Any] | None = None
+    prefix = ""
+    if stripped:
+        try:
+            parsed = json.loads(stripped)
+            payload = parsed if isinstance(parsed, dict) else {"result": parsed}
+        except (ValueError, TypeError):
+            for idx, char in enumerate(output):
+                if char not in "{[":
+                    continue
+                if char == "{" and idx > 0 and output[idx - 1] not in "\n\r\t ":
+                    continue
+                try:
+                    parsed = json.loads(output[idx:])
+                except (ValueError, TypeError):
+                    continue
+                payload = parsed if isinstance(parsed, dict) else {"result": parsed}
+                prefix = output[:idx]
+                break
+    if payload is None:
+        payload = {"ok": rc == 0, "command": cmd_name, "output": output.rstrip("\n")}
+        if rc != 0:
+            message = output.strip() or f"{cmd_name} failed with exit code {rc}"
+            payload.update(
+                {
+                    "error": message,
+                    "error_code": "COMMAND_FAILED",
+                    "errors": [message],
+                    "hint": f"Run `proto.py {cmd_name} --schema` for valid options and error keys.",
+                    "error_keys": dict(_PROTO_ERROR_KEYS),
+                }
+            )
+    else:
+        if "ok" not in payload:
+            payload["ok"] = rc == 0
+        if payload.get("ok") is False:
+            if "error" not in payload:
+                errs = payload.get("errors")
+                reason = payload.get("reason") or payload.get("message")
+                if isinstance(errs, list) and errs:
+                    reason = str(errs[0])
+                payload["error"] = str(reason or f"{cmd_name} failed")
+            if "error_code" not in payload:
+                payload["error_code"] = str(payload.get("code") or "COMMAND_FAILED")
+            if "errors" not in payload:
+                payload["errors"] = [payload["error"]]
+            if "hint" not in payload:
+                payload["hint"] = f"Run `proto.py {cmd_name} --schema` for valid options and error keys."
+            if "error_keys" not in payload:
+                payload["error_keys"] = dict(_PROTO_ERROR_KEYS)
+    if prefix.strip():
+        print(prefix.rstrip("\n"), file=sys.stderr)
+    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+
+
+def _dispatch_raw(raw_argv: list[str]) -> int:
     leading_repo_root: list[str] = []
     rest = list(raw_argv)
     if len(rest) >= 2 and rest[0] == "--repo-root":
@@ -204,7 +286,25 @@ def main(argv: list[str] | None = None) -> int:
         return _dispatch_verify_landed_delivery(leading_repo_root + rest[1:])
     if rest and rest[0] == "cleanup-goal-branch":
         return _dispatch_cleanup_goal_branch(leading_repo_root + rest[1:])
-    return _BASE_MAIN(argv)
+    return _BASE_MAIN(raw_argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    json_mode = any(tok in ("--json", "--json-output") for tok in raw_argv)
+    if not json_mode:
+        return _dispatch_raw(raw_argv)
+    buf = io.StringIO()
+    rc = 1
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = _dispatch_raw(raw_argv)
+    except SystemExit as exc:
+        code = exc.code
+        rc = int(code) if isinstance(code, int) else (0 if code is None else 1)
+    output = buf.getvalue()
+    sys.stdout.write(_normalize_proto_json(raw_argv, output, rc))
+    return rc
 
 
 if __name__ == "__main__":
