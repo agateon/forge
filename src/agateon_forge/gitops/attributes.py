@@ -23,10 +23,91 @@ def _parse_rule_lines(content: str) -> list[tuple[str, list[str]]]:
         if not tokens:
             continue
         pattern = tokens[0]
+        if pattern.startswith("[attr]"):
+            continue
         attrs = [tok for tok in tokens[1:] if tok]
         if attrs:
             parsed.append((pattern, attrs))
     return parsed
+
+
+def _parse_macro_definitions(text: str) -> dict[str, list[str]]:
+    macros: dict[str, list[str]] = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        tokens = line.split()
+        if len(tokens) < 2 or not tokens[0].startswith("[attr]"):
+            continue
+        name = tokens[0][len("[attr]") :].strip()
+        if name:
+            macros[name] = [tok for tok in tokens[1:] if tok]
+    return macros
+
+
+def _git_info_attributes(repo_root: Path) -> Path | None:
+    git_entry = repo_root / ".git"
+    if git_entry.is_dir():
+        return git_entry / "info" / "attributes"
+    if git_entry.is_file():
+        try:
+            line = git_entry.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            return None
+        if line.startswith("gitdir:"):
+            raw = line.split(":", 1)[1].strip()
+            if not raw:
+                return None
+            git_dir = Path(raw)
+            if not git_dir.is_absolute():
+                git_dir = (repo_root / git_dir).resolve()
+            return git_dir / "info" / "attributes"
+    return None
+
+
+def _load_repo_macros(repo_root: Path | str | None) -> dict[str, list[str]]:
+    """Collect Git ``[attr]name`` macro definitions inherited by ``.agents/`` paths.
+
+    Git only honours custom macro definitions in top-level attribute files
+    (``<repo>/.gitattributes`` and ``<gitdir>/info/attributes``), not in the
+    subdirectory ``.agents/.gitattributes``. A macro can expand an attribute
+    invocation into LF-disabling tokens (for example ``[attr]nolf -text -eol``)
+    even though the literal token in ``.agents/.gitattributes`` looks harmless.
+    """
+    if repo_root is None:
+        return {}
+    root = Path(repo_root)
+    sources: list[Path] = [root / ".gitattributes"]
+    info = _git_info_attributes(root)
+    if info is not None:
+        sources.append(info)
+    macros: dict[str, list[str]] = {}
+    for path in sources:
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        macros.update(_parse_macro_definitions(text))
+    return macros
+
+
+def _expand_macros(attrs: list[str], macros: dict[str, list[str]]) -> list[str]:
+    expanded: list[str] = []
+
+    def _visit(tokens: list[str], seen: frozenset[str]) -> None:
+        for tok in tokens:
+            if tok in macros:
+                if tok in seen:
+                    continue
+                _visit(macros[tok], seen | {tok})
+            else:
+                expanded.append(tok)
+
+    _visit(attrs, frozenset())
+    return expanded
 
 
 def _pattern_matches(pattern: str, path: str) -> bool:
@@ -311,7 +392,25 @@ def _patterns_overlap(left: str, right: str) -> bool:
     return False
 
 
-def _attributes_disable_lf(attrs: list[str]) -> bool:
+_KNOWN_NON_LF_ATTR_NAMES = frozenset(
+    {
+        "binary",
+        "text",
+        "eol",
+        "diff",
+        "merge",
+        "filter",
+        "ident",
+        "whitespace",
+        "export-ignore",
+        "export-subst",
+        "working-tree-encoding",
+        "conflict-marker-size",
+    }
+)
+
+
+def _attributes_disable_lf(attrs: list[str], *, unknown_as_disabling: bool = False) -> bool:
     text_state: bool | None = None
     eol_state: str | None = None
     for tok in attrs:
@@ -329,6 +428,16 @@ def _attributes_disable_lf(attrs: list[str]) -> bool:
             eol_state = ""
         elif tok.startswith("eol="):
             eol_state = tok.split("=", 1)[1].lower()
+        elif (
+            unknown_as_disabling
+            and tok
+            and tok[0] not in "-!="
+            and "=" not in tok
+            and tok not in _KNOWN_NON_LF_ATTR_NAMES
+        ):
+            # Without repository context an unknown bare attribute could be a
+            # top-level Git macro expanding to LF-disabling tokens; fail closed.
+            return True
     if text_state is False:
         return True
     return eol_state not in {None, "lf"}
@@ -404,7 +513,7 @@ def missing_lf_rules(content: str) -> list[str]:
     return [rule for rule in required_lf_rules() if rule not in present]
 
 
-def overridden_lf_rules(content: str) -> list[str]:
+def overridden_lf_rules(content: str, repo_root: Path | str | None = None) -> list[str]:
     """Return present managed LF rules whose effective Git attributes are later disabled/overridden."""
     rule_lines: list[tuple[int, str, str, list[str]]] = []
     for idx, (pattern, attrs) in enumerate(_parse_rule_lines(content)):
@@ -412,6 +521,7 @@ def overridden_lf_rules(content: str) -> list[str]:
         rule_lines.append((idx, normalized, pattern, attrs))
     required = required_lf_rules()
     allowed = _canonical_non_lf_rules()
+    macros = _load_repo_macros(repo_root)
     last_index: dict[str, int] = {}
     for position, (_, normalized, _, _) in enumerate(rule_lines):
         last_index[normalized] = position
@@ -424,7 +534,10 @@ def overridden_lf_rules(content: str) -> list[str]:
         for _, normalized, later_pattern, later_attrs in rule_lines[pos + 1 :]:
             if normalized in allowed:
                 continue
-            if not _attributes_disable_lf(later_attrs):
+            effective_attrs = _expand_macros(later_attrs, macros)
+            if not _attributes_disable_lf(
+                effective_attrs, unknown_as_disabling=repo_root is None
+            ):
                 continue
             if _patterns_overlap(pattern, later_pattern):
                 overridden.append(rule)
@@ -432,8 +545,8 @@ def overridden_lf_rules(content: str) -> list[str]:
     return overridden
 
 
-def lf_rules_complete(content: str) -> bool:
-    return not missing_lf_rules(content) and not overridden_lf_rules(content)
+def lf_rules_complete(content: str, repo_root: Path | str | None = None) -> bool:
+    return not missing_lf_rules(content) and not overridden_lf_rules(content, repo_root)
 
 
 def ensure_agents_gitattributes(target_dir: Path, *, dry_run: bool = False) -> bool:
@@ -441,7 +554,7 @@ def ensure_agents_gitattributes(target_dir: Path, *, dry_run: bool = False) -> b
     ga_path = target_dir / ".agents" / ".gitattributes"
     if ga_path.is_file():
         existing = ga_path.read_text(encoding="utf-8", errors="replace")
-        if lf_rules_complete(existing):
+        if lf_rules_complete(existing, target_dir):
             return False
         if not dry_run:
             prefix = existing

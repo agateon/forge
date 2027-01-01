@@ -84,7 +84,7 @@ tasks:
   - id: T103
     milestone: V6B2
     title: "M3: Gates registry, causal epoch validation, W531 verification binding reuse, --to-thin fail-open fixes, review-packet"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - V6B2-C3
     context_files:

@@ -433,13 +433,19 @@ def _changed_files(repo_root: Path, base_ref: str, head_ref: str) -> tuple[list[
     base = str(base_ref or "").strip()
     head = str(head_ref or "").strip()
     if base and base.lower() != "auto":
-        if head and head.upper() != "WORKTREE" and head != "HEAD":
-            proc = _git(repo_root, "diff", "--name-only", "--no-renames", base, head, "--")
-        else:
+        worktree_head = not head or head.upper() in {"WORKTREE", "AUTO"} or head == "HEAD"
+        if worktree_head:
             proc = _git(repo_root, "diff", "--name-only", "--no-renames", base, "--")
+        else:
+            proc = _git(repo_root, "diff", "--name-only", "--no-renames", base, head, "--")
         if proc.returncode != 0:
             return [], f"git diff failed for base={base!r} head={head!r}: {proc.stderr.strip()}"
         files.update(line.strip() for line in proc.stdout.splitlines() if line.strip())
+        if worktree_head:
+            untracked = _git(repo_root, "ls-files", "--others", "--exclude-standard")
+            if untracked.returncode != 0:
+                return [], f"git ls-files failed: {untracked.stderr.strip()}"
+            files.update(line.strip() for line in untracked.stdout.splitlines() if line.strip())
     else:
         proc = _git(repo_root, "diff", "--name-only", "--no-renames", "HEAD", "--")
         if proc.returncode != 0:

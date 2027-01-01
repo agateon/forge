@@ -34,6 +34,7 @@ from agateon_forge.domain.entrypoints import AGENTS_GITATTRIBUTES_CONTENT  # noq
 from agateon_forge.gitops.attributes import (  # noqa: E402
     ensure_agents_gitattributes,
     lf_rules_complete,
+    overridden_lf_rules,
     required_lf_rules,
 )
 from agateon_forge.store.coordination_store import (  # noqa: E402
@@ -616,6 +617,7 @@ def test_v6b2_c3_review_packet_targeted_scope_proto_and_forge(
     (repo / "README.md").write_text("# Demo v2 outside scope\n", encoding="utf-8")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "candidate change")
+    (repo / "tests" / "test_untracked.py").write_text("def test_new():\n    pass\n", encoding="utf-8")
 
     packet = gates_review_packet.build_review_packet(
         repo, task_id="T101", goal_id="G1", base_ref=base, head_ref="HEAD"
@@ -627,6 +629,7 @@ def test_v6b2_c3_review_packet_targeted_scope_proto_and_forge(
     assert scope["write_scope"] == ["app.py", "tests/**"]
     assert "app.py" in scope["in_scope_changed_files"]
     assert "tests/test_app.py" in scope["in_scope_changed_files"]
+    assert "tests/test_untracked.py" in scope["in_scope_changed_files"]
     assert "README.md" in scope["out_of_scope_changed_files"]
     assert "G1-C1" in scope["acceptance_obligations"]
     assert scope["review_focus"]
@@ -1286,6 +1289,59 @@ def test_v6b2_c3_gitattributes_rejects_later_lf_overrides_and_repairs(tmp_path: 
         assert lf_rules_complete(repaired) is True
         assert ensure_agents_gitattributes(repo) is False
         assert run_gates(GateContext(repo_root=repo), names=["gitattributes_lf"])["ok"] is True
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_gitattributes_rejects_git_macro_lf_overrides_and_repairs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # contract: V6B2-C3
+    cases = (
+        ("nolf", "[attr]nolf -text -eol\n", "*.py nolf"),
+        ("crlf", "[attr]crlf eol=crlf\n", "*.md crlf"),
+        ("binlike", "[attr]binlike binary\n", "*.json binlike"),
+        ("nested", "[attr]outer inner\n[attr]inner -text\n", "*.yaml outer"),
+    )
+    for idx, (macro_name, root_def, invocation) in enumerate(cases):
+        repo = _init_git(tmp_path / f"ga_macro_{macro_name}_{idx}")
+        (repo / ".agents").mkdir(parents=True)
+        (repo / ".agents" / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
+        (repo / ".gitattributes").write_text(root_def, encoding="utf-8")
+        content = AGENTS_GITATTRIBUTES_CONTENT + invocation + "\n"
+        ga = repo / ".agents" / ".gitattributes"
+        ga.write_text(content, encoding="utf-8")
+        assert lf_rules_complete(content, repo) is False, macro_name
+        assert overridden_lf_rules(content, repo), macro_name
+        blocked = run_gates(GateContext(repo_root=repo), names=["gitattributes_lf"])
+        assert blocked["ok"] is False, (macro_name, blocked)
+        assert any("override" in v for v in blocked["violations"]), blocked
+        assert ensure_agents_gitattributes(repo) is True, macro_name
+        repaired = ga.read_text(encoding="utf-8")
+        assert lf_rules_complete(repaired, repo) is True, macro_name
+        assert ensure_agents_gitattributes(repo) is False, macro_name
+        assert run_gates(GateContext(repo_root=repo), names=["gitattributes_lf"])["ok"] is True
+
+    # End-to-end --to-thin repairs a macro-induced LF override instead of failing open.
+    repo = _init_git(tmp_path / "ga_macro_to_thin", branch="main")
+    (repo / "README.md").write_text("# Demo\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "init")
+    assert cli.main(["install", "--mode", "vendored", "--repo-root", str(repo), "--json"]) == 0
+    capsys.readouterr()
+    (repo / ".gitattributes").write_text("[attr]nolf -text -eol\n", encoding="utf-8")
+    ga = repo / ".agents" / ".gitattributes"
+    ga.write_text(ga.read_text(encoding="utf-8") + "*.py nolf\n", encoding="utf-8")
+    (repo / ".agents" / "check.py").write_text("VALUE = 1\n", encoding="utf-8")
+    before = _git(repo, "check-attr", "text", "eol", "--", ".agents/check.py")
+    assert "text: unset" in before and "eol: unset" in before
+    rc = cli.main(["upgrade", "--to-thin", "--repo-root", str(repo), "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0 and payload["ok"] is True, payload
+    assert ".agents/.gitattributes" in payload["updated_files"], payload
+    assert lf_rules_complete(ga.read_text(encoding="utf-8"), repo) is True
+    after = _git(repo, "check-attr", "text", "eol", "--", ".agents/check.py")
+    assert "text: set" in after and "eol: lf" in after
 
 
 @pytest.mark.integration

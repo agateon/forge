@@ -32,10 +32,10 @@ def gitattributes_lf_errors(target_dir: Path) -> list[str]:
         content = ga_path.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
         return [f"MIGRATION_GITATTRIBUTES_UNREADABLE: {exc}"]
-    if lf_rules_complete(content):
+    if lf_rules_complete(content, target_dir):
         return []
     missing = missing_lf_rules(content)
-    overridden = overridden_lf_rules(content)
+    overridden = overridden_lf_rules(content, target_dir)
     details: list[str] = []
     if missing:
         details.append("missing managed LF rules " + ", ".join(missing))
