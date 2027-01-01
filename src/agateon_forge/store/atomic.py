@@ -8,6 +8,7 @@ or partially written authoritative state document.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import stat
@@ -16,6 +17,11 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
+
+if os.name == "nt":  # pragma: no cover - Windows-only module
+    import msvcrt
+else:
+    import fcntl
 
 
 class AtomicWriteError(RuntimeError):
@@ -111,17 +117,64 @@ def _write_lock_metadata(fd: int, path: Path) -> None:
         {"pid": os.getpid(), "created_at": time.time(), "path": str(path)},
         sort_keys=True,
     ).encode("utf-8")
+    existing_size = os.fstat(fd).st_size
+    if len(payload) < existing_size:
+        payload += b" " * (existing_size - len(payload))
+    os.lseek(fd, 0, os.SEEK_SET)
     os.write(fd, payload)
 
 
-def _lock_is_stale(path: Path, stale_after_seconds: float) -> bool:
-    if stale_after_seconds <= 0:
-        return False
+def _file_identity(st: os.stat_result) -> tuple[int, int]:
+    return (int(st.st_dev), int(st.st_ino))
+
+
+def _ensure_lock_byte(fd: int) -> None:
+    if os.name != "nt":
+        return
     try:
-        age = time.time() - path.stat().st_mtime
+        if os.fstat(fd).st_size == 0:
+            os.write(fd, b"\0")
     except OSError:
+        pass
+
+
+def _try_acquire_kernel_lock(fd: int) -> bool:
+    if os.name == "nt":
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            return True
+        except OSError as exc:
+            if getattr(exc, "winerror", None) in (33, 36) or exc.errno in (
+                errno.EACCES,
+                errno.EDEADLK,
+                errno.EAGAIN,
+            ):
+                return False
+            raise
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
         return False
-    return age >= stale_after_seconds
+    except OSError as exc:
+        if exc.errno in (errno.EAGAIN, errno.EACCES):
+            return False
+        raise
+
+
+def _release_kernel_lock(fd: int) -> None:
+    if os.name == "nt":
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
 
 
 @contextmanager
@@ -132,43 +185,77 @@ def file_lock(
     stale_after_seconds: float = 300.0,
     poll_interval_seconds: float = 0.02,
 ) -> Iterator[Path]:
-    """Acquire an exclusive cross-platform lock file for read-modify-write sections."""
+    """Acquire an exclusive cross-platform lock for read-modify-write sections.
+
+    Exclusivity is enforced with kernel-managed advisory file locks (``flock``
+    on POSIX, ``msvcrt.locking`` on Windows). A crashed or killed holder has its
+    lock released by the kernel automatically, so age-based check-then-unlink
+    stale takeover (which could unlink a freshly replaced lock) is never used.
+    ``stale_after_seconds`` remains part of the signature for API compatibility.
+    """
     lock_path = Path(path)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + max(0.0, timeout_seconds)
-    acquired = False
+    fd = -1
     while True:
         try:
-            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        except FileExistsError:
-            if _lock_is_stale(lock_path, stale_after_seconds):
+            candidate = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+        except OSError as exc:
+            raise AtomicWriteError(f"Unable to open ledger lock {lock_path}: {exc}") from exc
+        try:
+            _ensure_lock_byte(candidate)
+            if _try_acquire_kernel_lock(candidate):
+                try:
+                    same_file = _file_identity(os.stat(lock_path)) == _file_identity(
+                        os.fstat(candidate)
+                    )
+                except OSError:
+                    same_file = False
+                if same_file:
+                    _write_lock_metadata(candidate, lock_path)
+                    fd = candidate
+                else:
+                    _release_kernel_lock(candidate)
+        except OSError as exc:
+            _release_kernel_lock(candidate)
+            os.close(candidate)
+            raise AtomicWriteError(f"Unable to lock ledger {lock_path}: {exc}") from exc
+        if fd >= 0:
+            break
+        os.close(candidate)
+        if time.monotonic() >= deadline:
+            raise LedgerLockTimeout(f"Timed out acquiring ledger lock {lock_path}")
+        time.sleep(poll_interval_seconds)
+    try:
+        yield lock_path
+    finally:
+        if fd >= 0:
+            if os.name == "nt":
+                # Windows refuses deletion while any handle is open; an open
+                # contender keeps the file pinned to one inode, so closing
+                # before unlinking cannot expose overlapping holders.
+                _release_kernel_lock(fd)
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
                 try:
                     os.unlink(lock_path)
                 except OSError:
                     pass
-                continue
-            if time.monotonic() >= deadline:
-                raise LedgerLockTimeout(f"Timed out acquiring ledger lock {lock_path}")
-            time.sleep(poll_interval_seconds)
-            continue
-        except OSError as exc:
-            raise AtomicWriteError(f"Unable to create ledger lock {lock_path}: {exc}") from exc
-        try:
-            _write_lock_metadata(fd, lock_path)
-        finally:
-            os.close(fd)
-        acquired = True
-        break
-    try:
-        yield lock_path
-    finally:
-        if acquired:
-            try:
-                os.unlink(lock_path)
-            except FileNotFoundError:
-                pass
-            except OSError:
-                pass
+            else:
+                # Unlink while still holding the kernel lock; any contender
+                # that already opened this inode detects the replacement via
+                # the inode identity check before it can enter the section.
+                try:
+                    os.unlink(lock_path)
+                except OSError:
+                    pass
+                _release_kernel_lock(fd)
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
 
 
 __all__ = [

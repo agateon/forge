@@ -86,6 +86,12 @@ def register_default_commands() -> None:
         group="lifecycle",
     )
     register_command(
+        "init-runtime",
+        partial(lifecycle.handle_install, runtime_only=True),
+        description="Install bundled Forge runtime assets only (vendored, cross-platform, no Bash/WSL required).",
+        group="lifecycle",
+    )
+    register_command(
         "vendor",
         lifecycle.handle_vendor,
         description="Vendor bundled runtime scripts into .agents/.",
@@ -237,11 +243,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if rest:
         cmd = rest[0]
-        if len(rest) >= 2 and cmd == "init" and rest[1] == "runtime":
-            return lifecycle.handle_install(rest[2:], leading_root, runtime_only=True)
+        cmd_args = rest[1:]
+        if cmd == "init" and cmd_args and cmd_args[0] == "runtime":
+            cmd = "init-runtime"
+            cmd_args = cmd_args[1:]
         spec = resolve_command(cmd)
         if spec is not None:
-            cmd_args = rest[1:]
             if "--schema" in cmd_args and not (cmd == "proto" and len(cmd_args) > 1 and cmd_args[0] != "--schema"):
                 print_json(
                     get_command_schema(

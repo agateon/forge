@@ -39,6 +39,38 @@ COMMAND_SCHEMAS: dict[str, dict[str, Any]] = {
         ],
         "output_keys": ["ok", "mode", "install_mode", "repo_root", "installed_assets_count"],
     },
+    "init-runtime": {
+        "description": "Install bundled Forge runtime assets only (vendored, cross-platform, no Bash/WSL required).",
+        "group": "lifecycle",
+        "options": [
+            _opt("--repo-root", "Target repository root directory."),
+            _opt("--json", "Emit a JSON setup receipt.", kind="flag"),
+            _opt("--schema", "Print this command schema and exit.", kind="flag"),
+        ],
+        "output_keys": [
+            "ok",
+            "mode",
+            "install_mode",
+            "repo_root",
+            "version",
+            "runtime_assets_count",
+            "missing_host_entrypoints",
+            "next_steps",
+            "source_origin",
+        ],
+        "examples": [
+            {
+                "argv": ["init", "runtime", "--repo-root", ".", "--json"],
+                "response_keys": [
+                    "ok",
+                    "install_mode",
+                    "runtime_assets_count",
+                    "missing_host_entrypoints",
+                    "next_steps",
+                ],
+            }
+        ],
+    },
     "upgrade": {
         "description": "Upgrade project metadata/CI refs or migrate to Thin-Repo.",
         "group": "lifecycle",

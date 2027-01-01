@@ -118,6 +118,54 @@ def test_v6b2_c2_file_lock_excludes_concurrent_writer_and_recovers_stale_lock(
     assert not lock_path.exists()
 
 
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c2_file_lock_releases_on_holder_death_without_unlink_race(
+    tmp_path: Path,
+) -> None:
+    # contract: V6B2-C2
+    # Regression for the stale-recovery check-then-unlink race: a dead holder
+    # must release its kernel lock without another contender unlinking a fresh
+    # lock, even when the on-disk lock file age is far below stale_after_seconds.
+    lock_path = tmp_path / ".coordination.lock"
+    child_code = r"""
+import sys, time
+sys.path.insert(0, "src")
+from pathlib import Path
+from agateon_forge.store import atomic
+with atomic.file_lock(Path(sys.argv[1]), timeout_seconds=5.0, stale_after_seconds=300.0):
+    print("LOCKED", flush=True)
+    time.sleep(30)
+"""
+    proc = subprocess.Popen(
+        [sys.executable, "-c", child_code, str(lock_path)],
+        cwd=REPO_ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        ready = proc.stdout.readline().strip() if proc.stdout is not None else ""
+        assert ready == "LOCKED", proc.stderr.read() if proc.stderr is not None else ""
+        before = os.stat(lock_path)
+
+        with pytest.raises(LedgerLockTimeout):
+            with atomic_mod.file_lock(lock_path, timeout_seconds=0.2, stale_after_seconds=300.0):
+                pass
+        after = os.stat(lock_path)
+        assert (before.st_dev, before.st_ino) == (after.st_dev, after.st_ino)
+
+        proc.kill()
+        proc.wait(timeout=10)
+        with atomic_mod.file_lock(lock_path, timeout_seconds=1.0, stale_after_seconds=300.0):
+            assert lock_path.is_file()
+        assert not lock_path.exists()
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
 # ---------------------------------------------------------------------------
 # Idempotent bootstrap
 # ---------------------------------------------------------------------------
@@ -370,6 +418,46 @@ def test_v6b2_c2_forge_cli_schema_and_json_errors_cover_every_command(
         assert error_payload["error_keys"]["error"]
 
 
+@pytest.mark.fast
+@pytest.mark.contract
+def test_v6b2_c2_forge_init_runtime_alias_schema_and_error_envelope(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # contract: V6B2-C2
+    composition.register_default_commands()
+    assert cli.main(["init", "runtime", "--schema", "--json"]) == 0
+    schema = json.loads(capsys.readouterr().out)
+    assert schema["ok"] is True
+    assert schema["command"] == "init-runtime"
+    flags = {opt.get("flag") for opt in schema["options"]}
+    assert {"--repo-root", "--json", "--schema"}.issubset(flags)
+    assert "--mode" not in flags
+    assert schema["examples"]
+    assert schema["examples"][0]["argv"][:2] == ["init", "runtime"]
+    assert {"ok", "error", "error_code", "hint"}.issubset(set(schema["error_keys"]))
+
+    assert cli.main(["init", "runtime", "--definitely-invalid", "--json"]) == 2
+    err = json.loads(capsys.readouterr().out)
+    assert err["ok"] is False
+    assert err["error_code"] == "ARGUMENT_ERROR"
+    assert err["error"]
+    assert "--schema" in err["hint"]
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c2_forge_init_runtime_alias_still_runs_runtime_install(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # contract: V6B2-C2
+    repo = _init_repo(tmp_path, "init_runtime_alias")
+    assert cli.main(["--repo-root", str(repo), "init", "runtime", "--json"]) == 0
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["ok"] is True
+    assert receipt["runtime_assets_count"] > 0
+    assert "missing_host_entrypoints" in receipt and "next_steps" in receipt
+
+
 @pytest.mark.integration
 @pytest.mark.contract
 def test_v6b2_c2_forge_cli_success_and_failure_json_envelopes(
@@ -401,7 +489,8 @@ def test_v6b2_c2_forge_cli_success_and_failure_json_envelopes(
 def test_v6b2_c2_proto_cli_schema_and_json_error_envelopes_all_commands() -> None:
     # contract: V6B2-C2
     probe = r'''
-import contextlib, io, json, sys
+import contextlib, io, json, re, sys
+from pathlib import Path
 sys.path.insert(0, "runtime/scripts")
 import proto
 from forge_lib import cli_router
@@ -413,6 +502,14 @@ for _, items in cli_router.INTERNAL_COMMANDS:
     cmds.extend(c for c, _ in items)
 cmds = sorted(set(cmds))
 bad = []
+router_src = Path("runtime/scripts/forge_lib/cli_router.py").read_text(encoding="utf-8")
+subcommands = set(re.findall(r"sub\.add_parser\(\s*[\"']([^\"']+)", router_src))
+missing_from_registry = sorted(subcommands - set(cmds))
+if missing_from_registry:
+    bad.append(("registry", 0, "missing-subcommands", missing_from_registry))
+for special in ("verify-landed-delivery", "cleanup-goal-branch"):
+    if special not in cmds:
+        bad.append((special, 0, "special-route-not-registered"))
 for cmd in cmds:
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -454,6 +551,38 @@ raise SystemExit(1 if bad else 0)
     summary = json.loads(proc.stdout.strip().splitlines()[-1])
     assert summary["bad"] == []
     assert summary["command_count"] >= 60
+
+    for special in ("verify-landed-delivery", "cleanup-goal-branch"):
+        special_proc = subprocess.run(
+            [sys.executable, str(RUNTIME_SCRIPTS / "proto.py"), special, "--schema", "--json"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert special_proc.returncode == 0, special_proc.stdout + special_proc.stderr
+        special_schema = json.loads(special_proc.stdout)
+        assert special_schema["ok"] is True
+        assert special_schema["command"] == special
+        special_flags = {opt["flag"] for opt in special_schema["options"]}
+        assert {"--goal", "--json", "--schema", "--repo-root"}.issubset(special_flags)
+        if special == "cleanup-goal-branch":
+            assert {"--projection-ref", "--allow-legacy-non-projection"}.issubset(special_flags)
+        else:
+            assert {"--projection-ref", "--candidate-ref", "--base-ref"}.issubset(special_flags)
+
+        special_err = subprocess.run(
+            [sys.executable, str(RUNTIME_SCRIPTS / "proto.py"), special, "--definitely-invalid", "--json"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert special_err.returncode == 2
+        special_err_payload = json.loads(special_err.stdout)
+        assert special_err_payload["ok"] is False
+        assert special_err_payload["error_code"] == "ARGUMENT_ERROR"
+        assert "--schema" in special_err_payload["hint"]
 
     schema_proc = subprocess.run(
         [sys.executable, str(RUNTIME_SCRIPTS / "proto.py"), "configure", "--schema", "--json"],

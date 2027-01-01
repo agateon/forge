@@ -16,6 +16,7 @@ from agateon_forge.engine.upgrader import upgrade_repository
 
 def handle_install(args: list[str], leading_repo_root: str | None, *, runtime_only: bool = False) -> int:
     prog = "forge init runtime" if runtime_only else "forge install"
+    command = "init runtime" if runtime_only else "install"
     desc = (
         "Install bundled Forge runtime assets only (vendored, cross-platform, no Bash/WSL required)."
         if runtime_only
@@ -25,7 +26,7 @@ def handle_install(args: list[str], leading_repo_root: str | None, *, runtime_on
         prog=prog,
         description=desc,
         json_mode="--json" in args,
-        command="install",
+        command=command,
     )
     parser.add_argument(
         "--repo-root",

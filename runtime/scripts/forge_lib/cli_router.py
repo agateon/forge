@@ -223,6 +223,10 @@ INTERNAL_COMMANDS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
             ("check-umbrella", "Verify umbrella REQUIRED obligations & candidate"),
             ("record-umbrella-acceptance", "Record verified umbrella acceptance"),
             ("check-release-gate", "Anti-piggyback release gate for shared branches"),
+            ("start-goal-branch", "Create/recover an on-demand dev/goal/<goal_id> branch"), ("cleanup-goal-branch", "Guarded cleanup of delivered/archived Goal branch"), ("verify-landed-delivery", "Verify post-merge default-branch ancestry/neutrality"),
+            ("check-neutral", "Verify default-branch ref has no live Goal state/leases"), ("build-delivery-projection", "Build trusted delivery projection commit from (M, C)"), ("verify-delivery-projection", "Verify trusted Forge delivery projection commit"),
+            ("land-delivery-projection", "Conditionally land verified projection via strict CAS"), ("archive-goal-main", "Idempotent archive-only follow-up sync onto main"), ("sync-goal-branch", "Sync active Goal branch with latest main"),
+            ("pause-goal", "Pause ACTIVE Goal and revoke active leases"), ("resume-goal", "Resume PAUSED Goal when current slot is free"), ("revise-goal", "Record Goal correction and bump goal_revision"),
         ),
     ),
 )
@@ -1032,12 +1036,23 @@ def main(argv: list[str] | None = None) -> int:
     p_sgb.add_argument("--worktree", default="")
     p_sgb.add_argument("--json", action="store_true", dest="as_json")
 
+    p_vld = sub.add_parser("verify-landed-delivery", help="Verify post-merge actual default-branch ancestry and neutrality for a landed Goal delivery")
+    p_vld.add_argument("--repo-root", default=argparse.SUPPRESS, help="Repository root path (defaults to repository root).")
+    p_vld.add_argument("--goal", "--goal-id", dest="goal_id", required=True, help="Goal ID to verify.")
+    p_vld.add_argument("--base-ref", default="main", help="Actual default branch/ref to check (default: main).")
+    p_vld.add_argument("--projection-ref", default="", help="Optional delivery projection commit SHA/ref.")
+    p_vld.add_argument("--candidate-ref", default="", help="Optional source candidate commit SHA/ref.")
+    p_vld.add_argument("--json", dest="as_json", action="store_true", help="Emit unified JSON output.")
+
     p_cgb = sub.add_parser("cleanup-goal-branch", help="Guarded cleanup of a delivered and archived dev/goal/<goal_id> branch")
+    p_cgb.add_argument("--repo-root", default=argparse.SUPPRESS, help="Repository root path (defaults to repository root).")
     p_cgb.add_argument("--goal", required=True, dest="goal_id")
     p_cgb.add_argument("--base-branch", default="main")
     p_cgb.add_argument("--remote", default="origin")
     p_cgb.add_argument("--expected-remote-sha", default="")
     p_cgb.add_argument("--worktree", default="")
+    p_cgb.add_argument("--projection-ref", default="", help="Optional delivery projection commit SHA/ref.")
+    p_cgb.add_argument("--allow-legacy-non-projection", action="store_true", help="Allow cleanup only for genuine legacy non-projection goals without any projection ref.")
     p_cgb.add_argument("--json", action="store_true", dest="as_json")
 
     p_pg = sub.add_parser("pause-goal", help="Explicitly pause an ACTIVE Goal and revoke active leases")
@@ -1931,7 +1946,14 @@ def main(argv: list[str] | None = None) -> int:
             repo_root, args.goal_id, base_branch=args.base_branch, remote=args.remote,
             expected_remote_sha=args.expected_remote_sha,
             worktree_path=Path(args.worktree) if args.worktree else None,
+            projection_ref=args.projection_ref or None,
+            allow_legacy_non_projection=bool(args.allow_legacy_non_projection),
         ), args.as_json)
+
+    if args.cmd == "verify-landed-delivery":
+        return _emit_res(branch_ops.verify_landed_delivery(
+            repo_root, goal_id=args.goal_id, base_ref=args.base_ref, projection_ref=args.projection_ref,
+            candidate_ref=args.candidate_ref), args.as_json)
 
     if args.cmd == "pause-goal":
         return _emit_res(coordination.pause_goal(repo_root, goal_id=args.goal_id, reason=args.reason), args.as_json)

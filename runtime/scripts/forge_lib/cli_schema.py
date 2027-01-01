@@ -33,6 +33,8 @@ _COMMAND_OUTPUT_KEYS: dict[str, list[str]] = {
     "unlock": ["ok", "status", "fencing_token"],
     "run-verify": ["ok", "task_id", "exit_code", "receipt_path", "reused"],
     "archive": ["ok", "goal_id", "archive_path", "fencing_token"],
+    "verify-landed-delivery": ["ok", "code", "goal_id", "base_ref", "base_sha", "projection_ref", "candidate_ref", "errors"],
+    "cleanup-goal-branch": ["ok", "code", "branch", "goal_id", "message", "errors"],
 }
 
 _COMMAND_ERROR_KEYS: dict[str, dict[str, str]] = {
@@ -89,6 +91,18 @@ _COMMAND_EXAMPLES: dict[str, list[dict[str, Any]]] = {
         {
             "argv": ["init-goal", "--schema"],
             "note": "init-goal --schema returns the full minimal goal-spec JSON template.",
+        }
+    ],
+    "verify-landed-delivery": [
+        {
+            "argv": ["verify-landed-delivery", "--goal", "G1", "--base-ref", "main", "--projection-ref", "forge/deliver/G1", "--json"],
+            "response_keys": ["ok", "code", "goal_id", "base_ref", "base_sha", "errors"],
+        }
+    ],
+    "cleanup-goal-branch": [
+        {
+            "argv": ["cleanup-goal-branch", "--goal", "G1", "--base-branch", "main", "--json"],
+            "response_keys": ["ok", "code", "branch", "goal_id", "message", "errors"],
         }
     ],
 }
