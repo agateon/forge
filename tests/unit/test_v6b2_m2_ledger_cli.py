@@ -493,7 +493,7 @@ import contextlib, io, json, re, sys
 from pathlib import Path
 sys.path.insert(0, "runtime/scripts")
 import proto
-from forge_lib import cli_router
+from forge_lib import cli_router, cli_schema, guard_ops
 
 cmds = [c for c, _ in cli_router.PRIMARY_COMMANDS]
 for routes in cli_router.PRIMARY_GROUP_ROUTES.values():
@@ -536,6 +536,41 @@ for cmd in cmds:
             bad.append((cmd, rc2, "error-envelope-invalid", err))
     except Exception as exc:
         bad.append((cmd, rc2, f"error-json-error: {exc}"))
+
+guard_sub = cli_schema._subparsers_action(guard_ops.build_parser())
+guard_actions = sorted(guard_sub.choices) if guard_sub is not None else []
+if guard_actions != ["check", "init", "verify"]:
+    bad.append(("guard", 0, "guard-subparser-enumeration-mismatch", guard_actions))
+for action in guard_actions:
+    label = f"guard {action}"
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = proto.main(["guard", action, "--schema", "--json"])
+    try:
+        schema = json.loads(buf.getvalue())
+        flags = {opt.get("flag") for opt in schema.get("options", [])}
+        if rc != 0 or schema.get("ok") is not True or schema.get("command") != label:
+            bad.append((label, rc, "guard-schema-not-ok"))
+        elif not {"--json", "--schema", "--repo-root"}.issubset(flags):
+            bad.append((label, rc, "guard-schema-missing-common-flags", sorted(flags)))
+        elif len(flags) <= 3:
+            bad.append((label, rc, "guard-schema-missing-action-options", sorted(flags)))
+        elif len(schema.get("output_keys", [])) <= 1:
+            bad.append((label, rc, "guard-schema-missing-output-keys"))
+    except Exception as exc:
+        bad.append((label, rc, f"guard-schema-json-error: {exc}"))
+
+    buf2 = io.StringIO()
+    with contextlib.redirect_stdout(buf2):
+        rc2 = proto.main(["guard", action, "--definitely-invalid", "--json"])
+    try:
+        err = json.loads(buf2.getvalue())
+        if rc2 != 2 or err.get("ok") is not False or err.get("error_code") != "ARGUMENT_ERROR":
+            bad.append((label, rc2, "guard-argument-error-envelope-invalid", err))
+        elif err.get("command") != label or "--definitely-invalid" not in str(err.get("error", "")):
+            bad.append((label, rc2, "guard-argument-error-missing-context", err))
+    except Exception as exc:
+        bad.append((label, rc2, f"guard-argument-error-json-error: {exc}"))
 
 print(json.dumps({"command_count": len(cmds), "bad": bad}))
 raise SystemExit(1 if bad else 0)
@@ -611,6 +646,169 @@ raise SystemExit(1 if bad else 0)
     assert err_payload["ok"] is False
     assert err_payload["error_code"] == "ARGUMENT_ERROR"
     assert "--schema" in err_payload["hint"]
+
+
+@pytest.mark.fast
+@pytest.mark.contract
+def test_v6b2_c2_guard_action_schemas_cover_real_options_and_output_keys() -> None:
+    # contract: V6B2-C2
+    # Regression: guard action schemas must be derived from the real guard
+    # parser (action options + output keys), not a hardcoded generic payload,
+    # and must work through both proto.py and the forge passthrough CLI.
+    expected_flags = {
+        "init": {
+            "--with-ci",
+            "--verify-cmd",
+            "--require-review",
+            "--force",
+            "--json",
+            "--schema",
+            "--repo-root",
+        },
+        "verify": {
+            "--cmd",
+            "--receipt",
+            "--session-id",
+            "--actor",
+            "--timeout",
+            "--allow-cmd-override",
+            "--override-reason",
+            "--json",
+            "--schema",
+            "--repo-root",
+        },
+        "check": {
+            "--receipt",
+            "--review-file",
+            "--require-review",
+            "--no-require-review",
+            "--reviewer-session-id",
+            "--json",
+            "--schema",
+            "--repo-root",
+        },
+    }
+    expected_outputs = {
+        "init": {"created_files", "skipped_files", "touched_agents_dir"},
+        "verify": {"passed", "receipt_path", "tree_digest", "cmd", "exit_code"},
+        "check": {"review_checked", "review_verdict", "reason_codes", "receipt_path"},
+    }
+    env = dict(os.environ)
+    existing_path = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(SRC_DIR) + (os.pathsep + existing_path if existing_path else "")
+    for action in ("init", "verify", "check"):
+        invocations = [
+            [sys.executable, str(RUNTIME_SCRIPTS / "proto.py"), "guard", action, "--schema", "--json"],
+            [sys.executable, "-m", "agateon_forge", "guard", action, "--schema", "--json"],
+        ]
+        for argv in invocations:
+            proc = subprocess.run(
+                argv,
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            assert proc.returncode == 0, proc.stdout + proc.stderr
+            assert proc.stderr == ""
+            schema = json.loads(proc.stdout)
+            assert schema["ok"] is True
+            assert schema["command"] == f"guard {action}"
+            assert schema["description"]
+            flags = {opt["flag"] for opt in schema["options"]}
+            assert expected_flags[action].issubset(flags), sorted(flags)
+            outputs = set(schema["output_keys"])
+            assert "ok" in outputs and expected_outputs[action].issubset(outputs)
+            assert len(outputs) > 1
+            assert {"ok", "error", "error_code", "hint", "ARGUMENT_ERROR"}.issubset(
+                set(schema["error_keys"])
+            )
+            assert schema["examples"]
+
+    group_proc = subprocess.run(
+        [sys.executable, str(RUNTIME_SCRIPTS / "proto.py"), "guard", "--schema", "--json"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert group_proc.returncode == 0, group_proc.stdout + group_proc.stderr
+    group_schema = json.loads(group_proc.stdout)
+    assert group_schema["ok"] is True
+    assert group_schema["command"] == "guard"
+    assert {entry["action"] for entry in group_schema["actions"]} == {"init", "verify", "check"}
+    schema_src = (RUNTIME_SCRIPTS / "forge_lib" / "cli_schema.py").read_text(encoding="utf-8")
+    assert not schema_src.endswith("\n\n")
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c2_guard_argument_errors_use_unified_json_envelope() -> None:
+    # contract: V6B2-C2
+    # Regression: invalid guard arguments must route through the shared JSON
+    # argument parser (unified ARGUMENT_ERROR envelope with parse error + invoked
+    # action command, no plain argparse usage on stderr), through both entrypoints.
+    env = dict(os.environ)
+    existing_path = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(SRC_DIR) + (os.pathsep + existing_path if existing_path else "")
+    for action in ("init", "verify", "check"):
+        proc = subprocess.run(
+            [sys.executable, str(RUNTIME_SCRIPTS / "proto.py"), "guard", action, "--definitely-invalid", "--json"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 2
+        assert proc.stderr == ""
+        payload = json.loads(proc.stdout)
+        assert payload["ok"] is False
+        assert payload["error_code"] == "ARGUMENT_ERROR"
+        assert payload["command"] == f"guard {action}"
+        assert "unrecognized arguments: --definitely-invalid" in payload["error"]
+        assert payload["errors"] == [payload["error"]]
+        assert "--schema" in payload["hint"]
+        assert payload["error_keys"]["ARGUMENT_ERROR"]
+
+    forge_proc = subprocess.run(
+        [sys.executable, "-m", "agateon_forge", "guard", "check", "--definitely-invalid", "--json"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert forge_proc.returncode == 2
+    assert forge_proc.stderr == ""
+    forge_payload = json.loads(forge_proc.stdout)
+    assert forge_payload["ok"] is False
+    assert forge_payload["error_code"] == "ARGUMENT_ERROR"
+    assert forge_payload["command"] == "guard check"
+    assert "unrecognized arguments" in forge_payload["error"]
+
+    bad_value = subprocess.run(
+        [
+            sys.executable,
+            str(RUNTIME_SCRIPTS / "proto.py"),
+            "guard",
+            "verify",
+            "--timeout",
+            "not-an-int",
+            "--json",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bad_value.returncode == 2
+    assert bad_value.stderr == ""
+    bad_payload = json.loads(bad_value.stdout)
+    assert bad_payload["ok"] is False
+    assert bad_payload["error_code"] == "ARGUMENT_ERROR"
+    assert bad_payload["command"] == "guard verify"
+    assert "invalid int value" in bad_payload["error"]
 
 
 @pytest.mark.integration

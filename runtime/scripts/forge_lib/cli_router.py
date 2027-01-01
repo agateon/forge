@@ -313,24 +313,6 @@ def _extract_global_prefix(argv: list[str]) -> tuple[list[str], list[str]]:
 
 def _dispatch_guard(prefix: list[str], rest: list[str], prog: str) -> int:
     """Route `guard` subcommands to forge_lib.guard_ops when installed (V513-C4)."""
-    if rest and "--schema" in rest:
-        action = next((tok for tok in rest if tok in ("init", "verify", "check")), "")
-        payload = {
-            "schema_version": 1,
-            "ok": True,
-            "command": f"guard {action}".strip(),
-            "description": "Stateless lightweight guard (never mutates authoritative state).",
-            "options": [
-                {"flag": "--schema", "dest": "schema_output", "required": False, "type": "flag", "description": "Print command schema JSON and exit"},
-                {"flag": "--json", "dest": "as_json", "required": False, "type": "flag", "description": "Emit unified JSON output envelope"},
-                {"flag": "--repo-root", "dest": "repo_root", "required": False, "type": "string", "description": "Repository root directory"},
-            ],
-            "output_keys": ["ok"],
-            "error_keys": dict(cli_schema._ERROR_KEY_HINTS),
-            "examples": [{"argv": ["guard", action or "check", "--json"]}],
-        }
-        print(json.dumps(payload, ensure_ascii=False, indent=2))
-        return 0
     if not rest or rest[0] in ("-h", "--help"):
         print(
             f"usage: {prog} [--repo-root REPO_ROOT] guard <action> [args...]\n\n"
@@ -349,7 +331,10 @@ def _dispatch_guard(prefix: list[str], rest: list[str], prog: str) -> int:
     except (ImportError, FileNotFoundError):
         guard_mod = None
     if guard_mod is not None and hasattr(guard_mod, "main"):
-        return int(guard_mod.main(prefix + rest))
+        guard_argv = prefix + rest
+        if "--schema" in rest and hasattr(guard_mod, "emit_schema"):
+            return int(guard_mod.emit_schema(guard_argv))
+        return int(guard_mod.main(guard_argv))
     print(
         "[proto] INFO: `guard` subcommand is registered in the dual-layer CLI; "
         "full guard_ops implementation is scheduled in task T203 (V513-C4).",
