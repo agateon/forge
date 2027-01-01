@@ -1,0 +1,49 @@
+goal_id: V6B1G1
+tasks:
+  - id: T000
+    milestone: V6B1G1
+    title: Verify baseline environment and test suite
+    status: TODO
+    context_files:
+      - .agents/PLAYBOOK.md
+    bdd_criteria:
+      - Baseline protocol and project checks pass
+    depends_on: []
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/proto.py check
+  - id: T101
+    milestone: V6B1G1
+    title: Harden forge upgrade --to-thin and Thin-Repo Agent entrypoint
+    status: TODO
+    clauses:
+      - V6B1G1-C1
+    depends_on: [T000]
+    fail_count: 0
+    review_rounds: 0
+    verify_deterministic: true
+    verify_cmd: python3 -m pytest -q tests/unit/test_w532_upgrade_and_schema_compat.py tests/unit/test_w532_unified_cli_and_thin_repo.py
+  - id: T102
+    milestone: V6B1G1
+    title: Fix upgrade entrypoints and enforce drift-free progressive-disclosure docs governance
+    status: TODO
+    clauses:
+      - V6B1G1-C2
+    depends_on: [T101]
+    fail_count: 0
+    review_rounds: 0
+    verify_deterministic: true
+    verify_cmd: python3 -m pytest -q tests/unit/test_v0514_docs_governance.py tests/unit/test_v0513_demo_and_honesty.py tests/unit/test_v04_intent_and_config.py tests/unit/test_v058_closure_hardening.py && python3 .agents/scripts/hygiene_check.py --strict-contracts
+  - id: T998
+    milestone: V6B1G1
+    title: "Goal convergence audit, integration review, and repository hygiene"
+    status: TODO
+    context_files:
+      - .agents/goals/V6B1G1/GOAL.md
+    bdd_criteria:
+      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
+      - hygiene_check.py --strict-contracts passes
+    depends_on: [T102]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
