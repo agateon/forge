@@ -47,6 +47,71 @@ class LedgerMissingError(LedgerError):
     error_code = "LEDGER_NOT_BOOTSTRAPPED"
 
 
+def _is_non_negative_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _validate_coordination_payload(data: dict[str, Any]) -> None:
+    schema_version = data.get("schema_version")
+    if schema_version is not None and (
+        isinstance(schema_version, bool)
+        or not isinstance(schema_version, int)
+        or schema_version < 1
+    ):
+        raise LedgerCorruptionError(
+            f"COORDINATION_CORRUPT: schema_version must be a positive integer, got {schema_version!r}."
+        )
+    if "fencing_token" in data and not _is_non_negative_int(data.get("fencing_token")):
+        raise LedgerCorruptionError(
+            f"COORDINATION_CORRUPT: fencing_token must be a non-negative integer, got {data.get('fencing_token')!r}."
+        )
+    for key in ("max_concurrency", "plan_revision"):
+        if key in data and (
+            isinstance(data[key], bool)
+            or not isinstance(data[key], int)
+            or data[key] < 1
+        ):
+            raise LedgerCorruptionError(
+                f"COORDINATION_CORRUPT: {key} must be a positive integer, got {data[key]!r}."
+            )
+    object_keys = (
+        "active_goals",
+        "leases",
+        "resources",
+        "artifacts",
+        "frozen_units",
+        "committed_tx_meta",
+        "umbrellas",
+        "goal_commits",
+    )
+    for key in object_keys:
+        if key in data and not isinstance(data[key], dict):
+            raise LedgerCorruptionError(
+                f"COORDINATION_CORRUPT: {key} must be a JSON object, got {type(data[key]).__name__}."
+            )
+    list_keys = ("plan_revisions", "committed_tx_ids", "integration_queue", "conflict_history")
+    for key in list_keys:
+        if key in data and not isinstance(data[key], list):
+            raise LedgerCorruptionError(
+                f"COORDINATION_CORRUPT: {key} must be a JSON array, got {type(data[key]).__name__}."
+            )
+    for key in ("active_goals", "leases"):
+        container = data.get(key)
+        if isinstance(container, dict):
+            for name, meta in container.items():
+                if not isinstance(meta, dict):
+                    raise LedgerCorruptionError(
+                        f"COORDINATION_CORRUPT: {key}[{name!r}] must be a JSON object."
+                    )
+    goal_commits = data.get("goal_commits")
+    if isinstance(goal_commits, dict):
+        for gid, commits in goal_commits.items():
+            if not isinstance(commits, list):
+                raise LedgerCorruptionError(
+                    f"COORDINATION_CORRUPT: goal_commits[{gid!r}] must be a JSON array."
+                )
+
+
 def default_coordination_payload() -> dict[str, Any]:
     return {
         "schema_version": 1,
@@ -110,15 +175,7 @@ class AtomicLedger:
             raise LedgerCorruptionError(
                 f"COORDINATION_CORRUPT: {COORDINATION_REL} must contain a JSON object."
             )
-        schema_version = data.get("schema_version")
-        if schema_version is not None and (
-            isinstance(schema_version, bool)
-            or not isinstance(schema_version, int)
-            or schema_version < 1
-        ):
-            raise LedgerCorruptionError(
-                f"COORDINATION_CORRUPT: schema_version must be a positive integer, got {schema_version!r}."
-            )
+        _validate_coordination_payload(data)
         return data
 
     def snapshot_digest(self) -> str:

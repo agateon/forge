@@ -517,6 +517,47 @@ def test_v6b2_c3_to_thin_structurally_corrupt_coordination_blocks_migration(
 
 @pytest.mark.integration
 @pytest.mark.contract
+def test_v6b2_c3_to_thin_non_integer_fencing_token_corrupt_coordination_blocks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # contract: V6B2-C3
+    for idx, malformed in enumerate(
+        (
+            b'{"schema_version":1,"fencing_token":"not-an-int","active_goals":{}}',
+            b'{"schema_version":1,"fencing_token":true,"active_goals":{}}',
+            b'{"schema_version":1,"fencing_token":null,"active_goals":{}}',
+            b'{"schema_version":1,"fencing_token":-1,"active_goals":{}}',
+            b'{"schema_version":1,"fencing_token":1,"active_goals":{"G1":"bad"}}',
+        )
+    ):
+        probe = _init_git(tmp_path / f"fencing_corrupt_{idx}", branch="main")
+        coord_dir = probe / ".agents"
+        coord_dir.mkdir(parents=True)
+        (coord_dir / "coordination.json").write_bytes(malformed)
+        with pytest.raises(CoordinationCorruptError):
+            find_active_goals_for_migration(probe)
+
+    repo = _init_git(tmp_path / "thin_fencing_corrupt", branch="main")
+    (repo / "README.md").write_text("# Demo\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "init")
+    assert cli.main(["install", "--mode", "vendored", "--repo-root", str(repo), "--json"]) == 0
+    capsys.readouterr()
+    coord = repo / ".agents" / "coordination.json"
+    bad_fencing = b'{"schema_version":1,"fencing_token":"not-an-int","active_goals":{}}'
+    coord.write_bytes(bad_fencing)
+    rc = cli.main(["upgrade", "--to-thin", "--repo-root", str(repo), "--json"])
+    assert rc == 2
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is False
+    assert payload["error"] == "coordination_corrupt"
+    assert payload["error_code"] == "COORDINATION_CORRUPT"
+    assert coord.read_bytes() == bad_fencing
+    assert (repo / ".agents" / "scripts" / "proto.py").is_file()
+
+
+@pytest.mark.integration
+@pytest.mark.contract
 def test_v6b2_c3_to_thin_yaml_status_quotes_and_case_and_gitattributes_full_lf(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1342,6 +1383,138 @@ def test_v6b2_c3_gitattributes_rejects_git_macro_lf_overrides_and_repairs(
     assert lf_rules_complete(ga.read_text(encoding="utf-8"), repo) is True
     after = _git(repo, "check-attr", "text", "eol", "--", ".agents/check.py")
     assert "text: set" in after and "eol: lf" in after
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_gitattributes_rejects_inherited_info_attributes_overrides_and_repairs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # contract: V6B2-C3
+    for idx, info_rule in enumerate(
+        (
+            "*.py -text -eol\n",
+            "*.json eol=crlf\n",
+            "*.md -text\n",
+            "* -text\n",
+            ".agents/** -eol\n",
+        )
+    ):
+        repo = _init_git(tmp_path / f"ga_info_override_{idx}")
+        ga = repo / ".agents" / ".gitattributes"
+        ga.parent.mkdir(parents=True)
+        ga.write_text(AGENTS_GITATTRIBUTES_CONTENT, encoding="utf-8")
+        (repo / ".agents" / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
+        info_attr = repo / ".git" / "info" / "attributes"
+        info_attr.parent.mkdir(parents=True, exist_ok=True)
+        info_attr.write_text(info_rule, encoding="utf-8")
+        assert lf_rules_complete(ga.read_text(encoding="utf-8"), repo) is False, info_rule
+        assert overridden_lf_rules(ga.read_text(encoding="utf-8"), repo), info_rule
+        blocked = run_gates(GateContext(repo_root=repo), names=["gitattributes_lf"])
+        assert blocked["ok"] is False, (info_rule, blocked)
+        assert any("override" in v for v in blocked["violations"]), blocked
+        assert ensure_agents_gitattributes(repo) is True, info_rule
+        assert lf_rules_complete(ga.read_text(encoding="utf-8"), repo) is True, info_rule
+        assert ensure_agents_gitattributes(repo) is False, info_rule
+        assert run_gates(GateContext(repo_root=repo), names=["gitattributes_lf"])["ok"] is True
+        after = _git(repo, "check-attr", "text", "eol", "--", ".agents/sample.py")
+        assert "text: set" in after and "eol: lf" in after, (info_rule, after)
+        # Repair is scoped to managed .agents paths; unrelated user rules remain intact.
+        outside = _git(repo, "check-attr", "text", "eol", "--", "sample.py")
+        assert "text: set" not in outside and "eol: lf" not in outside, (info_rule, outside)
+
+    # End-to-end --to-thin repairs inherited .git/info/attributes overrides instead of failing open.
+    repo = _init_git(tmp_path / "ga_info_to_thin", branch="main")
+    (repo / "README.md").write_text("# Demo\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "init")
+    assert cli.main(["install", "--mode", "vendored", "--repo-root", str(repo), "--json"]) == 0
+    capsys.readouterr()
+    info_attr = repo / ".git" / "info" / "attributes"
+    info_attr.parent.mkdir(parents=True, exist_ok=True)
+    info_attr.write_text("*.py -text -eol\n", encoding="utf-8")
+    (repo / ".agents" / "check.py").write_text("VALUE = 1\n", encoding="utf-8")
+    before = _git(repo, "check-attr", "text", "eol", "--", ".agents/check.py")
+    assert "text: unset" in before and "eol: unset" in before
+    rc = cli.main(["upgrade", "--to-thin", "--repo-root", str(repo), "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0 and payload["ok"] is True, payload
+    after = _git(repo, "check-attr", "text", "eol", "--", ".agents/check.py")
+    assert "text: set" in after and "eol: lf" in after, after
+    assert lf_rules_complete((repo / ".agents" / ".gitattributes").read_text(encoding="utf-8"), repo) is True
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_gitattributes_rejects_inherited_info_macro_overrides_and_repairs(
+    tmp_path: Path,
+) -> None:
+    # contract: V6B2-C3
+    repo = _init_git(tmp_path / "ga_info_macro")
+    ga = repo / ".agents" / ".gitattributes"
+    ga.parent.mkdir(parents=True)
+    info_attr = repo / ".git" / "info" / "attributes"
+    info_attr.parent.mkdir(parents=True, exist_ok=True)
+    info_attr.write_text("[attr]info_nolf -text -eol\n", encoding="utf-8")
+    ga.write_text(AGENTS_GITATTRIBUTES_CONTENT + "*.py info_nolf\n", encoding="utf-8")
+    (repo / ".agents" / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
+    assert lf_rules_complete(ga.read_text(encoding="utf-8"), repo) is False
+    assert ensure_agents_gitattributes(repo) is True
+    assert lf_rules_complete(ga.read_text(encoding="utf-8"), repo) is True
+    assert ensure_agents_gitattributes(repo) is False
+    after = _git(repo, "check-attr", "text", "eol", "--", ".agents/sample.py")
+    assert "text: set" in after and "eol: lf" in after, after
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_causal_epoch_rejects_unreachable_side_history_source(tmp_path: Path) -> None:
+    # contract: V6B2-C3
+    repo, commits = _state_repo(tmp_path / "side_history_repo", [1, 2, 3])
+    c1 = commits[1]
+    main_branch = _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    _git(repo, "checkout", "-q", "-b", "side-history", c1)
+    _write_lock(repo, 2)
+    _git(repo, "add", ".agents/lock.json")
+    _git(repo, "commit", "-m", "side epoch 2")
+    side2 = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", main_branch)
+    main3 = commits[3]
+    assert _git(repo, "rev-parse", "HEAD") == main3
+    ancestor = subprocess.run(
+        ["git", "-C", str(repo), "merge-base", "--is-ancestor", side2, main3],
+        capture_output=True,
+        check=False,
+    )
+    assert ancestor.returncode != 0
+
+    side_entries = [
+        _entry(1, "bootstrap", "init-goal", "T000", c1, lineno=1),
+        _entry(2, "implement", "worker-side", "T101", side2, lineno=2),
+    ]
+    for validator in (
+        gates_epoch.validate_progress_causality,
+        gates_ops.validate_progress_causality,
+    ):
+        errs = validator(repo, side_entries, ref=main3)
+        assert any("CAUSAL_EPOCH_UNSOURCED" in e for e in errs), errs
+
+    single_side = [_entry(2, "implement", "worker-side", "T101", side2, lineno=1)]
+    for validator in (
+        gates_epoch.validate_progress_causality,
+        gates_ops.validate_progress_causality,
+    ):
+        errs = validator(repo, single_side, ref=main3)
+        assert any("CAUSAL_EPOCH_UNSOURCED" in e for e in errs), errs
+
+    # Reachable history carrying the same epochs remains legal.
+    legal_entries = [
+        _entry(1, "bootstrap", "init-goal", "T000", c1, lineno=1),
+        _entry(1, "bootstrap", "activate-goal", "T000", c1, lineno=2),
+        _entry(2, "implement", "worker-main", "T101", commits[2], lineno=3),
+        _entry(3, "review_pass", "reviewer-main", "T101", main3, lineno=4),
+    ]
+    assert gates_ops.validate_progress_causality(repo, legal_entries, ref=main3) == []
 
 
 @pytest.mark.integration

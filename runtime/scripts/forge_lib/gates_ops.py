@@ -334,6 +334,15 @@ def _current_worktree_epochs(repo_root: Path) -> set[int]:
     return epochs
 
 
+def _commit_is_reachable(repo_root: Path, commit_sha: str, target_sha: str) -> bool:
+    if not commit_sha or not target_sha:
+        return False
+    if commit_sha == target_sha:
+        return True
+    proc = _git(repo_root, "merge-base", "--is-ancestor", commit_sha, target_sha)
+    return proc.returncode == 0
+
+
 def validate_progress_causality(
     repo_root: Path,
     entries: list[dict[str, Any]],
@@ -345,13 +354,24 @@ def validate_progress_causality(
     if not entries:
         return []
     sources = collect_state_epoch_sources(repo_root, ref=ref)
+    target_sha = _commit_sha(repo_root, ref) or _commit_sha(repo_root, "HEAD")
     cache: dict[str, set[int] | None] = {}
 
     def _lookup(commit: str) -> set[int] | None:
-        # Causality is per-entry: the cited commit's own state epochs must carry the
-        # claimed epoch. Never union current ref/worktree epochs into historical state,
-        # or an old commit could source an unsourced current-epoch claim.
-        return state_epochs_at_commit(repo_root, commit, cache)
+        # Causality is per-entry: the cited commit must itself be reachable from
+        # the evaluated ref and its own state epochs must carry the claimed epoch.
+        # Unreachable side-history commits can never legally source an epoch, and
+        # current ref/worktree epochs are never unioned into historical state.
+        raw = str(commit or "").strip()
+        if not raw or raw.lower() in PENDING_COMMIT_VALUES:
+            return None
+        resolved = _git(repo_root, "rev-parse", "--verify", f"{raw}^{{commit}}")
+        if resolved.returncode != 0:
+            return None
+        sha = resolved.stdout.strip()
+        if not _commit_is_reachable(repo_root, sha, target_sha):
+            return None
+        return state_epochs_at_commit(repo_root, sha, cache)
 
     return validate_progress_entries(
         entries,

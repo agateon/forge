@@ -335,9 +335,9 @@ class _NFA:
         return out
 
 
-def _pattern_alphabet(left: str, right: str) -> list[str]:
+def _pattern_alphabet(left: str, right: str, *extra: str) -> list[str]:
     chars: set[str] = {"/", *_POSIX_CLASS_REPRESENTATIVES}
-    for text in (left, right):
+    for text in (left, right, *extra):
         for ch in text:
             if ch not in "*?[]!^-\\":
                 chars.add(ch)
@@ -346,6 +346,71 @@ def _pattern_alphabet(left: str, right: str) -> list[str]:
         filler += "\u0001"
     chars.add(filler)
     return sorted(chars)
+
+
+def _nfa_step(nfa: _NFA, states: frozenset[int], symbol: str) -> set[int]:
+    nxt: set[int] = set()
+    for state in states:
+        for pred, target in nfa.transitions[state]:
+            if pred(symbol):
+                nxt.add(target)
+    if not nxt:
+        return set()
+    return nfa.closure(nxt)
+
+
+def _pattern_overlap_avoiding(
+    left: str,
+    right: str,
+    avoid_patterns: list[str] | tuple[str, ...],
+) -> bool:
+    """Return True when a path matches both patterns while matching none of avoid_patterns."""
+    nfa_a = _NFA(left)
+    nfa_b = _NFA(right)
+    avoids = [_NFA(pattern) for pattern in avoid_patterns if pattern]
+    alphabet = _pattern_alphabet(left, right, *avoid_patterns)
+    start_a = frozenset(nfa_a.closure({nfa_a.start}))
+    start_b = frozenset(nfa_b.closure({nfa_b.start}))
+    start_avoids = tuple(frozenset(item.closure({item.start})) for item in avoids)
+    queue: list[tuple[frozenset[int], frozenset[int], tuple[frozenset[int], ...], bool]] = [
+        (start_a, start_b, start_avoids, False)
+    ]
+    seen: set[tuple[frozenset[int], frozenset[int], tuple[frozenset[int], ...], bool]] = set()
+    while queue:
+        states_a, states_b, states_avoids, used = queue.pop()
+        key = (states_a, states_b, states_avoids, used)
+        if key in seen:
+            continue
+        seen.add(key)
+        if len(seen) > 200_000:
+            # Fail closed: a complex pattern still warrants override detection.
+            return True
+        if used and nfa_a.accept in states_a and nfa_b.accept in states_b:
+            if not any(
+                item.accept in avoid_state
+                for item, avoid_state in zip(avoids, states_avoids)
+            ):
+                return True
+        for symbol in alphabet:
+            next_a = _nfa_step(nfa_a, states_a, symbol)
+            if not next_a:
+                continue
+            next_b = _nfa_step(nfa_b, states_b, symbol)
+            if not next_b:
+                continue
+            next_avoids = tuple(
+                frozenset(_nfa_step(item, avoid_state, symbol))
+                for item, avoid_state in zip(avoids, states_avoids)
+            )
+            queue.append(
+                (
+                    frozenset(next_a),
+                    frozenset(next_b),
+                    next_avoids,
+                    True,
+                )
+            )
+    return False
 
 
 def _patterns_overlap(left: str, right: str) -> bool:
@@ -502,6 +567,133 @@ def _canonical_non_lf_rules() -> set[str]:
     }
 
 
+def _managed_repo_pattern(pattern: str) -> str:
+    pat = pattern.replace("\\", "/").strip().lstrip("/")
+    if not pat:
+        return pat
+    if "/" in pat:
+        return f".agents/{pat}"
+    if pat == "*":
+        return ".agents/**"
+    return f".agents/**/{pat}"
+
+
+def _scoped_canonical_non_lf_rules() -> set[str]:
+    rules: set[str] = set()
+    for raw in AGENTS_GITATTRIBUTES_CONTENT.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "eol=lf" in line:
+            continue
+        tokens = line.split()
+        if len(tokens) < 2 or tokens[0].startswith("[attr]"):
+            continue
+        scoped = _managed_repo_pattern(tokens[0])
+        rules.add(_normalize_rule(" ".join([scoped, *tokens[1:]])))
+    return rules
+
+
+def _info_repair_rules() -> list[str]:
+    rules: list[str] = []
+    for raw in AGENTS_GITATTRIBUTES_CONTENT.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        tokens = line.split()
+        if len(tokens) < 2 or tokens[0].startswith("[attr]"):
+            continue
+        scoped = _managed_repo_pattern(tokens[0])
+        rules.append(_normalize_rule(" ".join([scoped, *tokens[1:]])))
+    return rules
+
+
+def _attr_effects(attrs: list[str]) -> tuple[object, object]:
+    text_effect: object = None
+    eol_effect: object = None
+    for tok in attrs:
+        if tok == "binary":
+            text_effect = False
+            eol_effect = ""
+        elif tok in {"-text", "!text"}:
+            text_effect = False
+        elif tok == "text":
+            text_effect = True
+        elif tok.startswith("text="):
+            text_effect = tok.split("=", 1)[1].lower()
+        elif tok in {"-eol", "!eol"}:
+            eol_effect = ""
+        elif tok.startswith("eol="):
+            eol_effect = tok.split("=", 1)[1].lower()
+    return text_effect, eol_effect
+
+
+def _text_effect_disables(value: object) -> bool:
+    if value is False:
+        return True
+    return isinstance(value, str) and value in {"false", "0", "no"}
+
+
+def _text_effect_enables(value: object) -> bool:
+    if value is True:
+        return True
+    return isinstance(value, str) and value not in {"", "false", "0", "no"}
+
+
+def _info_attribute_overrides(content: str, repo_root: Path | str | None) -> list[str]:
+    if repo_root is None:
+        return []
+    info_path = _git_info_attributes(Path(repo_root))
+    if info_path is None or not info_path.is_file():
+        return []
+    try:
+        info_text = info_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    repo_macros = _load_repo_macros(repo_root)
+    allowed = _canonical_non_lf_rules() | _scoped_canonical_non_lf_rules()
+    info_rules: list[tuple[str, list[str], str]] = []
+    for pattern, attrs in _parse_rule_lines(info_text):
+        normalized = _normalize_rule(" ".join([pattern, *attrs]))
+        info_rules.append((pattern, _expand_macros(attrs, repo_macros), normalized))
+    required = required_lf_rules()
+    present_rules = {
+        _normalize_rule(raw)
+        for raw in content.splitlines()
+        if raw.strip() and not raw.strip().startswith("#")
+    }
+    overridden: list[str] = []
+    for rule in required:
+        if rule not in present_rules:
+            continue
+        managed_pattern = _managed_repo_pattern(rule.split()[0])
+        for idx, (rule_pattern, attrs, normalized) in enumerate(info_rules):
+            if normalized in allowed:
+                continue
+            text_effect, eol_effect = _attr_effects(attrs)
+            later_text_enablers = [
+                later_pattern
+                for later_pattern, later_attrs, _ in info_rules[idx + 1 :]
+                if _text_effect_enables(_attr_effects(later_attrs)[0])
+            ]
+            later_eol_enablers = [
+                later_pattern
+                for later_pattern, later_attrs, _ in info_rules[idx + 1 :]
+                if _attr_effects(later_attrs)[1] == "lf"
+            ]
+            text_disables = _text_effect_disables(text_effect)
+            eol_disables = eol_effect is not None and eol_effect != "lf"
+            if text_disables and _pattern_overlap_avoiding(
+                managed_pattern, rule_pattern, later_text_enablers
+            ):
+                overridden.append(rule)
+                break
+            if eol_disables and _pattern_overlap_avoiding(
+                managed_pattern, rule_pattern, later_eol_enablers
+            ):
+                overridden.append(rule)
+                break
+    return overridden
+
+
 def missing_lf_rules(content: str) -> list[str]:
     """Return managed LF rules absent from existing .gitattributes content."""
     present: set[str] = set()
@@ -513,8 +705,7 @@ def missing_lf_rules(content: str) -> list[str]:
     return [rule for rule in required_lf_rules() if rule not in present]
 
 
-def overridden_lf_rules(content: str, repo_root: Path | str | None = None) -> list[str]:
-    """Return present managed LF rules whose effective Git attributes are later disabled/overridden."""
+def _local_overridden_lf_rules(content: str, repo_root: Path | str | None) -> list[str]:
     rule_lines: list[tuple[int, str, str, list[str]]] = []
     for idx, (pattern, attrs) in enumerate(_parse_rule_lines(content)):
         normalized = _normalize_rule(" ".join([pattern, *attrs]))
@@ -545,28 +736,72 @@ def overridden_lf_rules(content: str, repo_root: Path | str | None = None) -> li
     return overridden
 
 
+def overridden_lf_rules(content: str, repo_root: Path | str | None = None) -> list[str]:
+    """Return present managed LF rules whose effective Git attributes are later disabled/overridden."""
+    overridden = _local_overridden_lf_rules(content, repo_root)
+    for rule in _info_attribute_overrides(content, repo_root):
+        if rule not in overridden:
+            overridden.append(rule)
+    return overridden
+
+
 def lf_rules_complete(content: str, repo_root: Path | str | None = None) -> bool:
     return not missing_lf_rules(content) and not overridden_lf_rules(content, repo_root)
+
+
+def _repair_info_attributes(target_dir: Path, *, dry_run: bool) -> bool:
+    info_path = _git_info_attributes(target_dir)
+    if info_path is None or not info_path.is_file():
+        return False
+    try:
+        existing = info_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    ga_path = target_dir / ".agents" / ".gitattributes"
+    try:
+        ga_content = ga_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        ga_content = AGENTS_GITATTRIBUTES_CONTENT
+    if not _info_attribute_overrides(ga_content, target_dir):
+        return False
+    if not dry_run:
+        prefix = existing
+        if prefix and not prefix.endswith("\n"):
+            prefix += "\n"
+        addition = "\n".join(_info_repair_rules()) + "\n"
+        info_path.write_bytes((prefix + addition).encode("utf-8"))
+    return True
 
 
 def ensure_agents_gitattributes(target_dir: Path, *, dry_run: bool = False) -> bool:
     """Ensure project-local .agents/.gitattributes enforces the complete managed LF rule set."""
     ga_path = target_dir / ".agents" / ".gitattributes"
+    changed = False
+    planned_content = AGENTS_GITATTRIBUTES_CONTENT
     if ga_path.is_file():
         existing = ga_path.read_text(encoding="utf-8", errors="replace")
-        if lf_rules_complete(existing, target_dir):
-            return False
-        if not dry_run:
+        needs_local_repair = bool(missing_lf_rules(existing)) or bool(
+            _local_overridden_lf_rules(existing, target_dir)
+        )
+        if needs_local_repair:
             prefix = existing
             if prefix and not prefix.endswith("\n"):
                 prefix += "\n"
             addition = "\n".join(required_lf_rules()) + "\n"
-            ga_path.write_bytes((prefix + addition).encode("utf-8"))
-        return True
-    if not dry_run:
-        ga_path.parent.mkdir(parents=True, exist_ok=True)
-        ga_path.write_bytes(AGENTS_GITATTRIBUTES_CONTENT.encode("utf-8"))
-    return True
+            planned_content = prefix + addition
+            changed = True
+            if not dry_run:
+                ga_path.write_bytes(planned_content.encode("utf-8"))
+        else:
+            planned_content = existing
+    else:
+        changed = True
+        if not dry_run:
+            ga_path.parent.mkdir(parents=True, exist_ok=True)
+            ga_path.write_bytes(AGENTS_GITATTRIBUTES_CONTENT.encode("utf-8"))
+    if _repair_info_attributes(target_dir, dry_run=dry_run):
+        changed = True
+    return changed
 
 
 __all__ = [
