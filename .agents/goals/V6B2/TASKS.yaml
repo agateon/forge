@@ -84,7 +84,7 @@ tasks:
   - id: T103
     milestone: V6B2
     title: "M3: Gates registry, causal epoch validation, W531 verification binding reuse, --to-thin fail-open fixes, review-packet"
-    status: IN_REVIEW
+    status: TODO
     clauses:
       - V6B2-C3
     context_files:
@@ -105,7 +105,7 @@ tasks:
       - all three --to-thin fail-open defects are fixed and review-packet targeted review package is implemented
     depends_on: [T102]
     fail_count: 0
-    review_rounds: 14
+    review_rounds: 15
     verify_cmd: python3 -m pytest -q tests/unit/test_v6b2_m3_epoch_gates.py && python3 .agents/scripts/proto.py check
   - id: T104
     milestone: V6B2
