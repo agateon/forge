@@ -58,7 +58,7 @@ tasks:
   - id: T102
     milestone: V6B2
     title: "M2: Atomic store ledger, unified driver-settle settlement, JSON/schema contract, idempotent bootstrap"
-    status: IN_REVIEW
+    status: TODO
     clauses:
       - V6B2-C2
     context_files:
@@ -79,7 +79,7 @@ tasks:
       - "every command emits unified --json output/errors and --schema, with SKILL.md static examples migrated to --schema and no SQLite or alternate mutation path"
     depends_on: [T101]
     fail_count: 0
-    review_rounds: 2
+    review_rounds: 3
     verify_cmd: python3 -m pytest -q tests/unit/test_v6b2_m2_ledger_cli.py && python3 .agents/scripts/proto.py check
   - id: T103
     milestone: V6B2
