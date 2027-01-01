@@ -11,6 +11,7 @@ from agateon_forge.domain.paths import (
 )
 
 from . import bridge
+from .heartbeat import StageHeartbeatHook
 from .registry import register_executor
 from .version_guard import enforce_project_version_compat
 
@@ -78,12 +79,33 @@ def _run_proto_passthrough(argv: list[str], leading_root: str | None) -> int:
 
 
 def register_builtin_runners() -> None:
-    register_executor("hygiene", _run_hygiene, description="Run bundled hygiene checker")
-    register_executor("loop", _run_loop, description="Run bundled autonomous loop")
-    register_executor("connector", _run_connector, description="Run bundled connector turn")
-    register_executor("proto", _run_proto, description="Run bundled proto subcommand")
+    register_executor(
+        "hygiene",
+        _run_hygiene,
+        description="Run bundled hygiene checker",
+        heartbeat_hook=StageHeartbeatHook(),
+    )
+    register_executor(
+        "loop",
+        _run_loop,
+        description="Run bundled autonomous loop",
+        heartbeat_hook=StageHeartbeatHook(),
+    )
+    register_executor(
+        "connector",
+        _run_connector,
+        description="Run bundled connector turn",
+        heartbeat_hook=StageHeartbeatHook(),
+    )
+    register_executor(
+        "proto",
+        _run_proto,
+        description="Run bundled proto subcommand",
+        heartbeat_hook=StageHeartbeatHook(),
+    )
     register_executor(
         "proto-passthrough",
         _run_proto_passthrough,
         description="Backward-compatible top-level proto passthrough",
+        heartbeat_hook=StageHeartbeatHook(),
     )

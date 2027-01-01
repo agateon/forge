@@ -302,7 +302,7 @@ def preflight_harness(
         return False, (
             f"Harness CLI '{h}' not found in PATH or known user install locations. "
             f"Install '{h}' (or another native CLI: {'/'.join(SUPPORTED_NATIVE_HARNESSES)}), "
-            f"set FORGE_HARNESS_CMD, or use host-session Driver mode (`{py_cmd} .agents/scripts/proto.py driver-begin --owner <SLOT_ID> --json` + `driver-settle --json`)."
+            f"set FORGE_HARNESS_CMD, or use host-session Driver mode (`forge proto driver-begin --owner <SLOT_ID> --json` + `forge proto driver-settle --json`)."
         )
     return True, ""
 

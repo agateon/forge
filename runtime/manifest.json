@@ -300,6 +300,30 @@
       "dst": ".agents/scripts/forge_lib/verify_binding.py",
       "overwrite": true,
       "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/stage_heartbeat.py",
+      "dst": ".agents/scripts/forge_lib/stage_heartbeat.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/hygiene_impl.py",
+      "dst": ".agents/scripts/forge_lib/hygiene_impl.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/connector_turn_impl.py",
+      "dst": ".agents/scripts/forge_lib/connector_turn_impl.py",
+      "overwrite": true,
+      "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/forge_loop_impl.py",
+      "dst": ".agents/scripts/forge_lib/forge_loop_impl.py",
+      "overwrite": true,
+      "executable": false
     }
   ],
   "init_templates": [

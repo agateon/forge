@@ -6,8 +6,10 @@ import os
 from pathlib import Path
 
 from agateon_forge.cli.contracts import ForgeArgumentParser, error_envelope, print_json
+from agateon_forge.domain.paths import extract_repo_root_from_argv
 from agateon_forge.engine.gates.review_packet import build_review_packet
-from agateon_forge.runners.registry import resolve_executor
+from agateon_forge.gitops import sync as gitops_sync
+from agateon_forge.runners.registry import invoke_executor
 
 
 def handle_review_packet(args: list[str], leading_root: str | None) -> int:
@@ -58,10 +60,7 @@ def handle_review_packet(args: list[str], leading_root: str | None) -> int:
 
 
 def _run_registered(name: str, args: list[str], leading_root: str | None) -> int:
-    spec = resolve_executor(name)
-    if spec is None:
-        raise RuntimeError(f"Executor not registered: {name}")
-    return int(spec.handler(args, leading_root))
+    return invoke_executor(name, args, leading_root)
 
 
 def run_hygiene(args: list[str], leading_root: str | None) -> int:
@@ -69,6 +68,14 @@ def run_hygiene(args: list[str], leading_root: str | None) -> int:
 
 
 def run_loop(args: list[str], leading_root: str | None) -> int:
+    repo_root = extract_repo_root_from_argv(args, leading_root)
+    if "--dry-run" not in args and gitops_sync.has_origin(repo_root):
+        branch = gitops_sync.resolve_integration_branch(repo_root)
+        if gitops_sync.current_branch(repo_root) == branch:
+            sync_result = gitops_sync.sync_integration_branch(repo_root, branch=branch)
+            if not sync_result.get("ok"):
+                print(f"[forge loop] ERROR: {sync_result.get('error') or sync_result}")
+                return 1
     return _run_registered("loop", args, leading_root)
 
 

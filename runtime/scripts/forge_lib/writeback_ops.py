@@ -626,7 +626,7 @@ def compute_project_decision(
         pd_goal_id = str(_PROTO.parse_tasks_yaml(pd_tasks_path.read_text(encoding="utf-8")).get("goal_id") or "")
     pd_nxt = res.get("next") if isinstance(res.get("next"), dict) else {}
     _pd_prog_rt = config_policy.resolve_program_runtime(repo_root)
-    _pd_proto_cmd = _pd_prog_rt["proto_cmd"] or "python3 .agents/scripts/proto.py"
+    _pd_proto_cmd = _pd_prog_rt["proto_cmd"] or config_policy.resolve_runtime_command(repo_root, "proto")
     pd_caps = config_policy.probe_capabilities(
         repo_root,
         check_remote=False,
