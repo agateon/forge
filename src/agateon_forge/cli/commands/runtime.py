@@ -6,9 +6,7 @@ import os
 from pathlib import Path
 
 from agateon_forge.cli.contracts import ForgeArgumentParser, error_envelope, print_json
-from agateon_forge.domain.paths import extract_repo_root_from_argv
 from agateon_forge.engine.gates.review_packet import build_review_packet
-from agateon_forge.gitops import sync as gitops_sync
 from agateon_forge.runners.registry import invoke_executor
 
 
@@ -68,14 +66,8 @@ def run_hygiene(args: list[str], leading_root: str | None) -> int:
 
 
 def run_loop(args: list[str], leading_root: str | None) -> int:
-    repo_root = extract_repo_root_from_argv(args, leading_root)
-    if "--dry-run" not in args and gitops_sync.has_origin(repo_root):
-        branch = gitops_sync.resolve_integration_branch(repo_root)
-        if gitops_sync.current_branch(repo_root) == branch:
-            sync_result = gitops_sync.sync_integration_branch(repo_root, branch=branch)
-            if not sync_result.get("ok"):
-                print(f"[forge loop] ERROR: {sync_result.get('error') or sync_result}")
-                return 1
+    # Argument parsing/help and integration sync live inside the bundled loop so
+    # invalid/help invocations never perform network/git work before validation.
     return _run_registered("loop", args, leading_root)
 
 

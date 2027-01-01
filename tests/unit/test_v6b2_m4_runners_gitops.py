@@ -34,7 +34,7 @@ from agateon_forge.runners import (  # noqa: E402
     resolve_executor,
 )
 from agateon_forge.runners import heartbeat as heartbeat_mod  # noqa: E402
-from forge_lib import auto_exec, config_policy  # noqa: E402
+from forge_lib import auto_exec, config_policy, fsm_ops, loop_helpers  # noqa: E402
 
 
 class _Clock:
@@ -314,6 +314,168 @@ def test_v6b2_c4_gitops_push_cas_enforces_expected_head_and_non_force(tmp_path: 
 
 @pytest.mark.fast
 @pytest.mark.contract
+def test_v6b2_c4_gitops_runtime_asset_mirror_enforces_executable_mode(tmp_path: Path) -> None:
+    # contract: V6B2-C4
+    manifest = {
+        "schema_version": 1,
+        "runtime_assets": [
+            {"src": "runtime/scripts/tool.py", "dst": ".agents/scripts/tool.py", "executable": True},
+            {"src": "runtime/scripts/helper.txt", "dst": ".agents/scripts/helper.txt", "executable": False},
+        ],
+    }
+    _init_repo(tmp_path)
+    (tmp_path / "runtime" / "scripts").mkdir(parents=True)
+    (tmp_path / "runtime" / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (tmp_path / "runtime" / "scripts" / "tool.py").write_text("print(1)\n", encoding="utf-8")
+    (tmp_path / "runtime" / "scripts" / "helper.txt").write_text("helper\n", encoding="utf-8")
+    (tmp_path / ".agents" / "scripts").mkdir(parents=True)
+    tool_dst = tmp_path / ".agents" / "scripts" / "tool.py"
+    helper_dst = tmp_path / ".agents" / "scripts" / "helper.txt"
+    tool_dst.write_bytes(b"print(1)\n")
+    helper_dst.write_bytes(b"helper\n")
+    tool_dst.chmod(0o644)
+    helper_dst.chmod(0o755)
+
+    dry = gitops_sync.mirror_runtime_assets(tmp_path, dry_run=True)
+    assert dry["ok"] is True
+    assert sorted(dry["updated"]) == [".agents/scripts/helper.txt", ".agents/scripts/tool.py"]
+    assert tool_dst.stat().st_mode & 0o111 == 0
+
+    repaired = gitops_sync.mirror_runtime_assets(tmp_path)
+    assert repaired["ok"] is True
+    assert sorted(repaired["updated"]) == [".agents/scripts/helper.txt", ".agents/scripts/tool.py"]
+    assert repaired["unchanged_count"] == 0
+    assert tool_dst.stat().st_mode & 0o111 == 0o111
+    assert helper_dst.stat().st_mode & 0o111 == 0
+
+    second = gitops_sync.mirror_runtime_assets(tmp_path)
+    assert second["ok"] is True
+    assert second["updated"] == [] and second["unchanged_count"] == 2
+
+
+@pytest.mark.fast
+@pytest.mark.contract
+def test_v6b2_c4_gitops_branch_resolution_matches_config_policy_authority(tmp_path: Path) -> None:
+    # contract: V6B2-C4
+    bare = tmp_path / "pattern-origin.git"
+    bare.mkdir()
+    _git(bare, "init", "--bare")
+
+    peer = _init_repo(tmp_path / "pattern-peer", "dev/goal/G1")
+    (peer / ".agents").mkdir()
+    (peer / ".agents" / "config.json").write_text(
+        json.dumps(
+            {
+                "integration_branch": "dev/auto-dev",
+                "integration_branch_patterns": ["dev/goal/*"],
+                "integration_branches": ["dev/auto-dev"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    _commit_file(peer, "README.md", "# Demo\n", "init")
+    _git(peer, "remote", "add", "origin", str(bare))
+    _git(peer, "push", "origin", "dev/goal/G1")
+
+    host = _init_repo(tmp_path / "pattern-host")
+    (host / ".agents").mkdir()
+    (host / ".agents" / "config.json").write_text(
+        json.dumps(
+            {
+                "integration_branch": "dev/auto-dev",
+                "integration_branch_patterns": ["dev/goal/*"],
+                "integration_branches": ["dev/auto-dev"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    _git(host, "remote", "add", "origin", str(bare))
+    _git(host, "fetch", "origin")
+    _git(host, "checkout", "-b", "dev/goal/G1", "origin/dev/goal/G1")
+
+    assert config_policy.resolve_effective_integration_branch(host) == "dev/goal/G1"
+    assert gitops_sync.resolve_integration_branch(host) == "dev/goal/G1"
+    assert loop_helpers.integration_branch(host) == "dev/goal/G1"
+
+    peer_head = _commit_file(peer, "feature.txt", "one\n", "peer advance")
+    _git(peer, "push", "origin", "dev/goal/G1")
+    assert loop_helpers.sync_integration(host) is True
+    assert _git(host, "rev-parse", "HEAD") == peer_head
+
+
+@pytest.mark.fast
+@pytest.mark.contract
+def test_v6b2_c4_cli_loop_help_and_invalid_args_never_fetch_before_validation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # contract: V6B2-C4
+    host = _init_repo(tmp_path / "loop_offline", "dev/auto-dev")
+    _commit_file(host, "README.md", "# Offline\n", "init")
+    _git(host, "remote", "add", "origin", str(tmp_path / "missing-origin.git"))
+    (host / ".agents").mkdir()
+    (host / ".agents" / "config.json").write_text(
+        json.dumps({"integration_branch": "dev/auto-dev"}), encoding="utf-8"
+    )
+
+    rc_invalid = cli.main(["--repo-root", str(host), "loop", "--definitely-invalid", "--json"])
+    invalid_out = capsys.readouterr().out
+    invalid_payload = json.loads(invalid_out)
+    assert rc_invalid == 2
+    assert invalid_payload["ok"] is False
+    assert "git fetch" not in invalid_out
+    assert "missing-origin" not in invalid_out
+
+    rc_help = cli.main(["--repo-root", str(host), "loop", "--help"])
+    help_capture = capsys.readouterr()
+    assert rc_help == 0
+    assert "usage:" in help_capture.out.lower()
+    assert "missing-origin" not in help_capture.out + help_capture.err
+
+
+@pytest.mark.fast
+@pytest.mark.contract
+def test_v6b2_c4_thin_and_vendored_recovery_diagnostics_use_resolved_commands(tmp_path: Path) -> None:
+    # contract: V6B2-C4
+    thin = tmp_path / "thin_diag"
+    thin.mkdir()
+    ok_c, err_c = loop_helpers.preflight_harness(
+        "codex", "", which_fn=lambda name: None, repo_root=thin
+    )
+    assert ok_c is False
+    assert ".agents/scripts/proto.py" not in err_c
+    assert ("-m agateon_forge proto driver-begin" in err_c) or ("forge proto driver-begin" in err_c)
+
+    vendored = tmp_path / "vendored_diag"
+    (vendored / ".agents" / "scripts").mkdir(parents=True)
+    (vendored / ".agents" / "scripts" / "proto.py").write_text("# stub\n", encoding="utf-8")
+    ok_v, err_v = loop_helpers.preflight_harness(
+        "codex", "", which_fn=lambda name: None, repo_root=vendored
+    )
+    assert ok_v is False
+    assert ".agents/scripts/proto.py driver-begin" in err_v
+
+    for root, expect_legacy in ((thin, False), (vendored, True)):
+        (root / ".agents" / "goals" / "G1").mkdir(parents=True, exist_ok=True)
+        (root / ".agents" / "coordination.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "fencing_token": 1,
+                    "active_goals": {"G1": {"status": "IN_PROGRESS", "goal_dir": ".agents/goals/G1"}},
+                    "leases": {},
+                    "resources": {},
+                }
+            ),
+            encoding="utf-8",
+        )
+        errs = fsm_ops.validate_verify_receipt(root, "T1", {"verify_cmd": "true"}, goal_id="G1")
+        assert len(errs) == 1
+        assert "run-verify --task-id T1" in errs[0]
+        assert (".agents/scripts/proto.py" in errs[0]) is expect_legacy
+
+
+@pytest.mark.integration
+@pytest.mark.contract
 def test_v6b2_c4_gitops_runtime_asset_mirror_is_deterministic(tmp_path: Path) -> None:
     # contract: V6B2-C4
     manifest = {
@@ -527,6 +689,7 @@ def test_v6b2_c4_thin_repo_runtime_resolution_and_entrypoints_compat(
         ".agents/scripts/forge_lib/hygiene_impl.py",
         ".agents/scripts/forge_lib/connector_turn_impl.py",
         ".agents/scripts/forge_lib/forge_loop_impl.py",
+        ".agents/scripts/forge_lib/gitops_sync.py",
     ):
         assert (vendored / rel).is_file(), f"missing vendored asset {rel}"
     env = {k: v for k, v in os.environ.items() if not k.startswith("FORGE_")}

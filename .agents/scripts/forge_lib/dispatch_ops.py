@@ -64,29 +64,22 @@ def _slug_token(val: str) -> str:
 
 def _proto_cmd_prefix(repo_root: Path, py_cmd: str) -> str:
     """Return the executable Forge proto command prefix for Vendored vs Thin-Repo hosts."""
-    if (repo_root / ".agents/scripts/proto.py").is_file():
-        return f"{py_cmd} .agents/scripts/proto.py"
-    if shutil.which("forge") is not None:
-        return "forge proto"
-    return f"{py_cmd} -m agateon_forge proto"
+    return config_policy.resolve_runtime_command(
+        repo_root, "proto", py_cmd, which_fn=shutil.which
+    )
 
 
 def _forge_loop_cmd_prefix(repo_root: Path, py_cmd: str) -> str:
     """Return cross-platform forge-loop invocation prefix for Vendored vs Thin-Repo hosts."""
     from . import verify_signals
 
-    py_rel = ".agents/scripts/forge-loop.py"
-    sh_rel = ".agents/scripts/forge-loop.sh"
-    has_py = (repo_root / py_rel).is_file()
-    has_sh = (repo_root / sh_rel).is_file()
-    has_posix_sh = (shutil.which("sh") is not None) or (shutil.which("bash") is not None)
-    if has_py and (verify_signals.is_windows() or not has_posix_sh or not has_sh):
-        return f"{py_cmd} {py_rel}"
-    if has_sh:
-        return f"sh {sh_rel}"
-    if shutil.which("forge") is not None:
-        return "forge loop"
-    return f"{py_cmd} -m agateon_forge loop"
+    return config_policy.resolve_runtime_command(
+        repo_root,
+        "loop",
+        py_cmd,
+        which_fn=shutil.which,
+        is_win=verify_signals.is_windows(),
+    )
 
 def _extract_goal_authority_refs(repo_root: Path) -> list[str]:
     """Parse repo-relative file paths from the `## Authority Refs` section of active `GOAL.md`."""
@@ -244,6 +237,7 @@ def build_dispatch_plan(
                     verify_cmd="",
                     adapter=resolved_adapter,
                     adapter_path="",
+                    repo_root=repo_root,
                 ),
                 "next_action": _PROTO._build_next_action(
                     repo_root,
@@ -423,6 +417,7 @@ def build_dispatch_plan(
         review_rounds=review_rounds,
         goal_title=goal_title,
         anti_goals=anti_goals,
+        repo_root=repo_root,
     )
     result_template = auto_exec.build_worker_result_template(
         mode=mode,

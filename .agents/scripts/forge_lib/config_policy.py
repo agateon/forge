@@ -739,6 +739,51 @@ def resolve_program_runtime(
     }
 
 
+def resolve_runtime_command(
+    repo_root: Path,
+    kind: str,
+    py_cmd: str = "python3",
+    *,
+    which_fn: Callable[[str], str | None] = shutil.which,
+    is_win: bool | None = None,
+) -> str:
+    """Resolve a runnable Forge runtime command without hardcoding Thin-Repo legacy paths.
+
+    Vendored hosts (with ``.agents/scripts/`` present) keep using their local scripts;
+    Thin-Repo hosts resolve to the packaged ``forge`` CLI / ``agateon_forge`` module.
+    """
+    kind_norm = str(kind or "").strip().lower()
+    if kind_norm == "loop":
+        py_rel = ".agents/scripts/forge-loop.py"
+        sh_rel = ".agents/scripts/forge-loop.sh"
+        has_py = (repo_root / py_rel).is_file()
+        has_sh = (repo_root / sh_rel).is_file()
+        posix_sh = (which_fn("sh") is not None) or (which_fn("bash") is not None)
+        eff_win = (os.name == "nt") if is_win is None else bool(is_win)
+        if has_py and (eff_win or not posix_sh or not has_sh):
+            return f"{py_cmd} {py_rel}"
+        if has_sh:
+            return f"sh {sh_rel}"
+        if which_fn("forge") is not None:
+            return "forge loop"
+        return f"{py_cmd} -m agateon_forge loop"
+
+    vendored = {
+        "proto": (".agents/scripts/proto.py", "proto"),
+        "hygiene": (".agents/scripts/hygiene_check.py", "hygiene"),
+        "connector": (".agents/scripts/connector_turn.py", "connector"),
+    }
+    entry = vendored.get(kind_norm)
+    if entry is None:
+        raise ValueError(f"Unknown Forge runtime command kind: {kind!r}")
+    rel, subcommand = entry
+    if (repo_root / rel).is_file():
+        return f"{py_cmd} {rel}"
+    if which_fn("forge") is not None:
+        return f"forge {subcommand}"
+    return f"{py_cmd} -m agateon_forge {subcommand}"
+
+
 def probe_capabilities(
     repo_root: Path,
     *,
@@ -1149,9 +1194,9 @@ def probe_capabilities(
     else:
         py_cmd = "python3"
     resolution_degradations: list[str] = []
-    _eff_proto_cmd = prog_rt["proto_cmd"] or f"{py_cmd} .agents/scripts/proto.py"
-    _eff_loop_cmd = prog_rt["loop_cmd"] or f"{py_cmd} .agents/scripts/forge-loop.py"
-    _eff_conn_cmd = prog_rt["connector_cmd"] or f"{py_cmd} .agents/scripts/connector_turn.py"
+    _eff_proto_cmd = prog_rt["proto_cmd"] or resolve_runtime_command(repo_root, "proto", py_cmd, which_fn=which_fn, is_win=eff_win)
+    _eff_loop_cmd = prog_rt["loop_cmd"] or resolve_runtime_command(repo_root, "loop", py_cmd, which_fn=which_fn, is_win=eff_win)
+    _eff_conn_cmd = prog_rt["connector_cmd"] or resolve_runtime_command(repo_root, "connector", py_cmd, which_fn=which_fn, is_win=eff_win)
     if resolved_transport == "connector_3d":
         resolved_control_plane = "connector_ci"
         resolved_adapter = "connector-3d"
@@ -1184,12 +1229,12 @@ def probe_capabilities(
             if forge_loop_sh_available and eff_win and not posix_shell_available:
                 resolution_degradations.append("Only .agents/scripts/forge-loop.sh is present, but no POSIX shell (sh/bash) was found; using host-session driver-begin/driver-settle control plane.")
             else:
-                resolution_degradations.append("Missing .agents/scripts/forge-loop.py / .agents/scripts/forge-loop.sh; using host-session driver-begin/driver-settle control plane.")
+                resolution_degradations.append("Missing vendored or packaged forge-loop entrypoint; using host-session driver-begin/driver-settle control plane.")
     else:
         resolved_control_plane = "interactive_fallback"
         resolved_adapter = default_adapter_cfg or "local-cli"
-        resolved_driver_cmd = f"{py_cmd} .agents/scripts/proto.py check"
-        resolution_degradations.append("Missing core Forge runtime prerequisites (git/python>=3.11/.agents/scripts/proto.py); cannot start automated driver.")
+        resolved_driver_cmd = f"{_eff_proto_cmd} check" if _eff_proto_cmd else "forge proto check"
+        resolution_degradations.append("Missing core Forge runtime prerequisites (git/python>=3.11 and vendored scripts or packaged forge CLI); cannot start automated driver.")
 
     if tier == "tier_1":
         resolved_trigger = "event_driven"

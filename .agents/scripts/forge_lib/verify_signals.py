@@ -626,7 +626,7 @@ def check_invariant_results_complete(
         if rc not in by_cmd:
             errors.append(
                 f"verify-proof: missing required invariant_cmd result {rc!r} in verify-{tid}.json "
-                f"(re-run `{default_python_cmd()} .agents/scripts/proto.py run-verify --task-id {tid}`)"
+                f"(re-run `{config_policy.resolve_runtime_command(repo_root, 'proto', default_python_cmd())} run-verify --task-id {tid}`)"
             )
     return errors
 
@@ -826,7 +826,7 @@ def validate_receipt_signals(
             errors.append(
                 f"verify-proof: stale or missing warning_config_sha256 in verify-{tid}.json "
                 f"(recorded={recorded_w_sha[:12] or 'missing'} != expected={expected_w_sha[:12]}; "
-                f"re-run `{default_python_cmd()} .agents/scripts/proto.py run-verify --task-id {tid}`)"
+                f"re-run `{config_policy.resolve_runtime_command(repo_root, 'proto', default_python_cmd())} run-verify --task-id {tid}`)"
             )
 
     if invariant_cmds:
@@ -836,7 +836,7 @@ def validate_receipt_signals(
             errors.append(
                 f"verify-proof: stale or missing invariant_config_sha256 in verify-{tid}.json "
                 f"(recorded={recorded_i_sha[:12] or 'missing'} != expected={expected_i_sha[:12]}; "
-                f"re-run `{default_python_cmd()} .agents/scripts/proto.py run-verify --task-id {tid}`)"
+                f"re-run `{config_policy.resolve_runtime_command(repo_root, 'proto', default_python_cmd())} run-verify --task-id {tid}`)"
             )
         inv_results = receipt.get("invariant_results")
         if not isinstance(inv_results, list):
@@ -860,7 +860,7 @@ def validate_receipt_signals(
             errors.append(
                 f"verify-proof: tampered or incomplete blast_radius_hits in verify-{tid}.json "
                 f"(missing independently computed hits: {', '.join(missing_hits)}; "
-                f"re-run `{default_python_cmd()} .agents/scripts/proto.py run-verify --task-id {tid}`)"
+                f"re-run `{config_policy.resolve_runtime_command(repo_root, 'proto', default_python_cmd())} run-verify --task-id {tid}`)"
             )
         triggered = (tid in {"T998", "T999"}) or bool(recorded_hits) or bool(expected_hits)
         if triggered:

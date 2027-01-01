@@ -1120,18 +1120,19 @@ def main(argv: list[str] | None = None) -> int:
                     str(_cand.get("harness") or ""),
                     str(_cand.get("cmd") or ""),
                     adapter=str(_cand.get("adapter") or adapter),
+                    repo_root=REPO_ROOT,
                 )
                 if ok_c:
                     any_ok = True
                     break
                 last_pre_err = err_c
             if not any_ok:
-                ok_pre, pre_err = preflight_harness(harness, harness_cmd, adapter=adapter)
+                ok_pre, pre_err = preflight_harness(harness, harness_cmd, adapter=adapter, repo_root=REPO_ROOT)
                 if not ok_pre:
                     print(f"[forge:loop] ERROR: {last_pre_err or pre_err}", file=sys.stderr)
                     return 2
         else:
-            ok_pre, pre_err = preflight_harness(harness, harness_cmd, adapter=adapter)
+            ok_pre, pre_err = preflight_harness(harness, harness_cmd, adapter=adapter, repo_root=REPO_ROOT)
             if not ok_pre:
                 print(f"[forge:loop] ERROR: {pre_err}", file=sys.stderr)
                 return 2

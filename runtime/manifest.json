@@ -324,6 +324,12 @@
       "dst": ".agents/scripts/forge_lib/forge_loop_impl.py",
       "overwrite": true,
       "executable": false
+    },
+    {
+      "src": "runtime/scripts/forge_lib/gitops_sync.py",
+      "dst": ".agents/scripts/forge_lib/gitops_sync.py",
+      "overwrite": true,
+      "executable": false
     }
   ],
   "init_templates": [

@@ -1,287 +1,39 @@
-"""Git synchronization layer: fast-forward integration sync, CAS push, and asset mirror.
+"""GitOps sync facade delegating to the single shared runtime implementation.
 
-All Git writes are non-force: integration branches only advance via fast-forward
-syncs or expected-head checked pushes, preserving existing Git CAS guarantees.
+The implementation lives in ``runtime/scripts/forge_lib/gitops_sync.py`` so both
+the packaged CLI and the standalone bundled loop execute identical fast-forward,
+CAS push, branch-resolution, and asset-mirroring semantics.
 """
 
 from __future__ import annotations
 
-import json
-import os
-import stat
-import subprocess
-from pathlib import Path
-from typing import Any
+import importlib
+import sys
 
-from agateon_forge.store.config_store import load_config_dict
+from agateon_forge.store.runtime_bundle import get_scripts_dir
 
 
-class GitSyncError(RuntimeError):
-    def __init__(self, code: str, message: str, **details: Any) -> None:
-        super().__init__(message)
-        self.code = code
-        self.details = details
-
-    def as_payload(self) -> dict[str, Any]:
-        return {"ok": False, "error": str(self), "error_code": self.code, **self.details}
+def _load_runtime_sync_module():
+    scripts_dir = get_scripts_dir()
+    scripts_str = str(scripts_dir)
+    if scripts_str not in sys.path:
+        sys.path.insert(0, scripts_str)
+    return importlib.import_module("forge_lib.gitops_sync")
 
 
-def run_git(repo_root: Path, *args: str, check: bool = False) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(repo_root), *args],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=check,
-    )
+_module = _load_runtime_sync_module()
 
-
-def head_sha(repo_root: Path) -> str:
-    proc = run_git(repo_root, "rev-parse", "--verify", "HEAD")
-    return proc.stdout.strip() if proc.returncode == 0 else ""
-
-
-def current_branch(repo_root: Path) -> str:
-    proc = run_git(repo_root, "symbolic-ref", "--quiet", "--short", "HEAD")
-    return proc.stdout.strip() if proc.returncode == 0 else ""
-
-
-def has_origin(repo_root: Path) -> bool:
-    proc = run_git(repo_root, "remote", "get-url", "origin")
-    return proc.returncode == 0 and bool(proc.stdout.strip())
-
-
-def resolve_integration_branch(repo_root: Path) -> str:
-    env_branch = os.environ.get("FORGE_INTEGRATION_BRANCH", "").strip()
-    if env_branch:
-        return env_branch
-    local = run_git(repo_root, "config", "--local", "--get", "forge.integrationBranch")
-    if local.returncode == 0 and local.stdout.strip():
-        return local.stdout.strip()
-    cfg = load_config_dict(repo_root)
-    protocol = cfg.get("protocol") if isinstance(cfg.get("protocol"), dict) else {}
-    return str(cfg.get("integration_branch") or protocol.get("integration_branch") or "dev/auto-dev").strip()
-
-
-def fetch_branch(repo_root: Path, branch: str, *, remote: str = "origin") -> str:
-    proc = run_git(repo_root, "fetch", "--no-tags", remote, f"refs/heads/{branch}")
-    if proc.returncode != 0:
-        raise GitSyncError(
-            "FETCH_FAILED",
-            f"git fetch {remote} {branch} failed: {proc.stderr.strip() or proc.stdout.strip()}",
-            branch=branch,
-            remote=remote,
-        )
-    fetch_head = run_git(repo_root, "rev-parse", "FETCH_HEAD")
-    sha = fetch_head.stdout.strip()
-    if fetch_head.returncode != 0 or not sha:
-        raise GitSyncError("FETCH_HEAD_MISSING", f"Unable to resolve FETCH_HEAD after fetching {branch}")
-    return sha
-
-
-def is_ancestor(repo_root: Path, ancestor: str, descendant: str) -> bool:
-    if not ancestor or not descendant:
-        return False
-    proc = run_git(repo_root, "merge-base", "--is-ancestor", ancestor, descendant)
-    return proc.returncode == 0
-
-
-def sync_integration_branch(
-    repo_root: Path,
-    *,
-    branch: str | None = None,
-    remote: str = "origin",
-) -> dict[str, Any]:
-    """Fast-forward the current integration branch to the live remote ref (never force)."""
-    target_branch = (branch or resolve_integration_branch(repo_root)).strip()
-    if not has_origin(repo_root):
-        return {
-            "ok": True,
-            "skipped": True,
-            "reason": "NO_ORIGIN",
-            "branch": target_branch,
-            "changed": False,
-        }
-    active = current_branch(repo_root)
-    if active != target_branch:
-        return {
-            "ok": False,
-            "skipped": True,
-            "error": f"Active branch {active or '(detached)'!r} is not integration branch {target_branch!r}",
-            "error_code": "WRONG_BRANCH",
-            "branch": target_branch,
-            "active_branch": active,
-            "changed": False,
-        }
-    before = head_sha(repo_root)
-    try:
-        remote_sha = fetch_branch(repo_root, target_branch, remote=remote)
-    except GitSyncError as exc:
-        return exc.as_payload()
-    merge = run_git(repo_root, "merge", "--ff-only", "FETCH_HEAD")
-    if merge.returncode != 0:
-        return {
-            "ok": False,
-            "error": f"Cannot fast-forward {target_branch} to {remote_sha[:12]}: {merge.stderr.strip()}",
-            "error_code": "NON_FAST_FORWARD",
-            "branch": target_branch,
-            "local_sha": before,
-            "remote_sha": remote_sha,
-            "changed": False,
-        }
-    after = head_sha(repo_root)
-    if after != remote_sha:
-        return {
-            "ok": False,
-            "error": f"Local head {after[:12]} does not match remote tip {remote_sha[:12]} after sync",
-            "error_code": "SYNC_MISMATCH",
-            "branch": target_branch,
-            "local_sha": after,
-            "remote_sha": remote_sha,
-            "changed": after != before,
-        }
-    return {
-        "ok": True,
-        "skipped": False,
-        "branch": target_branch,
-        "before_sha": before,
-        "after_sha": after,
-        "remote_sha": remote_sha,
-        "changed": after != before,
-    }
-
-
-def push_cas(
-    repo_root: Path,
-    *,
-    branch: str | None = None,
-    remote: str = "origin",
-    expected_remote_sha: str | None = None,
-    dry_run: bool = False,
-) -> dict[str, Any]:
-    """Non-force expected-head CAS push of current HEAD to ``origin/<branch>``."""
-    target_branch = (branch or resolve_integration_branch(repo_root)).strip()
-    local_head = head_sha(repo_root)
-    if not local_head:
-        return {"ok": False, "error": "Repository has no HEAD commit", "error_code": "MISSING_HEAD"}
-    if not has_origin(repo_root):
-        return {"ok": False, "error": "No origin remote configured", "error_code": "NO_ORIGIN"}
-    try:
-        remote_sha = fetch_branch(repo_root, target_branch, remote=remote)
-    except GitSyncError as exc:
-        if exc.code == "FETCH_FAILED":
-            remote_sha = ""
-        else:
-            return exc.as_payload()
-    if expected_remote_sha is not None and remote_sha != expected_remote_sha:
-        return {
-            "ok": False,
-            "error": f"Remote {remote}/{target_branch} moved to {remote_sha[:12] or '(new)'} (expected {expected_remote_sha[:12]})",
-            "error_code": "REMOTE_HEAD_MOVED",
-            "remote_sha": remote_sha,
-            "expected_remote_sha": expected_remote_sha,
-        }
-    if remote_sha and not is_ancestor(repo_root, remote_sha, local_head):
-        return {
-            "ok": False,
-            "error": f"Push would not be fast-forward ({remote_sha[:12]} is not an ancestor of {local_head[:12]})",
-            "error_code": "NON_FAST_FORWARD",
-            "remote_sha": remote_sha,
-            "local_sha": local_head,
-        }
-    if dry_run:
-        return {
-            "ok": True,
-            "dry_run": True,
-            "branch": target_branch,
-            "local_sha": local_head,
-            "remote_sha": remote_sha,
-            "pushed": False,
-        }
-    push = run_git(repo_root, "push", remote, f"HEAD:refs/heads/{target_branch}")
-    if push.returncode != 0:
-        return {
-            "ok": False,
-            "error": f"git push failed: {push.stderr.strip() or push.stdout.strip()}",
-            "error_code": "PUSH_FAILED",
-            "branch": target_branch,
-            "local_sha": local_head,
-            "remote_sha": remote_sha,
-        }
-    readback = fetch_branch(repo_root, target_branch, remote=remote)
-    if readback != local_head:
-        return {
-            "ok": False,
-            "error": f"Remote readback {readback[:12]} does not match pushed head {local_head[:12]}",
-            "error_code": "PUSH_READBACK_MISMATCH",
-            "local_sha": local_head,
-            "remote_sha": readback,
-        }
-    return {
-        "ok": True,
-        "branch": target_branch,
-        "local_sha": local_head,
-        "remote_sha": readback,
-        "previous_remote_sha": remote_sha,
-        "pushed": True,
-    }
-
-
-def mirror_runtime_assets(
-    repo_root: Path,
-    *,
-    manifest_path: Path | None = None,
-    dry_run: bool = False,
-) -> dict[str, Any]:
-    """Deterministically mirror ``runtime/`` manifest assets into ``.agents/`` byte-for-byte."""
-    manifest_file = manifest_path or (repo_root / "runtime" / "manifest.json")
-    if not manifest_file.is_file():
-        return {"ok": False, "error": f"Missing runtime manifest: {manifest_file}", "error_code": "MISSING_MANIFEST"}
-    try:
-        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        return {"ok": False, "error": f"Invalid runtime manifest: {exc}", "error_code": "INVALID_MANIFEST"}
-    assets = manifest.get("runtime_assets") if isinstance(manifest, dict) else None
-    if not isinstance(assets, list):
-        return {"ok": False, "error": "runtime_assets must be a list", "error_code": "INVALID_MANIFEST"}
-    updated: list[str] = []
-    unchanged: list[str] = []
-    missing: list[str] = []
-    for entry in assets:
-        if not isinstance(entry, dict):
-            continue
-        src_rel = str(entry.get("src") or "").replace("\\", "/")
-        dst_rel = str(entry.get("dst") or "").replace("\\", "/")
-        if not src_rel or not dst_rel:
-            continue
-        src = repo_root / src_rel
-        dst = repo_root / dst_rel
-        if not src.is_file():
-            missing.append(src_rel)
-            continue
-        data = src.read_bytes()
-        if dst.is_file() and dst.read_bytes() == data:
-            unchanged.append(dst_rel)
-            continue
-        if not dry_run:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(data)
-            mode = dst.stat().st_mode
-            if bool(entry.get("executable")):
-                dst.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-            else:
-                dst.chmod(mode & ~(stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH))
-        updated.append(dst_rel)
-    return {
-        "ok": not missing,
-        "dry_run": dry_run,
-        "updated": updated,
-        "unchanged_count": len(unchanged),
-        "missing": missing,
-        **({"error_code": "MISSING_SOURCE"} if missing else {}),
-    }
-
+GitSyncError = _module.GitSyncError
+current_branch = _module.current_branch
+fetch_branch = _module.fetch_branch
+has_origin = _module.has_origin
+head_sha = _module.head_sha
+is_ancestor = _module.is_ancestor
+mirror_runtime_assets = _module.mirror_runtime_assets
+push_cas = _module.push_cas
+resolve_integration_branch = _module.resolve_integration_branch
+run_git = _module.run_git
+sync_integration_branch = _module.sync_integration_branch
 
 __all__ = [
     "GitSyncError",

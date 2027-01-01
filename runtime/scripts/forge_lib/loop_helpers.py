@@ -136,52 +136,15 @@ def compute_progress_fingerprint(
 
 
 def sync_integration(repo_root: Path) -> bool:
-    branch = integration_branch(repo_root)
-    cur = subprocess.run(
-        ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    active = cur.stdout.strip() if cur.returncode == 0 else ""
-    if active != branch:
+    from . import gitops_sync
+
+    try:
+        result = gitops_sync.sync_integration_branch(repo_root)
+    except Exception:
+        return False
+    if isinstance(result, dict) and result.get("ok"):
         return True
-    f = subprocess.run(
-        ["git", "fetch", "--no-tags", "origin", f"refs/heads/{branch}"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    if f.returncode != 0:
-        return False
-    m = subprocess.run(
-        ["git", "merge", "--ff-only", "FETCH_HEAD"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    if m.returncode != 0:
-        return False
-    h1 = git_head_sha(repo_root)
-    fh = subprocess.run(
-        ["git", "rev-parse", "FETCH_HEAD"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    return bool(h1 and fh.returncode == 0 and h1 == fh.stdout.strip())
+    return isinstance(result, dict) and result.get("error_code") == "WRONG_BRANCH"
 
 
 def read_fencing_token(repo_root: Path) -> int:
@@ -282,6 +245,7 @@ def preflight_harness(
     *,
     adapter: str = "",
     which_fn: Callable[[str], str | None] | None = None,
+    repo_root: Path | None = None,
 ) -> tuple[bool, str]:
     """Validate harness availability BEFORE claiming any lease (U6M7-C2 / V6B1-C1)."""
     if adapter == "connector-3d":
@@ -299,10 +263,13 @@ def preflight_harness(
         return False, f"Unknown harness '{harness}'. Set FORGE_HARNESS_CMD for custom runners."
     if h in SUPPORTED_NATIVE_HARNESSES and not cmd and discover_harness_binary(h, which_fn=which_fn) is None:
         py_cmd = verify_signals.default_python_cmd()
+        root = Path(repo_root) if repo_root is not None else Path.cwd()
+        resolve_kwargs = {"which_fn": which_fn} if which_fn is not None else {}
+        proto_cmd = config_policy.resolve_runtime_command(root, "proto", py_cmd, **resolve_kwargs)
         return False, (
             f"Harness CLI '{h}' not found in PATH or known user install locations. "
             f"Install '{h}' (or another native CLI: {'/'.join(SUPPORTED_NATIVE_HARNESSES)}), "
-            f"set FORGE_HARNESS_CMD, or use host-session Driver mode (`forge proto driver-begin --owner <SLOT_ID> --json` + `forge proto driver-settle --json`)."
+            f"set FORGE_HARNESS_CMD, or use host-session Driver mode (`{proto_cmd} driver-begin --owner <SLOT_ID> --json` + `{proto_cmd} driver-settle --json`)."
         )
     return True, ""
 

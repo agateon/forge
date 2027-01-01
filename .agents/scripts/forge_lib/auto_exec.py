@@ -1257,6 +1257,7 @@ def build_execution_contract(
     review_rounds: int = 0,
     goal_title: str = "",
     anti_goals: list[str] | None = None,
+    repo_root: Path | None = None,
 ) -> dict[str, Any]:
     """Build the single canonical structured execution_contract shared across dispatch, forge-loop, SKILL, TEMPLATES, and Adapters."""
     mode_up = str(mode or "").strip().upper()
@@ -1290,11 +1291,12 @@ def build_execution_contract(
         if cleaned and cleaned not in gates:
             gates.append(cleaned)
 
+    _proto_cmd = verify_signals.config_policy.resolve_runtime_command(Path(repo_root) if repo_root is not None else Path.cwd(), "proto")
     _add_gate(verify_cmd)
-    _add_gate("python3 .agents/scripts/proto.py check")
+    _add_gate(f"{_proto_cmd} check")
     if task_id and str(task_id).strip():
         _add_gate(
-            f"python3 .agents/scripts/proto.py verify-diff --base-ref auto --task-id {task_id} --strict-scope"
+            f"{_proto_cmd} verify-diff --base-ref auto --task-id {task_id} --strict-scope"
         )
 
     stage_role = resolve_stage_role(action, project_action, mode, task_id)
@@ -1804,7 +1806,7 @@ def validate_verify_receipt(
         if show_proc.returncode != 0:
             return [
                 f"verify-proof: missing execution receipt {rel_receipt} at ref {rref[:12]} "
-                f"(run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+                f"(run `{verify_signals.config_policy.resolve_runtime_command(repo_root, 'proto')} run-verify --task-id {tid}`)"
             ]
         raw_text = show_proc.stdout.decode("utf-8", errors="replace")
     else:
@@ -1812,7 +1814,7 @@ def validate_verify_receipt(
         if receipt_path.is_symlink() or not receipt_path.is_file():
             return [
                 f"verify-proof: missing execution receipt {rel_receipt} "
-                f"(run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+                f"(run `{verify_signals.config_policy.resolve_runtime_command(repo_root, 'proto')} run-verify --task-id {tid}`)"
             ]
         try:
             raw_text = receipt_path.read_text(encoding="utf-8")
@@ -1961,9 +1963,8 @@ def validate_verify_receipt(
                 errors.append(
                     f"verify-proof: stale verification receipt for {tid} "
                     f"(product_tree_digest {recorded_digest[:12] or 'missing'} != current {current_digest[:12]}; "
-                    f"re-run `python3 .agents/scripts/proto.py run-verify --task-id {tid}`)"
+                    f"re-run `{verify_signals.config_policy.resolve_runtime_command(repo_root, 'proto')} run-verify --task-id {tid}`)"
                 )
-    from . import verify_signals
     errors.extend(verify_signals.validate_receipt_signals(repo_root, receipt, tid, ref=ref, base_ref=require_head_descendant_of, goal_rel=goal_rel))
     errors.extend(verify_signals.validate_receipt_binding_legacy(repo_root, receipt, task_id=tid, task_obj=task_obj, goal_id=str(goal_id or ""), verify_cmd=expected_cmd, ref=ref, check_digest=check_digest, allow_descendant_candidate=bool(require_head_descendant_of)))
     return errors

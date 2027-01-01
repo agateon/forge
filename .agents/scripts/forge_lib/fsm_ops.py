@@ -1038,18 +1038,20 @@ def validate_verify_receipt(
         )
         if show_proc.returncode != 0:
             py_cmd = verify_signals.default_python_cmd()
+            proto_cmd = config_policy.resolve_runtime_command(repo_root, "proto", py_cmd)
             return [
                 f"verify-proof: missing execution receipt {rel_receipt} at ref {rref[:12]} "
-                f"(run `{py_cmd} .agents/scripts/proto.py run-verify --task-id {tid}`)"
+                f"(run `{proto_cmd} run-verify --task-id {tid}`)"
             ]
         raw_text = show_proc.stdout.decode("utf-8", errors="replace")
     else:
         receipt_path = repo_root / rel_receipt
         if receipt_path.is_symlink() or not receipt_path.is_file():
             py_cmd = verify_signals.default_python_cmd()
+            proto_cmd = config_policy.resolve_runtime_command(repo_root, "proto", py_cmd)
             return [
                 f"verify-proof: missing execution receipt {rel_receipt} "
-                f"(run `{py_cmd} .agents/scripts/proto.py run-verify --task-id {tid}`)"
+                f"(run `{proto_cmd} run-verify --task-id {tid}`)"
             ]
         try:
             raw_text = receipt_path.read_text(encoding="utf-8")

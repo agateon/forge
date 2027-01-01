@@ -413,7 +413,7 @@ def cmd_archive(
                 print(
                     f"[proto] FAIL: Release-gated Goal {goal_id!r} must reach lock status 'completed' "
                     f"(formal delivery verified) before archival; current status is {status!r}. "
-                    f"Run `{verify_signals.default_python_cmd()} .agents/scripts/proto.py complete-release` first."
+                    f"Run `{config_policy.resolve_runtime_command(repo_root, 'proto', verify_signals.default_python_cmd())} complete-release` first."
                 )
             for err in release_errors:
                 print(f"[proto] FAIL: {err}")
@@ -537,7 +537,7 @@ _INIT_GOAL_SPEC_SCHEMA_EXAMPLE: dict[str, Any] = {
     },
 }
 
-_INIT_GOAL_SCHEMA_HINT = "Hint: run `python3 .agents/scripts/proto.py init-goal --schema` to print a minimal valid JSON spec template."
+_INIT_GOAL_SCHEMA_HINT = "Hint: run `forge proto init-goal --schema` (or vendored `python3 .agents/scripts/proto.py init-goal --schema`) to print a minimal valid JSON spec template."
 
 
 def _check_release_branch_ancestor(repo_root: Path, release_branch: str = "main") -> tuple[bool, str]:
@@ -716,14 +716,14 @@ def cmd_init_goal(
         if existing.get("tasks"):
             print(
                 f"[proto] FAIL: {target_goal_rel}/TASKS.yaml still contains an unarchived Goal. "
-                f"Run `{verify_signals.default_python_cmd()} .agents/scripts/proto.py archive` first."
+                f"Run `{config_policy.resolve_runtime_command(repo_root, 'proto', verify_signals.default_python_cmd())} archive` first."
             )
             return 1
     for leftover in ("ACCEPTANCE.json", "RELEASE.json"):
         if (current_dir / leftover).exists():
             print(
                 f"[proto] FAIL: {target_goal_rel}/{leftover} still exists from a previous Goal. "
-                f"Run `{verify_signals.default_python_cmd()} .agents/scripts/proto.py archive` first."
+                f"Run `{config_policy.resolve_runtime_command(repo_root, 'proto', verify_signals.default_python_cmd())} archive` first."
             )
             return 1
 
@@ -853,9 +853,7 @@ def cmd_init_goal(
             "fail_count": 0,
             "review_rounds": 0,
             "verify_cmd": (
-                f"{verify_signals.default_python_cmd()} .agents/scripts/proto.py check"
-                if not ((repo_root / ".agents/.gitattributes").is_file() and not (repo_root / ".agents/scripts/proto.py").is_file())
-                else "forge proto check"
+                f"{config_policy.resolve_runtime_command(repo_root, 'proto', verify_signals.default_python_cmd())} check"
             ),
         })
         provided_ids.add("T000")
@@ -881,9 +879,7 @@ def cmd_init_goal(
                 "fail_count": 0,
                 "review_rounds": 0,
                 "verify_cmd": (
-                f"{verify_signals.default_python_cmd()} .agents/scripts/proto.py check"
-                if not ((repo_root / ".agents/.gitattributes").is_file() and not (repo_root / ".agents/scripts/proto.py").is_file())
-                else "forge proto check"
+                f"{config_policy.resolve_runtime_command(repo_root, 'proto', verify_signals.default_python_cmd())} check"
             ),
             })
             provided_ids.add("T001")
@@ -910,9 +906,7 @@ def cmd_init_goal(
 
     if "T998" not in provided_ids:
         default_hygiene_cmd = (
-            f"{verify_signals.default_python_cmd()} .agents/scripts/hygiene_check.py --strict-contracts"
-            if not ((repo_root / ".agents/.gitattributes").is_file() and not (repo_root / ".agents/scripts/hygiene_check.py").is_file())
-            else "forge hygiene --strict-contracts"
+            f"{config_policy.resolve_runtime_command(repo_root, 'hygiene', verify_signals.default_python_cmd())} --strict-contracts"
         )
         explicit_t998_cmd = str(spec.get("t998_verify_cmd") or "").strip()
         if explicit_t998_cmd:
@@ -973,9 +967,7 @@ def cmd_init_goal(
             "fail_count": 0,
             "review_rounds": 0,
             "verify_cmd": (
-                f"{verify_signals.default_python_cmd()} .agents/scripts/proto.py check --require-release"
-                if not ((repo_root / ".agents/.gitattributes").is_file() and not (repo_root / ".agents/scripts/proto.py").is_file())
-                else "forge proto check --require-release"
+                f"{config_policy.resolve_runtime_command(repo_root, 'proto', verify_signals.default_python_cmd())} check --require-release"
             ),
         })
 
@@ -1466,7 +1458,7 @@ def _build_next_action(
 
     py_cmd = verify_signals.default_python_cmd()
     _na_prog = config_policy.resolve_program_runtime(repo_root, py_cmd=py_cmd)
-    proto_cmd = _na_prog["proto_cmd"] or f"{py_cmd} .agents/scripts/proto.py"
+    proto_cmd = _na_prog["proto_cmd"] or config_policy.resolve_runtime_command(repo_root, "proto", py_cmd)
     slot_owner = owner.strip() if owner.strip() else "<SLOT_ID>"
 
     if project_action == "WRONG_BRANCH":
@@ -1646,7 +1638,7 @@ def cmd_status(repo_root: Path, *, capabilities: set[str], as_json: bool) -> int
             if anomaly["safe_auto_recoverable"]:
                 print(
                     "[forge:status] pre_claim_anomaly=true safe_auto_recoverable=true "
-                    f"(uncommitted {coordination.COORDINATION_REL if coordination.is_unified_state(repo_root) else '.agents/lock.json'} only; run: {verify_signals.default_python_cmd()} .agents/scripts/proto.py recover-preclaim)"
+                    f"(uncommitted {coordination.COORDINATION_REL if coordination.is_unified_state(repo_root) else '.agents/lock.json'} only; run: {config_policy.resolve_runtime_command(repo_root, 'proto', verify_signals.default_python_cmd())} recover-preclaim)"
                 )
             else:
                 print(
