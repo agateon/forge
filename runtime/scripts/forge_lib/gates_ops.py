@@ -212,6 +212,16 @@ def validate_progress_entries(
                     "CAUSAL_EPOCH_ILLEGAL_BOOTSTRAP_SOURCE",
                     f"bootstrap node {node!r} is not a legal source ({sorted(BOOTSTRAP_LEGAL_SOURCES)})",
                 )
+            if node == "activate-goal" and "init-goal" not in seen_boot_nodes:
+                _err(
+                    "CAUSAL_EPOCH_BOOTSTRAP_ORDER",
+                    "activate-goal bootstrap appeared before init-goal bootstrap",
+                )
+            if node == "init-goal" and "activate-goal" in seen_boot_nodes:
+                _err(
+                    "CAUSAL_EPOCH_BOOTSTRAP_ORDER",
+                    "init-goal bootstrap appeared after activate-goal bootstrap",
+                )
             if node in seen_boot_nodes:
                 _err(
                     "CAUSAL_EPOCH_DUPLICATE_BOOTSTRAP",
@@ -259,7 +269,7 @@ def validate_progress_entries(
                                 "CAUSAL_EPOCH_UNSOURCED_JUMP",
                                 f"epoch jump {prev_epoch}->{epoch} skips unsourced epochs {missing}",
                             )
-                if source_state_lookup is not None and not pending and action != "bootstrap":
+                if source_state_lookup is not None and not pending:
                     states = source_state_lookup(commit)
                     if states is None:
                         _err(
@@ -272,27 +282,30 @@ def validate_progress_entries(
                             f"entry commit {commit!r} state epochs {sorted(states)} do not carry epoch {epoch}",
                         )
             else:
-                is_bootstrap_pair = prev_action == "bootstrap" and action == "bootstrap" and prev_node != node
-                if not is_bootstrap_pair:
-                    if legal_source_epochs is not None and epoch not in legal_source_epochs:
+                if legal_source_epochs is not None and epoch not in legal_source_epochs:
+                    _err(
+                        "CAUSAL_EPOCH_UNSOURCED_STALL",
+                        f"epoch {epoch} stalled for action={action!r} without legal source epoch",
+                    )
+                if source_state_lookup is not None and not pending:
+                    states = source_state_lookup(commit)
+                    if states is None or epoch not in states:
                         _err(
                             "CAUSAL_EPOCH_UNSOURCED_STALL",
-                            f"epoch {epoch} stalled for action={action!r} without legal source epoch",
+                            f"reused epoch {epoch} at commit {commit!r} lacks legal source state carrying {epoch}",
                         )
-                    if source_state_lookup is not None and not pending:
-                        states = source_state_lookup(commit)
-                        if states is None or epoch not in states:
-                            _err(
-                                "CAUSAL_EPOCH_UNSOURCED_STALL",
-                                f"reused epoch {epoch} at commit {commit!r} lacks legal source state carrying {epoch}",
-                            )
-                    elif legal_source_epochs is None and source_state_lookup is None:
-                        _err(
-                            "CAUSAL_EPOCH_UNSOURCED_STALL",
-                            f"epoch {epoch} stalled across non-bootstrap action={action!r} without legal source",
-                        )
+                elif legal_source_epochs is None and source_state_lookup is None:
+                    _err(
+                        "CAUSAL_EPOCH_UNSOURCED_STALL",
+                        f"epoch {epoch} stalled across action={action!r} without legal source",
+                    )
         else:
-            if action != "bootstrap" and source_state_lookup is not None and not pending:
+            if legal_source_epochs is not None and epoch not in legal_source_epochs:
+                _err(
+                    "CAUSAL_EPOCH_UNSOURCED_JUMP",
+                    f"initial entry epoch {epoch} for action={action!r} lacks legal source epoch",
+                )
+            if source_state_lookup is not None and not pending:
                 states = source_state_lookup(commit)
                 if states is None or epoch not in states:
                     _err(
@@ -540,6 +553,45 @@ def _load_tasks_module():
     return _fsm
 
 
+def _read_state_file(repo_root: Path, rel_path: str, snapshot_ref: str = "") -> tuple[bool, str]:
+    rel = str(rel_path or "").replace("\\", "/").strip().lstrip("/")
+    if not rel:
+        return False, ""
+    if snapshot_ref:
+        proc = _git(repo_root, "show", f"{snapshot_ref}:{rel}")
+        if proc.returncode != 0:
+            return False, ""
+        return True, proc.stdout
+    path = repo_root / rel
+    if path.is_symlink() or not path.is_file():
+        return False, ""
+    try:
+        return True, path.read_text(encoding="utf-8")
+    except OSError:
+        return False, ""
+
+
+def _goal_rel_for_packet(
+    repo_root: Path,
+    goal_id: str | None,
+    snapshot_ref: str = "",
+) -> str:
+    gid_clean = str(goal_id or "").strip()
+    if gid_clean:
+        candidate = f".agents/goals/{gid_clean}"
+        present, _ = _read_state_file(repo_root, f"{candidate}/TASKS.yaml", snapshot_ref)
+        if present:
+            return candidate
+    try:
+        goal_dir = state_store.resolve_goal_dir(repo_root, goal_id=goal_id)
+    except Exception:
+        goal_dir = repo_root / ".agents" / "current"
+    try:
+        return goal_dir.resolve().relative_to(repo_root.resolve()).as_posix()
+    except ValueError:
+        return ".agents/current"
+
+
 def _build_gate_report(
     repo_root: Path,
     goal_id: str,
@@ -548,39 +600,90 @@ def _build_gate_report(
     *,
     ref: str = "HEAD",
     goal_dir: Path | None = None,
+    goal_rel: str = "",
+    snapshot_ref: str = "",
 ) -> dict[str, Any]:
+    if not goal_rel:
+        if goal_dir is None:
+            goal_dir = state_store.resolve_goal_dir(repo_root, goal_id=goal_id or None)
+        try:
+            goal_rel = goal_dir.resolve().relative_to(repo_root.resolve()).as_posix()
+        except ValueError:
+            goal_rel = ""
+    progress_text = ""
+    if goal_rel:
+        present, progress_text = _read_state_file(repo_root, f"{goal_rel}/PROGRESS.jsonl", snapshot_ref)
+        if not present:
+            progress_text = ""
+    entries = parse_progress_text(progress_text)
+    gate_ref = snapshot_ref or str(ref or "HEAD").strip() or "HEAD"
+
+    pre_verify_errors: list[str] = []
+    receipt_obj: dict[str, Any] | None = None
+    if task_obj and goal_rel:
+        receipt_present, receipt_text = _read_state_file(
+            repo_root, f"{goal_rel}/evidence/verify-{task_id}.json", snapshot_ref
+        )
+        if receipt_present:
+            try:
+                parsed_receipt = json.loads(receipt_text)
+            except ValueError as exc:
+                pre_verify_errors.append(f"verify-proof: invalid verify-{task_id}.json ({exc})")
+            else:
+                if isinstance(parsed_receipt, dict):
+                    receipt_obj = parsed_receipt
+                else:
+                    pre_verify_errors.append(f"verify-proof: invalid verify-{task_id}.json (not an object)")
+
+    try:
+        from agateon_forge.engine.gates import GateContext, run_gates
+
+        ctx = GateContext(
+            repo_root=repo_root,
+            goal_id=goal_id,
+            task_id=task_id,
+            task_obj=task_obj,
+            verify_cmd=str((task_obj or {}).get("verify_cmd") or "").strip(),
+            receipt=receipt_obj,
+            env_fingerprint=str((receipt_obj or {}).get("env_fingerprint") or ""),
+            progress_entries=entries,
+            report_from_index=0,
+            ref=gate_ref,
+        )
+        report = run_gates(ctx, names=["causal_epoch", "verification_binding"])
+        if isinstance(report, dict) and isinstance(report.get("results"), dict):
+            if pre_verify_errors:
+                v_errs = list(report["results"].get("verification_binding") or [])
+                v_errs = pre_verify_errors + v_errs
+                report["results"]["verification_binding"] = v_errs
+                violations = [
+                    item for errs in report["results"].values() for item in errs
+                ]
+                report["violations"] = violations
+                report["ok"] = not violations
+            return report
+    except Exception:
+        pass
+
     gate_results: dict[str, list[str]] = {}
-    if goal_dir is None:
-        goal_dir = state_store.resolve_goal_dir(repo_root, goal_id=goal_id or None)
-    progress_path = goal_dir / "PROGRESS.jsonl"
-    entries = parse_progress_text(progress_path.read_text(encoding="utf-8")) if progress_path.is_file() else []
-    gate_ref = str(ref or "HEAD").strip() or "HEAD"
     gate_results["causal_epoch"] = validate_progress_causality(
         repo_root, entries, ref=gate_ref, report_from_index=0, goal_id=goal_id
     )
-    verify_errors: list[str] = []
-    if task_obj:
-        receipt_path = goal_dir / "evidence" / f"verify-{task_id}.json"
-        if receipt_path.is_file() and not receipt_path.is_symlink():
-            try:
-                receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as exc:
-                receipt = None
-                verify_errors.append(f"verify-proof: invalid verify-{task_id}.json ({exc})")
-            if isinstance(receipt, dict):
-                verify_errors.extend(
-                    verify_binding.validate_receipt_binding(
-                        repo_root,
-                        receipt,
-                        goal_id=goal_id,
-                        task_id=task_id,
-                        task_obj=task_obj,
-                        verify_cmd=str(task_obj.get("verify_cmd") or "").strip(),
-                        env_fingerprint=str(receipt.get("env_fingerprint") or ""),
-                        candidate_ref=gate_ref,
-                        ref=gate_ref if gate_ref != "HEAD" else "",
-                    )
-                )
+    verify_errors = list(pre_verify_errors)
+    if task_obj and receipt_obj is not None:
+        verify_errors.extend(
+            verify_binding.validate_receipt_binding(
+                repo_root,
+                receipt_obj,
+                goal_id=goal_id,
+                task_id=task_id,
+                task_obj=task_obj,
+                verify_cmd=str(task_obj.get("verify_cmd") or "").strip(),
+                env_fingerprint=str(receipt_obj.get("env_fingerprint") or ""),
+                candidate_ref=gate_ref,
+                ref=gate_ref if gate_ref != "HEAD" else "",
+            )
+        )
     gate_results["verification_binding"] = verify_errors
     violations = [item for errs in gate_results.values() for item in errs]
     return {
@@ -604,31 +707,31 @@ def build_review_packet(
     if not tid:
         return {"schema_version": 1, "ok": False, "error_code": "TASK_ID_REQUIRED", "error": "--task-id is required"}
     fsm = _load_tasks_module()
+    head = str(head_ref or "HEAD").strip()
+    head_full = _head_full(repo_root, head)
+    current_head = _head_full(repo_root, "HEAD")
+    snapshot_ref = head_full if head_full and head_full != current_head else ""
     gid_clean = str(goal_id or "").strip()
-    if gid_clean and (repo_root / ".agents" / "goals" / gid_clean / "TASKS.yaml").is_file():
-        goal_dir = repo_root / ".agents" / "goals" / gid_clean
-    else:
-        try:
-            goal_dir = state_store.resolve_goal_dir(repo_root, goal_id=goal_id)
-        except Exception:
-            goal_dir = repo_root / ".agents" / "current"
-    tasks_path = goal_dir / "TASKS.yaml"
-    if not tasks_path.is_file():
+    goal_rel = _goal_rel_for_packet(repo_root, goal_id, snapshot_ref)
+    tasks_rel = f"{goal_rel}/TASKS.yaml"
+    tasks_present, tasks_text = _read_state_file(repo_root, tasks_rel, snapshot_ref)
+    if not tasks_present:
         return {
             "schema_version": 1,
             "ok": False,
             "error_code": "TASKS_NOT_FOUND",
-            "error": f"Missing {tasks_path}",
+            "error": f"Missing {tasks_rel}" + (f" at {snapshot_ref[:12]}" if snapshot_ref else ""),
         }
-    parsed = fsm.parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))
-    gid = str(parsed.get("goal_id") or goal_id or goal_dir.name).strip()
+    parsed = fsm.parse_tasks_yaml(tasks_text)
+    gid = str(parsed.get("goal_id") or goal_id or goal_rel.rsplit("/", 1)[-1]).strip()
     task_obj = next((t for t in parsed.get("tasks", []) if str(t.get("id") or "").strip() == tid), None)
     if task_obj is None:
         return {
             "schema_version": 1,
             "ok": False,
             "error_code": "TASK_NOT_FOUND",
-            "error": f"Task {tid!r} not found in {tasks_path}",
+            "error": f"Task {tid!r} not found in {tasks_rel}"
+            + (f" at {snapshot_ref[:12]}" if snapshot_ref else ""),
             "goal_id": gid,
             "task_id": tid,
         }
@@ -639,19 +742,18 @@ def build_review_packet(
         task_id=tid,
         goal_id=gid,
     )
-    head = str(head_ref or "HEAD").strip()
-    head_full = _head_full(repo_root, head)
     changed = _changed_files(repo_root, resolved_base, head)
     write_scope = [str(x).replace("\\", "/") for x in (task_obj.get("write_scope") or []) if str(x).strip()]
     in_scope = [f for f in changed if path_in_write_scope(f, write_scope)]
     out_scope = [f for f in changed if f not in in_scope]
 
     obligations: dict[str, Any] = {}
-    acc_path = goal_dir / "ACCEPTANCE.json"
     clauses = [str(c).strip() for c in (task_obj.get("clauses") or []) if str(c).strip()]
-    if acc_path.is_file():
+    acc_rel = f"{goal_rel}/ACCEPTANCE.json"
+    acc_present, acc_text = _read_state_file(repo_root, acc_rel, snapshot_ref)
+    if acc_present:
         try:
-            acc = json.loads(acc_path.read_text(encoding="utf-8"))
+            acc = json.loads(acc_text)
             all_obs = acc.get("obligations") if isinstance(acc, dict) else {}
             if isinstance(all_obs, dict):
                 for oid, ob in all_obs.items():
@@ -663,14 +765,15 @@ def build_review_packet(
             obligations = {}
 
     receipt_summary: dict[str, Any] = {"present": False}
-    receipt_path = goal_dir / "evidence" / f"verify-{tid}.json"
-    if receipt_path.is_file() and not receipt_path.is_symlink():
+    receipt_rel = f"{goal_rel}/evidence/verify-{tid}.json"
+    receipt_present, receipt_text = _read_state_file(repo_root, receipt_rel, snapshot_ref)
+    if receipt_present:
         try:
-            rec = json.loads(receipt_path.read_text(encoding="utf-8"))
+            rec = json.loads(receipt_text)
             if isinstance(rec, dict):
                 receipt_summary = {
                     "present": True,
-                    "path": receipt_path.relative_to(repo_root).as_posix(),
+                    "path": receipt_rel,
                     "exit_code": rec.get("exit_code"),
                     "verify_cmd": rec.get("verify_cmd"),
                     "receipt_sha256": rec.get("receipt_sha256"),
@@ -682,10 +785,16 @@ def build_review_packet(
                     "reused_from_task": rec.get("reused_from_task"),
                 }
         except (OSError, ValueError):
-            receipt_summary = {"present": True, "path": receipt_path.relative_to(repo_root).as_posix(), "error": "invalid JSON"}
+            receipt_summary = {"present": True, "path": receipt_rel, "error": "invalid JSON"}
 
     gate_report = _build_gate_report(
-        repo_root, gid, tid, task_obj, ref=head_full or head, goal_dir=goal_dir
+        repo_root,
+        gid,
+        tid,
+        task_obj,
+        ref=head_full or head,
+        goal_rel=goal_rel,
+        snapshot_ref=snapshot_ref,
     )
     bdd = [str(x) for x in (task_obj.get("bdd_criteria") or []) if str(x).strip()]
     review_focus = [

@@ -1158,18 +1158,25 @@ def verify_diff(
         old_progress_text = read_file(old_current + "PROGRESS.jsonl", resolved_ref)
         new_progress_text = read_file(new_current + "PROGRESS.jsonl", target_ref)
         old_prog_entries = _progress_entries(old_progress_text)
-        added_prog_entries = (
-            _progress_entries(new_progress_text[len(old_progress_text):])
-            if new_progress_text.startswith(old_progress_text)
-            else []
-        )
-        if added_prog_entries:
+        history_preserved = new_progress_text.startswith(old_progress_text)
+        if history_preserved:
+            added_prog_entries = _progress_entries(new_progress_text[len(old_progress_text):])
+            causal_entries = old_prog_entries + added_prog_entries
+            causal_report_from = len(old_prog_entries)
+        else:
+            added_prog_entries = []
+            causal_entries = _progress_entries(new_progress_text)
+            causal_report_from = 0
+            errors.append(
+                "PROGRESS_HISTORY_REWRITE: PROGRESS.jsonl must preserve existing history by appending entries"
+            )
+        if new_progress_text != old_progress_text:
             errors.extend(
                 gates_ops.validate_progress_causality(
                     repo_root,
-                    old_prog_entries + added_prog_entries,
+                    causal_entries,
                     ref=target_ref or "HEAD",
-                    report_from_index=len(old_prog_entries),
+                    report_from_index=causal_report_from,
                     goal_id=new_goal_id or old_goal_id,
                 )
             )

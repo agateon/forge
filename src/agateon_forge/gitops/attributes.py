@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 from pathlib import Path
+from typing import Callable
 
 from agateon_forge.domain.entrypoints import AGENTS_GITATTRIBUTES_CONTENT
 
@@ -38,6 +39,197 @@ def _pattern_matches(pattern: str, path: str) -> bool:
     if "/" in pat:
         return fnmatch.fnmatchcase(path, pat)
     return fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], pat)
+
+
+Predicate = Callable[[str], bool]
+
+
+def _tokens_for_pattern(pattern: str) -> list[tuple[str, object]]:
+    pat = pattern.replace("\\", "/").strip()
+    while pat.startswith("./"):
+        pat = pat[2:]
+    pat = pat.lstrip("/")
+    if not pat:
+        return []
+    if "/" not in pat:
+        pat = "**/" + pat
+    tokens: list[tuple[str, object]] = []
+    i = 0
+    while i < len(pat):
+        if pat[i : i + 3] == "**/":
+            tokens.append(("globstar_dir", None))
+            i += 3
+        elif pat[i : i + 2] == "**":
+            tokens.append(("globstar", None))
+            i += 2
+        elif pat[i] == "*":
+            tokens.append(("star", None))
+            i += 1
+        elif pat[i] == "?":
+            tokens.append(("question", None))
+            i += 1
+        elif pat[i] == "[":
+            end = pat.find("]", i + 1)
+            if end == -1:
+                tokens.append(("literal", pat[i]))
+                i += 1
+            else:
+                tokens.append(("class", pat[i + 1 : end]))
+                i = end + 1
+        else:
+            tokens.append(("literal", pat[i]))
+            i += 1
+    return tokens
+
+
+def _class_predicate(spec: str) -> Predicate:
+    negate = spec.startswith(("!", "^"))
+    body = spec[1:] if negate else spec
+    ranges: list[tuple[str, str]] = []
+    j = 0
+    while j < len(body):
+        if j + 2 < len(body) and body[j + 1] == "-":
+            ranges.append((body[j], body[j + 2]))
+            j += 3
+        else:
+            ranges.append((body[j], body[j]))
+            j += 1
+
+    def _pred(ch: str) -> bool:
+        if ch == "/":
+            return False
+        matched = any(lo <= ch <= hi for lo, hi in ranges)
+        return not matched if negate else matched
+
+    return _pred
+
+
+class _NFA:
+    def __init__(self, pattern: str) -> None:
+        self.transitions: list[list[tuple[Predicate, int]]] = []
+        self.epsilons: list[list[int]] = []
+        tokens = _tokens_for_pattern(pattern)
+        count = len(tokens) + 1
+        for _ in range(count):
+            self.transitions.append([])
+            self.epsilons.append([])
+        self.start = 0
+        self.accept = len(tokens)
+        for idx, (kind, value) in enumerate(tokens):
+            nxt = idx + 1
+            if kind == "literal":
+                ch = str(value)
+
+                def _lit(symbol: str, _ch: str = ch) -> bool:
+                    return symbol == _ch
+
+                self.transitions[idx].append((_lit, nxt))
+            elif kind == "question":
+                self.transitions[idx].append((lambda symbol: symbol != "/", nxt))
+            elif kind == "star":
+                self.transitions[idx].append((lambda symbol: symbol != "/", idx))
+                self.epsilons[idx].append(nxt)
+            elif kind == "globstar":
+                self.transitions[idx].append((lambda symbol: True, idx))
+                self.epsilons[idx].append(nxt)
+            elif kind == "globstar_dir":
+                self.epsilons[idx].append(nxt)
+                self.transitions[idx].append((lambda symbol: True, idx))
+                self.transitions[idx].append((lambda symbol: symbol == "/", nxt))
+            else:
+                pred = _class_predicate(str(value))
+                self.transitions[idx].append((pred, nxt))
+
+    def closure(self, states: set[int]) -> set[int]:
+        out = set(states)
+        stack = list(states)
+        while stack:
+            state = stack.pop()
+            for nxt in self.epsilons[state]:
+                if nxt not in out:
+                    out.add(nxt)
+                    stack.append(nxt)
+        return out
+
+
+def _pattern_alphabet(left: str, right: str) -> list[str]:
+    chars: set[str] = {"/"}
+    for text in (left, right):
+        for ch in text:
+            if ch not in "*?[]!^-\\":
+                chars.add(ch)
+    filler = "\u0001"
+    while filler in chars:
+        filler += "\u0001"
+    chars.add(filler)
+    return sorted(chars)
+
+
+def _patterns_overlap(left: str, right: str) -> bool:
+    """Return True when two gitattributes patterns can match at least one common path."""
+    nfa_a = _NFA(left)
+    nfa_b = _NFA(right)
+    alphabet = _pattern_alphabet(left, right)
+    start_a = nfa_a.closure({nfa_a.start})
+    start_b = nfa_b.closure({nfa_b.start})
+    queue: list[tuple[frozenset[int], frozenset[int], bool]] = [
+        (frozenset(start_a), frozenset(start_b), False)
+    ]
+    seen: set[tuple[frozenset[int], frozenset[int], bool]] = set()
+    while queue:
+        states_a, states_b, used = queue.pop()
+        key = (states_a, states_b, used)
+        if key in seen:
+            continue
+        seen.add(key)
+        if used and nfa_a.accept in states_a and nfa_b.accept in states_b:
+            return True
+        for symbol in alphabet:
+            next_a: set[int] = set()
+            for state in states_a:
+                for pred, target in nfa_a.transitions[state]:
+                    if pred(symbol):
+                        next_a.add(target)
+            if not next_a:
+                continue
+            next_b: set[int] = set()
+            for state in states_b:
+                for pred, target in nfa_b.transitions[state]:
+                    if pred(symbol):
+                        next_b.add(target)
+            if not next_b:
+                continue
+            queue.append(
+                (
+                    frozenset(nfa_a.closure(next_a)),
+                    frozenset(nfa_b.closure(next_b)),
+                    True,
+                )
+            )
+    return False
+
+
+def _attributes_disable_lf(attrs: list[str]) -> bool:
+    text_state: bool | None = None
+    eol_state: str | None = None
+    for tok in attrs:
+        if tok == "binary":
+            text_state = False
+            eol_state = ""
+        elif tok in {"-text", "!text"}:
+            text_state = False
+        elif tok == "text":
+            text_state = True
+        elif tok.startswith("text="):
+            value = tok.split("=", 1)[1].lower()
+            text_state = value not in {"false", "0", "no"}
+        elif tok in {"-eol", "!eol"}:
+            eol_state = ""
+        elif tok.startswith("eol="):
+            eol_state = tok.split("=", 1)[1].lower()
+    if text_state is False:
+        return True
+    return eol_state not in {None, "lf"}
 
 
 def _effective_attrs(parsed: list[tuple[str, list[str]]], path: str) -> tuple[object, str]:
@@ -91,6 +283,14 @@ def required_lf_rules() -> list[str]:
     return rules
 
 
+def _canonical_non_lf_rules() -> set[str]:
+    return {
+        _normalize_rule(raw)
+        for raw in AGENTS_GITATTRIBUTES_CONTENT.splitlines()
+        if raw.strip() and not raw.strip().startswith("#") and "eol=lf" not in raw
+    }
+
+
 def missing_lf_rules(content: str) -> list[str]:
     """Return managed LF rules absent from existing .gitattributes content."""
     present: set[str] = set()
@@ -104,22 +304,29 @@ def missing_lf_rules(content: str) -> list[str]:
 
 def overridden_lf_rules(content: str) -> list[str]:
     """Return present managed LF rules whose effective Git attributes are later disabled/overridden."""
-    present: set[str] = set()
-    for raw in content.splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        present.add(_normalize_rule(line))
-    parsed = _parse_rule_lines(content)
+    rule_lines: list[tuple[int, str, str, list[str]]] = []
+    for idx, (pattern, attrs) in enumerate(_parse_rule_lines(content)):
+        normalized = _normalize_rule(" ".join([pattern, *attrs]))
+        rule_lines.append((idx, normalized, pattern, attrs))
+    required = required_lf_rules()
+    allowed = _canonical_non_lf_rules()
+    last_index: dict[str, int] = {}
+    for position, (_, normalized, _, _) in enumerate(rule_lines):
+        last_index[normalized] = position
     overridden: list[str] = []
-    for rule in required_lf_rules():
-        if rule not in present:
+    for rule in required:
+        pos = last_index.get(rule)
+        if pos is None:
             continue
-        tokens = rule.split()
-        pattern = tokens[0]
-        text_attr, eol_attr = _effective_attrs(parsed, _representative_path(pattern))
-        if text_attr is False or eol_attr != "lf":
-            overridden.append(rule)
+        pattern = rule.split()[0]
+        for _, normalized, later_pattern, later_attrs in rule_lines[pos + 1 :]:
+            if normalized in allowed:
+                continue
+            if not _attributes_disable_lf(later_attrs):
+                continue
+            if _patterns_overlap(pattern, later_pattern):
+                overridden.append(rule)
+                break
     return overridden
 
 

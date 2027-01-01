@@ -39,6 +39,44 @@ _REQUIRED_BINDING_KEYS = (
 _REQUIRED_REUSE_KEYS = _REQUIRED_BINDING_KEYS
 
 
+def _trusted_execution_sources() -> frozenset[str]:
+    try:
+        from . import auto_exec as _auto_exec
+
+        sources = getattr(_auto_exec, "TRUSTED_VERIFY_EXECUTION_SOURCES", None)
+        if sources:
+            return frozenset(str(item) for item in sources)
+    except Exception:
+        pass
+    return frozenset({"proto.run-verify", "ci.trusted"})
+
+
+def _provenance_errors(receipt: dict[str, Any], *, goal_id: str, task_id: str) -> list[str]:
+    errors: list[str] = []
+    if type(receipt.get("schema_version")) is not int or receipt.get("schema_version") != 1:
+        errors.append(
+            f"verify-proof: receipt must be a schema_version 1 JSON object (got {receipt.get('schema_version')!r})"
+        )
+    exec_source = receipt.get("execution_source")
+    trusted = _trusted_execution_sources()
+    if not isinstance(exec_source, str) or exec_source not in trusted:
+        errors.append(
+            f"verify-proof: untrusted or missing execution_source {exec_source!r} "
+            f"(must be one of {sorted(trusted)})"
+        )
+    rec_goal = str(receipt.get("goal_id") or "").strip()
+    if not rec_goal:
+        errors.append("verify-proof: missing or empty goal_id in receipt")
+    elif goal_id and rec_goal != str(goal_id).strip():
+        errors.append(f"verify-proof: receipt goal_id {rec_goal!r} != {str(goal_id).strip()!r}")
+    rec_task = str(receipt.get("task_id") or "").strip()
+    if not rec_task:
+        errors.append("verify-proof: missing or empty task_id in receipt")
+    elif task_id and rec_task != str(task_id).strip():
+        errors.append(f"verify-proof: receipt task_id {rec_task!r} != {str(task_id).strip()!r}")
+    return errors
+
+
 def _binding_field_present(receipt: dict[str, Any], key: str) -> bool:
     if key == "verification_input_digest":
         return bool(str(receipt.get("verification_input_digest") or receipt.get("input_digest") or "").strip())
@@ -453,22 +491,40 @@ def _canonical_tuple_errors(
     recorded_build = str(receipt.get("build_test_config_digest") or "").strip()
     recorded_obl = str(receipt.get("obligation_and_contract_digest") or "").strip()
     recorded_ctrl = str(receipt.get("trusted_controller_sha") or "").strip()
+    missing: list[str] = []
+    if not recorded_prod:
+        missing.append("product_tree_digest")
+    if not recorded_build:
+        missing.append("build_test_config_digest")
+    if not recorded_obl:
+        missing.append("obligation_and_contract_digest")
+    if not recorded_ctrl:
+        missing.append("trusted_controller_sha")
+    if not recorded_input:
+        missing.append("verification_input_digest")
+    if "env_fingerprint" not in receipt or not isinstance(receipt.get("env_fingerprint"), str):
+        missing.append("env_fingerprint")
+    if "dep_digests" not in receipt:
+        missing.append("dep_digests")
+    if missing:
+        errors.append(
+            "verify-proof: incomplete canonical W531 tuple binding (missing "
+            + ", ".join(missing)
+            + ")"
+        )
+        return errors
     recorded_env = str(receipt.get("env_fingerprint") or "").strip()
-    if not recorded_prod or not recorded_build or not recorded_obl or not recorded_input:
-        return errors
-    ctrl_for_canon = recorded_ctrl or str(binding.get("trusted_controller_sha") or "").strip()
-    if not ctrl_for_canon:
-        return errors
     try:
         recomputed = coordination_digest.compute_verification_input_digest(
             product_tree_digest=recorded_prod,
             build_test_config_digest=recorded_build,
-            trusted_controller_sha=ctrl_for_canon,
+            trusted_controller_sha=recorded_ctrl,
             obligation_and_contract_digest=recorded_obl,
             dep_digests=receipt.get("dep_digests") or [],
             env_fingerprint=recorded_env,
         )
-    except Exception:
+    except Exception as exc:
+        errors.append(f"verify-proof: unable to recompute canonical W531 tuple digest ({exc})")
         return errors
     if recomputed != recorded_input:
         errors.append(
@@ -532,7 +588,8 @@ def validate_receipt_binding(
     check_digest: bool = True,
     allow_descendant_candidate: bool = False,
 ) -> list[str]:
-    errors: list[str] = _receipt_integrity_errors(receipt)
+    errors: list[str] = _provenance_errors(receipt, goal_id=goal_id, task_id=task_id)
+    errors.extend(_receipt_integrity_errors(receipt))
     missing = [key for key in _REQUIRED_BINDING_KEYS if not _binding_field_present(receipt, key)]
     if missing:
         errors.append(
@@ -642,7 +699,8 @@ def reuse_binding_errors(
     verify_cmd: str,
     env_fingerprint: str = "",
 ) -> list[str]:
-    errors: list[str] = _receipt_integrity_errors(prev_receipt)
+    errors: list[str] = _provenance_errors(prev_receipt, goal_id=goal_id, task_id=task_id)
+    errors.extend(_receipt_integrity_errors(prev_receipt))
     for key in _REQUIRED_REUSE_KEYS:
         if not _binding_field_present(prev_receipt, key):
             errors.append(f"reuse binding missing {key}")
