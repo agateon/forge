@@ -887,6 +887,7 @@ def validate_receipt_binding_legacy(
     verify_cmd: str = "",
     ref: str | None = None,
     check_digest: bool = True,
+    allow_descendant_candidate: bool = False,
 ) -> list[str]:
     """Validate complete W531 verification binding for legacy auto_exec receipts."""
     try:
@@ -913,6 +914,7 @@ def validate_receipt_binding_legacy(
         candidate_ref=ref_clean,
         ref=ref_clean,
         check_digest=check_digest,
+        allow_descendant_candidate=allow_descendant_candidate,
     )
 
 

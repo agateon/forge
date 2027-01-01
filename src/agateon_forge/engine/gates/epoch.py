@@ -320,16 +320,12 @@ def validate_progress_causality(
         return []
     sources = collect_state_epoch_sources(repo_root, ref=ref)
     cache: dict[str, set[int] | None] = {}
-    ref_clean = str(ref or "").strip().upper()
-    worktree_epochs = _current_worktree_epochs(repo_root) if ref_clean in {"", "HEAD", "WORKTREE"} else set()
-    ref_states = state_epochs_at_commit(repo_root, ref or "HEAD", cache) or set()
-    base_states = ref_states | worktree_epochs
 
     def _lookup(commit: str) -> set[int] | None:
-        states = state_epochs_at_commit(repo_root, commit, cache)
-        if states is not None:
-            return states | base_states
-        return None
+        # Causality is per-entry: the cited commit's own state epochs must carry the
+        # claimed epoch. Never union current ref/worktree epochs into historical state,
+        # or an old commit could source an unsourced current-epoch claim.
+        return state_epochs_at_commit(repo_root, commit, cache)
 
     return validate_progress_entries(
         entries,

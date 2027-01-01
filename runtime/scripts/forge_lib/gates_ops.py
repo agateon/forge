@@ -333,16 +333,12 @@ def validate_progress_causality(
         return []
     sources = collect_state_epoch_sources(repo_root, ref=ref)
     cache: dict[str, set[int] | None] = {}
-    ref_clean = str(ref or "").strip().upper()
-    worktree_epochs = _current_worktree_epochs(repo_root) if ref_clean in {"", "HEAD", "WORKTREE"} else set()
-    ref_states = state_epochs_at_commit(repo_root, ref or "HEAD", cache) or set()
-    base_states = ref_states | worktree_epochs
 
     def _lookup(commit: str) -> set[int] | None:
-        states = state_epochs_at_commit(repo_root, commit, cache)
-        if states is not None:
-            return states | base_states
-        return None
+        # Causality is per-entry: the cited commit's own state epochs must carry the
+        # claimed epoch. Never union current ref/worktree epochs into historical state,
+        # or an old commit could source an unsourced current-epoch claim.
+        return state_epochs_at_commit(repo_root, commit, cache)
 
     return validate_progress_entries(
         entries,
@@ -439,17 +435,64 @@ def _head_full(repo_root: Path, ref: str) -> str:
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
-def _resolve_base(repo_root: Path, base_ref: str) -> str:
+def _resolve_base(
+    repo_root: Path,
+    base_ref: str,
+    *,
+    task_status: str = "",
+    task_id: str = "",
+    goal_id: str = "",
+) -> str:
     raw = str(base_ref or "").strip()
     if raw and raw.lower() != "auto":
         return raw
-    try:
-        lock, _ = state_store.load_lock_state(repo_root)
-        if isinstance(lock, dict) and lock.get("base_sha"):
-            return str(lock["base_sha"]).strip()
-    except Exception:
-        pass
-    return "HEAD"
+    candidate_sha = ""
+    base_source = ""
+    coord = repo_root / ".agents" / "coordination.json"
+    if coord.is_file():
+        try:
+            obj = json.loads(coord.read_text(encoding="utf-8"))
+            leases = obj.get("leases") if isinstance(obj, dict) else {}
+            if isinstance(leases, dict):
+                selected: dict[str, Any] | None = None
+                if goal_id and task_id:
+                    keyed = leases.get(f"{goal_id}/{task_id}")
+                    if isinstance(keyed, dict):
+                        selected = keyed
+                if selected is None and task_id:
+                    for lease in leases.values():
+                        if (
+                            isinstance(lease, dict)
+                            and str(lease.get("task_id") or "").strip() == task_id
+                            and str(lease.get("base_sha") or "").strip()
+                        ):
+                            selected = lease
+                            break
+                if selected is None:
+                    for lease in leases.values():
+                        if isinstance(lease, dict) and str(lease.get("base_sha") or "").strip():
+                            selected = lease
+                            break
+                if isinstance(selected, dict) and str(selected.get("base_sha") or "").strip():
+                    candidate_sha = str(selected["base_sha"]).strip()
+                    base_source = "lease"
+        except (OSError, ValueError):
+            pass
+    if not candidate_sha:
+        try:
+            lock, _ = state_store.load_lock_state(repo_root)
+            if isinstance(lock, dict) and lock.get("base_sha"):
+                candidate_sha = str(lock["base_sha"]).strip()
+                base_source = "lock"
+        except Exception:
+            pass
+    if not candidate_sha:
+        return "HEAD"
+    if base_source == "lease" and str(task_status or "").strip().upper() in {"IN_REVIEW", "DONE"}:
+        parent = _git(repo_root, "rev-parse", "--verify", f"{candidate_sha}^1^{{commit}}")
+        if parent.returncode == 0 and parent.stdout.strip():
+            return parent.stdout.strip()
+    return candidate_sha
 
 
 def _load_tasks_module():
@@ -547,7 +590,13 @@ def build_review_packet(
             "goal_id": gid,
             "task_id": tid,
         }
-    resolved_base = _resolve_base(repo_root, base_ref)
+    resolved_base = _resolve_base(
+        repo_root,
+        base_ref,
+        task_status=str(task_obj.get("status") or ""),
+        task_id=tid,
+        goal_id=gid,
+    )
     head = str(head_ref or "HEAD").strip()
     changed = _changed_files(repo_root, resolved_base, head)
     write_scope = [str(x).replace("\\", "/") for x in (task_obj.get("write_scope") or []) if str(x).strip()]

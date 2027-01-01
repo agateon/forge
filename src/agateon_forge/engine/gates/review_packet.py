@@ -89,30 +89,66 @@ def _changed_files(repo_root: Path, base_ref: str, head_ref: str) -> list[str]:
     )
 
 
-def _resolve_base(repo_root: Path, base_ref: str) -> str:
+def _resolve_base(
+    repo_root: Path,
+    base_ref: str,
+    *,
+    task_status: str = "",
+    task_id: str = "",
+    goal_id: str = "",
+) -> str:
     raw = str(base_ref or "").strip()
     if raw and raw.lower() != "auto":
         return raw
+    candidate_sha = ""
+    base_source = ""
     coord = repo_root / ".agents" / "coordination.json"
     if coord.is_file():
         try:
             obj = json.loads(coord.read_text(encoding="utf-8"))
             leases = obj.get("leases") if isinstance(obj, dict) else {}
             if isinstance(leases, dict):
-                for lease in leases.values():
-                    if isinstance(lease, dict) and str(lease.get("base_sha") or "").strip():
-                        return str(lease["base_sha"]).strip()
+                selected: dict[str, Any] | None = None
+                if goal_id and task_id:
+                    keyed = leases.get(f"{goal_id}/{task_id}")
+                    if isinstance(keyed, dict):
+                        selected = keyed
+                if selected is None and task_id:
+                    for lease in leases.values():
+                        if (
+                            isinstance(lease, dict)
+                            and str(lease.get("task_id") or "").strip() == task_id
+                            and str(lease.get("base_sha") or "").strip()
+                        ):
+                            selected = lease
+                            break
+                if selected is None:
+                    for lease in leases.values():
+                        if isinstance(lease, dict) and str(lease.get("base_sha") or "").strip():
+                            selected = lease
+                            break
+                if isinstance(selected, dict) and str(selected.get("base_sha") or "").strip():
+                    candidate_sha = str(selected["base_sha"]).strip()
+                    base_source = "lease"
         except (OSError, ValueError):
             pass
-    lock = repo_root / ".agents" / "lock.json"
-    if lock.is_file():
-        try:
-            obj = json.loads(lock.read_text(encoding="utf-8"))
-            if isinstance(obj, dict) and str(obj.get("base_sha") or "").strip():
-                return str(obj["base_sha"]).strip()
-        except (OSError, ValueError):
-            pass
-    return "HEAD"
+    if not candidate_sha:
+        lock = repo_root / ".agents" / "lock.json"
+        if lock.is_file():
+            try:
+                obj = json.loads(lock.read_text(encoding="utf-8"))
+                if isinstance(obj, dict) and str(obj.get("base_sha") or "").strip():
+                    candidate_sha = str(obj["base_sha"]).strip()
+                    base_source = "lock"
+            except (OSError, ValueError):
+                pass
+    if not candidate_sha:
+        return "HEAD"
+    if base_source == "lease" and str(task_status or "").strip().upper() in {"IN_REVIEW", "DONE"}:
+        parent = _git(repo_root, "rev-parse", "--verify", f"{candidate_sha}^1^{{commit}}")
+        if parent.returncode == 0 and parent.stdout.strip():
+            return parent.stdout.strip()
+    return candidate_sha
 
 
 def _head_full(repo_root: Path, ref: str) -> str:
@@ -176,7 +212,13 @@ def build_review_packet(
             "goal_id": gid,
             "task_id": tid,
         }
-    resolved_base = _resolve_base(root, base_ref)
+    resolved_base = _resolve_base(
+        root,
+        base_ref,
+        task_status=str(task_obj.get("status") or ""),
+        task_id=tid,
+        goal_id=gid,
+    )
     head = str(head_ref or "HEAD").strip()
     changed = _changed_files(root, resolved_base, head)
     write_scope = [str(x).replace("\\", "/") for x in (task_obj.get("write_scope") or []) if str(x).strip()]

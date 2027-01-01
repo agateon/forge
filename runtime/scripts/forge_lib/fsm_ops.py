@@ -1164,6 +1164,7 @@ def validate_verify_receipt(
             candidate_ref=str(ref or "") if ref and str(ref).upper() != "WORKTREE" else "",
             ref=str(ref or "") if ref and str(ref).upper() != "WORKTREE" else "",
             check_digest=check_digest,
+            allow_descendant_candidate=bool(require_head_descendant_of),
         )
     )
     return errors

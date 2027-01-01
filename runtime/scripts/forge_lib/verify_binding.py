@@ -26,13 +26,27 @@ except ImportError:  # pragma: no cover - standalone sibling loading
     coordination = _load_sibling("coordination")
     coordination_digest = _load_sibling("coordination_digest")
 
-_REQUIRED_REUSE_KEYS = (
+_REQUIRED_BINDING_KEYS = (
     "verify_cmd",
+    "verify_cmd_digest",
     "verification_input_digest",
     "scope_digest",
+    "scope_paths",
     "candidate_sha",
     "claimed_goal_revision",
 )
+_REQUIRED_REUSE_KEYS = _REQUIRED_BINDING_KEYS
+
+
+def _binding_field_present(receipt: dict[str, Any], key: str) -> bool:
+    if key == "verification_input_digest":
+        return bool(str(receipt.get("verification_input_digest") or receipt.get("input_digest") or "").strip())
+    if key == "scope_paths":
+        return isinstance(receipt.get("scope_paths"), list)
+    if key == "claimed_goal_revision":
+        raw = receipt.get("claimed_goal_revision")
+        return raw is not None and raw != ""
+    return bool(str(receipt.get(key) or "").strip())
 
 _BINARY_EXTENSIONS = frozenset({
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico",
@@ -426,22 +440,43 @@ def attach_binding_fields(receipt: dict[str, Any], binding: dict[str, Any]) -> N
             receipt[key] = binding[key]
 
 
-def _candidate_is_current_or_ancestor(repo_root: Path, candidate_sha: str, current_head: str) -> bool:
+def _candidate_is_current_or_ancestor(
+    repo_root: Path,
+    candidate_sha: str,
+    current_head: str,
+    *,
+    allow_descendant: bool = False,
+) -> bool:
+    """Require the receipt candidate to equal the current candidate or be its ancestor.
+
+    A descendant of the referenced candidate is not a valid binding by default:
+    verification recorded against a future commit is not bound to the current
+    candidate. Callers that explicitly validate a post-candidate release/meta receipt
+    (where the receipt head is a governance-only descendant) may opt in via
+    ``allow_descendant`` while still requiring the product-tree digest to match.
+    """
     if not candidate_sha or len(candidate_sha) != 40 or any(c not in "0123456789abcdef" for c in candidate_sha):
         return False
     if not current_head:
         return True
     if candidate_sha == current_head:
         return True
-    for older, newer in ((candidate_sha, current_head), (current_head, candidate_sha)):
-        proc = subprocess.run(
-            ["git", "merge-base", "--is-ancestor", older, newer],
+    proc = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", candidate_sha, current_head],
+        cwd=repo_root,
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode == 0:
+        return True
+    if allow_descendant:
+        desc = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", current_head, candidate_sha],
             cwd=repo_root,
             capture_output=True,
             check=False,
         )
-        if proc.returncode == 0:
-            return True
+        return desc.returncode == 0
     return False
 
 
@@ -457,27 +492,16 @@ def validate_receipt_binding(
     candidate_ref: str = "",
     ref: str = "",
     check_digest: bool = True,
+    allow_descendant_candidate: bool = False,
 ) -> list[str]:
     errors: list[str] = []
-    has_any_binding = any(
-        key in receipt
-        for key in (
-            "verification_input_digest",
-            "input_digest",
-            "scope_digest",
-            "claimed_goal_revision",
-            "verify_cmd_digest",
-        )
-    )
-    is_reused = bool(str(receipt.get("reused_from_task") or "").strip())
-    if is_reused and not has_any_binding:
+    missing = [key for key in _REQUIRED_BINDING_KEYS if not _binding_field_present(receipt, key)]
+    if missing:
         errors.append(
-            "verify-proof: reused verification receipt lacks complete W531 input binding "
-            "(verify_cmd, input/scope digests, candidate binding, claimed_goal_revision)"
+            "verify-proof: incomplete W531 input binding "
+            "(verify_cmd, verify_cmd_digest, input/scope digests, scope_paths, candidate_sha, claimed_goal_revision): "
+            "missing " + ", ".join(missing)
         )
-        return errors
-    if not has_any_binding:
-        return errors
 
     binding = compute_verification_binding(
         repo_root,
@@ -510,14 +534,16 @@ def validate_receipt_binding(
             f"verify-proof: stale scope_digest binding (recorded {recorded_scope[:12]} != current {binding['scope_digest'][:12]})"
         )
     recorded_scope_paths = receipt.get("scope_paths")
-    if check_digest and isinstance(recorded_scope_paths, list):
+    if isinstance(recorded_scope_paths, list):
         recorded_norm = sorted(str(p).replace("\\", "/").strip().strip("/") for p in recorded_scope_paths if str(p).strip())
-        if recorded_norm != binding["scope_paths"]:
+        if check_digest and recorded_norm != binding["scope_paths"]:
             errors.append(
                 f"verify-proof: scope_paths binding mismatch (receipt={recorded_norm} current={binding['scope_paths']})"
             )
+    elif "scope_paths" not in missing:
+        errors.append(f"verify-proof: invalid scope_paths binding {recorded_scope_paths!r}")
     recorded_rev = receipt.get("claimed_goal_revision")
-    if recorded_rev is not None:
+    if recorded_rev is not None and recorded_rev != "":
         if isinstance(recorded_rev, bool) or not isinstance(recorded_rev, int):
             errors.append(f"verify-proof: invalid claimed_goal_revision binding {recorded_rev!r}")
         elif recorded_rev != binding["claimed_goal_revision"]:
@@ -527,7 +553,12 @@ def validate_receipt_binding(
             )
     candidate = str(receipt.get("candidate_sha") or "").strip()
     if candidate:
-        if not _candidate_is_current_or_ancestor(repo_root, candidate, binding["candidate_sha"]):
+        if not _candidate_is_current_or_ancestor(
+            repo_root,
+            candidate,
+            binding["candidate_sha"],
+            allow_descendant=allow_descendant_candidate,
+        ):
             errors.append(
                 f"verify-proof: stale or unbound candidate_sha in receipt "
                 f"(candidate {candidate[:12]} is not current/ancestor of {binding['candidate_sha'][:12] or 'HEAD'})"
@@ -535,7 +566,12 @@ def validate_receipt_binding(
     if candidate_ref:
         current_candidate = _git_stdout(repo_root, "rev-parse", "--verify", f"{candidate_ref}^{{commit}}")
         if current_candidate and candidate and candidate != current_candidate:
-            if not _candidate_is_current_or_ancestor(repo_root, candidate, current_candidate):
+            if not _candidate_is_current_or_ancestor(
+                repo_root,
+                candidate,
+                current_candidate,
+                allow_descendant=allow_descendant_candidate,
+            ):
                 errors.append(
                     f"verify-proof: candidate_sha {candidate[:12]} is not bound to candidate {current_candidate[:12]}"
                 )
@@ -553,6 +589,9 @@ def reuse_binding_errors(
     env_fingerprint: str = "",
 ) -> list[str]:
     errors: list[str] = []
+    for key in _REQUIRED_REUSE_KEYS:
+        if not _binding_field_present(prev_receipt, key):
+            errors.append(f"reuse binding missing {key}")
     binding = compute_verification_binding(
         repo_root,
         goal_id=goal_id,
@@ -561,9 +600,6 @@ def reuse_binding_errors(
         task_obj=task_obj,
         env_fingerprint=env_fingerprint,
     )
-    for key in _REQUIRED_REUSE_KEYS:
-        if prev_receipt.get(key) in (None, ""):
-            errors.append(f"reuse binding missing {key}")
     recorded_cmd = str(prev_receipt.get("verify_cmd") or "").strip()
     if recorded_cmd != binding["verify_cmd"]:
         errors.append("reuse binding verify_cmd mismatch")
@@ -574,7 +610,8 @@ def reuse_binding_errors(
         errors.append("reuse binding scope_digest mismatch")
     recorded_paths = prev_receipt.get("scope_paths")
     if not isinstance(recorded_paths, list):
-        errors.append("reuse binding scope_paths missing")
+        if "scope_paths" not in [key for key in _REQUIRED_REUSE_KEYS if not _binding_field_present(prev_receipt, key)]:
+            errors.append("reuse binding scope_paths invalid")
     else:
         norm = sorted(str(p).replace("\\", "/").strip().strip("/") for p in recorded_paths if str(p).strip())
         if norm != binding["scope_paths"]:
@@ -585,7 +622,7 @@ def reuse_binding_errors(
     if not _candidate_is_current_or_ancestor(repo_root, candidate, binding["candidate_sha"]):
         errors.append("reuse binding candidate_sha not bound to current candidate")
     recorded_cmd_digest = str(prev_receipt.get("verify_cmd_digest") or "").strip()
-    if not recorded_cmd_digest or recorded_cmd_digest != binding["verify_cmd_digest"]:
+    if recorded_cmd_digest and recorded_cmd_digest != binding["verify_cmd_digest"]:
         errors.append("reuse binding verify_cmd_digest mismatch")
     return errors
 

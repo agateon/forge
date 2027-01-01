@@ -45,6 +45,8 @@ def validate_receipt_binding(
     env_fingerprint: str = "",
     candidate_ref: str = "",
     ref: str = "",
+    check_digest: bool = True,
+    allow_descendant_candidate: bool = False,
 ) -> list[str]:
     return _binding_module().validate_receipt_binding(
         repo_root,
@@ -56,6 +58,8 @@ def validate_receipt_binding(
         env_fingerprint=env_fingerprint,
         candidate_ref=candidate_ref,
         ref=ref,
+        check_digest=check_digest,
+        allow_descendant_candidate=allow_descendant_candidate,
     )
 
 
