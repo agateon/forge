@@ -1495,6 +1495,74 @@ def test_v6b2_c3_gitattributes_rejects_inherited_info_macro_overrides_and_repair
 
 @pytest.mark.integration
 @pytest.mark.contract
+def test_v6b2_c3_gitattributes_rejects_wildmatch_escaped_and_quoted_patterns(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # contract: V6B2-C3
+    cases = (
+        ("info", "x\\.json eol=crlf", ".agents/goals/x.json"),
+        ("info", "x\\*.json -text", ".agents/goals/x*.json"),
+        ("info", '"x.json" eol=crlf', ".agents/goals/x.json"),
+        ("nested", "x\\.json eol=crlf", ".agents/goals/x.json"),
+    )
+    for idx, (location, rule, target_rel) in enumerate(cases):
+        repo = _init_git(tmp_path / f"ga_wildmatch_escape_{idx}")
+        ga = repo / ".agents" / ".gitattributes"
+        ga.parent.mkdir(parents=True)
+        ga.write_text(AGENTS_GITATTRIBUTES_CONTENT, encoding="utf-8")
+        target = repo / target_rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("{}\n", encoding="utf-8")
+        if location == "info":
+            attr_file = repo / ".git" / "info" / "attributes"
+            attr_file.parent.mkdir(parents=True, exist_ok=True)
+        else:
+            attr_file = repo / ".agents" / "goals" / ".gitattributes"
+        attr_file.write_text(rule + "\n", encoding="utf-8")
+
+        before = _git(repo, "check-attr", "text", "eol", "--", target_rel)
+        assert "eol: crlf" in before or "text: unset" in before, (rule, before)
+        ga_text = ga.read_text(encoding="utf-8")
+        assert lf_rules_complete(ga_text, repo) is False, rule
+        assert overridden_lf_rules(ga_text, repo), rule
+        blocked = run_gates(GateContext(repo_root=repo), names=["gitattributes_lf"])
+        assert blocked["ok"] is False and any("override" in v for v in blocked["violations"]), (
+            rule,
+            blocked,
+        )
+        assert ensure_agents_gitattributes(repo) is True, rule
+        assert lf_rules_complete(ga.read_text(encoding="utf-8"), repo) is True, rule
+        assert ensure_agents_gitattributes(repo) is False, rule
+        assert run_gates(GateContext(repo_root=repo), names=["gitattributes_lf"])["ok"] is True
+        after = _git(repo, "check-attr", "text", "eol", "--", target_rel)
+        assert "text: set" in after and "eol: lf" in after, (rule, after)
+
+    # End-to-end --to-thin repairs a backslash-escaped inherited .git/info/attributes override.
+    thin_repo = _init_git(tmp_path / "ga_wildmatch_to_thin", branch="main")
+    (thin_repo / "README.md").write_text("# Demo\n", encoding="utf-8")
+    _git(thin_repo, "add", "README.md")
+    _git(thin_repo, "commit", "-m", "init")
+    assert cli.main(["install", "--mode", "vendored", "--repo-root", str(thin_repo), "--json"]) == 0
+    capsys.readouterr()
+    thin_info = thin_repo / ".git" / "info" / "attributes"
+    thin_info.parent.mkdir(parents=True, exist_ok=True)
+    thin_info.write_text("x\\.json eol=crlf\n", encoding="utf-8")
+    (thin_repo / ".agents" / "goals").mkdir(parents=True, exist_ok=True)
+    (thin_repo / ".agents" / "goals" / "x.json").write_text("{}\n", encoding="utf-8")
+    before_thin = _git(thin_repo, "check-attr", "text", "eol", "--", ".agents/goals/x.json")
+    assert "eol: crlf" in before_thin, before_thin
+    rc = cli.main(["upgrade", "--to-thin", "--repo-root", str(thin_repo), "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0 and payload["ok"] is True, payload
+    after_thin = _git(thin_repo, "check-attr", "text", "eol", "--", ".agents/goals/x.json")
+    assert "text: set" in after_thin and "eol: lf" in after_thin, after_thin
+    assert lf_rules_complete(
+        (thin_repo / ".agents" / ".gitattributes").read_text(encoding="utf-8"), thin_repo
+    ) is True
+
+
+@pytest.mark.integration
+@pytest.mark.contract
 def test_v6b2_c3_gitattributes_rejects_linked_worktree_common_info_overrides_and_repairs(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

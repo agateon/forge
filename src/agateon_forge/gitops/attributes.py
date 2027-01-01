@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fnmatch
 from pathlib import Path
 from typing import Callable
 
@@ -13,13 +12,89 @@ def _normalize_rule(line: str) -> str:
     return " ".join(line.strip().split())
 
 
+_C_ESCAPES = {
+    "a": "\a",
+    "b": "\b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "v": "\v",
+    "\\": "\\",
+    '"': '"',
+}
+
+
+def _unquote_c_style(token: str) -> str | None:
+    if len(token) < 2 or token[0] != '"' or token[-1] != '"':
+        return None
+    out: list[str] = []
+    i = 1
+    end = len(token) - 1
+    while i < end:
+        ch = token[i]
+        if ch != "\\":
+            out.append(ch)
+            i += 1
+            continue
+        i += 1
+        if i >= end:
+            return None
+        esc = token[i]
+        if esc in _C_ESCAPES:
+            out.append(_C_ESCAPES[esc])
+            i += 1
+            continue
+        if "0" <= esc <= "7":
+            digits = ""
+            while i < end and len(digits) < 3 and "0" <= token[i] <= "7":
+                digits += token[i]
+                i += 1
+            out.append(chr(int(digits, 8)))
+            continue
+        return None
+    return "".join(out)
+
+
+def _split_attr_line(line: str) -> list[str]:
+    """Split an attributes line into tokens, honouring C-style double-quoted tokens."""
+    tokens: list[str] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        while i < n and line[i] in " \t\r\n":
+            i += 1
+        if i >= n:
+            break
+        if line[i] == '"':
+            start = i
+            i += 1
+            while i < n:
+                if line[i] == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if line[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            token = line[start:i]
+            unquoted = _unquote_c_style(token)
+            tokens.append(unquoted if unquoted is not None else token)
+            continue
+        start = i
+        while i < n and line[i] not in " \t\r\n":
+            i += 1
+        tokens.append(line[start:i])
+    return tokens
+
+
 def _parse_rule_lines(content: str) -> list[tuple[str, list[str]]]:
     parsed: list[tuple[str, list[str]]] = []
     for raw in content.splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        tokens = line.split()
+        tokens = _split_attr_line(line)
         if not tokens:
             continue
         pattern = tokens[0]
@@ -37,7 +112,7 @@ def _parse_macro_definitions(text: str) -> dict[str, list[str]]:
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        tokens = line.split()
+        tokens = _split_attr_line(line)
         if len(tokens) < 2 or not tokens[0].startswith("[attr]"):
             continue
         name = tokens[0][len("[attr]") :].strip()
@@ -130,16 +205,17 @@ def _expand_macros(attrs: list[str], macros: dict[str, list[str]]) -> list[str]:
     return expanded
 
 
-def _pattern_matches(pattern: str, path: str) -> bool:
-    pat = pattern.replace("\\", "/").strip()
+def _strip_pattern_prefix(pattern: str) -> str:
+    pat = pattern.strip()
     while pat.startswith("./"):
         pat = pat[2:]
-    pat = pat.lstrip("/")
-    if not pat:
-        return False
-    if "/" in pat:
-        return fnmatch.fnmatchcase(path, pat)
-    return fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], pat)
+    while pat.startswith("/"):
+        pat = pat[1:]
+    return pat
+
+
+def _pattern_matches(pattern: str, path: str) -> bool:
+    return _wildmatch(pattern, path)
 
 
 Predicate = Callable[[str], bool]
@@ -151,6 +227,7 @@ def _find_class_end(pat: str, start: int) -> int:
     Git wildmatch supports POSIX character classes such as ``[[:alpha:]]`` inside
     bracket expressions, so the first ``]`` may terminate ``[:name:]`` rather than
     the outer bracket. A leading ``]`` (after optional ``!``/``^``) is a literal.
+    Backslash escapes the next character inside the bracket expression.
     """
     i = start + 1
     if i < len(pat) and pat[i] in "!^":
@@ -158,6 +235,9 @@ def _find_class_end(pat: str, start: int) -> int:
     if i < len(pat) and pat[i] == "]":
         i += 1
     while i < len(pat):
+        if pat[i] == "\\" and i + 1 < len(pat):
+            i += 2
+            continue
         if pat[i] == "[" and i + 1 < len(pat) and pat[i + 1] == ":":
             end = pat.find(":]", i + 2)
             if end == -1:
@@ -171,39 +251,46 @@ def _find_class_end(pat: str, start: int) -> int:
 
 
 def _tokens_for_pattern(pattern: str) -> list[tuple[str, object]]:
-    pat = pattern.replace("\\", "/").strip()
-    while pat.startswith("./"):
-        pat = pat[2:]
-    pat = pat.lstrip("/")
+    pat = _strip_pattern_prefix(pattern)
     if not pat:
         return []
     if "/" not in pat:
         pat = "**/" + pat
     tokens: list[tuple[str, object]] = []
     i = 0
-    while i < len(pat):
+    n = len(pat)
+    while i < n:
+        ch = pat[i]
+        if ch == "\\":
+            if i + 1 < n:
+                tokens.append(("literal", pat[i + 1]))
+                i += 2
+            else:
+                tokens.append(("literal", "\\"))
+                i += 1
+            continue
         if pat[i : i + 3] == "**/":
             tokens.append(("globstar_dir", None))
             i += 3
         elif pat[i : i + 2] == "**":
             tokens.append(("globstar", None))
             i += 2
-        elif pat[i] == "*":
+        elif ch == "*":
             tokens.append(("star", None))
             i += 1
-        elif pat[i] == "?":
+        elif ch == "?":
             tokens.append(("question", None))
             i += 1
-        elif pat[i] == "[":
+        elif ch == "[":
             end = _find_class_end(pat, i)
             if end == -1:
-                tokens.append(("literal", pat[i]))
+                tokens.append(("literal", ch))
                 i += 1
             else:
                 tokens.append(("class", pat[i + 1 : end]))
                 i = end + 1
         else:
-            tokens.append(("literal", pat[i]))
+            tokens.append(("literal", ch))
             i += 1
     return tokens
 
@@ -279,6 +366,14 @@ def _class_predicate(spec: str) -> Predicate:
     negate = spec.startswith(("!", "^"))
     body = spec[1:] if negate else spec
     matchers: list[Predicate] = []
+
+    def _read_atom(index: int) -> tuple[str | None, int]:
+        if index < len(body) and body[index] == "\\" and index + 1 < len(body):
+            return body[index + 1], index + 2
+        if index < len(body):
+            return body[index], index + 1
+        return None, index
+
     j = 0
     while j < len(body):
         if body[j] == "[" and j + 1 < len(body) and body[j + 1] == ":":
@@ -288,15 +383,17 @@ def _class_predicate(spec: str) -> Predicate:
                 matchers.append(_ascii_class_predicate(name) or (lambda _ch: False))
                 j = end + 2
                 continue
-        if j + 2 < len(body) and body[j + 1] == "-":
-            lo = body[j]
-            hi = body[j + 2]
-            matchers.append(lambda ch, _lo=lo, _hi=hi: _lo <= ch <= _hi)
-            j += 3
-        else:
-            literal = body[j]
-            matchers.append(lambda ch, _literal=literal: ch == _literal)
-            j += 1
+        first, after_first = _read_atom(j)
+        if first is None:
+            break
+        if after_first < len(body) and body[after_first] == "-" and after_first + 1 < len(body):
+            second, after_second = _read_atom(after_first + 1)
+            if second is not None:
+                matchers.append(lambda ch, _lo=first, _hi=second: _lo <= ch <= _hi)
+                j = after_second
+                continue
+        matchers.append(lambda ch, _literal=first: ch == _literal)
+        j = after_first
 
     def _pred(ch: str) -> bool:
         if ch == "/":
@@ -359,7 +456,7 @@ def _pattern_alphabet(left: str, right: str, *extra: str) -> list[str]:
     chars: set[str] = {"/", *_POSIX_CLASS_REPRESENTATIVES}
     for text in (left, right, *extra):
         for ch in text:
-            if ch not in "*?[]!^-\\":
+            if ch != "\x00":
                 chars.add(ch)
     filler = "\u0001"
     while filler in chars:
@@ -377,6 +474,16 @@ def _nfa_step(nfa: _NFA, states: frozenset[int], symbol: str) -> set[int]:
     if not nxt:
         return set()
     return nfa.closure(nxt)
+
+
+def _wildmatch(pattern: str, path: str) -> bool:
+    nfa = _NFA(pattern)
+    states = frozenset(nfa.closure({nfa.start}))
+    for symbol in path:
+        states = frozenset(_nfa_step(nfa, states, symbol))
+        if not states:
+            return False
+    return nfa.accept in states
 
 
 def _pattern_overlap_avoiding(
@@ -554,7 +661,7 @@ def _effective_attrs(parsed: list[tuple[str, list[str]]], path: str) -> tuple[ob
 
 
 def _representative_path(pattern: str) -> str:
-    pat = pattern.replace("\\", "/").strip().lstrip("/")
+    pat = _strip_pattern_prefix(pattern)
     base = pat.rsplit("/", 1)[-1]
     if base == "*":
         return "sample"
@@ -588,7 +695,7 @@ def _canonical_non_lf_rules() -> set[str]:
 
 
 def _managed_repo_pattern(pattern: str) -> str:
-    pat = pattern.replace("\\", "/").strip().lstrip("/")
+    pat = pattern.strip().lstrip("/")
     if not pat:
         return pat
     if "/" in pat:
@@ -735,7 +842,7 @@ def _nested_gitattributes_files(repo_root: Path | str | None) -> list[tuple[str,
 
 
 def _scope_nested_pattern(pattern: str, rel_dir: str) -> str:
-    pat = pattern.replace("\\", "/").strip()
+    pat = pattern.strip()
     while pat.startswith("./"):
         pat = pat[2:]
     if pat.startswith("/"):
