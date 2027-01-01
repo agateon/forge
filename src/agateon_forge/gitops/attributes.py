@@ -44,6 +44,31 @@ def _pattern_matches(pattern: str, path: str) -> bool:
 Predicate = Callable[[str], bool]
 
 
+def _find_class_end(pat: str, start: int) -> int:
+    """Return the closing ``]`` index for a bracket expression beginning at ``start``.
+
+    Git wildmatch supports POSIX character classes such as ``[[:alpha:]]`` inside
+    bracket expressions, so the first ``]`` may terminate ``[:name:]`` rather than
+    the outer bracket. A leading ``]`` (after optional ``!``/``^``) is a literal.
+    """
+    i = start + 1
+    if i < len(pat) and pat[i] in "!^":
+        i += 1
+    if i < len(pat) and pat[i] == "]":
+        i += 1
+    while i < len(pat):
+        if pat[i] == "[" and i + 1 < len(pat) and pat[i + 1] == ":":
+            end = pat.find(":]", i + 2)
+            if end == -1:
+                return -1
+            i = end + 2
+            continue
+        if pat[i] == "]":
+            return i
+        i += 1
+    return -1
+
+
 def _tokens_for_pattern(pattern: str) -> list[tuple[str, object]]:
     pat = pattern.replace("\\", "/").strip()
     while pat.startswith("./"):
@@ -69,7 +94,7 @@ def _tokens_for_pattern(pattern: str) -> list[tuple[str, object]]:
             tokens.append(("question", None))
             i += 1
         elif pat[i] == "[":
-            end = pat.find("]", i + 1)
+            end = _find_class_end(pat, i)
             if end == -1:
                 tokens.append(("literal", pat[i]))
                 i += 1
@@ -82,23 +107,100 @@ def _tokens_for_pattern(pattern: str) -> list[tuple[str, object]]:
     return tokens
 
 
+def _ascii_class_predicate(name: str) -> Predicate | None:
+    def _is_alpha(ch: str) -> bool:
+        return ("a" <= ch <= "z") or ("A" <= ch <= "Z")
+
+    def _is_digit(ch: str) -> bool:
+        return "0" <= ch <= "9"
+
+    def _is_alnum(ch: str) -> bool:
+        return _is_alpha(ch) or _is_digit(ch)
+
+    def _is_upper(ch: str) -> bool:
+        return "A" <= ch <= "Z"
+
+    def _is_lower(ch: str) -> bool:
+        return "a" <= ch <= "z"
+
+    def _is_space(ch: str) -> bool:
+        return ch in " \t\n\r\f\v"
+
+    def _is_blank(ch: str) -> bool:
+        return ch in " \t"
+
+    def _is_cntrl(ch: str) -> bool:
+        code = ord(ch)
+        return code < 32 or code == 127
+
+    def _is_print(ch: str) -> bool:
+        code = ord(ch)
+        return 32 <= code < 127
+
+    def _is_graph(ch: str) -> bool:
+        code = ord(ch)
+        return 33 <= code < 127
+
+    def _is_punct(ch: str) -> bool:
+        return _is_graph(ch) and not _is_alnum(ch)
+
+    def _is_xdigit(ch: str) -> bool:
+        return _is_digit(ch) or ("a" <= ch <= "f") or ("A" <= ch <= "F")
+
+    table: dict[str, Predicate] = {
+        "alnum": _is_alnum,
+        "alpha": _is_alpha,
+        "blank": _is_blank,
+        "cntrl": _is_cntrl,
+        "digit": _is_digit,
+        "graph": _is_graph,
+        "lower": _is_lower,
+        "print": _is_print,
+        "punct": _is_punct,
+        "space": _is_space,
+        "upper": _is_upper,
+        "xdigit": _is_xdigit,
+    }
+    return table.get(name)
+
+
+_POSIX_CLASS_REPRESENTATIVES = (
+    "0",
+    "a",
+    "A",
+    " ",
+    "!",
+    "\x01",
+)
+
+
 def _class_predicate(spec: str) -> Predicate:
     negate = spec.startswith(("!", "^"))
     body = spec[1:] if negate else spec
-    ranges: list[tuple[str, str]] = []
+    matchers: list[Predicate] = []
     j = 0
     while j < len(body):
+        if body[j] == "[" and j + 1 < len(body) and body[j + 1] == ":":
+            end = body.find(":]", j + 2)
+            if end != -1:
+                name = body[j + 2 : end]
+                matchers.append(_ascii_class_predicate(name) or (lambda _ch: False))
+                j = end + 2
+                continue
         if j + 2 < len(body) and body[j + 1] == "-":
-            ranges.append((body[j], body[j + 2]))
+            lo = body[j]
+            hi = body[j + 2]
+            matchers.append(lambda ch, _lo=lo, _hi=hi: _lo <= ch <= _hi)
             j += 3
         else:
-            ranges.append((body[j], body[j]))
+            literal = body[j]
+            matchers.append(lambda ch, _literal=literal: ch == _literal)
             j += 1
 
     def _pred(ch: str) -> bool:
         if ch == "/":
             return False
-        matched = any(lo <= ch <= hi for lo, hi in ranges)
+        matched = any(matcher(ch) for matcher in matchers)
         return not matched if negate else matched
 
     return _pred
@@ -153,7 +255,7 @@ class _NFA:
 
 
 def _pattern_alphabet(left: str, right: str) -> list[str]:
-    chars: set[str] = {"/"}
+    chars: set[str] = {"/", *_POSIX_CLASS_REPRESENTATIVES}
     for text in (left, right):
         for ch in text:
             if ch not in "*?[]!^-\\":

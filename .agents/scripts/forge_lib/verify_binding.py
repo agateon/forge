@@ -337,27 +337,61 @@ def _resolve_goal_rel_for_binding(repo_root: Path, goal_id: str, ref_sha: str = 
     return ".agents/current"
 
 
-def _current_goal_revision(repo_root: Path, goal_id: str) -> int:
+def _read_binding_json_snapshot(
+    repo_root: Path,
+    rel_path: str,
+    ref_sha: str = "",
+) -> dict[str, Any] | None:
+    rel = str(rel_path or "").replace("\\", "/").strip().strip("/")
+    if not rel:
+        return None
+    if ref_sha:
+        proc = subprocess.run(
+            ["git", "show", f"{ref_sha}:{rel}"],
+            cwd=repo_root,
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return None
+        text = proc.stdout.decode("utf-8", errors="replace")
+    else:
+        path = repo_root / rel
+        if path.is_symlink() or not path.is_file():
+            return None
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _current_goal_revision(repo_root: Path, goal_id: str, ref_sha: str = "") -> int:
     gid = str(goal_id or "").strip()
     if not gid:
         return 1
     rev = 1
-    coord_path = repo_root / ".agents" / "coordination.json"
-    if coord_path.is_file():
-        try:
-            coord = json.loads(coord_path.read_text(encoding="utf-8"))
-            entry = ((coord.get("active_goals") or {}) if isinstance(coord, dict) else {}).get(gid)
-            if isinstance(entry, dict):
+    coord = _read_binding_json_snapshot(repo_root, ".agents/coordination.json", ref_sha)
+    if isinstance(coord, dict):
+        entry = (coord.get("active_goals") or {}).get(gid)
+        if isinstance(entry, dict):
+            try:
                 rev = max(rev, int(entry.get("goal_revision", 1) or 1))
-        except (OSError, ValueError, TypeError):
-            pass
-    intent_path = repo_root / ".agents" / "goals" / gid / "INTENT.json"
-    if intent_path.is_file():
+            except (TypeError, ValueError):
+                pass
+    intent = _read_binding_json_snapshot(
+        repo_root,
+        f".agents/goals/{gid}/INTENT.json",
+        ref_sha,
+    )
+    if isinstance(intent, dict):
         try:
-            data = json.loads(intent_path.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                rev = max(rev, int(data.get("goal_revision", 1) or 1))
-        except (OSError, ValueError, TypeError):
+            rev = max(rev, int(intent.get("goal_revision", 1) or 1))
+        except (TypeError, ValueError):
             pass
     return rev
 
@@ -426,7 +460,7 @@ def compute_verification_binding(
         "scoped_product_tree_digest": str(w531.get("scoped_product_tree_digest") or ""),
         "shared_contract_paths": w531.get("shared_contract_paths", shared),
         "candidate_sha": candidate_sha,
-        "claimed_goal_revision": _current_goal_revision(repo_root, goal_id),
+        "claimed_goal_revision": _current_goal_revision(repo_root, goal_id, explicit_ref),
         "env_fingerprint": str(env_fingerprint or ""),
     }
 

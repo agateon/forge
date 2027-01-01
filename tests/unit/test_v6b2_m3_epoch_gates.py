@@ -1224,6 +1224,8 @@ def test_v6b2_c3_gitattributes_rejects_later_lf_overrides_and_repairs(tmp_path: 
         "goals/** -text",
         "foo.json eol=crlf",
         "TASKS.yaml -eol",
+        "*.[[:alpha:]][[:alpha:]] -text",
+        "*[[:digit:]] eol=crlf",
     )
     for idx, suffix in enumerate(overrides):
         content = AGENTS_GITATTRIBUTES_CONTENT + suffix + "\n"
@@ -1498,3 +1500,112 @@ def test_v6b2_c3_review_packet_snapshots_metadata_for_non_checked_out_candidate(
     assert set(later_scope["acceptance_obligations"]) == {"G1-C1", "G1-C2"}, later_scope
     assert later_scope["verify_receipt"]["present"] is True, later_scope
     assert later["gates"]["ok"] is False, later["gates"]
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_review_packet_binds_claimed_goal_revision_to_candidate_snapshot(
+    tmp_path: Path,
+) -> None:
+    # contract: V6B2-C3
+    repo = _init_git(tmp_path / "packet_revision_repo")
+    cfg = repo / ".agents" / "config.json"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(
+        json.dumps({"protocol": {"integration_branch": "dev/auto-dev", "release_branch": "main"}}) + "\n",
+        encoding="utf-8",
+    )
+    gdir = repo / ".agents" / "goals" / "G1"
+    gdir.mkdir(parents=True)
+    _write_lock(repo, 1, status="locked")
+    (gdir / "GOAL.md").write_text("# Goal G1\n- **G1-C1**: Feature works\n", encoding="utf-8")
+    (gdir / "ACCEPTANCE.json").write_text(
+        json.dumps({"schema_version": 1, "goal_id": "G1", "obligations": {
+            "G1-C1": {"criterion": "Feature works", "applicability": "REQUIRED", "environment": "TARGET"}
+        }}) + "\n",
+        encoding="utf-8",
+    )
+    (gdir / "INTENT.json").write_text(
+        json.dumps({"schema_version": 1, "goal_id": "G1", "goal_revision": 1}) + "\n",
+        encoding="utf-8",
+    )
+    coord_path = repo / ".agents" / "coordination.json"
+    coord_path.write_text(
+        json.dumps({"schema_version": 1, "fencing_token": 1, "active_goals": {
+            "G1": {"state": "ACTIVE", "goal_dir": ".agents/goals/G1", "goal_revision": 1}
+        }, "leases": {}}) + "\n",
+        encoding="utf-8",
+    )
+    verify_cmd = "python3 -c 'print(1)'"
+    tasks_path = gdir / "TASKS.yaml"
+    tasks_path.write_text(
+        "goal_id: G1\ntasks:\n  - id: T101\n    title: Add feature\n    status: IN_PROGRESS\n"
+        "    clauses: [G1-C1]\n    write_scope:\n      - app.py\n"
+        f"    verify_cmd: {json.dumps(verify_cmd)}\n",
+        encoding="utf-8",
+    )
+    (repo / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base")
+    base = _git(repo, "rev-parse", "HEAD")
+
+    (repo / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
+    assert fsm_ops.cmd_run_verify(repo, task_id="T101", goal_id="G1", owner="worker-1", fencing_token=1) == 0
+    receipt_path = gdir / "evidence" / "verify-T101.json"
+    valid = json.loads(receipt_path.read_text(encoding="utf-8"))
+    assert valid["claimed_goal_revision"] == 1
+    tasks_path.write_text(
+        tasks_path.read_text(encoding="utf-8").replace("status: IN_PROGRESS", "status: IN_REVIEW"),
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "forge(implement): G1/T101 [epoch=1] (DONE)")
+    candidate = _git(repo, "rev-parse", "HEAD")
+
+    # A later commit and dirty worktree raise the goal revision after the candidate.
+    (gdir / "INTENT.json").write_text(
+        json.dumps({"schema_version": 1, "goal_id": "G1", "goal_revision": 2}) + "\n",
+        encoding="utf-8",
+    )
+    coord_path.write_text(
+        json.dumps({"schema_version": 1, "fencing_token": 2, "active_goals": {
+            "G1": {"state": "ACTIVE", "goal_dir": ".agents/goals/G1", "goal_revision": 2}
+        }, "leases": {}}) + "\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".agents")
+    _git(repo, "commit", "-m", "later goal revision")
+    later = _git(repo, "rev-parse", "HEAD")
+    (gdir / "INTENT.json").write_text(
+        json.dumps({"schema_version": 1, "goal_id": "G1", "goal_revision": 3}) + "\n",
+        encoding="utf-8",
+    )
+
+    task_obj = next(
+        t for t in proto.parse_tasks_yaml(_git(repo, "show", f"{candidate}:.agents/goals/G1/TASKS.yaml"))["tasks"]
+        if t["id"] == "T101"
+    )
+    assert gates_verification.validate_receipt_binding(
+        repo, valid, goal_id="G1", task_id="T101", task_obj=task_obj, verify_cmd=verify_cmd,
+        env_fingerprint=valid["env_fingerprint"], candidate_ref=candidate, ref=candidate,
+    ) == []
+    later_errs = gates_verification.validate_receipt_binding(
+        repo, valid, goal_id="G1", task_id="T101", task_obj=task_obj, verify_cmd=verify_cmd,
+        env_fingerprint=valid["env_fingerprint"], ref=later,
+    )
+    assert any("claimed_goal_revision" in e for e in later_errs), later_errs
+
+    forged = dict(valid, claimed_goal_revision=2)
+    forged["receipt_sha256"] = auto_exec.compute_verify_receipt_digest(forged)
+    forged_errs = gates_verification.validate_receipt_binding(
+        repo, forged, goal_id="G1", task_id="T101", task_obj=task_obj, verify_cmd=verify_cmd,
+        env_fingerprint=valid["env_fingerprint"], ref=candidate,
+    )
+    assert any("claimed_goal_revision" in e for e in forged_errs), forged_errs
+
+    for builder in (gates_review_packet.build_review_packet, gates_ops.build_review_packet):
+        packet = builder(repo, task_id="T101", goal_id="G1", base_ref=base, head_ref=candidate)
+        assert packet["ok"] is True, packet
+        assert packet["gates"]["ok"] is True, packet["gates"]
+        scope = packet["targeted_review_scope"]
+        assert scope["verify_receipt"]["claimed_goal_revision"] == 1, scope
