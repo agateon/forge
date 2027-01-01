@@ -2156,3 +2156,154 @@ def test_v6b2_c3_verification_binding_rejects_unresolved_explicit_refs(tmp_path:
         repo, receipt, goal_id="GB", task_id="T101", task_obj=task_obj, verify_cmd=verify_cmd,
         env_fingerprint=receipt["env_fingerprint"], candidate_ref="HEAD", ref="HEAD",
     ) == []
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_review_packet_validates_dirty_worktree_not_resolved_head(
+    tmp_path: Path,
+) -> None:
+    # contract: V6B2-C3
+    repo = _init_git(tmp_path / "packet_dirty_worktree_repo")
+    cfg = repo / ".agents" / "config.json"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(
+        json.dumps({"protocol": {"integration_branch": "dev/auto-dev", "release_branch": "main"}}) + "\n",
+        encoding="utf-8",
+    )
+    gdir = repo / ".agents" / "goals" / "G1"
+    gdir.mkdir(parents=True)
+    (gdir / "GOAL.md").write_text("# Goal G1\n- **G1-C1**: Feature works\n", encoding="utf-8")
+    (gdir / "ACCEPTANCE.json").write_text(
+        json.dumps({"schema_version": 1, "goal_id": "G1", "obligations": {
+            "G1-C1": {"criterion": "Feature works", "applicability": "REQUIRED", "environment": "TARGET"}
+        }}) + "\n",
+        encoding="utf-8",
+    )
+    verify_cmd = "python3 -c 'print(1)'"
+    tasks_path = gdir / "TASKS.yaml"
+    tasks_path.write_text(
+        "goal_id: G1\ntasks:\n  - id: T101\n    title: Add feature\n    status: IN_PROGRESS\n"
+        "    clauses: [G1-C1]\n    write_scope:\n      - app.py\n"
+        f"    verify_cmd: {json.dumps(verify_cmd)}\n",
+        encoding="utf-8",
+    )
+    _write_lock(repo, 1, status="locked")
+    coord_path = repo / ".agents" / "coordination.json"
+    coord_path.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "fencing_token": 1,
+            "active_goals": {"G1": {"state": "ACTIVE", "goal_dir": ".agents/goals/G1", "goal_revision": 1}},
+            "leases": {},
+        }, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (repo / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base")
+    base = _git(repo, "rev-parse", "HEAD")
+
+    (repo / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
+    assert fsm_ops.cmd_run_verify(repo, task_id="T101", goal_id="G1", owner="worker-1", fencing_token=1) == 0
+    receipt = json.loads((gdir / "evidence" / "verify-T101.json").read_text(encoding="utf-8"))
+    assert receipt["candidate_sha"] == base
+    assert receipt["claimed_goal_revision"] == 1
+    tasks_path.write_text(
+        tasks_path.read_text(encoding="utf-8").replace("status: IN_PROGRESS", "status: IN_REVIEW"),
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "forge(implement): G1/T101 [epoch=1] (DONE)")
+
+    # Clean worktree at candidate HEAD remains bound to the receipt.
+    for builder in (gates_review_packet.build_review_packet, gates_ops.build_review_packet):
+        clean = builder(repo, task_id="T101", goal_id="G1", base_ref=base, head_ref="HEAD")
+        assert clean["ok"] is True, clean
+        assert clean["gates"]["ok"] is True, clean["gates"]
+
+    # Uncommitted product edit changes the reported worktree scope and must stale the receipt.
+    (repo / "app.py").write_text("VALUE = 3\n", encoding="utf-8")
+    for builder in (gates_review_packet.build_review_packet, gates_ops.build_review_packet):
+        dirty = builder(repo, task_id="T101", goal_id="G1", base_ref=base, head_ref="HEAD")
+        assert dirty["ok"] is True, dirty
+        assert "app.py" in dirty["targeted_review_scope"]["changed_files"], dirty
+        assert dirty["gates"]["ok"] is False, dirty["gates"]
+        assert any(
+            "stale verification_input_digest" in v or "stale product_tree_digest" in v
+            for v in dirty["gates"]["violations"]
+        ), dirty["gates"]
+
+    _git(repo, "checkout", "--", "app.py")
+    coord = json.loads(coord_path.read_text(encoding="utf-8"))
+    coord["active_goals"]["G1"]["goal_revision"] = 2
+    coord_path.write_text(json.dumps(coord, indent=2) + "\n", encoding="utf-8")
+    for builder in (gates_review_packet.build_review_packet, gates_ops.build_review_packet):
+        bumped = builder(repo, task_id="T101", goal_id="G1", base_ref=base, head_ref="HEAD")
+        assert bumped["ok"] is True, bumped
+        assert bumped["gates"]["ok"] is False, bumped["gates"]
+        assert any(
+            "claimed_goal_revision" in v for v in bumped["gates"]["violations"]
+        ), bumped["gates"]
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_gitattributes_rejects_nested_overrides_and_repairs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # contract: V6B2-C3
+    repo = _init_git(tmp_path / "ga_nested_override")
+    ga = repo / ".agents" / ".gitattributes"
+    ga.parent.mkdir(parents=True)
+    ga.write_text(AGENTS_GITATTRIBUTES_CONTENT, encoding="utf-8")
+    nested = repo / ".agents" / "goals" / ".gitattributes"
+    nested.parent.mkdir(parents=True)
+    nested.write_text("*.json -text -eol\n", encoding="utf-8")
+    evidence_dir = repo / ".agents" / "goals" / "G1" / "evidence"
+    evidence_dir.mkdir(parents=True)
+    sample = evidence_dir / "verify-T101.json"
+    sample.write_text("{}\n", encoding="utf-8")
+
+    ga_text = ga.read_text(encoding="utf-8")
+    assert lf_rules_complete(ga_text, repo) is False
+    assert overridden_lf_rules(ga_text, repo)
+    blocked = run_gates(GateContext(repo_root=repo), names=["gitattributes_lf"])
+    assert blocked["ok"] is False, blocked
+    assert any("override" in v for v in blocked["violations"]), blocked
+    before = _git(repo, "check-attr", "text", "eol", "--", ".agents/goals/G1/evidence/verify-T101.json")
+    assert "text: unset" in before and "eol: unset" in before, before
+    assert ensure_agents_gitattributes(repo) is True
+    assert lf_rules_complete(ga.read_text(encoding="utf-8"), repo) is True
+    after = _git(repo, "check-attr", "text", "eol", "--", ".agents/goals/G1/evidence/verify-T101.json")
+    assert "text: set" in after and "eol: lf" in after, after
+    assert ensure_agents_gitattributes(repo) is False
+    assert run_gates(GateContext(repo_root=repo), names=["gitattributes_lf"])["ok"] is True
+
+    # End-to-end --to-thin repairs nested .gitattributes overrides instead of failing open.
+    thin_repo = _init_git(tmp_path / "ga_nested_to_thin", branch="main")
+    (thin_repo / "README.md").write_text("# Demo\n", encoding="utf-8")
+    _git(thin_repo, "add", "README.md")
+    _git(thin_repo, "commit", "-m", "init")
+    assert cli.main(["install", "--mode", "vendored", "--repo-root", str(thin_repo), "--json"]) == 0
+    capsys.readouterr()
+    nested_thin = thin_repo / ".agents" / "goals" / ".gitattributes"
+    nested_thin.parent.mkdir(parents=True, exist_ok=True)
+    nested_thin.write_text("*.json -text -eol\n", encoding="utf-8")
+    (thin_repo / ".agents" / "goals" / "G1").mkdir(parents=True, exist_ok=True)
+    (thin_repo / ".agents" / "goals" / "G1" / "evidence.json").write_text("{}\n", encoding="utf-8")
+    before_thin = _git(
+        thin_repo, "check-attr", "text", "eol", "--", ".agents/goals/G1/evidence.json"
+    )
+    assert "text: unset" in before_thin and "eol: unset" in before_thin, before_thin
+    rc = cli.main(["upgrade", "--to-thin", "--repo-root", str(thin_repo), "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0 and payload["ok"] is True, payload
+    assert ".agents/.gitattributes" in payload["updated_files"], payload
+    after_thin = _git(
+        thin_repo, "check-attr", "text", "eol", "--", ".agents/goals/G1/evidence.json"
+    )
+    assert "text: set" in after_thin and "eol: lf" in after_thin, after_thin
+    assert lf_rules_complete(
+        (thin_repo / ".agents" / ".gitattributes").read_text(encoding="utf-8"), thin_repo
+    ) is True

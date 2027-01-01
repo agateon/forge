@@ -714,6 +714,123 @@ def _info_attribute_overrides(content: str, repo_root: Path | str | None) -> lis
     return overridden
 
 
+def _nested_gitattributes_files(repo_root: Path | str | None) -> list[tuple[str, Path]]:
+    if repo_root is None:
+        return []
+    base = Path(repo_root) / ".agents"
+    if not base.is_dir():
+        return []
+    found: list[tuple[str, Path]] = []
+    for path in sorted(base.rglob(".gitattributes")):
+        if path == base / ".gitattributes" or not path.is_file():
+            continue
+        try:
+            rel_dir = path.parent.relative_to(base).as_posix()
+        except ValueError:
+            continue
+        if rel_dir in {"", "."}:
+            continue
+        found.append((rel_dir, path))
+    return found
+
+
+def _scope_nested_pattern(pattern: str, rel_dir: str) -> str:
+    pat = pattern.replace("\\", "/").strip()
+    while pat.startswith("./"):
+        pat = pat[2:]
+    if pat.startswith("/"):
+        pat = pat[1:]
+    if not pat:
+        return ""
+    if "/" in pat:
+        return f"{rel_dir}/{pat}"
+    return f"{rel_dir}/**/{pat}"
+
+
+def _nested_file_overridden_rules(
+    nested_content: str,
+    rel_dir: str,
+    *,
+    present_required: set[str],
+    macros: dict[str, list[str]],
+) -> list[str]:
+    required = required_lf_rules()
+    allowed = _canonical_non_lf_rules()
+    entries: list[tuple[str, object, object]] = []
+    for pattern, attrs in _parse_rule_lines(nested_content):
+        raw_norm = _normalize_rule(" ".join([pattern, *attrs]))
+        if raw_norm in allowed:
+            continue
+        scoped = _scope_nested_pattern(pattern, rel_dir)
+        if not scoped:
+            continue
+        expanded = _expand_macros(attrs, macros)
+        text_effect, eol_effect = _attr_effects(expanded)
+        entries.append((scoped, text_effect, eol_effect))
+    overridden: list[str] = []
+    for rule in required:
+        if rule not in present_required:
+            continue
+        managed_pattern = rule.split()[0]
+        for idx, (scoped_pattern, text_effect, eol_effect) in enumerate(entries):
+            later_text_enablers = [
+                later_pattern
+                for later_pattern, later_text, _ in entries[idx + 1 :]
+                if _text_effect_enables(later_text)
+            ]
+            later_eol_enablers = [
+                later_pattern
+                for later_pattern, _, later_eol in entries[idx + 1 :]
+                if later_eol == "lf"
+            ]
+            if _text_effect_disables(text_effect) and _pattern_overlap_avoiding(
+                managed_pattern, scoped_pattern, later_text_enablers
+            ):
+                overridden.append(rule)
+                break
+            if (
+                eol_effect is not None
+                and eol_effect != "lf"
+                and _pattern_overlap_avoiding(
+                    managed_pattern, scoped_pattern, later_eol_enablers
+                )
+            ):
+                overridden.append(rule)
+                break
+    return overridden
+
+
+def _present_lf_rules(content: str) -> set[str]:
+    return {
+        _normalize_rule(raw)
+        for raw in content.splitlines()
+        if raw.strip() and not raw.strip().startswith("#")
+    }
+
+
+def _nested_overridden_lf_rules(content: str, repo_root: Path | str | None) -> list[str]:
+    nested = _nested_gitattributes_files(repo_root)
+    if not nested:
+        return []
+    present_required = _present_lf_rules(content)
+    macros = _load_repo_macros(repo_root)
+    overridden: list[str] = []
+    for rel_dir, path in nested:
+        try:
+            nested_content = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for rule in _nested_file_overridden_rules(
+            nested_content,
+            rel_dir,
+            present_required=present_required,
+            macros=macros,
+        ):
+            if rule not in overridden:
+                overridden.append(rule)
+    return overridden
+
+
 def missing_lf_rules(content: str) -> list[str]:
     """Return managed LF rules absent from existing .gitattributes content."""
     present: set[str] = set()
@@ -762,6 +879,9 @@ def overridden_lf_rules(content: str, repo_root: Path | str | None = None) -> li
     for rule in _info_attribute_overrides(content, repo_root):
         if rule not in overridden:
             overridden.append(rule)
+    for rule in _nested_overridden_lf_rules(content, repo_root):
+        if rule not in overridden:
+            overridden.append(rule)
     return overridden
 
 
@@ -793,6 +913,39 @@ def _repair_info_attributes(target_dir: Path, *, dry_run: bool) -> bool:
     return True
 
 
+def _repair_nested_attributes(
+    target_dir: Path,
+    *,
+    ga_content: str,
+    dry_run: bool,
+) -> bool:
+    nested = _nested_gitattributes_files(target_dir)
+    if not nested:
+        return False
+    present_required = _present_lf_rules(ga_content)
+    macros = _load_repo_macros(target_dir)
+    changed = False
+    for rel_dir, path in nested:
+        try:
+            nested_content = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if not _nested_file_overridden_rules(
+            nested_content,
+            rel_dir,
+            present_required=present_required,
+            macros=macros,
+        ):
+            continue
+        changed = True
+        if not dry_run:
+            prefix = nested_content
+            if prefix and not prefix.endswith("\n"):
+                prefix += "\n"
+            path.write_bytes((prefix + AGENTS_GITATTRIBUTES_CONTENT).encode("utf-8"))
+    return changed
+
+
 def ensure_agents_gitattributes(target_dir: Path, *, dry_run: bool = False) -> bool:
     """Ensure project-local .agents/.gitattributes enforces the complete managed LF rule set."""
     ga_path = target_dir / ".agents" / ".gitattributes"
@@ -819,6 +972,8 @@ def ensure_agents_gitattributes(target_dir: Path, *, dry_run: bool = False) -> b
         if not dry_run:
             ga_path.parent.mkdir(parents=True, exist_ok=True)
             ga_path.write_bytes(AGENTS_GITATTRIBUTES_CONTENT.encode("utf-8"))
+    if _repair_nested_attributes(target_dir, ga_content=planned_content, dry_run=dry_run):
+        changed = True
     if _repair_info_attributes(target_dir, dry_run=dry_run):
         changed = True
     return changed

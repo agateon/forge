@@ -724,7 +724,7 @@ def _build_gate_report(
         if not present:
             progress_text = ""
     entries = parse_progress_text(progress_text)
-    gate_ref = snapshot_ref or str(ref or "HEAD").strip() or "HEAD"
+    gate_ref = snapshot_ref or str(ref or "").strip()
 
     pre_verify_errors: list[str] = []
     receipt_obj: dict[str, Any] | None = None
@@ -934,7 +934,7 @@ def build_review_packet(
         gid,
         tid,
         task_obj,
-        ref=head_full or head,
+        ref=snapshot_ref,
         goal_rel=goal_rel,
         snapshot_ref=snapshot_ref,
     )
