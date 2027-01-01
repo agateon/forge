@@ -127,13 +127,19 @@ def _git_stdout(repo_root: Path, *args: str) -> str:
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
-def _head_candidate(repo_root: Path, ref: str = "") -> tuple[str, str]:
+def _explicit_ref_name(ref: str) -> str:
     raw = str(ref or "").strip()
-    explicit = bool(raw and raw.upper() not in {"WORKTREE", "AUTO"})
-    target = raw if explicit else "HEAD"
+    if raw and raw.upper() not in {"WORKTREE", "AUTO"}:
+        return raw
+    return ""
+
+
+def _head_candidate(repo_root: Path, ref: str = "") -> tuple[str, str]:
+    explicit_name = _explicit_ref_name(ref)
+    target = explicit_name if explicit_name else "HEAD"
     sha = _git_stdout(repo_root, "rev-parse", "--verify", f"{target}^{{commit}}")
     sha = sha if len(sha) == 40 else ""
-    return sha, (sha if explicit else "")
+    return sha, (sha if explicit_name else "")
 
 
 def _excluded_prefixes(repo_root: Path) -> tuple[str, ...]:
@@ -428,7 +434,10 @@ def compute_verification_binding(
     comparable and the receipt is reproducible from its recorded tuple.
     """
     scope = _scope_paths(task_obj)
+    explicit_name = _explicit_ref_name(ref)
     candidate_sha, explicit_ref = _head_candidate(repo_root, ref)
+    if explicit_name and not candidate_sha:
+        raise ValueError(f"explicit ref {explicit_name!r} cannot be resolved to a commit")
     shared = list(getattr(coordination_digest, "DEFAULT_SHARED_CONTRACT_PATHS", ()))
     try:
         w531 = coordination_digest.compute_repo_verification_input_digest(
@@ -586,7 +595,7 @@ def _candidate_is_current_or_ancestor(
     if not candidate_sha or len(candidate_sha) != 40 or any(c not in "0123456789abcdef" for c in candidate_sha):
         return False
     if not current_head:
-        return True
+        return False
     if candidate_sha == current_head:
         return True
     proc = subprocess.run(
@@ -632,15 +641,27 @@ def validate_receipt_binding(
             "missing " + ", ".join(missing)
         )
 
-    binding = compute_verification_binding(
-        repo_root,
-        goal_id=goal_id,
-        task_id=task_id,
-        verify_cmd=verify_cmd,
-        task_obj=task_obj,
-        env_fingerprint=env_fingerprint,
-        ref=ref,
-    )
+    for label, raw_ref in (("ref", ref), ("candidate_ref", candidate_ref)):
+        explicit_name = _explicit_ref_name(raw_ref)
+        if explicit_name and not _git_stdout(
+            repo_root, "rev-parse", "--verify", f"{explicit_name}^{{commit}}"
+        ):
+            errors.append(
+                f"verify-proof: explicit {label} {explicit_name!r} cannot be resolved to a commit"
+            )
+    try:
+        binding = compute_verification_binding(
+            repo_root,
+            goal_id=goal_id,
+            task_id=task_id,
+            verify_cmd=verify_cmd,
+            task_obj=task_obj,
+            env_fingerprint=env_fingerprint,
+            ref=ref,
+        )
+    except ValueError as exc:
+        errors.append(f"verify-proof: unable to compute W531 verification binding ({exc})")
+        return errors
     if check_digest and not binding.get("verification_input_digest"):
         errors.append("verify-proof: unable to compute canonical W531 verification_input_digest binding")
     recorded_cmd = str(receipt.get("verify_cmd") or "").strip()

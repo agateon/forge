@@ -420,7 +420,15 @@ def path_in_write_scope(path: str, write_scope: list[str]) -> bool:
     return False
 
 
-def _changed_files(repo_root: Path, base_ref: str, head_ref: str) -> list[str]:
+def _commit_sha(repo_root: Path, ref: str) -> str:
+    raw = str(ref or "").strip()
+    if not raw:
+        return ""
+    proc = _git(repo_root, "rev-parse", "--verify", f"{raw}^{{commit}}")
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def _changed_files(repo_root: Path, base_ref: str, head_ref: str) -> tuple[list[str], str]:
     files: set[str] = set()
     base = str(base_ref or "").strip()
     head = str(head_ref or "").strip()
@@ -429,23 +437,25 @@ def _changed_files(repo_root: Path, base_ref: str, head_ref: str) -> list[str]:
             proc = _git(repo_root, "diff", "--name-only", "--no-renames", base, head, "--")
         else:
             proc = _git(repo_root, "diff", "--name-only", "--no-renames", base, "--")
-        if proc.returncode == 0:
-            files.update(line.strip() for line in proc.stdout.splitlines() if line.strip())
+        if proc.returncode != 0:
+            return [], f"git diff failed for base={base!r} head={head!r}: {proc.stderr.strip()}"
+        files.update(line.strip() for line in proc.stdout.splitlines() if line.strip())
     else:
         proc = _git(repo_root, "diff", "--name-only", "--no-renames", "HEAD", "--")
-        if proc.returncode == 0:
-            files.update(line.strip() for line in proc.stdout.splitlines() if line.strip())
+        if proc.returncode != 0:
+            return [], f"git diff failed against HEAD: {proc.stderr.strip()}"
+        files.update(line.strip() for line in proc.stdout.splitlines() if line.strip())
         untracked = _git(repo_root, "ls-files", "--others", "--exclude-standard")
-        if untracked.returncode == 0:
-            files.update(line.strip() for line in untracked.stdout.splitlines() if line.strip())
+        if untracked.returncode != 0:
+            return [], f"git ls-files failed: {untracked.stderr.strip()}"
+        files.update(line.strip() for line in untracked.stdout.splitlines() if line.strip())
     tmp_prefix = ".tmp/"
-    return sorted(f for f in files if f and not f.startswith(tmp_prefix) and "/__pycache__/" not in f and not f.startswith("__pycache__/"))
+    return sorted(f for f in files if f and not f.startswith(tmp_prefix) and "/__pycache__/" not in f and not f.startswith("__pycache__/")), ""
 
 
 def _head_full(repo_root: Path, ref: str) -> str:
     target = ref if ref and ref.upper() not in {"WORKTREE", "AUTO"} else "HEAD"
-    proc = _git(repo_root, "rev-parse", "--verify", f"{target}^{{commit}}")
-    return proc.stdout.strip() if proc.returncode == 0 else ""
+    return _commit_sha(repo_root, target)
 
 
 def _task_cumulative_base(repo_root: Path, candidate_sha: str, goal_id: str, task_id: str) -> str:
@@ -706,8 +716,24 @@ def build_review_packet(
     tid = str(task_id or "").strip()
     if not tid:
         return {"schema_version": 1, "ok": False, "error_code": "TASK_ID_REQUIRED", "error": "--task-id is required"}
+    base_raw = str(base_ref if base_ref is not None else "auto").strip() or "auto"
+    head = str(head_ref or "HEAD").strip() or "HEAD"
+    if base_raw.lower() != "auto" and not _commit_sha(repo_root, base_raw):
+        return {
+            "schema_version": 1,
+            "ok": False,
+            "error_code": "BASE_REF_UNRESOLVED",
+            "error": f"Unable to resolve base ref {base_raw!r} to a commit",
+        }
+    head_lookup = "HEAD" if head.upper() in {"WORKTREE", "AUTO"} else head
+    if not _commit_sha(repo_root, head_lookup):
+        return {
+            "schema_version": 1,
+            "ok": False,
+            "error_code": "HEAD_REF_UNRESOLVED",
+            "error": f"Unable to resolve head ref {head!r} to a commit",
+        }
     fsm = _load_tasks_module()
-    head = str(head_ref or "HEAD").strip()
     head_full = _head_full(repo_root, head)
     current_head = _head_full(repo_root, "HEAD")
     snapshot_ref = head_full if head_full and head_full != current_head else ""
@@ -742,7 +768,25 @@ def build_review_packet(
         task_id=tid,
         goal_id=gid,
     )
-    changed = _changed_files(repo_root, resolved_base, head)
+    if not _commit_sha(repo_root, resolved_base):
+        return {
+            "schema_version": 1,
+            "ok": False,
+            "error_code": "BASE_REF_UNRESOLVED",
+            "error": f"Unable to resolve base ref {resolved_base!r} to a commit",
+            "goal_id": gid,
+            "task_id": tid,
+        }
+    changed, diff_error = _changed_files(repo_root, resolved_base, head)
+    if diff_error:
+        return {
+            "schema_version": 1,
+            "ok": False,
+            "error_code": "DIFF_FAILED",
+            "error": diff_error,
+            "goal_id": gid,
+            "task_id": tid,
+        }
     write_scope = [str(x).replace("\\", "/") for x in (task_obj.get("write_scope") or []) if str(x).strip()]
     in_scope = [f for f in changed if path_in_write_scope(f, write_scope)]
     out_scope = [f for f in changed if f not in in_scope]

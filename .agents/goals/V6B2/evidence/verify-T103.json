@@ -5,15 +5,15 @@
   "task_id": "T103",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_v6b2_m3_epoch_gates.py && python3 .agents/scripts/proto.py check",
   "exit_code": 0,
-  "head_sha": "bf5c210c8e228714ba40dba9c18f239d960ac36a",
-  "product_tree_digest": "84e2dcfd2771719065deeb6ccbf526de48fef70bad5da25e9becf7f4323baf71",
+  "head_sha": "c887a5b2a199692abc15d9fcba7dd8ca131afbe8",
+  "product_tree_digest": "51c4326fc096b40c8af14bb0087a569ff5a3c0aa7d7d975dce11762d23e56ec5",
   "env_fingerprint": "c0b670a61d9404768babd68adc9a16ac5ec38206355e938409d88b16bb56a43b",
-  "executed_at": "2027-01-01T18:44:55Z",
+  "executed_at": "2027-01-01T19:04:04Z",
   "owner": "forge-loop",
-  "fencing_token": 502,
-  "output_sha256": "8ac7f69bfc4c714122fa78f98f75f12a5a0a17d501ecc7a1b1ba55d1abdfadc9",
+  "fencing_token": 504,
+  "output_sha256": "b6216626681fc70597da70db484f27e39f7ab04f443c63d537240ed8abc5c995",
   "output_truncated": false,
-  "stdout_tail": ".....................                                                    [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T102 review_rounds=3 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T103 review_rounds=6 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.\n",
+  "stdout_tail": ".......................                                                  [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T102 review_rounds=3 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T103 review_rounds=7 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.\n",
   "stderr_tail": "",
   "warnings_detected": [],
   "warnings_count": 0,
@@ -23,9 +23,9 @@
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
   "verify_cmd_digest": "620d293109fecbe812cfa9f689179002863a3ee27436cf3ff34a29d2188b65ab",
-  "verification_input_digest": "df0698432875083fac4f79ff361ec5efb67e1d5ed30a99e612fff3a5b64dab65",
-  "input_digest": "df0698432875083fac4f79ff361ec5efb67e1d5ed30a99e612fff3a5b64dab65",
-  "scope_digest": "e22f44c1ef5abfae67e32aa91d307d3462698a177f08525510987a190a055dc7",
+  "verification_input_digest": "a5b3bc97f01957c66121cb526008cafb0faaf713b0fc11813f89717228e873e3",
+  "input_digest": "a5b3bc97f01957c66121cb526008cafb0faaf713b0fc11813f89717228e873e3",
+  "scope_digest": "8b8bc339b51702c5f365322f66538c7afede8a28952c295222ab11342cbc379b",
   "scope_paths": [
     ".agents/scripts/**",
     "pyproject.toml",
@@ -35,10 +35,10 @@
     "tests/unit/**"
   ],
   "build_test_config_digest": "ff52878c146d5d9e553b9dc9096a70bcde4720937ef87878580e1c6037c507c9",
-  "trusted_controller_sha": "a5026d58c3a7643c55b221a3db817f58fe2c82c11a013df581a886e4752f24f3",
+  "trusted_controller_sha": "8568a087ad30b98416f463b3d12a0283077a27831fc24d2d6c050f6a91ceac76",
   "obligation_and_contract_digest": "c43d5a08bae4e44030c5d7d86c3d71d1f95fd7a0ab066274daea8c7ed49f1ecd",
   "dep_digests": [],
-  "scoped_product_tree_digest": "90212d86548ff765419be32d6d4047b2ee4760ea039bfe376b1a26fae562826b",
+  "scoped_product_tree_digest": "2b907ab9d1ee1ea76c94ac8d3ef54afc5a6c36ded9962f1aebff0db3d77163c6",
   "shared_contract_paths": [
     ".agents/config.json",
     ".agents/current/ACCEPTANCE.json",
@@ -65,7 +65,7 @@
     "tsconfig.json",
     "yarn.lock"
   ],
-  "candidate_sha": "bf5c210c8e228714ba40dba9c18f239d960ac36a",
+  "candidate_sha": "c887a5b2a199692abc15d9fcba7dd8ca131afbe8",
   "claimed_goal_revision": 1,
-  "receipt_sha256": "6209fdfb404c8e57c2afd9ccc640f519ddc08a409854ac34d775d3497086d8d0"
+  "receipt_sha256": "67a4576c5f77e61ba62c4f50c8cce251cd5a18f7ea066230057dd848082971c3"
 }

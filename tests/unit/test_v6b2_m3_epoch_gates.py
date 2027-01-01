@@ -1609,3 +1609,117 @@ def test_v6b2_c3_review_packet_binds_claimed_goal_revision_to_candidate_snapshot
         assert packet["gates"]["ok"] is True, packet["gates"]
         scope = packet["targeted_review_scope"]
         assert scope["verify_receipt"]["claimed_goal_revision"] == 1, scope
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_review_packet_rejects_unresolved_explicit_refs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # contract: V6B2-C3
+    repo = _init_git(tmp_path / "packet_unresolved_refs")
+    gdir = repo / ".agents" / "goals" / "G1"
+    gdir.mkdir(parents=True)
+    (gdir / "TASKS.yaml").write_text(
+        "goal_id: G1\ntasks:\n  - id: T101\n    title: Add feature\n    status: IN_REVIEW\n"
+        "    write_scope:\n      - app.py\n"
+        "    verify_cmd: python3 -c 'print(1)'\n",
+        encoding="utf-8",
+    )
+    (repo / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base")
+    base = _git(repo, "rev-parse", "HEAD")
+
+    for builder in (gates_review_packet.build_review_packet, gates_ops.build_review_packet):
+        bad_base = builder(repo, task_id="T101", goal_id="G1", base_ref="does-not-exist", head_ref="HEAD")
+        assert bad_base["ok"] is False, bad_base
+        assert bad_base["error_code"] == "BASE_REF_UNRESOLVED", bad_base
+        assert "targeted_review_scope" not in bad_base, bad_base
+
+        bad_head = builder(repo, task_id="T101", goal_id="G1", base_ref=base, head_ref="does-not-exist")
+        assert bad_head["ok"] is False, bad_head
+        assert bad_head["error_code"] == "HEAD_REF_UNRESOLVED", bad_head
+        assert "targeted_review_scope" not in bad_head, bad_head
+
+        good = builder(repo, task_id="T101", goal_id="G1", base_ref=base, head_ref="HEAD")
+        assert good["ok"] is True, good
+        assert good["targeted_review_scope"]["candidate_sha"] == base
+
+    assert proto.main([
+        "--repo-root", str(repo), "review-packet", "--task-id", "T101", "--goal-id", "G1",
+        "--base-ref", "does-not-exist", "--head-ref", "HEAD", "--json",
+    ]) == 2
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is False and payload["error_code"] == "BASE_REF_UNRESOLVED", payload
+    assert "targeted_review_scope" not in payload, payload
+
+    assert proto.main([
+        "--repo-root", str(repo), "review-packet", "--task-id", "T101", "--goal-id", "G1",
+        "--base-ref", base, "--head-ref", "does-not-exist", "--json",
+    ]) == 2
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is False and payload["error_code"] == "HEAD_REF_UNRESOLVED", payload
+    assert "targeted_review_scope" not in payload, payload
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_verification_binding_rejects_unresolved_explicit_refs(tmp_path: Path) -> None:
+    # contract: V6B2-C3
+    repo = _init_git(tmp_path / "verify_unresolved_ref")
+    (repo / "app.txt").write_text("v1\n", encoding="utf-8")
+    cfg = repo / ".agents" / "config.json"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(
+        json.dumps({"protocol": {"integration_branch": "dev/auto-dev", "release_branch": "main"}}) + "\n",
+        encoding="utf-8",
+    )
+    cur = repo / ".agents" / "current"
+    cur.mkdir(parents=True)
+    (cur / "GOAL.md").write_text("# Goal GB\n- **GB-C1**: demo\n", encoding="utf-8")
+    (cur / "ACCEPTANCE.json").write_text(
+        json.dumps({"schema_version": 1, "goal_id": "GB", "obligations": {"GB-C1": {"criterion": "demo"}}}) + "\n",
+        encoding="utf-8",
+    )
+    verify_cmd = "python3 -c 'print(1)'"
+    tasks_path = cur / "TASKS.yaml"
+    tasks_path.write_text(
+        "goal_id: GB\ntasks:\n  - id: T101\n    status: IN_PROGRESS\n    depends_on: []\n"
+        "    write_scope: [app.txt]\n"
+        f"    verify_cmd: {json.dumps(verify_cmd)}\n",
+        encoding="utf-8",
+    )
+    _write_lock(repo, 1, status="locked")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base")
+    assert fsm_ops.cmd_run_verify(repo, task_id="T101", owner="worker-1", fencing_token=1) == 0
+    receipt = json.loads((cur / "evidence" / "verify-T101.json").read_text(encoding="utf-8"))
+    task_obj = next(
+        t for t in proto.parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))["tasks"] if t["id"] == "T101"
+    )
+
+    with pytest.raises(ValueError):
+        gates_verification.compute_verification_binding(
+            repo, goal_id="GB", task_id="T101", verify_cmd=verify_cmd, task_obj=task_obj, ref="does-not-exist"
+        )
+    with pytest.raises(ValueError):
+        verify_binding.compute_verification_binding(
+            repo, goal_id="GB", task_id="T101", verify_cmd=verify_cmd, task_obj=task_obj, ref="does-not-exist"
+        )
+
+    for kwargs in (
+        {"candidate_ref": "does-not-exist"},
+        {"ref": "does-not-exist"},
+        {"candidate_ref": "does-not-exist", "ref": "does-not-exist"},
+    ):
+        errs = gates_verification.validate_receipt_binding(
+            repo, receipt, goal_id="GB", task_id="T101", task_obj=task_obj, verify_cmd=verify_cmd,
+            env_fingerprint=receipt["env_fingerprint"], **kwargs,
+        )
+        assert any("cannot be resolved to a commit" in e for e in errs), (kwargs, errs)
+
+    assert gates_verification.validate_receipt_binding(
+        repo, receipt, goal_id="GB", task_id="T101", task_obj=task_obj, verify_cmd=verify_cmd,
+        env_fingerprint=receipt["env_fingerprint"], candidate_ref="HEAD", ref="HEAD",
+    ) == []
