@@ -93,6 +93,7 @@ tasks:
       - .agents/PROTOCOL.md
       - .agents/RELEASE-ACCEPTANCE.md
     write_scope:
+      - pyproject.toml
       - src/agateon_forge/**
       - scripts/**
       - runtime/**
@@ -118,6 +119,7 @@ tasks:
       - .agents/PROTOCOL.md
       - .agents/RELEASE-ACCEPTANCE.md
     write_scope:
+      - pyproject.toml
       - src/agateon_forge/**
       - scripts/**
       - runtime/**
