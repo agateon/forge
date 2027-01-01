@@ -7,7 +7,12 @@ import re
 from pathlib import Path
 from typing import Any
 
-from agateon_forge.store.ledger import AtomicLedger, default_coordination_payload
+from agateon_forge.store.ledger import (
+    AtomicLedger,
+    LedgerCorruptionError,
+    LedgerMissingError,
+    default_coordination_payload,
+)
 
 
 class CoordinationCorruptError(ValueError):
@@ -34,15 +39,13 @@ def find_active_goals_for_migration(target_dir: Path) -> list[str]:
     coord_path = target_dir / ".agents" / "coordination.json"
     if coord_path.is_file():
         try:
-            coord = json.loads(coord_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
+            # Reuse the single authoritative ledger contract (JSON shape and
+            # schema_version validation) instead of a partial local parser.
+            coord = AtomicLedger(target_dir).load_strict()
+        except (LedgerCorruptionError, LedgerMissingError, OSError) as exc:
             raise CoordinationCorruptError(
                 f"corrupt {coord_path}: cannot safely determine active Goals before --to-thin ({exc})"
             ) from exc
-        if not isinstance(coord, dict):
-            raise CoordinationCorruptError(
-                f"corrupt {coord_path}: expected a JSON object before --to-thin"
-            )
         active_goals = coord.get("active_goals")
         if active_goals is not None and not isinstance(active_goals, dict):
             raise CoordinationCorruptError(

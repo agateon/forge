@@ -472,6 +472,50 @@ def test_v6b2_c3_to_thin_corrupt_coordination_blocks_migration(
 
 @pytest.mark.integration
 @pytest.mark.contract
+def test_v6b2_c3_to_thin_structurally_corrupt_coordination_blocks_migration(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # contract: V6B2-C3
+    for idx, malformed in enumerate(
+        (
+            b'{"schema_version":"invalid","active_goals":{}}',
+            b'{"schema_version":0,"active_goals":{}}',
+            b'{"schema_version":true,"active_goals":{}}',
+            b'{"schema_version":1,"active_goals":[]}',
+            b'[]',
+        )
+    ):
+        probe = _init_git(tmp_path / f"struct_corrupt_{idx}", branch="main")
+        coord_dir = probe / ".agents"
+        coord_dir.mkdir(parents=True)
+        (coord_dir / "coordination.json").write_bytes(malformed)
+        with pytest.raises(CoordinationCorruptError):
+            find_active_goals_for_migration(probe)
+
+    repo = _init_git(tmp_path / "thin_struct_corrupt", branch="main")
+    (repo / "README.md").write_text("# Demo\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "init")
+    assert cli.main(["install", "--mode", "vendored", "--repo-root", str(repo), "--json"]) == 0
+    capsys.readouterr()
+    coord = repo / ".agents" / "coordination.json"
+    bad_schema = b'{"schema_version":"invalid","active_goals":{}}'
+    coord.write_bytes(bad_schema)
+    with pytest.raises(CoordinationCorruptError):
+        find_active_goals_for_migration(repo)
+
+    rc = cli.main(["upgrade", "--to-thin", "--repo-root", str(repo), "--json"])
+    assert rc == 2
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is False
+    assert payload["error"] == "coordination_corrupt"
+    assert payload["error_code"] == "COORDINATION_CORRUPT"
+    assert coord.read_bytes() == bad_schema
+    assert (repo / ".agents" / "scripts" / "proto.py").is_file()
+
+
+@pytest.mark.integration
+@pytest.mark.contract
 def test_v6b2_c3_to_thin_yaml_status_quotes_and_case_and_gitattributes_full_lf(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
