@@ -31,7 +31,7 @@ tasks:
   - id: T101
     milestone: V6B2
     title: "M1: Six-layer src/agateon_forge architecture skeleton, thin CLI composition, packaging and dual-mode compatibility"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - V6B2-C1
     context_files:

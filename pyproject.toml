@@ -22,7 +22,17 @@ forge = "agateon_forge.cli:main"
 
 [tool.setuptools]
 include-package-data = false
-packages = ["agateon_forge", "agateon_forge._runtime"]
+packages = [
+    "agateon_forge",
+    "agateon_forge.domain",
+    "agateon_forge.store",
+    "agateon_forge.gitops",
+    "agateon_forge.runners",
+    "agateon_forge.engine",
+    "agateon_forge.cli",
+    "agateon_forge.cli.commands",
+    "agateon_forge._runtime",
+]
 package-dir = {"" = "src", "agateon_forge._runtime" = "runtime"}
 
 [tool.setuptools.dynamic]
