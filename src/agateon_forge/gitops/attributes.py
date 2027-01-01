@@ -207,9 +207,7 @@ def _expand_macros(attrs: list[str], macros: dict[str, list[str]]) -> list[str]:
 
 def _strip_pattern_prefix(pattern: str) -> str:
     pat = pattern.strip()
-    while pat.startswith("./"):
-        pat = pat[2:]
-    while pat.startswith("/"):
+    if pat.startswith("/"):
         pat = pat[1:]
     return pat
 
@@ -251,11 +249,16 @@ def _find_class_end(pat: str, start: int) -> int:
 
 
 def _tokens_for_pattern(pattern: str) -> list[tuple[str, object]]:
+    anchored = pattern.strip().startswith("/")
     pat = _strip_pattern_prefix(pattern)
     if not pat:
         return []
-    if "/" not in pat:
+    if not anchored and "/" not in pat:
         pat = "**/" + pat
+    literal_prefix_end = next(
+        (idx for idx, ch in enumerate(pat) if ch in "*?[\\"),
+        len(pat),
+    )
     tokens: list[tuple[str, object]] = []
     i = 0
     n = len(pat)
@@ -269,16 +272,27 @@ def _tokens_for_pattern(pattern: str) -> list[tuple[str, object]]:
                 tokens.append(("literal", "\\"))
                 i += 1
             continue
-        if pat[i : i + 3] == "**/":
-            tokens.append(("globstar_dir", None))
-            i += 3
-        elif pat[i : i + 2] == "**":
-            tokens.append(("globstar", None))
-            i += 2
-        elif ch == "*":
+        if ch == "*":
+            j = i
+            while j < n and pat[j] == "*":
+                j += 1
+            run_len = j - i
+            at_segment_end = j >= n or pat[j] == "/"
+            globstar_capable = at_segment_end and (
+                i == literal_prefix_end or (i > 0 and pat[i - 1] == "/")
+            )
+            if run_len >= 2 and globstar_capable:
+                if j < n and pat[j] == "/":
+                    tokens.append(("globstar_dir", None))
+                    i = j + 1
+                    continue
+                tokens.append(("globstar", None))
+                i = j
+                continue
             tokens.append(("star", None))
-            i += 1
-        elif ch == "?":
+            i = j
+            continue
+        if ch == "?":
             tokens.append(("question", None))
             i += 1
         elif ch == "[":
@@ -408,37 +422,47 @@ class _NFA:
     def __init__(self, pattern: str) -> None:
         self.transitions: list[list[tuple[Predicate, int]]] = []
         self.epsilons: list[list[int]] = []
-        tokens = _tokens_for_pattern(pattern)
-        count = len(tokens) + 1
-        for _ in range(count):
+
+        def _new_state() -> int:
             self.transitions.append([])
             self.epsilons.append([])
-        self.start = 0
-        self.accept = len(tokens)
-        for idx, (kind, value) in enumerate(tokens):
-            nxt = idx + 1
+            return len(self.transitions) - 1
+
+        tokens = _tokens_for_pattern(pattern)
+        cur = _new_state()
+        self.start = cur
+        for kind, value in tokens:
+            nxt = _new_state()
             if kind == "literal":
                 ch = str(value)
 
                 def _lit(symbol: str, _ch: str = ch) -> bool:
                     return symbol == _ch
 
-                self.transitions[idx].append((_lit, nxt))
+                self.transitions[cur].append((_lit, nxt))
             elif kind == "question":
-                self.transitions[idx].append((lambda symbol: symbol != "/", nxt))
+                self.transitions[cur].append((lambda symbol: symbol != "/", nxt))
             elif kind == "star":
-                self.transitions[idx].append((lambda symbol: symbol != "/", idx))
-                self.epsilons[idx].append(nxt)
+                self.transitions[cur].append((lambda symbol: symbol != "/", cur))
+                self.epsilons[cur].append(nxt)
             elif kind == "globstar":
-                self.transitions[idx].append((lambda symbol: True, idx))
-                self.epsilons[idx].append(nxt)
+                self.transitions[cur].append((lambda symbol: True, cur))
+                self.epsilons[cur].append(nxt)
             elif kind == "globstar_dir":
-                self.epsilons[idx].append(nxt)
-                self.transitions[idx].append((lambda symbol: True, idx))
-                self.transitions[idx].append((lambda symbol: symbol == "/", nxt))
+                # A ``**/`` segment matches nothing, a lone separator, or any
+                # prefix ending with a path separator. The suffix therefore
+                # starts only at a directory boundary, never mid-segment.
+                self.epsilons[cur].append(nxt)
+                loop = _new_state()
+                self.transitions[cur].append((lambda symbol: symbol == "/", nxt))
+                self.transitions[cur].append((lambda symbol: True, loop))
+                self.transitions[loop].append((lambda symbol: True, loop))
+                self.transitions[loop].append((lambda symbol: symbol == "/", nxt))
             else:
                 pred = _class_predicate(str(value))
-                self.transitions[idx].append((pred, nxt))
+                self.transitions[cur].append((pred, nxt))
+            cur = nxt
+        self.accept = cur
 
     def closure(self, states: set[int]) -> set[int]:
         out = set(states)
@@ -843,12 +867,9 @@ def _nested_gitattributes_files(repo_root: Path | str | None) -> list[tuple[str,
 
 def _scope_nested_pattern(pattern: str, rel_dir: str) -> str:
     pat = pattern.strip()
-    while pat.startswith("./"):
-        pat = pat[2:]
     if pat.startswith("/"):
-        pat = pat[1:]
-    if not pat:
-        return ""
+        rest = pat[1:]
+        return f"{rel_dir}/{rest}" if rest else ""
     if "/" in pat:
         return f"{rel_dir}/{pat}"
     return f"{rel_dir}/**/{pat}"

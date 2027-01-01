@@ -32,6 +32,8 @@ from agateon_forge.engine.gates import (  # noqa: E402
 )
 from agateon_forge.domain.entrypoints import AGENTS_GITATTRIBUTES_CONTENT  # noqa: E402
 from agateon_forge.gitops.attributes import (  # noqa: E402
+    _pattern_matches,
+    _scope_nested_pattern,
     ensure_agents_gitattributes,
     lf_rules_complete,
     overridden_lf_rules,
@@ -2375,3 +2377,140 @@ def test_v6b2_c3_gitattributes_rejects_nested_overrides_and_repairs(
     assert lf_rules_complete(
         (thin_repo / ".agents" / ".gitattributes").read_text(encoding="utf-8"), thin_repo
     ) is True
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_gitattributes_later_enabler_does_not_suppress_segment_start_override(
+    tmp_path: Path,
+) -> None:
+    # contract: V6B2-C3
+    # Regressions for wildmatch NFA over-acceptance: later LF enablers must not
+    # be treated as matching paths Git does not match (mid-segment suffix and
+    # over-broad trailing globstar after a bracket class), which previously
+    # suppressed real ``eol=crlf`` overrides and failed open.
+    cases = (
+        (
+            "mid_segment",
+            ".agents/goals/ax.json",
+            ".agents/goals/ax.json eol=crlf\nx.json eol=lf\n",
+            "ax.json eol=crlf\nx.json eol=lf\n",
+        ),
+        (
+            "class_prefix",
+            ".agents/goals/a/b",
+            ".agents/goals/a/b eol=crlf\n.agents/goals/[a]*** eol=lf\n",
+            "a/b eol=crlf\n[a]*** eol=lf\n",
+        ),
+    )
+    for location in ("info", "nested"):
+        for case_name, target_rel, info_rules, nested_rules in cases:
+            repo = _init_git(tmp_path / f"ga_later_enabler_{location}_{case_name}")
+            ga = repo / ".agents" / ".gitattributes"
+            ga.parent.mkdir(parents=True)
+            ga.write_text(AGENTS_GITATTRIBUTES_CONTENT, encoding="utf-8")
+            target = repo / target_rel
+            target.parent.mkdir(parents=True)
+            target.write_text("{}\n", encoding="utf-8")
+            if location == "info":
+                attr_file = repo / ".git" / "info" / "attributes"
+                attr_file.parent.mkdir(parents=True, exist_ok=True)
+                attr_file.write_text(info_rules, encoding="utf-8")
+            else:
+                attr_file = repo / ".agents" / "goals" / ".gitattributes"
+                attr_file.write_text(nested_rules, encoding="utf-8")
+
+            before = _git(repo, "check-attr", "eol", "--", target_rel)
+            assert "eol: crlf" in before, (location, case_name, before)
+            ga_text = ga.read_text(encoding="utf-8")
+            assert lf_rules_complete(ga_text, repo) is False, (location, case_name)
+            assert overridden_lf_rules(ga_text, repo), (location, case_name)
+            blocked = run_gates(GateContext(repo_root=repo), names=["gitattributes_lf"])
+            assert blocked["ok"] is False and any(
+                "override" in v for v in blocked["violations"]
+            ), (location, case_name, blocked)
+            assert ensure_agents_gitattributes(repo) is True, (location, case_name)
+            assert lf_rules_complete(ga.read_text(encoding="utf-8"), repo) is True, (
+                location,
+                case_name,
+            )
+            assert ensure_agents_gitattributes(repo) is False, (location, case_name)
+            assert run_gates(GateContext(repo_root=repo), names=["gitattributes_lf"])[
+                "ok"
+            ] is True
+            after = _git(repo, "check-attr", "eol", "--", target_rel)
+            assert "eol: lf" in after, (location, case_name, after)
+
+
+@pytest.mark.fast
+@pytest.mark.contract
+def test_v6b2_c3_wildmatch_globstar_respects_segment_boundaries(tmp_path: Path) -> None:
+    # contract: V6B2-C3
+    # The wildmatch NFA must agree with Git: ``**/`` only starts its suffix at a
+    # directory boundary, trailing ``**`` crosses slashes only under Git's
+    # literal-prefix/segment rules, and leading-slash/no-slash anchoring is exact.
+    assert _pattern_matches("x.json", ".agents/goals/ax.json") is False
+    assert _pattern_matches("[a-c].json", ".agents/goals/xa.json") is False
+    assert _pattern_matches("x.json", ".agents/goals/x.json") is True
+    assert _pattern_matches("x\\.json", ".agents/goals/x.json") is True
+    assert _pattern_matches(".agents/**/x.json", ".agents/goals/x.json") is True
+    assert _pattern_matches(".agents/**/x.json", ".agents/goals/ax.json") is False
+    assert _pattern_matches("a/b**/c", "a/b/c") is True
+    assert _pattern_matches("a/b**/c", "a/bc") is True
+    assert _pattern_matches("a/b**", "a/b/c") is True
+    assert _pattern_matches("x**", "a/x/b") is False
+    assert _pattern_matches("x**", "a/xb") is True
+    assert _pattern_matches("[a-c]***/b", "a/x/b") is False
+    assert _pattern_matches("[a-c]***/b", "a/b") is True
+    assert _pattern_matches("*/[!a]***", "a/x/b") is False
+    assert _pattern_matches("/x.json", ".agents/goals/x.json") is False
+    assert _pattern_matches("//a", "a") is False
+    assert _pattern_matches("a\\*b***/c", "a*b/x/c") is False
+    assert _pattern_matches("a/**b", "a/x/y/b") is False
+    assert _pattern_matches("a/**b", "a/xb") is True
+    assert _pattern_matches("a/**/b", "a/x/y/b") is True
+    assert _pattern_matches("a/**/b", "a/b") is True
+
+    repo = _init_git(tmp_path / "ga_wildmatch_segment")
+    (repo / ".agents" / "goals").mkdir(parents=True)
+    for rel in (".agents/goals/x.json", ".agents/goals/ax.json", ".agents/goals/xa.json"):
+        (repo / rel).write_text("{}\n", encoding="utf-8")
+    info_attr = repo / ".git" / "info" / "attributes"
+    info_attr.parent.mkdir(parents=True, exist_ok=True)
+    for pattern, path, expected in (
+        ("x.json", ".agents/goals/x.json", True),
+        ("x.json", ".agents/goals/ax.json", False),
+        ("[a-c].json", ".agents/goals/xa.json", False),
+        ("a/b**/c", "a/b/c", True),
+        ("a/b**/c", "a/bc", True),
+        ("a/b**", "a/b/c", True),
+        ("x**", "a/x/b", False),
+        ("x**", "a/xb", True),
+        ("[a-c]***/b", "a/x/b", False),
+        ("[a-c]***/b", "a/b", True),
+        ("*/[!a]***", "a/x/b", False),
+        ("/x.json", ".agents/goals/x.json", False),
+        ("//a", "a", False),
+        ("a\\*b***/c", "a*b/x/c", False),
+    ):
+        info_attr.write_text(f"{pattern} eol=crlf\n", encoding="utf-8")
+        git_line = _git(repo, "check-attr", "eol", "--", path)
+        assert git_line.endswith(": crlf") is expected, (pattern, path, git_line)
+        assert _pattern_matches(pattern, path) is expected, (pattern, path)
+
+    info_attr.write_text("", encoding="utf-8")
+    nested_attr = repo / ".agents" / "goals" / ".gitattributes"
+    for pattern, path, expected in (
+        ("ax.json", ".agents/goals/ax.json", True),
+        ("ax.json", ".agents/goals/sub/ax.json", True),
+        ("/ax.json", ".agents/goals/ax.json", True),
+        ("/ax.json", ".agents/goals/sub/ax.json", False),
+        ("./ax.json", ".agents/goals/ax.json", False),
+        ("sub/ax.json", ".agents/goals/sub/ax.json", True),
+        ("/sub/ax.json", ".agents/goals/sub/ax.json", True),
+    ):
+        nested_attr.write_text(f"{pattern} eol=crlf\n", encoding="utf-8")
+        git_line = _git(repo, "check-attr", "eol", "--", path)
+        assert git_line.endswith(": crlf") is expected, (pattern, path, git_line)
+        scoped = _scope_nested_pattern(pattern, ".agents/goals")
+        assert _pattern_matches(scoped, path) is expected, (pattern, scoped, path)
