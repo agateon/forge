@@ -15,22 +15,7 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "V6B2/T000": {
-      "acquired_at": "2027-01-01T02:46:38Z",
-      "base_sha": "d2f8021e65388c0fc3af48a73e93d8702abcf73e",
-      "claimed_goal_revision": 1,
-      "expires_at": "2027-01-01T03:31:38Z",
-      "goal_id": "V6B2",
-      "heartbeat_at": "2027-01-01T02:46:38Z",
-      "lease_epoch": 461,
-      "owner": "forge-loop",
-      "plan_revision": 1,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T000"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
   "plan_revision": 1,
   "plan_revisions": [],

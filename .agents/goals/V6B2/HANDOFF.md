@@ -4,3 +4,4 @@
 - Verified clauses: none yet
 - Unverified clauses: V6B2-C1
 - Next step: run `T000` baseline check then `T001` holistic kickoff quality review.
+- [T000 | epoch 461 | implement | forge-loop] Deterministic driver T000 baseline verification (0-LLM).
