@@ -5,7 +5,7 @@
   "task_id": "T101",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_w532_upgrade_and_schema_compat.py tests/unit/test_w532_unified_cli_and_thin_repo.py",
   "exit_code": 0,
-  "head_sha": "e2b5e88e0daf0e1d3c3872e5add004a07986d004",
+  "head_sha": "2c74fd9d7d7c71c80439be5dcbba2c020382d782",
   "product_tree_digest": "3e6b5dff60899d3d0be33b99a8787832ee1f17975b111424d7aca88b2b277bf3",
   "env_fingerprint": "f6761526a26ea9b50c11bdd16fd100cd6329767e8416d2e59b060cb74fd92c9a",
   "executed_at": "2027-01-01T01:53:31Z",
@@ -22,5 +22,12 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "2d13d218087140ca1759c84c6f04338c2e401a73bf6daf79b7fe8f0a0254c992"
+  "reused_at": "2027-01-01T01:56:30Z",
+  "reused_by": "reviewer-opencode-v6b1g1-t101",
+  "reused_fencing_token": 456,
+  "reused_from_task": "T101",
+  "reused_same_task": true,
+  "reused_from_receipt": ".agents/goals/V6B1G1/evidence/verify-T101.json",
+  "reused_from_receipt_sha256": "2d13d218087140ca1759c84c6f04338c2e401a73bf6daf79b7fe8f0a0254c992",
+  "receipt_sha256": "dbd6292048c4111440c6f1854fe8e1a41c9d1e54d957e2d50907bbc1a3980cba"
 }

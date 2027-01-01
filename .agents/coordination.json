@@ -10,7 +10,7 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 455,
+  "fencing_token": 456,
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],

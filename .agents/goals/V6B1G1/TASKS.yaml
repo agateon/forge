@@ -15,12 +15,12 @@ tasks:
   - id: T101
     milestone: V6B1G1
     title: Harden forge upgrade --to-thin and Thin-Repo Agent entrypoint
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V6B1G1-C1
     depends_on: [T000]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_deterministic: true
     verify_cmd: python3 -m pytest -q tests/unit/test_w532_upgrade_and_schema_compat.py tests/unit/test_w532_unified_cli_and_thin_repo.py
   - id: T102
