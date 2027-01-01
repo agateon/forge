@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -347,66 +348,31 @@ def compute_verification_binding(
     env_fingerprint: str = "",
     ref: str = "",
 ) -> dict[str, Any]:
-    """Compute verify_cmd, input/scope digests, candidate binding, and non-stale claimed_goal_revision.
+    """Compute the complete W531 input binding via the canonical repo digest mechanism.
 
-    The product/config/scope digests are computed with the W531 six-tuple scheme over
-    content-hashed files so worktree execution and committed candidates are directly
-    comparable (including untracked new files once committed).
+    Reuses ``coordination_digest.compute_repo_verification_input_digest`` for the
+    six-tuple product/config/controller/obligation/env digest as well as the scoped
+    digest, so worktree execution and committed candidate refs are directly
+    comparable and the receipt is reproducible from its recorded tuple.
     """
     scope = _scope_paths(task_obj)
-    candidate_sha, ref_sha = _head_candidate(repo_root, ref)
-    files = _file_hashes(repo_root, ref_sha)
-    cfg_names = getattr(coordination_digest, "BUILD_TEST_CONFIG_FILENAMES", frozenset())
-    config_entries = [
-        f"{path}:{digest}" for path, digest in sorted(files.items()) if Path(path).name in cfg_names
-    ]
-    build_test_config_digest = _sha256_json(config_entries)
-    goal_rel = _resolve_goal_rel_for_binding(repo_root, goal_id, ref_sha)
-    goal_md_text = _read_goal_doc(repo_root, ref_sha, goal_rel, "GOAL.md")
-    acceptance_text = _read_goal_doc(repo_root, ref_sha, goal_rel, "ACCEPTANCE.json")
-    obligation_digest = _sha256_json({
-        "goal_id": goal_id or Path(goal_rel).name,
-        "task_id": "",
-        "goal_md_sha256": _sha256_text(goal_md_text.replace("\r\n", "\n").replace("\r", "\n")),
-        "acceptance_sha256": _sha256_text(acceptance_text.replace("\r\n", "\n").replace("\r", "\n")),
-    })
-    ctrl_sha = _controller_digest(repo_root)
-    product_digest = _sha256_json([f"{p}:{h}" for p, h in sorted(files.items())])
+    candidate_sha, explicit_ref = _head_candidate(repo_root, ref)
+    shared = list(getattr(coordination_digest, "DEFAULT_SHARED_CONTRACT_PATHS", ()))
     try:
-        input_digest = coordination_digest.compute_verification_input_digest(
-            product_tree_digest=product_digest,
-            build_test_config_digest=build_test_config_digest,
-            trusted_controller_sha=ctrl_sha,
-            obligation_and_contract_digest=obligation_digest,
-            dep_digests=[],
+        w531 = coordination_digest.compute_repo_verification_input_digest(
+            repo_root,
+            goal_id=goal_id,
+            task_id=task_id,
             env_fingerprint=str(env_fingerprint or ""),
+            dep_digests=[],
+            ref=explicit_ref,
+            scope_paths=scope,
+            shared_contract_paths=shared,
         )
     except Exception:
-        input_digest = ""
-    if scope:
-        shared = list(getattr(coordination_digest, "DEFAULT_SHARED_CONTRACT_PATHS", ()))
-        scoped_files = [
-            f"{p}:{h}"
-            for p, h in sorted(files.items())
-            if any(_scope_matches(p, pat) for pat in scope)
-            or any(_scope_matches(p, pat) for pat in shared)
-        ]
-        scoped_tree = _sha256_json(scoped_files)
-        try:
-            scope_digest = coordination_digest.compute_verification_input_digest(
-                product_tree_digest=scoped_tree,
-                build_test_config_digest=build_test_config_digest,
-                trusted_controller_sha=ctrl_sha,
-                obligation_and_contract_digest=obligation_digest,
-                dep_digests=[],
-                env_fingerprint=str(env_fingerprint or ""),
-                scope_paths=scope,
-                shared_contract_paths=shared,
-            )
-        except Exception:
-            scope_digest = _sha256_text(json.dumps({"scope": scope, "input_digest": input_digest}, sort_keys=True))
-    else:
-        scope_digest = _empty_scope_digest(str(verify_cmd or "").strip(), str(goal_id or ""))
+        w531 = {}
+    input_digest = str(w531.get("verification_input_digest") or "")
+    scope_digest = str(w531.get("scoped_digest") or "")
     return {
         "verify_cmd": str(verify_cmd or "").strip(),
         "verify_cmd_digest": _sha256_text(str(verify_cmd or "").strip()),
@@ -414,9 +380,13 @@ def compute_verification_binding(
         "input_digest": input_digest,
         "scope_digest": scope_digest,
         "scope_paths": scope,
-        "product_tree_digest": product_digest,
-        "build_test_config_digest": build_test_config_digest,
-        "obligation_and_contract_digest": obligation_digest,
+        "product_tree_digest": str(w531.get("product_tree_digest") or ""),
+        "build_test_config_digest": str(w531.get("build_test_config_digest") or ""),
+        "trusted_controller_sha": str(w531.get("trusted_controller_sha") or ""),
+        "obligation_and_contract_digest": str(w531.get("obligation_and_contract_digest") or ""),
+        "dep_digests": w531.get("dep_digests", []),
+        "scoped_product_tree_digest": str(w531.get("scoped_product_tree_digest") or ""),
+        "shared_contract_paths": w531.get("shared_contract_paths", shared),
         "candidate_sha": candidate_sha,
         "claimed_goal_revision": _current_goal_revision(repo_root, goal_id),
         "env_fingerprint": str(env_fingerprint or ""),
@@ -431,13 +401,81 @@ def attach_binding_fields(receipt: dict[str, Any], binding: dict[str, Any]) -> N
         "input_digest",
         "scope_digest",
         "scope_paths",
+        "product_tree_digest",
         "build_test_config_digest",
+        "trusted_controller_sha",
         "obligation_and_contract_digest",
+        "dep_digests",
+        "scoped_product_tree_digest",
+        "shared_contract_paths",
         "candidate_sha",
         "claimed_goal_revision",
     ):
-        if key in binding:
+        if key in binding and binding[key] not in (None, ""):
             receipt[key] = binding[key]
+        elif key in binding and key in ("dep_digests", "scope_paths"):
+            receipt[key] = binding[key]
+
+
+def _receipt_digest(receipt: dict[str, Any]) -> str:
+    canonical = json.dumps(
+        {k: v for k, v in receipt.items() if k != "receipt_sha256"},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _receipt_integrity_errors(receipt: dict[str, Any]) -> list[str]:
+    errors: list[str] = []
+    exit_code = receipt.get("exit_code")
+    if type(exit_code) is not int or exit_code != 0:
+        errors.append(f"verify-proof: verification receipt did not pass (exit_code={exit_code!r})")
+    rec_sha = receipt.get("receipt_sha256")
+    if not isinstance(rec_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", rec_sha):
+        errors.append("verify-proof: missing or invalid receipt_sha256 integrity field")
+    elif rec_sha != _receipt_digest(receipt):
+        errors.append(
+            "verify-proof: tampered receipt_sha256 integrity mismatch "
+            f"(recorded {rec_sha[:12]} != computed {_receipt_digest(receipt)[:12]})"
+        )
+    return errors
+
+
+def _canonical_tuple_errors(
+    receipt: dict[str, Any],
+    binding: dict[str, Any],
+    recorded_input: str,
+) -> list[str]:
+    errors: list[str] = []
+    recorded_prod = str(receipt.get("product_tree_digest") or "").strip()
+    recorded_build = str(receipt.get("build_test_config_digest") or "").strip()
+    recorded_obl = str(receipt.get("obligation_and_contract_digest") or "").strip()
+    recorded_ctrl = str(receipt.get("trusted_controller_sha") or "").strip()
+    recorded_env = str(receipt.get("env_fingerprint") or "").strip()
+    if not recorded_prod or not recorded_build or not recorded_obl or not recorded_input:
+        return errors
+    ctrl_for_canon = recorded_ctrl or str(binding.get("trusted_controller_sha") or "").strip()
+    if not ctrl_for_canon:
+        return errors
+    try:
+        recomputed = coordination_digest.compute_verification_input_digest(
+            product_tree_digest=recorded_prod,
+            build_test_config_digest=recorded_build,
+            trusted_controller_sha=ctrl_for_canon,
+            obligation_and_contract_digest=recorded_obl,
+            dep_digests=receipt.get("dep_digests") or [],
+            env_fingerprint=recorded_env,
+        )
+    except Exception:
+        return errors
+    if recomputed != recorded_input:
+        errors.append(
+            "verify-proof: verification_input_digest is not reproducible from the canonical W531 tuple "
+            f"(recorded {recorded_input[:12]} != recomputed {recomputed[:12]})"
+        )
+    return errors
 
 
 def _candidate_is_current_or_ancestor(
@@ -494,7 +532,7 @@ def validate_receipt_binding(
     check_digest: bool = True,
     allow_descendant_candidate: bool = False,
 ) -> list[str]:
-    errors: list[str] = []
+    errors: list[str] = _receipt_integrity_errors(receipt)
     missing = [key for key in _REQUIRED_BINDING_KEYS if not _binding_field_present(receipt, key)]
     if missing:
         errors.append(
@@ -512,6 +550,8 @@ def validate_receipt_binding(
         env_fingerprint=env_fingerprint,
         ref=ref,
     )
+    if check_digest and not binding.get("verification_input_digest"):
+        errors.append("verify-proof: unable to compute canonical W531 verification_input_digest binding")
     recorded_cmd = str(receipt.get("verify_cmd") or "").strip()
     if recorded_cmd != str(verify_cmd or "").strip():
         errors.append(
@@ -542,6 +582,20 @@ def validate_receipt_binding(
             )
     elif "scope_paths" not in missing:
         errors.append(f"verify-proof: invalid scope_paths binding {recorded_scope_paths!r}")
+    recorded_prod = str(receipt.get("product_tree_digest") or "").strip()
+    if check_digest and recorded_prod and binding["product_tree_digest"] and recorded_prod != binding["product_tree_digest"]:
+        errors.append(
+            "verify-proof: stale product_tree_digest binding "
+            f"(recorded {recorded_prod[:12]} != current {binding['product_tree_digest'][:12]})"
+        )
+    recorded_ctrl = str(receipt.get("trusted_controller_sha") or "").strip()
+    if check_digest and recorded_ctrl and binding["trusted_controller_sha"] and recorded_ctrl != binding["trusted_controller_sha"]:
+        errors.append(
+            "verify-proof: stale trusted_controller_sha binding "
+            f"(recorded {recorded_ctrl[:12]} != current {binding['trusted_controller_sha'][:12]})"
+        )
+    if check_digest:
+        errors.extend(_canonical_tuple_errors(receipt, binding, recorded_input))
     recorded_rev = receipt.get("claimed_goal_revision")
     if recorded_rev is not None and recorded_rev != "":
         if isinstance(recorded_rev, bool) or not isinstance(recorded_rev, int):
@@ -588,7 +642,7 @@ def reuse_binding_errors(
     verify_cmd: str,
     env_fingerprint: str = "",
 ) -> list[str]:
-    errors: list[str] = []
+    errors: list[str] = _receipt_integrity_errors(prev_receipt)
     for key in _REQUIRED_REUSE_KEYS:
         if not _binding_field_present(prev_receipt, key):
             errors.append(f"reuse binding missing {key}")
@@ -604,7 +658,7 @@ def reuse_binding_errors(
     if recorded_cmd != binding["verify_cmd"]:
         errors.append("reuse binding verify_cmd mismatch")
     recorded_input = str(prev_receipt.get("verification_input_digest") or prev_receipt.get("input_digest") or "").strip()
-    if binding["verification_input_digest"] and recorded_input != binding["verification_input_digest"]:
+    if not binding["verification_input_digest"] or recorded_input != binding["verification_input_digest"]:
         errors.append("reuse binding verification_input_digest mismatch")
     if str(prev_receipt.get("scope_digest") or "").strip() != binding["scope_digest"]:
         errors.append("reuse binding scope_digest mismatch")
@@ -622,8 +676,9 @@ def reuse_binding_errors(
     if not _candidate_is_current_or_ancestor(repo_root, candidate, binding["candidate_sha"]):
         errors.append("reuse binding candidate_sha not bound to current candidate")
     recorded_cmd_digest = str(prev_receipt.get("verify_cmd_digest") or "").strip()
-    if recorded_cmd_digest and recorded_cmd_digest != binding["verify_cmd_digest"]:
+    if recorded_cmd_digest != binding["verify_cmd_digest"]:
         errors.append("reuse binding verify_cmd_digest mismatch")
+    errors.extend(_canonical_tuple_errors(prev_receipt, binding, recorded_input))
     return errors
 
 

@@ -116,10 +116,10 @@ def test_v0518_c1_verification_input_digest_and_guard_digest_crlf_invariant(tmp_
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-m", "init")
 
-    lf_vid = coordination_digest.compute_repo_verification_input_digest(tmp_path, goal_id="G1")
     # For guard_ops.compute_tree_digest in a Git repo, use an untracked file so git status stays '??'
     untracked = tmp_path / "notes.txt"
     untracked.write_bytes(b"line 1\nline 2\n")
+    lf_vid = coordination_digest.compute_repo_verification_input_digest(tmp_path, goal_id="G1")
     lf_guard = guard_ops.compute_tree_digest(tmp_path)
     untracked.write_bytes(b"line 1\r\nline 2\r\n")
     crlf_guard = guard_ops.compute_tree_digest(tmp_path)

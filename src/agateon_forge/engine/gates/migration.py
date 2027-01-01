@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agateon_forge.gitops.attributes import lf_rules_complete, missing_lf_rules
+from agateon_forge.gitops.attributes import lf_rules_complete, missing_lf_rules, overridden_lf_rules
 from agateon_forge.store.coordination_store import (
     CoordinationCorruptError,
     find_active_goals_for_migration,
@@ -35,9 +35,14 @@ def gitattributes_lf_errors(target_dir: Path) -> list[str]:
     if lf_rules_complete(content):
         return []
     missing = missing_lf_rules(content)
+    overridden = overridden_lf_rules(content)
+    details: list[str] = []
+    if missing:
+        details.append("missing managed LF rules " + ", ".join(missing))
+    if overridden:
+        details.append("later rules override managed LF rules " + ", ".join(overridden))
     return [
-        "MIGRATION_GITATTRIBUTES_INCOMPLETE: missing managed LF rules "
-        + ", ".join(missing)
+        "MIGRATION_GITATTRIBUTES_INCOMPLETE: " + "; ".join(details)
     ]
 
 

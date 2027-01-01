@@ -547,9 +547,11 @@ def _build_gate_report(
     task_obj: dict[str, Any] | None,
     *,
     ref: str = "HEAD",
+    goal_dir: Path | None = None,
 ) -> dict[str, Any]:
     gate_results: dict[str, list[str]] = {}
-    goal_dir = state_store.resolve_goal_dir(repo_root, goal_id=goal_id or None)
+    if goal_dir is None:
+        goal_dir = state_store.resolve_goal_dir(repo_root, goal_id=goal_id or None)
     progress_path = goal_dir / "PROGRESS.jsonl"
     entries = parse_progress_text(progress_path.read_text(encoding="utf-8")) if progress_path.is_file() else []
     gate_ref = str(ref or "HEAD").strip() or "HEAD"
@@ -682,7 +684,9 @@ def build_review_packet(
         except (OSError, ValueError):
             receipt_summary = {"present": True, "path": receipt_path.relative_to(repo_root).as_posix(), "error": "invalid JSON"}
 
-    gate_report = _build_gate_report(repo_root, gid, tid, task_obj, ref=head_full or head)
+    gate_report = _build_gate_report(
+        repo_root, gid, tid, task_obj, ref=head_full or head, goal_dir=goal_dir
+    )
     bdd = [str(x) for x in (task_obj.get("bdd_criteria") or []) if str(x).strip()]
     review_focus = [
         f"Verify task {tid} satisfies its BDD criteria and mapped acceptance obligations.",

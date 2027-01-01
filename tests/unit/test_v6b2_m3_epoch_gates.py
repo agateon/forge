@@ -30,6 +30,7 @@ from agateon_forge.engine.gates import (  # noqa: E402
     run_gates,
     verification as gates_verification,
 )
+from agateon_forge.domain.entrypoints import AGENTS_GITATTRIBUTES_CONTENT  # noqa: E402
 from agateon_forge.gitops.attributes import (  # noqa: E402
     ensure_agents_gitattributes,
     lf_rules_complete,
@@ -40,7 +41,7 @@ from agateon_forge.store.coordination_store import (  # noqa: E402
     find_active_goals_for_migration,
 )
 import proto  # noqa: E402
-from forge_lib import auto_exec, check_ops, fsm_ops, gates_ops, verify_binding  # noqa: E402
+from forge_lib import auto_exec, check_ops, coordination_digest, fsm_ops, gates_ops, verify_binding  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -1001,3 +1002,196 @@ def test_v6b2_c3_review_packet_auto_base_covers_cumulative_rework(tmp_path: Path
         assert scope["base_ref"] == base_sha, scope
         assert {"src/a.py", "src/b.py", "tests/test_a.py"}.issubset(set(scope["in_scope_changed_files"])), scope
 
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_verification_receipt_reuses_w531_repo_digest_consistently(tmp_path: Path) -> None:
+    # contract: V6B2-C3
+    repo = _init_git(tmp_path / "w531_consistency_repo")
+    cfg = repo / ".agents" / "config.json"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(
+        json.dumps({"protocol": {"integration_branch": "dev/auto-dev", "release_branch": "main"}}) + "\n",
+        encoding="utf-8",
+    )
+    cur = repo / ".agents" / "current"
+    cur.mkdir(parents=True)
+    (cur / "GOAL.md").write_text("# Goal G531\n- **G531-C1**: demo\n", encoding="utf-8")
+    (cur / "ACCEPTANCE.json").write_text(
+        json.dumps({"schema_version": 1, "goal_id": "G531", "obligations": {"G531-C1": {"criterion": "demo"}}}) + "\n",
+        encoding="utf-8",
+    )
+    verify_cmd = "python3 -c 'print(1)'"
+    tasks_path = cur / "TASKS.yaml"
+    tasks_path.write_text(
+        "goal_id: G531\ntasks:\n  - id: T101\n    status: IN_PROGRESS\n    depends_on: []\n"
+        "    write_scope: [app.txt]\n"
+        f"    verify_cmd: {json.dumps(verify_cmd)}\n",
+        encoding="utf-8",
+    )
+    (repo / "app.txt").write_text("v1\n", encoding="utf-8")
+    _write_lock(repo, 1, status="locked")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base")
+    (repo / "app.txt").write_text("v2\n", encoding="utf-8")
+
+    assert fsm_ops.cmd_run_verify(repo, task_id="T101", goal_id="G531", owner="worker-1", fencing_token=1) == 0
+    receipt = json.loads((cur / "evidence" / "verify-T101.json").read_text(encoding="utf-8"))
+
+    # The recorded canonical tuple reproduces the recorded verification_input_digest.
+    recorded_input = receipt["verification_input_digest"]
+    canonical_tuple = coordination_digest.compute_verification_input_digest(
+        product_tree_digest=receipt["product_tree_digest"],
+        build_test_config_digest=receipt["build_test_config_digest"],
+        trusted_controller_sha=receipt["trusted_controller_sha"],
+        obligation_and_contract_digest=receipt["obligation_and_contract_digest"],
+        dep_digests=receipt.get("dep_digests", []),
+        env_fingerprint=receipt["env_fingerprint"],
+    )
+    assert canonical_tuple == recorded_input
+    assert receipt["product_tree_digest"] == auto_exec.compute_product_tree_digest(repo)
+    assert receipt["input_digest"] == recorded_input
+
+    # The pre-existing W531 repo digest mechanism agrees on both worktree and candidate commit.
+    wt_digest = coordination_digest.compute_repo_verification_input_digest(
+        repo,
+        goal_id="G531",
+        task_id="T101",
+        env_fingerprint=receipt["env_fingerprint"],
+        dep_digests=[],
+        scope_paths=receipt["scope_paths"],
+    )
+    assert wt_digest["verification_input_digest"] == recorded_input
+    assert wt_digest["scoped_digest"] == receipt["scope_digest"]
+    assert wt_digest["obligation_and_contract_digest"] == receipt["obligation_and_contract_digest"]
+
+    tasks_path.write_text(
+        tasks_path.read_text(encoding="utf-8").replace("status: IN_PROGRESS", "status: IN_REVIEW"),
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "candidate")
+    candidate_sha = _git(repo, "rev-parse", "HEAD")
+    ref_digest = coordination_digest.compute_repo_verification_input_digest(
+        repo,
+        goal_id="G531",
+        task_id="T101",
+        env_fingerprint=receipt["env_fingerprint"],
+        dep_digests=[],
+        ref=candidate_sha,
+        scope_paths=receipt["scope_paths"],
+    )
+    assert ref_digest["verification_input_digest"] == recorded_input
+    assert ref_digest["scoped_digest"] == receipt["scope_digest"]
+    assert ref_digest["product_tree_digest"] == receipt["product_tree_digest"]
+    task_obj = next(
+        t for t in proto.parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))["tasks"] if t["id"] == "T101"
+    )
+    assert gates_verification.validate_receipt_binding(
+        repo, receipt, goal_id="G531", task_id="T101", task_obj=task_obj, verify_cmd=verify_cmd,
+        env_fingerprint=receipt["env_fingerprint"], ref=candidate_sha,
+    ) == []
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_review_packet_gate_rejects_tampered_or_failed_receipt_integrity(tmp_path: Path) -> None:
+    # contract: V6B2-C3
+    repo = _init_git(tmp_path / "packet_integrity_repo")
+    cfg = repo / ".agents" / "config.json"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(
+        json.dumps({"protocol": {"integration_branch": "dev/auto-dev", "release_branch": "main"}}) + "\n",
+        encoding="utf-8",
+    )
+    gdir = repo / ".agents" / "goals" / "G1"
+    gdir.mkdir(parents=True)
+    (gdir / "GOAL.md").write_text("# Goal G1\n- **G1-C1**: Feature works\n", encoding="utf-8")
+    (gdir / "ACCEPTANCE.json").write_text(
+        json.dumps({"schema_version": 1, "goal_id": "G1", "obligations": {
+            "G1-C1": {"criterion": "Feature works", "applicability": "REQUIRED", "environment": "TARGET"}
+        }}) + "\n",
+        encoding="utf-8",
+    )
+    verify_cmd = "python3 -c 'print(1)'"
+    tasks_path = gdir / "TASKS.yaml"
+    tasks_path.write_text(
+        "goal_id: G1\ntasks:\n  - id: T101\n    title: Add feature\n    status: IN_PROGRESS\n"
+        "    clauses: [G1-C1]\n    write_scope:\n      - app.py\n"
+        f"    verify_cmd: {json.dumps(verify_cmd)}\n",
+        encoding="utf-8",
+    )
+    _write_lock(repo, 1, status="locked")
+    (repo / ".agents" / "coordination.json").write_text(
+        json.dumps({"schema_version": 1, "fencing_token": 1, "active_goals": {
+            "G1": {"state": "ACTIVE", "goal_dir": ".agents/goals/G1", "goal_revision": 1}
+        }, "leases": {}}) + "\n",
+        encoding="utf-8",
+    )
+    (repo / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base")
+    (repo / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
+    assert fsm_ops.cmd_run_verify(repo, task_id="T101", goal_id="G1", owner="worker-1", fencing_token=1) == 0
+    tasks_path.write_text(
+        tasks_path.read_text(encoding="utf-8").replace("status: IN_PROGRESS", "status: IN_REVIEW"),
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "forge(implement): G1/T101 [epoch=1] (DONE)")
+    candidate_sha = _git(repo, "rev-parse", "HEAD")
+    receipt_path = gdir / "evidence" / "verify-T101.json"
+    valid = json.loads(receipt_path.read_text(encoding="utf-8"))
+    task_obj = next(
+        t for t in proto.parse_tasks_yaml(tasks_path.read_text(encoding="utf-8"))["tasks"] if t["id"] == "T101"
+    )
+
+    failed = dict(valid, exit_code=1)
+    failed["receipt_sha256"] = auto_exec.compute_verify_receipt_digest(failed)
+    failed_errs = gates_verification.validate_receipt_binding(
+        repo, failed, goal_id="G1", task_id="T101", task_obj=task_obj, verify_cmd=verify_cmd,
+        env_fingerprint=valid["env_fingerprint"], ref=candidate_sha,
+    )
+    assert any("exit_code=1" in e for e in failed_errs), failed_errs
+    failed_gate = run_gates(
+        GateContext(
+            repo_root=repo, goal_id="G1", task_id="T101", task_obj=task_obj, verify_cmd=verify_cmd,
+            receipt=failed, env_fingerprint=valid["env_fingerprint"], ref=candidate_sha,
+        ),
+        names=["verification_binding"],
+    )
+    assert failed_gate["ok"] is False
+
+    tampered = dict(valid, receipt_sha256="0" * 64)
+    tampered_errs = gates_verification.validate_receipt_binding(
+        repo, tampered, goal_id="G1", task_id="T101", task_obj=task_obj, verify_cmd=verify_cmd,
+        env_fingerprint=valid["env_fingerprint"], ref=candidate_sha,
+    )
+    assert any("receipt_sha256" in e for e in tampered_errs), tampered_errs
+    receipt_path.write_text(json.dumps(tampered, indent=2) + "\n", encoding="utf-8")
+    for builder in (gates_review_packet.build_review_packet, gates_ops.build_review_packet):
+        packet = builder(repo, task_id="T101", goal_id="G1", base_ref=candidate_sha, head_ref=candidate_sha)
+        assert packet["ok"] is True, packet
+        assert packet["gates"]["ok"] is False, packet["gates"]
+        assert any("receipt_sha256" in v for v in packet["gates"]["violations"]), packet["gates"]
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_gitattributes_rejects_later_lf_overrides_and_repairs(tmp_path: Path) -> None:
+    # contract: V6B2-C3
+    for idx, suffix in enumerate(("*.py binary", "* -text", "*.jsonl -eol", "*.py text eol=crlf")):
+        content = AGENTS_GITATTRIBUTES_CONTENT + suffix + "\n"
+        assert lf_rules_complete(content) is False, suffix
+        repo = _init_git(tmp_path / f"ga_override_{idx}")
+        ga = repo / ".agents" / ".gitattributes"
+        ga.parent.mkdir(parents=True)
+        ga.write_text(content, encoding="utf-8")
+        blocked = run_gates(GateContext(repo_root=repo), names=["gitattributes_lf"])
+        assert blocked["ok"] is False, (suffix, blocked)
+        assert any("override" in v for v in blocked["violations"]), blocked
+        assert ensure_agents_gitattributes(repo) is True
+        repaired = ga.read_text(encoding="utf-8")
+        assert lf_rules_complete(repaired) is True
+        assert ensure_agents_gitattributes(repo) is False
+        assert run_gates(GateContext(repo_root=repo), names=["gitattributes_lf"])["ok"] is True
