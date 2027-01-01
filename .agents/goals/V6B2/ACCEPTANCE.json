@@ -1,12 +1,42 @@
 {
   "schema_version": 1,
   "goal_id": "V6B2",
-  "goal_obligation_digest": "11f89e9d9aebf1fc758940cb111b33a62dc31684da75a39964ebe958afa8bced",
+  "goal_obligation_digest": "11bd4cfb120d1a9bf354b3d87286ff385efcf5797e60e0b48d6920eda1c77b22",
   "obligations": {
     "V6B2-C1": {
-      "criterion": "Deliver and verify user goal: Forge v0.6.0-beta.2 任务书（修订定稿，Recteon: or9owg）",
+      "criterion": "Deliver the M1 architecture baseline: make `src/agateon_forge/` the sole source authority with six unidirectional layers (`domain/`, `store/`, `gitops/`, `runners/`, `engine/`, `cli/`), split the ~1,800-line `cli.py` into a thin CLI plus `cli/composition.py` centralized assembly and lightweight explicit registries, update `pyproject.toml`, and preserve Thin-Repo, Vendored, offline install/upgrade, existing CI, and Windows compatibility with zero third-party runtime dependencies (`dependencies = []`, Python 3.11+ standard library only) and no SQLite. Negative cases: fail on any upward/reverse layer dependency, lost existing CLI behavior after the split, Thin-Repo/Vendored/offline/CI compatibility regression, third-party runtime dependency, or SQLite introduction; prove via real architecture and contract tests.",
       "applicability": "REQUIRED",
-      "environment": "TARGET"
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "user-goal:V6B2-rev1"
+    },
+    "V6B2-C2": {
+      "criterion": "Deliver the M2 contract and ledger baseline: implement the `store/` atomic ledger, idempotent `bootstrap`, and unified `--json` output/error envelopes (`{\"ok\": true/false, ...}`) with `--schema` and error-key hints across all commands; route every authoritative state mutation through the existing `driver-settle` unified settlement entrypoint without creating an alternate state path or weakening leases, fencing, independent review, `claimed_goal_revision`, or Git CAS; migrate `SKILL.md` static examples into `--schema` and keep CLI composition thin with lightweight explicit registration and no SQLite. Negative cases: fail if any authoritative mutation bypasses `driver-settle`, if leases/fencing/independent review/`claimed_goal_revision`/Git CAS protections are weakened, if command output or errors violate the unified JSON envelope, if non-idempotent bootstrap duplicates state, or if `SKILL.md` static examples remain outside `--schema`; prove via contract and counterexample tests.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "user-goal:V6B2-rev1"
+    },
+    "V6B2-C3": {
+      "criterion": "Deliver the M3 governance hardenings: implement the `engine/gates/` rule registry and causal-consistency epoch validation that verifies the legal source and causality of state changes (rejecting `commit=pending`, duplicate `bootstrap`, and epoch jumps/stalls without a legal source) instead of only comparing maximum epoch equality, with `V6B1R2` characteristic counterexample tests and preservation of real historical archive anomaly records without manual ledger compensation; reuse the complete W531 and existing verification input-binding mechanism (verify command, input and scope digests, candidate binding, and non-stale `claimed_goal_revision`) without degrading to a product-file-tree hash alone; fix all three `--to-thin` active-task fail-open defects (corrupt `coordination.json` must block migration, YAML status handling must tolerate quotes and case, and `.gitattributes` must verify the full LF rule), and add the `review-packet` targeted review package. Negative cases: fail if `commit=pending`, duplicate `bootstrap`, or unsourced epoch jump/stall is accepted; if historical `V6B1R2` anomaly evidence is altered or masked by manual ledger edits; if verification reuse relies on product-tree hash alone or ignores candidate or `claimed_goal_revision` staleness; if any of the three `--to-thin` fail-open cases is allowed; or if `review-packet` omits its targeted review scope; prove via independent contract and counterexample tests.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "user-goal:V6B2-rev1"
+    },
+    "V6B2-C4": {
+      "criterion": "Deliver the M4 execution and Git synchronization layer: implement the `runners/` executor plugin registry including a 15-second silent lightweight stage heartbeat hook with no persistent background process, and the `gitops/` sync layer; thin legacy `runtime/scripts/` entrypoints and remove Thin-Repo hardcoded `.agents/scripts/` assumptions while preserving Thin-Repo, Vendored, offline, and existing CI compatibility. Negative cases: fail if the heartbeat misses the 15-second silent stage signal or spawns a persistent daemon, if executor plugin registration is not lightweight/explicit, if legacy `runtime/scripts/` entrypoints remain heavy, if hardcoded `.agents/scripts/` paths remain in Thin-Repo flows, or if Thin-Repo/Vendored/offline/CI behavior regresses; prove via contract and compatibility tests.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "user-goal:V6B2-rev1"
+    },
+    "V6B2-C5": {
+      "criterion": "Deliver the M5 release acceptance: complete holistic real self-bootstrap acceptance covering both Thin-Repo and Vendored/offline paths with zero manual ledger edits, zero command-argument trial-and-error loops, and zero redundant verification reruns during review rounds, while keeping full unit tests and CI green; treat single-file 300-600 lines and independent-review median latency <= 35 seconds as optimization targets without mechanical splitting or sacrificing review quality, keep zero third-party runtime dependencies and no scope expansion, then bump the version to `0.6.0-beta.2` and complete the authorized pre-release delivery under `RELEASE_POLICY.md` closure ordering. Negative cases: fail on any manual ledger edit during bootstrap, command-parameter trial-and-error loop, redundant review-round verification rerun, failing unit test or CI gate, mechanical splitting that degrades review quality, third-party runtime dependency or scope expansion, or release before `T999`/actual-main/closure-order requirements are satisfied; prove with real bootstrap observations, test and CI receipts, and target-environment release evidence.",
+      "applicability": "REQUIRED",
+      "environment": "TARGET",
+      "independent": true,
+      "authority_ref": "user-goal:V6B2-rev1"
     }
   }
 }

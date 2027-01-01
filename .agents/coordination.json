@@ -15,25 +15,18 @@
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
-  "leases": {
-    "V6B2/T001": {
-      "acquired_at": "2027-01-01T07:37:43Z",
-      "base_sha": "5ec4daef6fc95fc0e0002b2b2911fdea199a6c3f",
-      "claimed_goal_revision": 1,
-      "expires_at": "2027-01-01T08:22:43Z",
-      "goal_id": "V6B2",
-      "heartbeat_at": "2027-01-01T07:37:43Z",
-      "lease_epoch": 468,
-      "owner": "forge-loop-eval-e467",
-      "plan_revision": 1,
-      "resources": [],
-      "state": "ACTIVE",
-      "task_id": "T001"
-    }
-  },
+  "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 1,
-  "plan_revisions": [],
+  "plan_revision": 2,
+  "plan_revisions": [
+    {
+      "goal_id": "V6B2",
+      "previous_revision": 1,
+      "reason": "T001 kickoff review: map every GOAL clause V6B2-C1..C5 to falsifiable product-bound M1-M5 tasks and replace hygiene-only verify_cmd proxies.",
+      "recorded_at": "2027-01-01T07:44:27Z",
+      "revision": 2
+    }
+  ],
   "resources": {},
   "schema_version": 1,
   "umbrellas": {}

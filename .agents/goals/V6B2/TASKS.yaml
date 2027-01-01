@@ -15,7 +15,7 @@ tasks:
   - id: T001
     milestone: V6B2
     title: Holistic Goal kickoff quality review and acceptance baseline
-    status: TODO
+    status: IN_REVIEW
     context_files:
       - .agents/goals/V6B2/GOAL.md
       - .agents/goals/V6B2/TASKS.yaml
@@ -30,29 +30,159 @@ tasks:
     verify_cmd: python3 .agents/scripts/proto.py check
   - id: T101
     milestone: V6B2
-    title: "Implement and verify: Forge v0.6.0-beta.2 任务书（修订定稿，Recteon: or9owg）"
+    title: "M1: Six-layer src/agateon_forge architecture skeleton, thin CLI composition, packaging and dual-mode compatibility"
     status: TODO
     clauses:
       - V6B2-C1
+    context_files:
+      - .agents/goals/V6B2/GOAL.md
+      - .agents/goals/V6B2/ACCEPTANCE.json
+      - .agents/PROTOCOL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    write_scope:
+      - src/agateon_forge/**
+      - pyproject.toml
+      - scripts/**
+      - runtime/**
+      - .agents/scripts/**
+      - .agents/skills/**
+      - tests/unit/**
     bdd_criteria:
-      - "Deliver and verify user goal: Forge v0.6.0-beta.2 任务书（修订定稿，Recteon: or9owg）"
+      - "src/agateon_forge/ is the sole source authority with six unidirectional layers (domain, store, gitops, runners, engine, cli) and no reverse/upward imports"
+      - "cli/composition.py provides thin CLI assembly and the ~1,800-line cli.py split preserves command behavior, unified JSON/schema compatibility, and pyproject packaging with zero runtime dependencies"
+      - "Thin-Repo, Vendored, offline install/upgrade, Windows compatibility, controller sync, and existing CI remain green"
     depends_on: [T001]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: "python3 -c \"print('ok')\""
+    verify_cmd: python3 -m pytest -q tests/unit/test_v6b2_m1_architecture.py && python3 .agents/scripts/proto.py check
+  - id: T102
+    milestone: V6B2
+    title: "M2: Atomic store ledger, unified driver-settle settlement, JSON/schema contract, idempotent bootstrap"
+    status: TODO
+    clauses:
+      - V6B2-C2
+    context_files:
+      - .agents/goals/V6B2/GOAL.md
+      - .agents/goals/V6B2/ACCEPTANCE.json
+      - .agents/PROTOCOL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    write_scope:
+      - src/agateon_forge/**
+      - scripts/**
+      - runtime/**
+      - .agents/scripts/**
+      - .agents/skills/**
+      - tests/unit/**
+    bdd_criteria:
+      - store/ atomic ledger and idempotent bootstrap preserve single-authority state
+      - "all authoritative mutations route through the existing driver-settle settlement path without weakening leases, fencing, independent review, claimed_goal_revision, or Git CAS"
+      - "every command emits unified --json output/errors and --schema, with SKILL.md static examples migrated to --schema and no SQLite or alternate mutation path"
+    depends_on: [T101]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_v6b2_m2_ledger_cli.py && python3 .agents/scripts/proto.py check
+  - id: T103
+    milestone: V6B2
+    title: "M3: Gates registry, causal epoch validation, W531 verification binding reuse, --to-thin fail-open fixes, review-packet"
+    status: TODO
+    clauses:
+      - V6B2-C3
+    context_files:
+      - .agents/goals/V6B2/GOAL.md
+      - .agents/goals/V6B2/ACCEPTANCE.json
+      - .agents/PROTOCOL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    write_scope:
+      - src/agateon_forge/**
+      - scripts/**
+      - runtime/**
+      - .agents/scripts/**
+      - tests/unit/**
+    bdd_criteria:
+      - "engine/gates/ registry enforces legal-source causal epoch validation, rejecting commit=pending, duplicate bootstrap, and unsourced epoch jump/stall with V6B1R2 characteristic counterexample tests while preserving real archive anomaly records"
+      - "verification receipts reuse complete W531 input binding (verify command, input/scope digests, candidate binding, non-stale claimed_goal_revision) without product-tree-hash-only fallback"
+      - all three --to-thin fail-open defects are fixed and review-packet targeted review package is implemented
+    depends_on: [T102]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_v6b2_m3_epoch_gates.py && python3 .agents/scripts/proto.py check
+  - id: T104
+    milestone: V6B2
+    title: "M4: Runners plugin registry with 15s heartbeat hook, gitops sync layer, thin legacy script entrypoints"
+    status: TODO
+    clauses:
+      - V6B2-C4
+    context_files:
+      - .agents/goals/V6B2/GOAL.md
+      - .agents/goals/V6B2/ACCEPTANCE.json
+      - .agents/PROTOCOL.md
+      - .agents/RELEASE-ACCEPTANCE.md
+    write_scope:
+      - src/agateon_forge/**
+      - scripts/**
+      - runtime/**
+      - .agents/scripts/**
+      - .agents/skills/**
+      - templates/**
+      - .github/workflows/**
+      - tests/unit/**
+    bdd_criteria:
+      - runners/ executor plugin registry includes a 15-second silent lightweight stage heartbeat hook with no persistent background process
+      - gitops/ sync layer is implemented and legacy runtime/scripts/ entrypoints are thinned
+      - "Thin-Repo hardcoded .agents/scripts/ assumptions are removed while Thin-Repo, Vendored, offline, and CI compatibility remain green"
+    depends_on: [T103]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_v6b2_m4_runners_gitops.py && python3 .agents/scripts/proto.py check
+  - id: T105
+    milestone: V6B2
+    title: "M5: Real self-bootstrap acceptance, full tests/CI, quality targets, v0.6.0-beta.2 pre-release"
+    status: TODO
+    clauses:
+      - V6B2-C5
+    context_files:
+      - .agents/goals/V6B2/GOAL.md
+      - .agents/goals/V6B2/ACCEPTANCE.json
+      - .agents/RELEASE-ACCEPTANCE.md
+      - RELEASE_POLICY.md
+    write_scope:
+      - src/agateon_forge/**
+      - scripts/**
+      - runtime/**
+      - .agents/scripts/**
+      - .agents/skills/**
+      - templates/**
+      - .github/workflows/**
+      - tests/unit/**
+      - docs/**
+      - VERSION
+      - CHANGELOG.md
+      - README.md
+      - README.zh-CN.md
+      - pyproject.toml
+    bdd_criteria:
+      - "real self-bootstrap acceptance covers Thin-Repo and Vendored/offline paths with zero manual ledger edits, zero command-argument trial-and-error loops, and zero redundant review-round verification reruns"
+      - "full unit tests, hygiene strict-contracts, controller sync, and CI gates are green; 300-600 line file size and <=35s median independent review are tracked as optimization targets without quality loss"
+      - version is updated to 0.6.0-beta.2 with pre-release delivery prepared under RELEASE_POLICY.md closure ordering and zero third-party runtime dependencies
+    depends_on: [T104]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit && python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 scripts/sync_controller.py --check && python3 .agents/scripts/proto.py check
   - id: T998
     milestone: V6B2
     title: "Goal convergence audit, integration review, and repository hygiene"
     status: TODO
     context_files:
       - .agents/goals/V6B2/GOAL.md
+      - .agents/goals/V6B2/ACCEPTANCE.json
+      - .agents/RELEASE-ACCEPTANCE.md
     bdd_criteria:
-      - Zero uncovered Goal gaps against specs and design (append remediation tasks if gaps exist)
-      - hygiene_check.py --strict-contracts passes
-    depends_on: [T101]
+      - "Zero uncovered Goal gaps against original intent, specs, design, and ACCEPTANCE.json obligations (append remediation tasks if gaps exist)"
+      - "all unit tests, hygiene_check.py --strict-contracts, and controller sync checks pass on the integrated candidate"
+    depends_on: [T101, T102, T103, T104, T105]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: "python3 -c \"print('ok')\" && python3 .agents/scripts/hygiene_check.py --strict-contracts"
+    verify_cmd: python3 -m pytest -q tests/unit && python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 scripts/sync_controller.py --check && python3 .agents/scripts/proto.py check
   - id: T999
     milestone: V6B2
     title: Validate the release candidate in the target environment
