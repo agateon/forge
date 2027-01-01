@@ -1624,11 +1624,15 @@ def test_v6b2_c3_causal_epoch_jump_restricts_intermediate_sources_to_cited_ances
         _entry(1, "bootstrap", "init-goal", "T000", commits[1], lineno=1),
         _entry(5, "implement", "worker", "T101", commits[5], lineno=2),
     ]
-    errs = gates_epoch.validate_progress_causality(repo, entries, ref="HEAD")
-    assert any(
-        "CAUSAL_EPOCH_UNSOURCED_JUMP" in e and "skips unsourced epochs" in e and "[2, 3, 4]" in e
-        for e in errs
-    ), errs
+    for validator in (
+        gates_epoch.validate_progress_causality,
+        gates_ops.validate_progress_causality,
+    ):
+        errs = validator(repo, entries, ref="HEAD")
+        assert any(
+            "CAUSAL_EPOCH_UNSOURCED_JUMP" in e and "skips unsourced epochs" in e and "[2, 3, 4]" in e
+            for e in errs
+        ), (validator.__module__, errs)
     gate = run_gates(
         GateContext(repo_root=repo, ref="HEAD", progress_entries=entries),
         names=["causal_epoch"],
@@ -1636,12 +1640,41 @@ def test_v6b2_c3_causal_epoch_jump_restricts_intermediate_sources_to_cited_ances
     assert gate["ok"] is False
     assert any("CAUSAL_EPOCH_UNSOURCED_JUMP" in v for v in gate["violations"]), gate
 
+    # Production verify-diff path must apply the same cited-ancestry restriction.
+    cfg_dir = repo / ".agents" / "current"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    cfg_file = repo / ".agents" / "config.json"
+    cfg_file.write_text(
+        json.dumps({"protocol": {"integration_branch": "dev/auto-dev", "release_branch": "main"}}) + "\n",
+        encoding="utf-8",
+    )
+    (cfg_dir / "GOAL.md").write_text("# Goal G1\n- **G1-C1**: demo\n", encoding="utf-8")
+    (cfg_dir / "TASKS.yaml").write_text(
+        "goal_id: G1\ntasks:\n  - id: T101\n    status: TODO\n    depends_on: []\n    write_scope: [app.py]\n",
+        encoding="utf-8",
+    )
+    (cfg_dir / "PROGRESS.jsonl").write_text(
+        json.dumps(entries[0]) + "\n", encoding="utf-8"
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base progress")
+    base = _git(repo, "rev-parse", "HEAD")
+    (cfg_dir / "PROGRESS.jsonl").write_text(
+        json.dumps(entries[0]) + "\n" + json.dumps(entries[1]) + "\n", encoding="utf-8"
+    )
+    diff_errors = check_ops.verify_diff(repo, base_ref=base)
+    assert any(
+        "CAUSAL_EPOCH_UNSOURCED_JUMP" in e and "skips unsourced epochs" in e and "[2, 3, 4]" in e
+        for e in diff_errors
+    ), diff_errors
+
     ordered_repo, ordered_commits = _state_repo(tmp_path / "ordered_epoch_repo", [1, 2, 3, 4, 5])
     ordered_entries = [
         _entry(1, "bootstrap", "init-goal", "T000", ordered_commits[1], lineno=1),
         _entry(5, "implement", "worker", "T101", ordered_commits[5], lineno=2),
     ]
     assert gates_epoch.validate_progress_causality(ordered_repo, ordered_entries, ref="HEAD") == []
+    assert gates_ops.validate_progress_causality(ordered_repo, ordered_entries, ref="HEAD") == []
 
 
 @pytest.mark.integration

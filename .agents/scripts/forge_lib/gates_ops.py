@@ -343,6 +343,67 @@ def _commit_is_reachable(repo_root: Path, commit_sha: str, target_sha: str) -> b
     return proc.returncode == 0
 
 
+def _ancestry_epochs(
+    repo_root: Path,
+    commit_sha: str,
+    commit_epochs: dict[str, set[int]],
+    cache: dict[str, set[int] | None],
+) -> set[int] | None:
+    if commit_sha in cache:
+        return cache[commit_sha]
+    rev_list = _git(repo_root, "rev-list", commit_sha)
+    if rev_list.returncode != 0:
+        cache[commit_sha] = None
+        return None
+    epochs: set[int] = set()
+    for line in rev_list.stdout.splitlines():
+        ancestor = line.strip()
+        if ancestor in commit_epochs:
+            epochs.update(commit_epochs[ancestor])
+    cache[commit_sha] = epochs
+    return epochs
+
+
+def _jump_ancestry_errors(
+    repo_root: Path,
+    entries: list[dict[str, Any]],
+    *,
+    commit_epochs: dict[str, set[int]],
+    target_sha: str,
+    report_from_index: int,
+    existing_errors: list[str],
+) -> list[str]:
+    """Reject epoch jumps whose skipped epochs exist only outside the cited commit ancestry."""
+    errors: list[str] = []
+    cache: dict[str, set[int] | None] = {}
+    prev_epoch: int | None = None
+    for idx, entry in enumerate(entries):
+        if not isinstance(entry, dict) or entry.get("_invalid"):
+            continue
+        epoch_raw = entry.get("epoch")
+        if isinstance(epoch_raw, bool) or not isinstance(epoch_raw, int) or epoch_raw < 0:
+            continue
+        epoch = epoch_raw
+        line_no = int(entry.get("_lineno") or idx + 1)
+        if prev_epoch is not None and epoch > prev_epoch and idx >= report_from_index:
+            commit = str(entry.get("commit") or "").strip()
+            pending = (not commit) or commit.lower() in PENDING_COMMIT_VALUES
+            if not pending:
+                sha = _commit_sha(repo_root, commit)
+                if sha and _commit_is_reachable(repo_root, sha, target_sha):
+                    ancestry = _ancestry_epochs(repo_root, sha, commit_epochs, cache)
+                    if ancestry is not None:
+                        missing = [e for e in range(prev_epoch + 1, epoch) if e not in ancestry]
+                        prefix = f"CAUSAL_EPOCH_UNSOURCED_JUMP: PROGRESS line {line_no}:"
+                        if missing and not any(err.startswith(prefix) for err in existing_errors):
+                            errors.append(
+                                f"{prefix} epoch jump {prev_epoch}->{epoch} skips unsourced epochs "
+                                f"{missing} in cited commit ancestry"
+                            )
+        prev_epoch = epoch
+    return errors
+
+
 def validate_progress_causality(
     repo_root: Path,
     entries: list[dict[str, Any]],
@@ -373,12 +434,23 @@ def validate_progress_causality(
             return None
         return state_epochs_at_commit(repo_root, sha, cache)
 
-    return validate_progress_entries(
+    errors = validate_progress_entries(
         entries,
         legal_source_epochs=sources["legal_epochs"],
         source_state_lookup=_lookup,
         report_from_index=report_from_index,
     )
+    errors.extend(
+        _jump_ancestry_errors(
+            repo_root,
+            entries,
+            commit_epochs=sources["commit_epochs"],
+            target_sha=target_sha,
+            report_from_index=report_from_index,
+            existing_errors=errors,
+        )
+    )
+    return errors
 
 
 def parse_progress_text(text: str) -> list[dict[str, Any]]:
