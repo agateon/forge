@@ -5,7 +5,7 @@
   "task_id": "T101",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_v6b2_m1_architecture.py && python3 .agents/scripts/proto.py check",
   "exit_code": 0,
-  "head_sha": "b28f1da393465746c6d19bd0a0d4f23d91771083",
+  "head_sha": "c6f5b0d0abeff4f52d7c1b7825faa4d4e8759407",
   "product_tree_digest": "4fa192b78f9d94cca402ecabdfc4a942174704c33eea4d26203c700e6f669b2b",
   "env_fingerprint": "f6761526a26ea9b50c11bdd16fd100cd6329767e8416d2e59b060cb74fd92c9a",
   "executed_at": "2027-01-01T08:31:47Z",
@@ -24,5 +24,12 @@
   "blast_radius_hits": [
     "pyproject.toml"
   ],
-  "receipt_sha256": "537dc5091b9899d3c40c2ebd113b6ab286b5d0011407a678fb9a3aad02a2efa6"
+  "reused_at": "2027-01-01T08:51:24Z",
+  "reused_by": "forge-loop-eval-e471",
+  "reused_fencing_token": 472,
+  "reused_from_task": "T101",
+  "reused_same_task": true,
+  "reused_from_receipt": ".agents/goals/V6B2/evidence/verify-T101.json",
+  "reused_from_receipt_sha256": "537dc5091b9899d3c40c2ebd113b6ab286b5d0011407a678fb9a3aad02a2efa6",
+  "receipt_sha256": "d342cd2670e60d358b7359b319c6b9e4e808f0c1126ddbbcbb0c58de147708ec"
 }
