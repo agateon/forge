@@ -139,3 +139,29 @@ def test_v0514_c5_version_consistency_and_promotion_invariants() -> None:
         assert proto_cfg["state_files_prefix"] == ".agents/goals/"
         assert ".agents/goals/*/GOAL.md" in proto_cfg["protected_docs"]
         assert ".agents/goals/*/ACCEPTANCE.json" in proto_cfg["protected_docs"]
+
+
+# contract: V6B1G1-C2
+def test_v6b1g1_c2_upgrade_entrypoints_drift_free_and_zero_orphan_research_docs() -> None:
+    """V6B1G1-C2: no stale alpha version drift or brittle script/line counts, Thin-Repo upgrade documented, 0 orphan research docs."""
+    docs = (
+        ("README.md", REPO_ROOT / "README.md"),
+        ("README.zh-CN.md", REPO_ROOT / "README.zh-CN.md"),
+        ("docs/ADOPTION-GUIDE.md", REPO_ROOT / "docs" / "ADOPTION-GUIDE.md"),
+    )
+    stale_tokens = ("0.6.0-alpha.1", "0.6.0-alpha.2", "30+ 份运行时脚本", "20-line Thin-Repo")
+    for label, path in docs:
+        text = path.read_text(encoding="utf-8")
+        assert "forge upgrade --to-thin" in text, f"{label} must document Thin-Repo migration (`forge upgrade --to-thin`)"
+        for tok in stale_tokens:
+            assert tok not in text, f"{label} contains stale or brittle drift token: {tok!r}"
+
+    # Every file in docs/research/ (except README.md itself) must be indexed in docs/research/README.md
+    research_dir = REPO_ROOT / "docs" / "research"
+    index_text = (research_dir / "README.md").read_text(encoding="utf-8")
+    unindexed = [
+        p.name
+        for p in sorted(research_dir.iterdir())
+        if p.is_file() and p.name != "README.md" and p.name not in index_text
+    ]
+    assert unindexed == [], f"Unindexed files in docs/research/: {unindexed}"

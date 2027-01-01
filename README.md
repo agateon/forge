@@ -11,8 +11,8 @@
 | **Try Forge without changing your workflow** | [Path A: Lightweight `forge guard`](#path-a-try-in-2-minutes-forge-guard-zero-branch-switch) (or run the zero-network demo) | ~2 min |
 | **Adopt full Forge in a repository** | [Path B: Full Repo Adoption](#path-b-adopt-full-forge-in-your-repository) (AI Agent, pure-Python `forge install`, or `install.sh --with-ci`) | ~5 min |
 | **Air-gapped / offline or Gitea / GitLab / bare Git** | [Air-Gapped & Non-GitHub Hosting](docs/ADOPTION-GUIDE.md#4-ci-integration--non-github-hosting) | ~10 min |
-| **Upgrade an existing or legacy (`v0.4.x`) Forge repo** | [Upgrade Playbook](docs/ADOPTION-GUIDE.md#upgrading-an-existing-or-legacy-v04x-repository) (`forge install` / `install.sh` + `migrate-v05`) | ~3 min |
-| **New AI Agent cold-start in a Forge repo** | Read `AGENTS.md` / `CLAUDE.md` → run `python3 .agents/scripts/proto.py project-decide --json` → follow `.agents/skills/autodev-protocol/SKILL.md` | ~1 min |
+| **Upgrade an existing (`v0.5.x` / `v0.4.x`) Forge repo** | [Upgrade Playbook](docs/ADOPTION-GUIDE.md#upgrading-an-existing-or-legacy-v04x-repository) (`forge upgrade --to-thin`, `forge upgrade --to <version>`, or `migrate-v05`) | ~3 min |
+| **New AI Agent cold-start in a Forge repo** | Read `AGENTS.md` / `CLAUDE.md` → run `forge project-decide --json` (or `python3 .agents/scripts/proto.py project-decide --json` in vendored repos) → follow `forge skill` | ~1 min |
 
 ## Quick Start
 
@@ -52,13 +52,13 @@ Set up https://github.com/agateon/forge (pinned release v0.6.0-beta.1) and verif
 
 **Option 2 — Cross-Platform CLI (`forge install`, macOS / Linux / Windows — No Bash/WSL Required)**
 
-Starting with `v0.5.25`, the published wheel ships pure-Python `forge install` natively (earlier `v0.5.24` wheels predate `forge install`):
+The published wheel ships pure-Python `forge install` natively (defaults to Thin-Repo `--mode thin`; pass `--mode vendored` when in-repo scripts are required):
 
 ```bash
 pipx install https://github.com/agateon/forge/releases/download/v0.6.0-beta.1/agateon_forge-0.6.0b1-py3-none-any.whl
 # Or from source: python3 -m pip install git+https://github.com/agateon/forge.git
 
-forge install --json           # Full non-destructive onboarding (AGENTS.md, CLAUDE.md, .agents/PLAYBOOK.md, .agents/config.json, runtime assets)
+forge install --json           # Non-destructive Thin-Repo onboarding (AGENTS.md, CLAUDE.md, .agents/PLAYBOOK.md, .agents/config.json; pass --mode vendored for in-repo scripts)
 # Or runtime-only (reports missing_host_entrypoints & next_steps):
 forge init runtime --json
 ```
@@ -71,7 +71,7 @@ Use `install.sh` when you also want starter `.github/workflows/ci.yml` (`--with-
 # Online (pinned release tag)
 curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.6.0-beta.1/templates/install.sh | FORGE_REF=v0.6.0-beta.1 bash -s -- . --ref v0.6.0-beta.1 --require-sha --with-ci
 
-# Air-gapped / offline bundle (download agateon-forge-0.6.0-alpha.2-offline.tar.gz + SHA256SUMS.txt from Releases)
+# Air-gapped / offline bundle (download agateon-forge-<version>-offline.tar.gz + SHA256SUMS.txt from GitHub Releases)
 sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/forge-bundle --require-sha --expected-sha <sha40> --expected-manifest-sha256 <sha256> --with-ci
 ```
 
@@ -89,10 +89,10 @@ Full setup, `agateon-forge` packaging, air-gapped bundles, non-GitHub hosting, r
 By default, `forge install` initializes your repository in **Thin-Repo** mode (`--mode thin`): the Forge program stays in the installed `agateon-forge` CLI (`forge proto`, `forge hygiene`, `forge loop`, `forge connector`, `forge skill`, `forge protocol`), while your repo only stores project data (`.agents/config.json`, `.agents/coordination.json`, `.agents/PLAYBOOK.md`, `.agents/goals/`, `.agents/archive/`).
 
 - **One-time host skill registration**: `forge setup-host` installs global agent skills into `~/.claude/skills/` and `~/.codex/skills/`.
-- **Upgrade a Thin-Repo project**: `forge upgrade --to 0.6.0-alpha.2` (2-line update to `.agents/config.json` and `.github/workflows/ci.yml`; `.agents/archive/` is never touched).
-- **Migrate an existing vendored repo losslessly**: `forge upgrade --to-thin --dry-run` then `forge upgrade --to-thin` (removes only manifest-verified runtime scripts while preserving all Goals, archives, config, and playbook).
+- **Upgrade a Thin-Repo project**: `forge upgrade --to <version>` (see `VERSION` / GitHub Releases; updates `.agents/config.json` and CI workflow refs while leaving `.agents/archive/` untouched).
+- **Migrate an existing vendored repo losslessly**: complete/archive any active Goal first, preview with `forge upgrade --to-thin --dry-run`, then run `forge upgrade --to-thin` (removes only manifest-verified runtime scripts, upgrades `AGENTS.md`/`CLAUDE.md` pointers, ensures `.agents/.gitattributes`, and preserves all Goals, archives, config, and playbook).
 - **Air-gapped / bare sandbox fallback**: `forge install --mode vendored` or `forge vendor` embeds runtime scripts into `.agents/scripts/` when needed.
-- **Health check & version guard**: `forge doctor` inspects install mode, version compatibility, and vendored drift. Use `templates/.github/workflows/ci-thin.yml` for a 20-line Thin-Repo GitHub Actions gate.
+- **Health check & version guard**: `forge doctor` inspects install mode, version compatibility, and vendored drift. Use `templates/.github/workflows/ci-thin.yml` for a minimal Thin-Repo GitHub Actions gate.
 
 ## Operating Modes & Scenario Matrix
 
@@ -200,7 +200,7 @@ Note: native CLI `session_continuation` is marked `experimental: true` and disab
 
 [MIT](LICENSE)
 
-## User Entrypoint & Control Surface (`v0.6.0-beta.1`)
+## User Entrypoint & Control Surface
 
 Run, inspect, steer, pause, or take over any Forge Goal from one consistent CLI:
 

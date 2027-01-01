@@ -56,3 +56,4 @@ See [consolidation provenance](consolidation-provenance.md) and [experiment arch
 - [`v0.5.17-dual-harness-proof.json`](v0.5.17-dual-harness-proof.json) & [`v0.5.17-c3-github-e2e-proof.json`](v0.5.17-c3-github-e2e-proof.json) — Machine-readable proofs backing the `v0.5.17` dual-harness and live GitHub C3 autonomy closures.
 - [`w529-complex-e2e-and-paired-benchmark.md`](w529-complex-e2e-and-paired-benchmark.md) — Complex multi-task E2E & paired benchmark evidence (`W529`).
 - [`w529-live-mechanics-and-capability-evidence.md`](w529-live-mechanics-and-capability-evidence.md) — Live mechanics & capability verification evidence (`W529`).
+- [`v0.6-beta1-net-gain-and-verification.md`](v0.6-beta1-net-gain-and-verification.md) — `v0.6.0-beta.1` net-gain engineering audit and independent real-host verification evidence (`V6B1` / `V6B1R2`).

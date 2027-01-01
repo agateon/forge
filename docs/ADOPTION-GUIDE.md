@@ -10,13 +10,13 @@ This guide explains how to adopt **Forge (AutoDev Protocol)** in any Git reposit
 | **Standard full repo adoption** (macOS, Linux, or Windows, zero Bash/WSL) | `agateon-forge` CLI + `forge install` | [Section 1 (Option A)](#option-a-install-agateon-forge-cli--forge-install-macos--linux--windows) → [Section 2](#2-configure-your-repository) → [Section 3](#3-initialize-your-first-real-goal-or-try-stateless-forge-guard) |
 | **Full adoption + starter GitHub Actions CI / Auto-PR templates** | `install.sh --with-ci [--with-auto-pr]` | [Section 1 (Option B)](#option-b-direct-repository-installer-installsh--ci-templates) → [Section 2](#2-configure-your-repository) → [Section 4](#4-ci-integration--non-github-hosting) |
 | **Air-gapped / offline or Gitea / shared bare Git** | Offline tarball + `install.sh --offline` | [Air-Gapped Install](#air-gapped--offline-bundle-installation---offline) → [Non-GitHub Hosting](#non-github-hosting-self-hosted-gitea--shared-bare-git) |
-| **Upgrade an existing Forge repository** | Re-run `forge install` or `install.sh` | [What Installation Does & Safe Upgrade](#what-installation-does-and-safe-upgrade) |
+| **Upgrade an existing Forge repository (`v0.5.x` / `v0.4.x`)** | `forge upgrade --to-thin`, `forge upgrade --to <version>`, or `migrate-v05` | [Upgrading an Existing or Legacy Repository](#upgrading-an-existing-or-legacy-v04x-repository) |
 
 ## 1. Install Into Your Repository (Install -> Ready State)
 
 ### Option A: Install `agateon-forge` CLI + `forge install` (macOS / Linux / Windows)
 
-Every tagged GitHub Release publishes a zero-dependency wheel (`agateon_forge-<version>-py3-none-any.whl`), source archive (`sdist`), offline bundle (`agateon-forge-<version>-offline.tar.gz`), and `SHA256SUMS.txt`. Starting with `v0.5.25`, the published wheel ships pure-Python `forge install` natively (earlier `v0.5.24` wheels predate `forge install`):
+Every tagged GitHub Release publishes a zero-dependency wheel (`agateon_forge-<version>-py3-none-any.whl`), source archive (`sdist`), offline bundle (`agateon-forge-<version>-offline.tar.gz`), and `SHA256SUMS.txt`. The published wheel ships pure-Python `forge install` natively:
 
 ```bash
 # 1. Install CLI from a pinned release wheel (or from source: python3 -m pip install git+https://github.com/agateon/forge.git)
@@ -24,14 +24,14 @@ pipx install https://github.com/agateon/forge/releases/download/v0.6.0-beta.1/ag
 # Or run status ephemerally without global installation:
 uvx --from https://github.com/agateon/forge/releases/download/v0.6.0-beta.1/agateon_forge-0.6.0b1-py3-none-any.whl forge status --brief
 
-# 2. Onboard your repository (full non-destructive host setup: AGENTS.md, CLAUDE.md, .agents/PLAYBOOK.md, .agents/config.json, runtime assets)
+# 2. Onboard your repository (defaults to Thin-Repo --mode thin; pass --mode vendored to copy runtime scripts)
 forge install --repo-root . --json
 
 # Or install runtime assets only (reports missing_host_entrypoints & next_steps):
 forge init runtime --repo-root . --json
 ```
 
-`forge install` copies all `runtime_assets` listed in `runtime/manifest.json` into `.agents/` (preserving UTF-8/LF), non-destructively creates or merges `<!-- FORGE:BEGIN -->` ... `<!-- FORGE:END -->` pointer blocks in `AGENTS.md`/`CLAUDE.md`, initializes `.agents/PLAYBOOK.md`, `.agents/config.json`, and empty unified `.agents/coordination.json` only when absent (never overwriting user edits on upgrade), and records `.agents/controller-version.json` and `.agents/forge-install.json`.
+`forge install` defaults to **Thin-Repo** mode (`--mode thin`, zero scripts vendored): it creates or merges delimited `<!-- FORGE:BEGIN -->` ... `<!-- FORGE:END -->` pointer blocks in `AGENTS.md`/`CLAUDE.md`, writes `.agents/.gitattributes` for LF consistency, and initializes `.agents/PLAYBOOK.md`, `.agents/config.json` (`install_mode: "thin"`, `forge_version`), and empty unified `.agents/coordination.json` only when absent (never overwriting user edits). Passing `--mode vendored` (or `forge vendor`) copies all `runtime_assets` listed in `runtime/manifest.json` into `.agents/` and records `.agents/controller-version.json` and `.agents/forge-install.json`.
 
 ### Option B: Direct Repository Installer (`install.sh` + CI Templates)
 
@@ -71,22 +71,31 @@ sh /path/to/forge-bundle/templates/install.sh /path/to/your-repo \
 
 ### Upgrading an Existing or Legacy (`v0.4.x`) Repository
 
-1. **Refresh runtime assets** (non-destructive — preserves `.agents/config.json`, `.agents/PLAYBOOK.md`, active Goals, archives, and your existing `AGENTS.md`/`CLAUDE.md` content outside `<!-- FORGE:BEGIN -->`...`<!-- FORGE:END -->`):
-   - Cross-platform CLI (macOS / Linux / Windows): install the target wheel from [GitHub Releases](https://github.com/agateon/forge/releases/latest) and run `forge install --repo-root . --json`.
-   - Shell installer (adds atomic staged rollback, `--with-ci` / `--with-auto-pr` workflow refresh, and `--offline --expected-manifest-sha256` verification): re-run `install.sh --ref <FORGE_TAG> --require-sha`.
-2. **Migrate legacy `v0.4.x` layout (only if `.agents/lock.json` or `.agents/current/` exists)**:
-   ```bash
-   python3 .agents/scripts/proto.py migrate-v05 --dry-run
-   python3 .agents/scripts/proto.py migrate-v05
-   ```
-   Idempotently migrates legacy `.agents/lock.json` + `.agents/current/` into unified `.agents/coordination.json` + `.agents/goals/<goal_id>/`.
-3. **Verify post-upgrade health**:
-   ```bash
-   python3 .agents/scripts/proto.py check
-   python3 .agents/scripts/hygiene_check.py --strict-contracts
-   ```
+Choose the track matching your current repository layout:
 
-> **`forge install` vs `install.sh` summary**: Both install all `runtime/manifest.json` assets, merge `AGENTS.md`/`CLAUDE.md` pointer blocks, and mirror `.claude/skills/autodev-protocol/SKILL.md`. Use `install.sh` when you need starter GitHub Actions workflows (`--with-ci` / `--with-auto-pr`), atomic staged rollback on upgrade, or out-of-band `--offline --expected-manifest-sha256` verification; use `forge install` for zero-Bash native Windows or quick pure-Python onboarding.
+1. **`v0.5.x` Vendored → Thin-Repo (Recommended)**:
+   - Ensure no active Goal is in progress (complete and archive it first; `forge upgrade --to-thin` fails closed if `.agents/coordination.json` `active_goals` or legacy `.agents/current/` is active).
+   - Install the target `agateon-forge` wheel from [GitHub Releases](https://github.com/agateon/forge/releases) (check `forge --version`) and run `forge setup-host` once per machine.
+   - Preview and migrate losslessly:
+     ```bash
+     forge upgrade --to-thin --dry-run
+     forge upgrade --to-thin
+     forge doctor
+     forge proto check
+     ```
+     Only manifest-verified managed runtime files are removed; all Goals, `.agents/archive/`, `.agents/config.json`, and `.agents/PLAYBOOK.md` are preserved, `.agents/.gitattributes` is ensured, and `AGENTS.md`/`CLAUDE.md` pointers are upgraded without dropping custom sections. If local edits exist in managed script paths, `--to-thin` fails closed—review them first and pass `--force-remove-modified` only if intended (a recoverable backup snapshot is still written).
+2. **Thin-Repo → Newer Thin-Repo**:
+   - Upgrade the `agateon-forge` CLI and run `forge upgrade --to <version>` (updates `.agents/config.json` `forge_version` and CI workflow refs; `.agents/archive/` is never touched), then verify with `forge doctor`.
+3. **Vendored → Vendored or Legacy `v0.4.x` Layout**:
+   - Refresh vendored runtime assets via `forge install --mode vendored --repo-root . --json` or `install.sh --ref <FORGE_TAG> --require-sha` (adds atomic staged rollback, `--with-ci`/`--with-auto-pr` refresh, and `--offline --expected-manifest-sha256` verification).
+   - If legacy `.agents/lock.json` or `.agents/current/` exists, migrate idempotently into unified `.agents/coordination.json` + `.agents/goals/<goal_id>/`:
+     ```bash
+     python3 .agents/scripts/proto.py migrate-v05 --dry-run
+     python3 .agents/scripts/proto.py migrate-v05
+     ```
+   - Verify post-upgrade health with `python3 .agents/scripts/proto.py check` and `python3 .agents/scripts/hygiene_check.py --strict-contracts`.
+
+> **`forge install` vs `install.sh` summary**: `forge install` defaults to Thin-Repo (`--mode thin`, zero vendored scripts) and supports `--mode vendored` to copy all `runtime/manifest.json` assets on macOS/Linux/Windows without Bash; `install.sh` always installs vendored `runtime/manifest.json` assets and adds starter GitHub Actions workflows (`--with-ci` / `--with-auto-pr`), atomic staged rollback on upgrade, and out-of-band `--offline --expected-manifest-sha256` verification.
 
 ### Thin-Repo Mode & Lossless Migration (`v0.6+`)
 
@@ -234,7 +243,7 @@ Host repositories can opt into deterministic warning gates and automatic blast-r
 - **`fail_on_warning_patterns`** (default `[]`): regex patterns checked against ANSI/CR-stripped `verify_cmd` output; matching lines mark `warning_gate_failed: true` and fail closed (`exit_code: 1`). Warnings matching `verify_warning_patterns` are always captured in `verify-<ID>.json` (`warnings_detected`) and surfaced factually to workers only when non-empty.
 - **`high_blast_radius_globs`** (Monorepo-safe `**/` defaults): when touched files match any glob—or during `T998`/`T999`—`proto.py run-verify` automatically executes `invariant_cmds` (enforcing `invariant_timeout_seconds`, recording `exit_code: 124` on timeout and `127` on missing binaries) without altering the main `verify_cmd` `output_sha256`.
 
-## User Entrypoint & Control Surface (`v0.6.0-beta.1`)
+## User Entrypoint & Control Surface
 
 Run, inspect, steer, pause, or take over any Forge Goal from one consistent CLI:
 

@@ -11,8 +11,8 @@
 | **先零成本体验，不改现有分支与工作流** | [路径 A：2 分钟体验 `forge guard`](#路径-a2-分钟体验-forge-guard无需切分支)（或运行零网络演示） | ~2 分钟 |
 | **在项目中完整接入 Forge** | [路径 B：完整接入项目仓库](#路径-b完整接入项目仓库)（自然语言让 Agent 接入 / 纯 Python `forge install` / `install.sh --with-ci`） | ~5 分钟 |
 | **离线气隙环境，或 Gitea / GitLab / 共享 bare Git** | [离线包与非 GitHub 托管指南](docs/ADOPTION-GUIDE.md#4-ci-integration--non-github-hosting) | ~10 分钟 |
-| **升级现有或旧版（`v0.4.x`）Forge 仓库** | [存量项目升级指南](docs/ADOPTION-GUIDE.md#upgrading-an-existing-or-legacy-v04x-repository)（`forge install` / `install.sh` + `migrate-v05`） | ~3 分钟 |
-| **新 AI Agent 冷启动接手 Forge 仓库** | 阅读 `AGENTS.md` / `CLAUDE.md` → 运行 `python3 .agents/scripts/proto.py project-decide --json` → 按 `.agents/skills/autodev-protocol/SKILL.md` 执行 | ~1 分钟 |
+| **升级存量（`v0.5.x` / `v0.4.x`）Forge 仓库** | [存量项目升级指南](docs/ADOPTION-GUIDE.md#upgrading-an-existing-or-legacy-v04x-repository)（`forge upgrade --to-thin`、`forge upgrade --to <version>` 或 `migrate-v05`） | ~3 分钟 |
+| **新 AI Agent 冷启动接手 Forge 仓库** | 阅读 `AGENTS.md` / `CLAUDE.md` → 运行 `forge project-decide --json`（vendored 仓库运行 `python3 .agents/scripts/proto.py project-decide --json`）→ 按 `forge skill` 执行 | ~1 分钟 |
 
 ## 快速开始
 
@@ -52,13 +52,13 @@ python3 examples/guard-demo/run_demo.py
 
 **方式 2 —— 跨平台 CLI 安装（`forge install`，macOS / Linux / Windows 通用，无需 Bash/WSL）**
 
-从 `v0.5.25` 起，正式发布的 wheel 已原生包含纯 Python `forge install`（早期 `v0.5.24` wheel 不包含 `forge install`）：
+正式发布的 wheel 原生包含纯 Python `forge install`（默认采用 Thin-Repo `--mode thin`；如需将脚本嵌入仓库可传 `--mode vendored`）：
 
 ```bash
 pipx install https://github.com/agateon/forge/releases/download/v0.6.0-beta.1/agateon_forge-0.6.0b1-py3-none-any.whl
 # 或从源码安装：python3 -m pip install git+https://github.com/agateon/forge.git
 
-forge install --json           # 完整非破坏式宿主接入（AGENTS.md、CLAUDE.md、.agents/PLAYBOOK.md、.agents/config.json、运行时资产）
+forge install --json           # 非破坏式 Thin-Repo 宿主接入（AGENTS.md、CLAUDE.md、.agents/PLAYBOOK.md、.agents/config.json；传 --mode vendored 可嵌入脚本）
 # 或仅安装运行时（会显式提示 missing_host_entrypoints 与 next_steps）：
 forge init runtime --json
 ```
@@ -71,7 +71,7 @@ forge init runtime --json
 # 在线安装（锁定版本标签）
 curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.6.0-beta.1/templates/install.sh | FORGE_REF=v0.6.0-beta.1 bash -s -- . --ref v0.6.0-beta.1 --require-sha --with-ci
 
-# 气隙 / 离线包安装（从 GitHub Releases 下载 agateon-forge-0.6.0-alpha.2-offline.tar.gz 与 SHA256SUMS.txt）
+# 气隙 / 离线包安装（从 GitHub Releases 下载 agateon-forge-<version>-offline.tar.gz 与 SHA256SUMS.txt）
 sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/forge-bundle --require-sha --expected-sha <sha40> --expected-manifest-sha256 <sha256> --with-ci
 ```
 
@@ -86,11 +86,11 @@ sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/
 
 ### Thin-Repo 程序/数据分离与无摩擦升级（v0.6+）
 
-从 v0.6 起，`forge install` 默认采用 **Thin-Repo** 模式（`--mode thin`）：Forge 程序逻辑由本地或 CI 安装的 `agateon-forge` 统一 CLI 提供（`forge proto` / `forge hygiene` / `forge loop` / `forge connector` / `forge skill` / `forge protocol`），业务仓库中只保留项目数据（`.agents/config.json`、`.agents/coordination.json`、`.agents/PLAYBOOK.md`、`.agents/goals/`、`.agents/archive/`），不再拷贝 30+ 份运行时脚本。
+从 v0.6 起，`forge install` 默认采用 **Thin-Repo** 模式（`--mode thin`）：Forge 程序逻辑由本地或 CI 安装的 `agateon-forge` 统一 CLI 提供（`forge proto` / `forge hygiene` / `forge loop` / `forge connector` / `forge skill` / `forge protocol`），业务仓库中只保留项目数据（`.agents/config.json`、`.agents/coordination.json`、`.agents/PLAYBOOK.md`、`.agents/goals/`、`.agents/archive/`），不向仓库拷贝运行时脚本。
 
 - **本机全局 Skill 注册**：运行一次 `forge setup-host` 将协议 Skill 注册到 `~/.claude/skills/` 与 `~/.codex/skills/`。
-- **Thin-Repo 升级**：运行 `forge upgrade --to 0.6.0-alpha.2`，仅更新 `.agents/config.json` 的 `forge_version` 与 `.github/workflows/ci.yml` 的复用工作流 tag（`.agents/archive/` 历史归档严格免触碰）。
-- **旧版 Vendored 仓库无损迁移**：先运行 `forge upgrade --to-thin --dry-run` 预览，再运行 `forge upgrade --to-thin`，仅清理 `manifest.json` 归属核验通过的托管脚本，完整保留所有 Goal、归档、配置与 Playbook。
+- **Thin-Repo 升级**：运行 `forge upgrade --to <version>`（版本见 `VERSION` / GitHub Releases），仅更新 `.agents/config.json` 的 `forge_version` 与 CI 工作流 tag（`.agents/archive/` 历史归档严格免触碰）。
+- **旧版 Vendored 仓库无损迁移**：先确保无活跃 Goal（完成并归档后再迁移），运行 `forge upgrade --to-thin --dry-run` 预览，再运行 `forge upgrade --to-thin`，仅清理 `manifest.json` 归属核验通过的托管脚本，同步更新 `AGENTS.md`/`CLAUDE.md` 入口指针与 `.agents/.gitattributes`，完整保留所有 Goal、归档、配置与 Playbook。
 - **气隙/纯裸沙箱兜底**：如需仓库内自带脚本，可使用 `forge install --mode vendored` 或 `forge vendor`。
 - **诊断与 Thin CI**：运行 `forge doctor` 检查安装模式、CLI 版本兼容性与漂移；CI 可直接采用 `templates/.github/workflows/ci-thin.yml`。
 
@@ -189,7 +189,7 @@ Native Git（GitHub、自托管 Gitea 或共享 bare Git）与 [Connector 适配
 
 [MIT](LICENSE)
 
-## 统一用户入口与控制面（`v0.6.0-beta.1`）
+## 统一用户入口与控制面
 
 使用统一的 `forge` 命令启动、查看、纠偏、暂停或原生 Git 接管任意 Goal：
 

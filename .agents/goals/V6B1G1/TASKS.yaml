@@ -26,7 +26,7 @@ tasks:
   - id: T102
     milestone: V6B1G1
     title: Fix upgrade entrypoints and enforce drift-free progressive-disclosure docs governance
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - V6B1G1-C2
     depends_on: [T101]
