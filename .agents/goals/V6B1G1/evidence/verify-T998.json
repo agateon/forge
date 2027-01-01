@@ -5,7 +5,7 @@
   "task_id": "T998",
   "verify_cmd": "python3 .agents/scripts/hygiene_check.py --strict-contracts",
   "exit_code": 0,
-  "head_sha": "0750c9f2eeea67b2e45c7193f336b5005317d76c",
+  "head_sha": "51c7b32b75bcedc7cdbea21fd7718082625e8e16",
   "product_tree_digest": "c81d0024f79be60e52cd14311ef84a39baa6426366a339c15e0da31def6b4a44",
   "env_fingerprint": "f6761526a26ea9b50c11bdd16fd100cd6329767e8416d2e59b060cb74fd92c9a",
   "executed_at": "2027-01-01T02:03:49Z",
@@ -22,5 +22,12 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "4fe049f997c21be59b1d1c07c3f9b90402b980057662074c95e14fd9975b5556"
+  "reused_at": "2027-01-01T02:04:41Z",
+  "reused_by": "reviewer-opencode-v6b1g1-t998",
+  "reused_fencing_token": 460,
+  "reused_from_task": "T998",
+  "reused_same_task": true,
+  "reused_from_receipt": ".agents/goals/V6B1G1/evidence/verify-T998.json",
+  "reused_from_receipt_sha256": "4fe049f997c21be59b1d1c07c3f9b90402b980057662074c95e14fd9975b5556",
+  "receipt_sha256": "39ce4e571985d43b0b51e3feb582f447a232ad4186fd94581d64b59d32427da7"
 }

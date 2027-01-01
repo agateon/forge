@@ -37,7 +37,7 @@ tasks:
   - id: T998
     milestone: V6B1G1
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: IN_REVIEW
+    status: DONE
     context_files:
       - .agents/goals/V6B1G1/GOAL.md
     bdd_criteria:
@@ -45,5 +45,5 @@ tasks:
       - hygiene_check.py --strict-contracts passes
     depends_on: [T102]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 .agents/scripts/hygiene_check.py --strict-contracts
