@@ -51,9 +51,34 @@ def _is_non_negative_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
+_REQUIRED_COORDINATION_KEYS = (
+    "schema_version",
+    "max_concurrency",
+    "fencing_token",
+    "plan_revision",
+    "plan_revisions",
+    "active_goals",
+    "leases",
+    "resources",
+    "artifacts",
+    "frozen_units",
+    "committed_tx_ids",
+    "committed_tx_meta",
+    "integration_queue",
+    "conflict_history",
+    "umbrellas",
+    "goal_commits",
+)
+
+
 def _validate_coordination_payload(data: dict[str, Any]) -> None:
+    missing = [key for key in _REQUIRED_COORDINATION_KEYS if key not in data]
+    if missing:
+        raise LedgerCorruptionError(
+            f"COORDINATION_CORRUPT: missing required coordination fields: {', '.join(missing)}."
+        )
     schema_version = data.get("schema_version")
-    if schema_version is not None and (
+    if (
         isinstance(schema_version, bool)
         or not isinstance(schema_version, int)
         or schema_version < 1
@@ -61,12 +86,12 @@ def _validate_coordination_payload(data: dict[str, Any]) -> None:
         raise LedgerCorruptionError(
             f"COORDINATION_CORRUPT: schema_version must be a positive integer, got {schema_version!r}."
         )
-    if "fencing_token" in data and not _is_non_negative_int(data.get("fencing_token")):
+    if not _is_non_negative_int(data.get("fencing_token")):
         raise LedgerCorruptionError(
             f"COORDINATION_CORRUPT: fencing_token must be a non-negative integer, got {data.get('fencing_token')!r}."
         )
     for key in ("max_concurrency", "plan_revision"):
-        if key in data and (
+        if (
             isinstance(data[key], bool)
             or not isinstance(data[key], int)
             or data[key] < 1
@@ -85,15 +110,20 @@ def _validate_coordination_payload(data: dict[str, Any]) -> None:
         "goal_commits",
     )
     for key in object_keys:
-        if key in data and not isinstance(data[key], dict):
+        if not isinstance(data[key], dict):
             raise LedgerCorruptionError(
                 f"COORDINATION_CORRUPT: {key} must be a JSON object, got {type(data[key]).__name__}."
             )
     list_keys = ("plan_revisions", "committed_tx_ids", "integration_queue", "conflict_history")
     for key in list_keys:
-        if key in data and not isinstance(data[key], list):
+        if not isinstance(data[key], list):
             raise LedgerCorruptionError(
                 f"COORDINATION_CORRUPT: {key} must be a JSON array, got {type(data[key]).__name__}."
+            )
+    for idx, item in enumerate(data["plan_revisions"]):
+        if not isinstance(item, dict):
+            raise LedgerCorruptionError(
+                f"COORDINATION_CORRUPT: plan_revisions[{idx}] must be a JSON object."
             )
     for key in ("active_goals", "leases"):
         container = data.get(key)

@@ -29,6 +29,7 @@ from agateon_forge.store.ledger import (  # noqa: E402
     AtomicLedger,
     LedgerCorruptionError,
     LedgerLockTimeout,
+    default_coordination_payload,
 )
 
 
@@ -205,11 +206,9 @@ def test_v6b2_c2_bootstrap_is_idempotent_and_preserves_existing_state(
     custom_repo = _init_repo(tmp_path, "bootstrap_preserve")
     custom_path = custom_repo / ".agents" / "coordination.json"
     custom_path.parent.mkdir(parents=True)
-    custom_payload = {
-        "schema_version": 1,
-        "fencing_token": 12,
-        "active_goals": {"G1": {"status": "ACTIVE", "goal_dir": ".agents/goals/G1"}},
-    }
+    custom_payload = default_coordination_payload()
+    custom_payload["fencing_token"] = 12
+    custom_payload["active_goals"] = {"G1": {"status": "ACTIVE", "goal_dir": ".agents/goals/G1"}}
     custom_bytes = (json.dumps(custom_payload, indent=4) + "\n").encode("utf-8")
     custom_path.write_bytes(custom_bytes)
     receipt = AtomicLedger(custom_repo).bootstrap()

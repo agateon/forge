@@ -41,6 +41,11 @@ from agateon_forge.store.coordination_store import (  # noqa: E402
     CoordinationCorruptError,
     find_active_goals_for_migration,
 )
+from agateon_forge.store.ledger import (  # noqa: E402
+    AtomicLedger,
+    LedgerCorruptionError,
+    default_coordination_payload,
+)
 import proto  # noqa: E402
 from forge_lib import auto_exec, check_ops, coordination_digest, fsm_ops, gates_ops, verify_binding  # noqa: E402
 
@@ -479,10 +484,14 @@ def test_v6b2_c3_to_thin_structurally_corrupt_coordination_blocks_migration(
     # contract: V6B2-C3
     for idx, malformed in enumerate(
         (
+            b"{}",
+            b'{"schema_version":1}',
+            b'{"garbage":true}',
             b'{"schema_version":"invalid","active_goals":{}}',
             b'{"schema_version":0,"active_goals":{}}',
             b'{"schema_version":true,"active_goals":{}}',
             b'{"schema_version":1,"active_goals":[]}',
+            b'{"schema_version":1,"fencing_token":0,"max_concurrency":1,"plan_revision":1,"active_goals":{},"leases":{}}',
             b'[]',
         )
     ):
@@ -490,29 +499,47 @@ def test_v6b2_c3_to_thin_structurally_corrupt_coordination_blocks_migration(
         coord_dir = probe / ".agents"
         coord_dir.mkdir(parents=True)
         (coord_dir / "coordination.json").write_bytes(malformed)
+        with pytest.raises(LedgerCorruptionError):
+            AtomicLedger(probe).load_strict()
         with pytest.raises(CoordinationCorruptError):
             find_active_goals_for_migration(probe)
 
-    repo = _init_git(tmp_path / "thin_struct_corrupt", branch="main")
-    (repo / "README.md").write_text("# Demo\n", encoding="utf-8")
-    _git(repo, "add", "README.md")
-    _git(repo, "commit", "-m", "init")
-    assert cli.main(["install", "--mode", "vendored", "--repo-root", str(repo), "--json"]) == 0
-    capsys.readouterr()
-    coord = repo / ".agents" / "coordination.json"
-    bad_schema = b'{"schema_version":"invalid","active_goals":{}}'
-    coord.write_bytes(bad_schema)
-    with pytest.raises(CoordinationCorruptError):
-        find_active_goals_for_migration(repo)
+    incomplete = (
+        b"{}",
+        b'{"schema_version":1}',
+        b'{"garbage":true}',
+        b'{"schema_version":"invalid","active_goals":{}}',
+        b'{"schema_version":1,"fencing_token":0,"max_concurrency":1,"plan_revision":1,"active_goals":{},"leases":{}}',
+    )
+    for idx, malformed in enumerate(incomplete):
+        repo = _init_git(tmp_path / f"thin_struct_corrupt_{idx}", branch="main")
+        (repo / "README.md").write_text("# Demo\n", encoding="utf-8")
+        _git(repo, "add", "README.md")
+        _git(repo, "commit", "-m", "init")
+        assert cli.main(["install", "--mode", "vendored", "--repo-root", str(repo), "--json"]) == 0
+        capsys.readouterr()
+        coord = repo / ".agents" / "coordination.json"
+        coord.write_bytes(malformed)
+        with pytest.raises(CoordinationCorruptError):
+            find_active_goals_for_migration(repo)
 
-    rc = cli.main(["upgrade", "--to-thin", "--repo-root", str(repo), "--json"])
-    assert rc == 2
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["ok"] is False
-    assert payload["error"] == "coordination_corrupt"
-    assert payload["error_code"] == "COORDINATION_CORRUPT"
-    assert coord.read_bytes() == bad_schema
-    assert (repo / ".agents" / "scripts" / "proto.py").is_file()
+        rc = cli.main(["upgrade", "--to-thin", "--repo-root", str(repo), "--json"])
+        assert rc == 2, malformed
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["ok"] is False
+        assert payload["error"] == "coordination_corrupt"
+        assert payload["error_code"] == "COORDINATION_CORRUPT"
+        assert coord.read_bytes() == malformed
+        assert (repo / ".agents" / "scripts" / "proto.py").is_file()
+
+    valid_repo = _init_git(tmp_path / "struct_complete_valid", branch="main")
+    valid_dir = valid_repo / ".agents"
+    valid_dir.mkdir(parents=True)
+    valid_payload = default_coordination_payload()
+    valid_payload["fencing_token"] = 7
+    valid_payload["future_extension"] = {"allowed": True}
+    (valid_dir / "coordination.json").write_text(json.dumps(valid_payload) + "\n", encoding="utf-8")
+    assert AtomicLedger(valid_repo).load_strict()["fencing_token"] == 7
 
 
 @pytest.mark.integration
@@ -1468,6 +1495,75 @@ def test_v6b2_c3_gitattributes_rejects_inherited_info_macro_overrides_and_repair
 
 @pytest.mark.integration
 @pytest.mark.contract
+def test_v6b2_c3_gitattributes_rejects_linked_worktree_common_info_overrides_and_repairs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # contract: V6B2-C3
+    def _common_git_dir(worktree: Path) -> Path:
+        raw = _git(worktree, "rev-parse", "--git-common-dir")
+        common = Path(raw)
+        if not common.is_absolute():
+            common = (worktree / common).resolve()
+        return common
+
+    repo = _init_git(tmp_path / "linked_info_main", branch="main")
+    (repo / "README.md").write_text("# Demo\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "init")
+    worktree = tmp_path / "linked_info_wt"
+    _git(repo, "worktree", "add", "-q", str(worktree), "-b", "linked-info-branch")
+    assert (worktree / ".git").is_file()
+    assert cli.main(["install", "--mode", "vendored", "--repo-root", str(worktree), "--json"]) == 0
+    capsys.readouterr()
+
+    common_dir = _common_git_dir(worktree)
+    info_attr = common_dir / "info" / "attributes"
+    info_attr.parent.mkdir(parents=True, exist_ok=True)
+    info_attr.write_text("*.py -text -eol\n", encoding="utf-8")
+    (worktree / ".agents" / "check.py").write_text("VALUE = 1\n", encoding="utf-8")
+
+    before = _git(worktree, "check-attr", "text", "eol", "--", ".agents/check.py")
+    assert "text: unset" in before and "eol: unset" in before, before
+    ga = worktree / ".agents" / ".gitattributes"
+    ga_text = ga.read_text(encoding="utf-8")
+    assert lf_rules_complete(ga_text, worktree) is False
+    assert overridden_lf_rules(ga_text, worktree)
+    blocked = run_gates(GateContext(repo_root=worktree), names=["gitattributes_lf"])
+    assert blocked["ok"] is False and any("override" in v for v in blocked["violations"]), blocked
+
+    rc = cli.main(["upgrade", "--to-thin", "--repo-root", str(worktree), "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0 and payload["ok"] is True, payload
+    assert not (worktree / ".agents" / "scripts" / "proto.py").exists()
+    after = _git(worktree, "check-attr", "text", "eol", "--", ".agents/check.py")
+    assert "text: set" in after and "eol: lf" in after, after
+    assert lf_rules_complete(ga.read_text(encoding="utf-8"), worktree) is True
+    assert run_gates(GateContext(repo_root=worktree), names=["gitattributes_lf"])["ok"] is True
+    outside = _git(worktree, "check-attr", "text", "eol", "--", "sample.py")
+    assert "text: set" not in outside and "eol: lf" not in outside, outside
+
+    macro_main = _init_git(tmp_path / "linked_macro_main", branch="main")
+    (macro_main / "README.md").write_text("# Demo\n", encoding="utf-8")
+    _git(macro_main, "add", "README.md")
+    _git(macro_main, "commit", "-m", "init")
+    macro_wt = tmp_path / "linked_macro_wt"
+    _git(macro_main, "worktree", "add", "-q", str(macro_wt), "-b", "linked-macro-branch")
+    macro_info = _common_git_dir(macro_wt) / "info" / "attributes"
+    macro_info.parent.mkdir(parents=True, exist_ok=True)
+    macro_info.write_text("[attr]nolf -text -eol\n", encoding="utf-8")
+    macro_ga = macro_wt / ".agents" / ".gitattributes"
+    macro_ga.parent.mkdir(parents=True)
+    macro_ga.write_text(AGENTS_GITATTRIBUTES_CONTENT + "*.py nolf\n", encoding="utf-8")
+    (macro_wt / ".agents" / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
+    assert lf_rules_complete(macro_ga.read_text(encoding="utf-8"), macro_wt) is False
+    assert ensure_agents_gitattributes(macro_wt) is True
+    assert lf_rules_complete(macro_ga.read_text(encoding="utf-8"), macro_wt) is True
+    after_macro = _git(macro_wt, "check-attr", "text", "eol", "--", ".agents/sample.py")
+    assert "text: set" in after_macro and "eol: lf" in after_macro, after_macro
+
+
+@pytest.mark.integration
+@pytest.mark.contract
 def test_v6b2_c3_causal_epoch_rejects_unreachable_side_history_source(tmp_path: Path) -> None:
     # contract: V6B2-C3
     repo, commits = _state_repo(tmp_path / "side_history_repo", [1, 2, 3])
@@ -1515,6 +1611,37 @@ def test_v6b2_c3_causal_epoch_rejects_unreachable_side_history_source(tmp_path: 
         _entry(3, "review_pass", "reviewer-main", "T101", main3, lineno=4),
     ]
     assert gates_ops.validate_progress_causality(repo, legal_entries, ref=main3) == []
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_c3_causal_epoch_jump_restricts_intermediate_sources_to_cited_ancestry(
+    tmp_path: Path,
+) -> None:
+    # contract: V6B2-C3
+    repo, commits = _state_repo(tmp_path / "regression_epoch_repo", [1, 5, 2, 3, 4])
+    entries = [
+        _entry(1, "bootstrap", "init-goal", "T000", commits[1], lineno=1),
+        _entry(5, "implement", "worker", "T101", commits[5], lineno=2),
+    ]
+    errs = gates_epoch.validate_progress_causality(repo, entries, ref="HEAD")
+    assert any(
+        "CAUSAL_EPOCH_UNSOURCED_JUMP" in e and "skips unsourced epochs" in e and "[2, 3, 4]" in e
+        for e in errs
+    ), errs
+    gate = run_gates(
+        GateContext(repo_root=repo, ref="HEAD", progress_entries=entries),
+        names=["causal_epoch"],
+    )
+    assert gate["ok"] is False
+    assert any("CAUSAL_EPOCH_UNSOURCED_JUMP" in v for v in gate["violations"]), gate
+
+    ordered_repo, ordered_commits = _state_repo(tmp_path / "ordered_epoch_repo", [1, 2, 3, 4, 5])
+    ordered_entries = [
+        _entry(1, "bootstrap", "init-goal", "T000", ordered_commits[1], lineno=1),
+        _entry(5, "implement", "worker", "T101", ordered_commits[5], lineno=2),
+    ]
+    assert gates_epoch.validate_progress_causality(ordered_repo, ordered_entries, ref="HEAD") == []
 
 
 @pytest.mark.integration

@@ -46,24 +46,44 @@ def _parse_macro_definitions(text: str) -> dict[str, list[str]]:
     return macros
 
 
-def _git_info_attributes(repo_root: Path) -> Path | None:
+def _git_common_dir(repo_root: Path) -> Path | None:
     git_entry = repo_root / ".git"
     if git_entry.is_dir():
-        return git_entry / "info" / "attributes"
-    if git_entry.is_file():
+        git_dir = git_entry
+    elif git_entry.is_file():
         try:
             line = git_entry.read_text(encoding="utf-8", errors="replace").strip()
         except OSError:
             return None
-        if line.startswith("gitdir:"):
-            raw = line.split(":", 1)[1].strip()
-            if not raw:
-                return None
-            git_dir = Path(raw)
-            if not git_dir.is_absolute():
-                git_dir = (repo_root / git_dir).resolve()
-            return git_dir / "info" / "attributes"
-    return None
+        if not line.startswith("gitdir:"):
+            return None
+        raw = line.split(":", 1)[1].strip()
+        if not raw:
+            return None
+        git_dir = Path(raw)
+        if not git_dir.is_absolute():
+            git_dir = (repo_root / git_dir).resolve()
+    else:
+        return None
+    commondir_file = git_dir / "commondir"
+    if commondir_file.is_file():
+        try:
+            common_raw = commondir_file.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            common_raw = ""
+        if common_raw:
+            common_dir = Path(common_raw)
+            if not common_dir.is_absolute():
+                common_dir = (git_dir / common_dir).resolve()
+            return common_dir
+    return git_dir
+
+
+def _git_info_attributes(repo_root: Path) -> Path | None:
+    common_dir = _git_common_dir(repo_root)
+    if common_dir is None:
+        return None
+    return common_dir / "info" / "attributes"
 
 
 def _load_repo_macros(repo_root: Path | str | None) -> dict[str, list[str]]:
