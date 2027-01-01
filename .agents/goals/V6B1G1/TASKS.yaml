@@ -26,12 +26,12 @@ tasks:
   - id: T102
     milestone: V6B1G1
     title: Fix upgrade entrypoints and enforce drift-free progressive-disclosure docs governance
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V6B1G1-C2
     depends_on: [T101]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_deterministic: true
     verify_cmd: python3 -m pytest -q tests/unit/test_v0514_docs_governance.py tests/unit/test_v0513_demo_and_honesty.py tests/unit/test_v04_intent_and_config.py tests/unit/test_v058_closure_hardening.py && python3 .agents/scripts/hygiene_check.py --strict-contracts
   - id: T998

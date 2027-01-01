@@ -5,7 +5,7 @@
   "task_id": "T102",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_v0514_docs_governance.py tests/unit/test_v0513_demo_and_honesty.py tests/unit/test_v04_intent_and_config.py tests/unit/test_v058_closure_hardening.py && python3 .agents/scripts/hygiene_check.py --strict-contracts",
   "exit_code": 0,
-  "head_sha": "15fc6dfedaaaf36a2bb837f67c85cc0ab407d6d5",
+  "head_sha": "5ed40208546463e56f432e97c8100854c50671bb",
   "product_tree_digest": "c81d0024f79be60e52cd14311ef84a39baa6426366a339c15e0da31def6b4a44",
   "env_fingerprint": "f6761526a26ea9b50c11bdd16fd100cd6329767e8416d2e59b060cb74fd92c9a",
   "executed_at": "2027-01-01T01:58:11Z",
@@ -22,5 +22,12 @@
   "invariant_results": [],
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
-  "receipt_sha256": "4b551b7577f384b0e66bfcfc72003fbe30d399bebef314f1e3d361516f5f20c4"
+  "reused_at": "2027-01-01T02:02:55Z",
+  "reused_by": "reviewer-opencode-v6b1g1-t102",
+  "reused_fencing_token": 458,
+  "reused_from_task": "T102",
+  "reused_same_task": true,
+  "reused_from_receipt": ".agents/goals/V6B1G1/evidence/verify-T102.json",
+  "reused_from_receipt_sha256": "4b551b7577f384b0e66bfcfc72003fbe30d399bebef314f1e3d361516f5f20c4",
+  "receipt_sha256": "36058802365c389774a22ce8d2287188827b41fcd26158601fdc31a6a86584b5"
 }
