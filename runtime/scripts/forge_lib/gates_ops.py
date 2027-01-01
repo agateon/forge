@@ -435,6 +435,32 @@ def _head_full(repo_root: Path, ref: str) -> str:
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
+def _task_cumulative_base(repo_root: Path, candidate_sha: str, goal_id: str, task_id: str) -> str:
+    """Return the parent of the earliest implementation commit for this task.
+
+    Rework candidates must be reviewed cumulatively from before the first
+    ``forge(implement): <goal>/<task>`` commit, not only from the latest
+    rework delta.
+    """
+    if not candidate_sha or not goal_id or not task_id:
+        return ""
+    prefix = f"forge(implement): {goal_id}/{task_id}"
+    proc = _git(repo_root, "log", "--format=%H%x09%s", candidate_sha)
+    if proc.returncode != 0:
+        return ""
+    earliest = ""
+    for line in proc.stdout.splitlines():
+        if "\t" not in line:
+            continue
+        sha, subject = line.split("\t", 1)
+        if subject == prefix or subject.startswith(prefix + " "):
+            earliest = sha.strip()
+    if not earliest:
+        return ""
+    parent = _git(repo_root, "rev-parse", "--verify", f"{earliest}^1^{{commit}}")
+    return parent.stdout.strip() if parent.returncode == 0 and parent.stdout.strip() else ""
+
+
 def _resolve_base(
     repo_root: Path,
     base_ref: str,
@@ -488,10 +514,14 @@ def _resolve_base(
             pass
     if not candidate_sha:
         return "HEAD"
-    if base_source == "lease" and str(task_status or "").strip().upper() in {"IN_REVIEW", "DONE"}:
-        parent = _git(repo_root, "rev-parse", "--verify", f"{candidate_sha}^1^{{commit}}")
-        if parent.returncode == 0 and parent.stdout.strip():
-            return parent.stdout.strip()
+    if base_source == "lease":
+        cumulative = _task_cumulative_base(repo_root, candidate_sha, goal_id, task_id)
+        if cumulative:
+            return cumulative
+        if str(task_status or "").strip().upper() in {"IN_REVIEW", "DONE"}:
+            parent = _git(repo_root, "rev-parse", "--verify", f"{candidate_sha}^1^{{commit}}")
+            if parent.returncode == 0 and parent.stdout.strip():
+                return parent.stdout.strip()
     return candidate_sha
 
 
@@ -510,13 +540,21 @@ def _load_tasks_module():
     return _fsm
 
 
-def _build_gate_report(repo_root: Path, goal_id: str, task_id: str, task_obj: dict[str, Any] | None) -> dict[str, Any]:
+def _build_gate_report(
+    repo_root: Path,
+    goal_id: str,
+    task_id: str,
+    task_obj: dict[str, Any] | None,
+    *,
+    ref: str = "HEAD",
+) -> dict[str, Any]:
     gate_results: dict[str, list[str]] = {}
     goal_dir = state_store.resolve_goal_dir(repo_root, goal_id=goal_id or None)
     progress_path = goal_dir / "PROGRESS.jsonl"
     entries = parse_progress_text(progress_path.read_text(encoding="utf-8")) if progress_path.is_file() else []
+    gate_ref = str(ref or "HEAD").strip() or "HEAD"
     gate_results["causal_epoch"] = validate_progress_causality(
-        repo_root, entries, ref="HEAD", report_from_index=0, goal_id=goal_id
+        repo_root, entries, ref=gate_ref, report_from_index=0, goal_id=goal_id
     )
     verify_errors: list[str] = []
     if task_obj:
@@ -537,6 +575,8 @@ def _build_gate_report(repo_root: Path, goal_id: str, task_id: str, task_obj: di
                         task_obj=task_obj,
                         verify_cmd=str(task_obj.get("verify_cmd") or "").strip(),
                         env_fingerprint=str(receipt.get("env_fingerprint") or ""),
+                        candidate_ref=gate_ref,
+                        ref=gate_ref if gate_ref != "HEAD" else "",
                     )
                 )
     gate_results["verification_binding"] = verify_errors
@@ -598,6 +638,7 @@ def build_review_packet(
         goal_id=gid,
     )
     head = str(head_ref or "HEAD").strip()
+    head_full = _head_full(repo_root, head)
     changed = _changed_files(repo_root, resolved_base, head)
     write_scope = [str(x).replace("\\", "/") for x in (task_obj.get("write_scope") or []) if str(x).strip()]
     in_scope = [f for f in changed if path_in_write_scope(f, write_scope)]
@@ -641,7 +682,7 @@ def build_review_packet(
         except (OSError, ValueError):
             receipt_summary = {"present": True, "path": receipt_path.relative_to(repo_root).as_posix(), "error": "invalid JSON"}
 
-    gate_report = _build_gate_report(repo_root, gid, tid, task_obj)
+    gate_report = _build_gate_report(repo_root, gid, tid, task_obj, ref=head_full or head)
     bdd = [str(x) for x in (task_obj.get("bdd_criteria") or []) if str(x).strip()]
     review_focus = [
         f"Verify task {tid} satisfies its BDD criteria and mapped acceptance obligations.",
@@ -659,7 +700,7 @@ def build_review_packet(
         "verify_cmd": str(task_obj.get("verify_cmd") or "").strip(),
         "base_ref": resolved_base,
         "head_ref": head,
-        "candidate_sha": _head_full(repo_root, head),
+        "candidate_sha": head_full,
         "changed_files": changed,
         "in_scope_changed_files": in_scope,
         "out_of_scope_changed_files": out_scope,

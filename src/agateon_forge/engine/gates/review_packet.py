@@ -89,6 +89,32 @@ def _changed_files(repo_root: Path, base_ref: str, head_ref: str) -> list[str]:
     )
 
 
+def _task_cumulative_base(repo_root: Path, candidate_sha: str, goal_id: str, task_id: str) -> str:
+    """Return the parent of the earliest implementation commit for this task.
+
+    Rework candidates must be reviewed cumulatively from before the first
+    ``forge(implement): <goal>/<task>`` commit, not only from the latest
+    rework delta.
+    """
+    if not candidate_sha or not goal_id or not task_id:
+        return ""
+    prefix = f"forge(implement): {goal_id}/{task_id}"
+    proc = _git(repo_root, "log", "--format=%H%x09%s", candidate_sha)
+    if proc.returncode != 0:
+        return ""
+    earliest = ""
+    for line in proc.stdout.splitlines():
+        if "\t" not in line:
+            continue
+        sha, subject = line.split("\t", 1)
+        if subject == prefix or subject.startswith(prefix + " "):
+            earliest = sha.strip()
+    if not earliest:
+        return ""
+    parent = _git(repo_root, "rev-parse", "--verify", f"{earliest}^1^{{commit}}")
+    return parent.stdout.strip() if parent.returncode == 0 and parent.stdout.strip() else ""
+
+
 def _resolve_base(
     repo_root: Path,
     base_ref: str,
@@ -144,10 +170,14 @@ def _resolve_base(
                 pass
     if not candidate_sha:
         return "HEAD"
-    if base_source == "lease" and str(task_status or "").strip().upper() in {"IN_REVIEW", "DONE"}:
-        parent = _git(repo_root, "rev-parse", "--verify", f"{candidate_sha}^1^{{commit}}")
-        if parent.returncode == 0 and parent.stdout.strip():
-            return parent.stdout.strip()
+    if base_source == "lease":
+        cumulative = _task_cumulative_base(repo_root, candidate_sha, goal_id, task_id)
+        if cumulative:
+            return cumulative
+        if str(task_status or "").strip().upper() in {"IN_REVIEW", "DONE"}:
+            parent = _git(repo_root, "rev-parse", "--verify", f"{candidate_sha}^1^{{commit}}")
+            if parent.returncode == 0 and parent.stdout.strip():
+                return parent.stdout.strip()
     return candidate_sha
 
 
@@ -220,6 +250,7 @@ def build_review_packet(
         goal_id=gid,
     )
     head = str(head_ref or "HEAD").strip()
+    head_full = _head_full(root, head)
     changed = _changed_files(root, resolved_base, head)
     write_scope = [str(x).replace("\\", "/") for x in (task_obj.get("write_scope") or []) if str(x).strip()]
     in_scope = [f for f in changed if path_in_write_scope(f, write_scope)]
@@ -274,8 +305,9 @@ def build_review_packet(
         task_obj=task_obj,
         verify_cmd=str(task_obj.get("verify_cmd") or "").strip(),
         receipt=receipt_obj,
+        env_fingerprint=str((receipt_obj or {}).get("env_fingerprint") or ""),
         progress_entries=entries,
-        ref="HEAD",
+        ref=head_full or "HEAD",
     )
     gate_report = run_gates(ctx, names=["causal_epoch", "verification_binding"])
 
@@ -296,7 +328,7 @@ def build_review_packet(
         "verify_cmd": str(task_obj.get("verify_cmd") or "").strip(),
         "base_ref": resolved_base,
         "head_ref": head,
-        "candidate_sha": _head_full(root, head),
+        "candidate_sha": head_full,
         "changed_files": changed,
         "in_scope_changed_files": in_scope,
         "out_of_scope_changed_files": out_scope,

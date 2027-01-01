@@ -101,6 +101,8 @@ def _rule_verification_binding(ctx: GateContext) -> list[str]:
                 task_obj=ctx.task_obj,
                 verify_cmd=ctx.verify_cmd,
                 env_fingerprint=ctx.env_fingerprint,
+                candidate_ref=ctx.ref,
+                ref=ctx.ref if ctx.ref and ctx.ref != "HEAD" else "",
             )
         )
     elif ctx.task_obj is not None and ctx.verify_cmd:
