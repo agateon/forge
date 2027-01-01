@@ -37,7 +37,7 @@ tasks:
   - id: T998
     milestone: V6B1G1
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: TODO
+    status: IN_REVIEW
     context_files:
       - .agents/goals/V6B1G1/GOAL.md
     bdd_criteria:
