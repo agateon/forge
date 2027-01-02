@@ -893,6 +893,60 @@ def _git_output(repo_root: Path, *args: str) -> str:
     )
     return proc.stdout if proc.returncode == 0 else ""
 
+
+def _resolve_goal_rel_at_ref(repo_root: Path, ref: str, goal_id: str | None = None) -> str:
+    """Resolve the active Goal directory layout as it existed at `ref`.
+
+    Verification receipts are bound to the layout of the candidate commit in
+    which they were produced (legacy `.agents/current` or unified
+    `.agents/goals/<gid>`).  Reading the layout from the current worktree
+    breaks cross-layout `verify-history`, where the worktree may already be
+    migrated or rolled back relative to the audited commit.
+    """
+    coord_exists = subprocess.run(
+        ["git", "-C", str(repo_root), "cat-file", "-e", f"{ref}:{COORDINATION_REL}"],
+        capture_output=True,
+        check=False,
+    ).returncode == 0
+    if not coord_exists:
+        return LEGACY_CURRENT_REL
+    coordination_raw = _git_output(repo_root, "show", f"{ref}:{COORDINATION_REL}")
+    coord: dict[str, Any] = {}
+    if coordination_raw:
+        try:
+            loaded = json.loads(coordination_raw)
+            if isinstance(loaded, dict):
+                coord = loaded
+        except ValueError:
+            coord = {}
+    active_goals = coord.get("active_goals")
+    active_goals = active_goals if isinstance(active_goals, dict) else {}
+
+    def _goal_entry_rel(gid: str) -> str:
+        entry = active_goals.get(gid)
+        if isinstance(entry, dict) and entry.get("goal_dir"):
+            normalized = _normalize_rel_path(str(entry["goal_dir"]))
+            if (
+                normalized
+                and not normalized.startswith("/")
+                and ".." not in normalized.split("/")
+            ):
+                return normalized
+        return f"{GOALS_DIR_REL}/{gid}"
+
+    explicit_gid = str(goal_id or "").strip()
+    if explicit_gid:
+        return _goal_entry_rel(explicit_gid)
+    current_gids = [
+        str(gid).strip()
+        for gid, entry in sorted(active_goals.items())
+        if isinstance(entry, dict)
+        and str(entry.get("status", "")).strip().upper() in {"ACTIVE", "ACCEPTED", "COMPLETED"}
+    ]
+    if len(current_gids) == 1:
+        return _goal_entry_rel(current_gids[0])
+    return GOALS_DIR_REL
+
 _CONTROLLER_TREE_EXACT = frozenset({
     ".agents/PROTOCOL.md",
     ".agents/RELEASE-ACCEPTANCE.md",
@@ -1162,12 +1216,14 @@ def compute_repo_verification_input_digest(
     ]
     build_test_config_digest = _sha256_json(config_entries)
 
-    goal_dir = resolve_active_goal_dir(root, goal_id=goal_id)
-    goal_rel = resolve_active_goal_rel(root, goal_id=goal_id)
     if effective_ref:
+        goal_rel = _resolve_goal_rel_at_ref(root, effective_ref, goal_id=goal_id)
+        goal_dir = root / goal_rel
         goal_md_text = _git_output(root, "show", f"{effective_ref}:{goal_rel}/GOAL.md")
         acceptance_text = _git_output(root, "show", f"{effective_ref}:{goal_rel}/ACCEPTANCE.json")
     else:
+        goal_dir = resolve_active_goal_dir(root, goal_id=goal_id)
+        goal_rel = resolve_active_goal_rel(root, goal_id=goal_id)
         goal_md_text = (goal_dir / "GOAL.md").read_text(encoding="utf-8") if (goal_dir / "GOAL.md").is_file() else ""
         acceptance_text = (
             (goal_dir / "ACCEPTANCE.json").read_text(encoding="utf-8")

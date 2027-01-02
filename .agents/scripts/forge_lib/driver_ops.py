@@ -70,6 +70,68 @@ def _f(name: str) -> Any:
     return getattr(_PROTO, name)
 
 
+def _driver_local_tmp_dir(repo_root: Path) -> Path:
+    """Return the configured repo-local temp directory excluded from product digests."""
+    raw_tmp = ".tmp"
+    try:
+        cfg = config_policy.load_config(repo_root)
+        paths_cfg = cfg.get("paths") if isinstance(cfg.get("paths"), dict) else {}
+        configured = (
+            (paths_cfg.get("local_tmp_dir") if isinstance(paths_cfg, dict) else None)
+            or cfg.get("local_tmp_dir")
+        )
+        if isinstance(configured, str) and configured.strip():
+            raw_tmp = configured.strip()
+    except Exception:
+        raw_tmp = ".tmp"
+    raw = raw_tmp.replace("\\", "/")
+    if raw.startswith("/") or re.match(r"^[A-Za-z]:", raw):
+        return repo_root / ".tmp"
+    norm = re.sub(r"^(?:\./)+", "", raw).rstrip("/")
+    parts = [seg for seg in norm.split("/") if seg]
+    if not norm or norm in {".", ".git"} or ".." in parts or parts[0] == ".git":
+        norm = ".tmp"
+    return repo_root / norm
+
+
+@contextlib.contextmanager
+def _driver_work_tmpdir(repo_root: Path, prefix: str):
+    """Create a short-lived work directory without polluting the repo product tree.
+
+    When the system temp directory falls back inside the repository (for example
+    in a read-only sandbox where TMPDIR resolves to the working directory), an
+    untracked temp directory would change product and verification-input digests
+    between worktree verification and commit-bound validation.  In that case the
+    temporary directory is placed under the configured, digest-excluded
+    `local_tmp_dir` instead.
+    """
+    tmp_parent: Path | None = None
+    try:
+        candidate = Path(tempfile.gettempdir()).resolve()
+        candidate.relative_to(repo_root.resolve())
+    except ValueError:
+        tmp_parent = None
+    except (OSError, RuntimeError):
+        tmp_parent = _driver_local_tmp_dir(repo_root)
+    else:
+        tmp_parent = _driver_local_tmp_dir(repo_root)
+
+    tempdir: tempfile.TemporaryDirectory[str] | None = None
+    if tmp_parent is None:
+        try:
+            tempdir = tempfile.TemporaryDirectory(prefix=prefix)
+        except OSError:
+            tempdir = None
+    if tempdir is None:
+        local_parent = tmp_parent or _driver_local_tmp_dir(repo_root)
+        local_parent.mkdir(parents=True, exist_ok=True)
+        tempdir = tempfile.TemporaryDirectory(prefix=prefix, dir=local_parent)
+    try:
+        yield Path(tempdir.name)
+    finally:
+        tempdir.cleanup()
+
+
 def snapshot_state(repo_root: Path, *, ref: str = "") -> dict[str, Any]:
     """Capture deterministic snapshot of Git + protocol state for progress verification."""
     return auto_exec.snapshot_state(
@@ -794,7 +856,7 @@ def cmd_driver_begin(
     tasks_rel = f"{goal_rel}/TASKS.yaml"
     lock_rel = state_store.resolve_lock_rel(repo_root)
 
-    with tempfile.TemporaryDirectory(prefix="forge-driver-begin-") as tmpdir:
+    with _driver_work_tmpdir(repo_root, "forge-driver-begin-") as tmpdir:
         msg_path = Path(tmpdir) / "lock-msg.txt"
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -1322,7 +1384,7 @@ def cmd_driver_settle(
                 abs_p.write_bytes(raw_bytes)
 
     ignored_untracked_out_of_scope: list[str] = []
-    with tempfile.TemporaryDirectory(prefix="forge-driver-settle-") as tmpdir:
+    with _driver_work_tmpdir(repo_root, "forge-driver-settle-") as tmpdir:
         msg_path = Path(tmpdir) / "settle-msg.txt"
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):

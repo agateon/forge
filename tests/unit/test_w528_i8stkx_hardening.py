@@ -613,6 +613,7 @@ Path(os.environ["FORGE_RESULT_FILE"]).write_text(json.dumps(tmpl, indent=2), enc
     )
 
     loop_env = dict(base_env)
+    loop_env["TMPDIR"] = str(host)
     loop_env["FORGE_HARNESS_CMD"] = f"{sys.executable} {fake_worker}"
     run_loop = subprocess.run(
         [
