@@ -655,14 +655,14 @@ def test_v6b2_c4_review_regressions_invariant_hint_mirror_parity_and_import_boun
     assert len(fallback_errors) == 1 and "missing required invariant_cmd result" in fallback_errors[0]
 
     manifest = json.loads((REPO_ROOT / "runtime" / "manifest.json").read_text(encoding="utf-8"))
-    script_assets = [entry for entry in manifest["runtime_assets"] if entry["src"].startswith("runtime/scripts/")]
-    assert script_assets, "manifest must include runtime/scripts assets"
+    runtime_assets = manifest["runtime_assets"]
+    assert runtime_assets, "manifest must include runtime assets"
     drift = [
         entry["dst"]
-        for entry in script_assets
+        for entry in runtime_assets
         if (REPO_ROOT / entry["src"]).read_bytes() != (REPO_ROOT / entry["dst"]).read_bytes()
     ]
-    assert drift == [], f"runtime/scripts -> .agents/scripts drift: {drift}"
+    assert drift == [], f"runtime -> .agents manifest drift: {drift}"
 
     for rel in (
         "runtime/scripts/forge_lib/connector_turn_impl.py",
@@ -848,17 +848,38 @@ def test_v6b2_c4_shared_skill_guidance_has_no_thin_repo_hardcoded_scripts(
         assert installed == runtime_skill
         assert b".agents/scripts/" not in installed
 
-    # Vendored script entrypoints mirror the manifest byte-for-byte so Thin-Repo-safe
-    # runtime behavior ships identically through .agents/scripts/.
+    # Both skill trees ship Thin-Repo-safe guidance with zero legacy .agents/scripts/ references.
+    for skills_root in (REPO_ROOT / "runtime" / "skills", REPO_ROOT / ".agents" / "skills"):
+        skill_files = sorted(path for path in skills_root.rglob("*") if path.is_file())
+        assert skill_files, f"expected skill assets under {skills_root}"
+        for skill_file in skill_files:
+            assert ".agents/scripts/" not in skill_file.read_text(encoding="utf-8"), skill_file
+
+    # Vendored assets mirror the manifest byte-for-byte so Thin-Repo-safe runtime behavior
+    # ships identically through .agents/.
     manifest = json.loads((REPO_ROOT / "runtime" / "manifest.json").read_text(encoding="utf-8"))
-    script_assets = [entry for entry in manifest["runtime_assets"] if entry["src"].startswith("runtime/scripts/")]
-    assert script_assets, "manifest must include runtime/scripts assets"
-    script_drift = [
+    full_assets = manifest["runtime_assets"]
+    assert full_assets, "manifest must include runtime assets"
+    asset_drift = [
         entry["dst"]
-        for entry in script_assets
+        for entry in full_assets
         if (REPO_ROOT / entry["src"]).read_bytes() != (REPO_ROOT / entry["dst"]).read_bytes()
     ]
-    assert script_drift == [], f"runtime/scripts -> .agents/scripts drift: {script_drift}"
+    assert asset_drift == [], f"runtime -> .agents manifest drift: {asset_drift}"
+
+    # Root committed controller assets remain pinned to the trusted controller SHA.
+    parity = subprocess.run(
+        [sys.executable, "scripts/sync_controller.py", "--check", "--json"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    assert parity.returncode == 0, parity.stdout + parity.stderr
+    payload = json.loads(parity.stdout)
+    assert payload["ok"] is True and payload["code"] == "OK"
 
     controller = json.loads((REPO_ROOT / ".agents/controller-version.json").read_text(encoding="utf-8"))
     assert len(str(controller.get("controller_sha") or "")) == 40
