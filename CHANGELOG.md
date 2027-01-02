@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0-beta.2] - 2026-01-02
+
+### Added
+- **Software Architecture & Thin-Repo/Vendored Compatibility (`V6B2-C1`, M1)**: Consolidated the authoritative source under `src/agateon_forge/` with six one-way dependency layers (`domain`, `store`, `gitops`, `runners`, `engine`, `cli`), preserving Thin-Repo, vendored, offline deployment, and existing CI behavior.
+- **Single Settlement Entry & Causal Epoch Gates (`V6B2-C2`, M2/M3)**: Kept `driver-settle` as the sole state-mutation entry while adding legal-source causal epoch validation that rejects `commit=pending`, duplicate bootstraps, and unsourced epoch jumps or stalls without rewriting historical archive anomalies such as `V6B1R2`.
+- **Full W531 Verification Binding & Targeted Review Packets (`V6B2-C3`, M3)**: Reused the complete inherited W531 verification binding (verify command, input/scope digests, candidate binding, and goal-revision currency) instead of product-tree hashes alone, and added targeted review packets that avoid redundant review-round verification reruns.
+- **Real Executor Plugin Registry, Heartbeat & GitOps Hardening (`V6B2-C4`, M4)**: Delivered the lightweight executor plugin registry, silent synchronous stage heartbeat, real poll-loop heartbeat emission, fast-forward and expected-head/non-force sync, deterministic runtime asset mirroring, thin legacy entrypoints, and Thin-Repo-safe command resolution.
+
+### Verified
+- **Real Self-Bootstrap Acceptance, Full Gates & Pre-Release Preparation (`V6B2-C5`, M5)**: Added real Thin-Repo and vendored/offline self-bootstrap acceptance coverage with zero manual ledger edits, zero command-argument trial-and-error loops, and zero redundant review-round verification reruns; tracked the 300-600 line file-size and <=35s median independent-review targets as optimization goals without quality loss; and prepared the `0.6.0-beta.2` pre-release with zero third-party runtime dependencies under `RELEASE_POLICY.md` closure ordering.
+
 ## [0.6.0-beta.1] - 2026-12-31
 
 ### Added
@@ -478,7 +489,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Release Versioning & Changelog Tooling**: root `VERSION`, Keep a Changelog `CHANGELOG.md`, stdlib-only `scripts/bump_version.py` (`show`, `check`, `bump`, `notes`), and tag-driven `.github/workflows/release.yml`.
 - **Behavior-Level Regression Suite** (`tests/unit/`): deterministic FSM, Connector Adapter 3D, multi-harness host adoption/upgrade, and versioning tests.
 
-[Unreleased]: https://github.com/agateon/forge/compare/v0.6.0-beta.1...HEAD
+[Unreleased]: https://github.com/agateon/forge/compare/v0.6.0-beta.2...HEAD
+[0.6.0-beta.2]: https://github.com/agateon/forge/compare/v0.6.0-beta.1...v0.6.0-beta.2
 [0.6.0-beta.1]: https://github.com/agateon/forge/compare/v0.6.0-alpha.2...v0.6.0-beta.1
 [0.6.0-alpha.2]: https://github.com/agateon/forge/compare/v0.6.0-alpha.1...v0.6.0-alpha.2
 [0.6.0-alpha.1]: https://github.com/agateon/forge/compare/v0.5.28...v0.6.0-alpha.1

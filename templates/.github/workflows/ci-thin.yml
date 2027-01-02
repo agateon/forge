@@ -38,16 +38,16 @@ permissions:
   contents: read
 
 env:
-  FORGE_REF: v0.6.0-beta.1
+  FORGE_REF: v0.6.0-beta.2
 
 jobs:
   # 1. Protocol, Connector staging prepare/verify & hygiene gate (runs trusted packaged `forge` CLI)
   protocol-gate:
-    uses: agateon/forge/.github/workflows/protocol-gate.yml@v0.6.0-beta.1
+    uses: agateon/forge/.github/workflows/protocol-gate.yml@v0.6.0-beta.2
     with:
       ref: ${{ inputs.candidate_sha || github.sha }}
       use_packaged_cli: true
-      forge_ref: v0.6.0-beta.1
+      forge_ref: v0.6.0-beta.2
       run_verify_history: ${{ inputs.candidate_sha != '' || github.event_name == 'pull_request' }}
       allow_pending_review: ${{ inputs.candidate_sha == '' && github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch }}
       require_release: ${{ inputs.candidate_sha != '' || (github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch) }}

@@ -238,6 +238,9 @@ def test_e2e_two_goal_continuous_rollover_and_idle_wait(tmp_path: Path) -> None:
 
     # Implement T010 -> IN_REVIEW
     assert _proto(host, "lock", "--owner", "worker-g1-impl", "--task-id", "T010").returncode == 0
+    claimed_epoch = json.loads((host / ".agents/lock.json").read_text(encoding="utf-8"))["fencing_token"]
+    _git(host, "add", ".agents/lock.json")
+    _git(host, "commit", "-m", "chore(forge): claim T010 in bounded turn")
     (host / "app.py").write_text("print('HELLO_V1')\n", encoding="utf-8")
     (host / "tests").mkdir(exist_ok=True)
     (host / "tests/test_app.py").write_text("# contract: G1-C1\ndef test_v1():\n    assert True\n", encoding="utf-8")
@@ -247,7 +250,7 @@ def test_e2e_two_goal_continuous_rollover_and_idle_wait(tmp_path: Path) -> None:
         {
             "ts": "2026-12-09T10:00:00Z",
             "node": "worker-g1-impl",
-            "epoch": 3,
+            "epoch": claimed_epoch,
             "task_id": "T010",
             "action": "implement",
             "commit": _git(host, "rev-parse", "HEAD").stdout.strip()[:12],

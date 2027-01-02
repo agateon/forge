@@ -1,6 +1,7 @@
 """Pytest tier auto-classification and reusable isolated host template helpers."""
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -27,6 +28,14 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.integration)
         else:
             item.add_marker(pytest.mark.fast)
+
+
+@pytest.fixture(autouse=True)
+def _clear_ambient_forge_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep tests hermetic when executed inside an active Forge driver/worker environment."""
+    for key in list(os.environ):
+        if key.startswith("FORGE_"):
+            monkeypatch.delenv(key, raising=False)
 
 
 @pytest.fixture(scope="session")

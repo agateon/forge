@@ -86,10 +86,11 @@ def apply(root, result):
 def work(root, lock, status, action):
     put(root, TASKS, (root / TASKS).read_text().replace(
         "status: TODO" if action == "implement" else "status: IN_REVIEW", "status: " + status, 1))
+    held_commit = git(root, "rev-parse", "HEAD")
     with (root / PROGRESS).open("a", encoding="utf-8") as file:
         file.write(json.dumps({"ts": lock["acquired_at"], "node": lock["owner"],
                                "epoch": lock["fencing_token"], "task_id": "T100",
-                               "action": action, "commit": lock["base_sha"],
+                               "action": action, "commit": held_commit,
                                "verify_exit": 0, "summary": "test turn"}) + "\n")
     return commit(root, "work candidate")
 

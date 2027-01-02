@@ -21,10 +21,10 @@
 Try Forge's candidate-bound verification receipts and independent-review gate immediately on any branch—no branch switch or full Goal setup required:
 
 ```bash
-# Install the zero-dependency CLI from the pinned v0.6.0-beta.1 GitHub Release wheel (verified via SHA256SUMS.txt)
-pipx install https://github.com/agateon/forge/releases/download/v0.6.0-beta.1/agateon_forge-0.6.0b1-py3-none-any.whl
+# Install the zero-dependency CLI from the pinned v0.6.0-beta.2 GitHub Release wheel (verified via SHA256SUMS.txt)
+pipx install https://github.com/agateon/forge/releases/download/v0.6.0-beta.2/agateon_forge-0.6.0b2-py3-none-any.whl
 # Or run ephemerally with uvx:
-uvx --from https://github.com/agateon/forge/releases/download/v0.6.0-beta.1/agateon_forge-0.6.0b1-py3-none-any.whl forge status --brief
+uvx --from https://github.com/agateon/forge/releases/download/v0.6.0-beta.2/agateon_forge-0.6.0b2-py3-none-any.whl forge status --brief
 
 # Initialize, verify, and check in any repo
 forge guard init --verify-cmd "<your test command>" --require-review
@@ -47,7 +47,7 @@ Fresh installs start in a clean `halted` ready state (`.agents/coordination.json
 Open your repository in your AI coding agent and say:
 
 ```text
-Set up https://github.com/agateon/forge (pinned release v0.6.0-beta.1) and verify readiness
+Set up https://github.com/agateon/forge (pinned release v0.6.0-beta.2) and verify readiness
 ```
 
 **Option 2 — Cross-Platform CLI (`forge install`, macOS / Linux / Windows — No Bash/WSL Required)**
@@ -55,7 +55,7 @@ Set up https://github.com/agateon/forge (pinned release v0.6.0-beta.1) and verif
 The published wheel ships pure-Python `forge install` natively (defaults to Thin-Repo `--mode thin`; pass `--mode vendored` when in-repo scripts are required):
 
 ```bash
-pipx install https://github.com/agateon/forge/releases/download/v0.6.0-beta.1/agateon_forge-0.6.0b1-py3-none-any.whl
+pipx install https://github.com/agateon/forge/releases/download/v0.6.0-beta.2/agateon_forge-0.6.0b2-py3-none-any.whl
 # Or from source: python3 -m pip install git+https://github.com/agateon/forge.git
 
 forge install --json           # Non-destructive Thin-Repo onboarding (AGENTS.md, CLAUDE.md, .agents/PLAYBOOK.md, .agents/config.json; pass --mode vendored for in-repo scripts)
@@ -69,7 +69,7 @@ Use `install.sh` when you also want starter `.github/workflows/ci.yml` (`--with-
 
 ```bash
 # Online (pinned release tag)
-curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.6.0-beta.1/templates/install.sh | FORGE_REF=v0.6.0-beta.1 bash -s -- . --ref v0.6.0-beta.1 --require-sha --with-ci
+curl -fsSL https://raw.githubusercontent.com/agateon/forge/v0.6.0-beta.2/templates/install.sh | FORGE_REF=v0.6.0-beta.2 bash -s -- . --ref v0.6.0-beta.2 --require-sha --with-ci
 
 # Air-gapped / offline bundle (download agateon-forge-<version>-offline.tar.gz + SHA256SUMS.txt from GitHub Releases)
 sh /path/to/forge-bundle/templates/install.sh . --offline --source-dir /path/to/forge-bundle --require-sha --expected-sha <sha40> --expected-manifest-sha256 <sha256> --with-ci
@@ -111,7 +111,7 @@ Once installed, `.agents/skills/autodev-protocol/SKILL.md` and `.agents/scripts/
 
 | User Intent | Say to Your Agent |
 | :--- | :--- |
-| **Install / Adopt** | `Set up https://github.com/agateon/forge (pinned release v0.6.0-beta.1) and verify readiness` |
+| **Install / Adopt** | `Set up https://github.com/agateon/forge (pinned release v0.6.0-beta.2) and verify readiness` |
 | **Enable & Configure** | `Configure Forge for continuous maintenance on <owner/repo> and probe trigger capabilities` |
 | **Adjust Policy / Goal** | `Adjust Forge policy (e.g. switch mode or add requirement X) without dropping existing obligations` |
 | **Check Real Status** | `Check Forge status` |
@@ -141,7 +141,7 @@ Forge runs natively on Windows 10/11 (PowerShell or `cmd.exe`) with **no Bash or
 - **PowerShell quick start**:
   ```powershell
   $env:PYTHONIOENCODING = "utf-8"
-  python -m pip install https://github.com/agateon/forge/releases/download/v0.6.0-beta.1/agateon_forge-0.6.0b1-py3-none-any.whl
+  python -m pip install https://github.com/agateon/forge/releases/download/v0.6.0-beta.2/agateon_forge-0.6.0b2-py3-none-any.whl
   forge install --json
   python .agents/scripts/proto.py probe-capabilities --json
   forge status --brief

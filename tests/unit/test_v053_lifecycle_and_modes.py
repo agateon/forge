@@ -371,6 +371,11 @@ def test_cross_layout_verify_history_migration_rollback_and_delete_rejection(tmp
     proto._set_task_fields_in_yaml(repo / ".agents/current/TASKS.yaml", "T000", status="DONE")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-m", "chore: finish T000 in legacy layout")
+    legacy_head = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    # Legacy segment verified while the worktree is still in legacy layout.
+    legacy_errs = proto.verify_history(repo, base_sha, legacy_head)
+    assert legacy_errs == [], f"Unexpected legacy history errors: {legacy_errs}"
 
     # Migrate legacy -> unified v0.5 layout
     mig_res = coord.migrate_v048_to_v05(repo)
@@ -386,8 +391,9 @@ def test_cross_layout_verify_history_migration_rollback_and_delete_rejection(tmp
     _git(repo, "commit", "-m", "feat: implement T101 in unified layout")
     unified_head = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
-    # Cross-layout verify_history from legacy base -> unified head must PASS cleanly!
-    hist_errs = proto.verify_history(repo, base_sha, unified_head)
+    # Cross-layout verify_history across the migration boundary (legacy head -> unified head)
+    # must PASS cleanly while the worktree is in unified layout.
+    hist_errs = proto.verify_history(repo, legacy_head, unified_head)
     assert hist_errs == [], f"Unexpected cross-layout history errors: {hist_errs}"
 
     # Rollback layout unified -> legacy (.agents/goals/G1 -> .agents/current)
@@ -414,7 +420,7 @@ def test_cross_layout_verify_history_migration_rollback_and_delete_rejection(tmp
     _git(repo, "commit", "-m", "chore: rollback layout to legacy")
     rollback_head = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
-    hist_rollback_errs = proto.verify_history(repo, base_sha, rollback_head)
+    hist_rollback_errs = proto.verify_history(repo, unified_head, rollback_head)
     assert hist_rollback_errs == [], f"Unexpected rollback history errors: {hist_rollback_errs}"
 
     # Genuine malicious Goal deletion (neither layout has TASKS.yaml) must be HARD-REJECTED!

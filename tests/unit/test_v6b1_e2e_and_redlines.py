@@ -41,7 +41,7 @@ def test_hard_redlines_line_budget_skill_size_and_zero_runtime_deps() -> None:
 
 def test_manifest_and_release_version_consistency() -> None:
     version_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    assert version_text == "0.6.0-beta.1"
+    assert version_text == "0.6.0-beta.2"
 
     manifest = json.loads((REPO_ROOT / "runtime" / "manifest.json").read_text(encoding="utf-8"))
     srcs = {item["src"] for item in manifest["runtime_assets"]}
@@ -55,7 +55,7 @@ def test_manifest_and_release_version_consistency() -> None:
         assert (REPO_ROOT / required).is_file()
 
     ci_thin = (REPO_ROOT / "templates" / ".github" / "workflows" / "ci-thin.yml").read_text(encoding="utf-8")
-    assert "v0.6.0-beta.1" in ci_thin
+    assert "v0.6.0-beta.2" in ci_thin
 
 
 def test_e2e_beta1_control_plane_lifecycle(tmp_path: Path) -> None:
