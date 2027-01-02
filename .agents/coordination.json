@@ -2,7 +2,17 @@
   "active_goals": {
     "V6B2": {
       "goal_dir": ".agents/goals/V6B2",
-      "goal_revision": 1,
+      "goal_revision": 2,
+      "invalidated_evidence": [
+        {
+          "invalidated_at_revision": 2,
+          "path": ".agents/goals/V6B2/evidence/verify-T998.json",
+          "quarantined_path": ".agents/goals/V6B2/evidence/.invalidated/verify-T998.json.rev2",
+          "reason": "Incorporate final closure review a6d5zl inside V6B2: (1) complete single source authority migration into src/agateon_forge/ with deterministic generation/sync t",
+          "sha256": "f9f9da6e68269a7ac81ba0a04f8accdb4fc54be6a7afa45c9f3dfc305ad0e2db"
+        }
+      ],
+      "last_revised_at": "2027-01-02T14:59:51Z",
       "status": "ACCEPTED",
       "umbrella_ref": null
     }
@@ -11,13 +21,13 @@
   "committed_tx_ids": [],
   "committed_tx_meta": {},
   "conflict_history": [],
-  "fencing_token": 565,
+  "fencing_token": 566,
   "frozen_units": {},
   "goal_commits": {},
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 6,
+  "plan_revision": 7,
   "plan_revisions": [
     {
       "goal_id": "V6B2",
@@ -53,6 +63,13 @@
       "reason": "Remediate T999 blocker: fix stale T998/T999/RELEASE.json assertions in test_v6b2_m5_release_acceptance.py and align CHANGELOG beta.2 date",
       "recorded_at": "2027-01-02T10:18:22Z",
       "revision": 6
+    },
+    {
+      "goal_id": "V6B2",
+      "previous_revision": 6,
+      "reason": "Add T106 (single source authority migration + Git 2.56.1 wildmatch fix) and T107 (full E2E self-bootstrap proof) per final closure review a6d5zl",
+      "recorded_at": "2027-01-02T14:59:51Z",
+      "revision": 7
     }
   ],
   "resources": {},

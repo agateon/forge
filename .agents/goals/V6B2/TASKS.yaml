@@ -220,10 +220,64 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q tests/unit/test_v6b2_m5_release_acceptance.py && python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 scripts/sync_controller.py --check && python3 .agents/scripts/proto.py check
+  - id: T106
+    milestone: V6B2
+    title: "Final closure P1-1: Migrate core forge_lib business modules to src/agateon_forge/ as sole source authority with deterministic runtime sync and Git 2.56.1 wildmatch CI fix"
+    status: TODO
+    clauses:
+      - V6B2-C1
+      - V6B2-C3
+      - V6B2-C4
+    context_files:
+      - .agents/goals/V6B2/GOAL.md
+      - .agents/goals/V6B2/ACCEPTANCE.json
+      - pyproject.toml
+      - scripts/sync_controller.py
+      - src/agateon_forge/engine/gates/_runtime_bridge.py
+      - tests/unit/test_v6b2_m1_architecture.py
+      - tests/unit/test_v6b2_m3_epoch_gates.py
+    write_scope:
+      - src/agateon_forge/**
+      - scripts/**
+      - runtime/**
+      - .agents/scripts/**
+      - pyproject.toml
+      - tests/unit/**
+    bdd_criteria:
+      - "Migrate all 40 core business modules from runtime/scripts/forge_lib/ into src/agateon_forge/engine/forge_lib/ without rewriting business logic or mechanically splitting files, add agateon_forge.engine.forge_lib to pyproject.toml, and update src/agateon_forge/ callers (including engine/gates/_runtime_bridge.py) so src/agateon_forge/ is the sole maintainable source authority with zero reverse upward layer imports"
+      - "Make runtime/scripts/forge_lib/*.py deterministically generated/synced from src/agateon_forge/engine/forge_lib/*.py via scripts/sync_controller.py (with source-to-runtime parity enforced by --check and unit tests), and mirror byte-identically to .agents/scripts/forge_lib/*.py while keeping Thin-Repo, Vendored, offline, install/upgrade, CI, and security trust boundaries 100% compatible"
+      - "Fix the Git 2.56.1 wildmatch compatibility failure in tests/unit/test_v6b2_m3_epoch_gates.py::test_v6b2_c3_wildmatch_globstar_respects_segment_boundaries (and src/agateon_forge/gitops/attributes.py if applicable) so GitHub Actions unit-tests passes on both older Git and Git 2.56.1"
+    depends_on: [T105R]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_v6b2_m1_architecture.py tests/unit/test_v6b2_m2_ledger_cli.py tests/unit/test_v6b2_m3_epoch_gates.py tests/unit/test_v6b2_m5_release_acceptance.py && python3 .agents/scripts/proto.py check
+  - id: T107
+    milestone: V6B2
+    title: "Final closure P1-2: Full end-to-end self-bootstrap lifecycle proof for Thin-Repo and Vendored/offline paths"
+    status: TODO
+    clauses:
+      - V6B2-C5
+    context_files:
+      - .agents/goals/V6B2/GOAL.md
+      - .agents/goals/V6B2/ACCEPTANCE.json
+      - docs/research/v0.6-beta2-self-bootstrap-acceptance.md
+      - tests/unit/test_v6b2_m5_release_acceptance.py
+      - tests/unit/test_w531_verify_reuse.py
+    write_scope:
+      - tests/unit/**
+      - docs/research/**
+    bdd_criteria:
+      - "Add real end-to-end self-bootstrap tests in tests/unit/test_v6b2_m5_release_acceptance.py using the final candidate software in isolated Git repositories to execute a complete small Goal through init-goal -> claim/driver-begin -> real product implementation -> run-verify -> protected driver-settle -> independent review with distinct reviewer identity -> protected driver-settle -> T998 -> T999 RELEASE.json PASS -> archive, covering BOTH Thin-Repo and Vendored/offline paths without fabricating DONE states"
+      - "Prove during the real E2E lifecycle: zero manual authoritative ledger edits, zero command-argument trial-and-error loops, and zero redundant deterministic verification reruns when inputs are unchanged during review/settlement"
+      - "Record the real commands, state transitions, reviewer identities, candidate SHAs, and observed results in docs/research/v0.6-beta2-self-bootstrap-acceptance.md and pass full verify_cmd (pytest tests/unit, hygiene_check --strict-contracts, sync_controller --check, proto.py check)"
+    depends_on: [T106]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit && python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 scripts/sync_controller.py --check && python3 .agents/scripts/proto.py check
   - id: T998
     milestone: V6B2
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: DONE
+    status: TODO
     context_files:
       - .agents/goals/V6B2/GOAL.md
       - .agents/goals/V6B2/ACCEPTANCE.json
@@ -231,14 +285,14 @@ tasks:
     bdd_criteria:
       - "Zero uncovered Goal gaps against original intent, specs, design, and ACCEPTANCE.json obligations (append remediation tasks if gaps exist)"
       - "all unit tests, hygiene_check.py --strict-contracts, and controller sync checks pass on the integrated candidate"
-    depends_on: [T101, T102, T103, T104, T105, T104R, T105R]
+    depends_on: [T101, T102, T103, T104, T105, T104R, T105R, T106, T107]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q tests/unit && python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 scripts/sync_controller.py --check && python3 .agents/scripts/proto.py check
   - id: T999
     milestone: V6B2
     title: Validate the release candidate in the target environment
-    status: DONE
+    status: TODO
     context_files:
       - .agents/goals/V6B2/GOAL.md
       - .agents/RELEASE-ACCEPTANCE.md

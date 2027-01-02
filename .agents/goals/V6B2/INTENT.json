@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "goal_id": "V6B2",
-  "goal_revision": 1,
+  "goal_revision": 2,
   "source_type": "input_file",
   "sensitive": false,
   "original_intent": "# Forge v0.6.0-beta.2 任务书（修订定稿，Recteon: or9owg）\n\n目标：在单一 Goal `V6B2` 内，按 M1–M5 渐进完成 Forge 软件化架构重构并通过整体真实自举验收后发布 `v0.6.0-beta.2`。\n\n核心原则与约束：\n1. 唯一源码主体归口 `src/agateon_forge/`（6 层单向依赖：`domain/`、`store/`、`gitops/`、`runners/`、`engine/`、`cli/`），同时确保 Thin-Repo、Vendored、离线部署及现有 CI 的实际兼容性。\n2. 基于现有 `driver-settle` 统一结算入口，不另建状态变更路径，不削弱租约、纪元防重入（fencing）、独立审查、目标修订号（`claimed_goal_revision`）及 Git CAS 安全机制。\n3. 修正纪元校验设计：验证状态变更的合法来源与因果一致性（拦截 `commit=pending`、重复 `bootstrap`、无合法来源的纪元跳变/停滞），而非简单比较最大纪元号是否相等；保留真实历史归档异常记录（如 `V6B1R2`），不以人工补账掩盖问题。\n4. 校验凭证复用完整继承 W531 及现有验证输入绑定机制（校验命令、输入与范围摘要、候选绑定、目标修订未失效），禁止退化为仅依据产品文件树哈希。\n5. 单文件 300–600 行与独立审查中位耗时 <= 35 秒作为优化目标，避免机械拆分与牺牲审查质量。\n6. 借鉴 `agateon-legacy` 的 4 个实用设计：全命令统一 `--json` 输出与报错（`{\"ok\": true/false, ...}`）、薄 CLI + `cli/composition.py` 集中装配、轻量显式注册表、显式结算命令；不引入 SQLite。\n7. 修补 `--to-thin` 活跃任务检查 3 处 fail-open（损坏 `coordination.json` 阻断迁移、YAML 状态兼容引号与大小写、`.gitattributes` 核对完整 LF 规则）；新增 `review-packet` 定向审查包；挂载 15 秒静默轻量阶段心跳钩子（无常驻后台进程）。\n8. 零第三方运行依赖（`dependencies = []`，仅 Python 3.11+ 标准库），不扩大重构范围。\n\n渐进任务切片（同一 Goal `V6B2` 内实施）：\n- M1：搭建 `src/agateon_forge/` 六层骨架与 `cli/composition.py`，拆分原 1,800 行 `cli.py`，更新 `pyproject.toml` 并保证 Thin-Repo/Vendored/离线/CI 全兼容。\n- M2：落地 `store/` 原子账本、基于 `driver-settle` 统一结算入口、全命令 `--json`/`--schema` 与错误键名提示、幂等 `bootstrap`，并将 `SKILL.md` 静态范例迁入 `--schema`。\n- M3：落地 `engine/gates/` 规则注册表、因果一致纪元校验（含 `V6B1R2` 特征反例测试）、W531 完整验证输入绑定复用、修补 `--to-thin` 3 处 fail-open 与 `review-packet` 定向审查包。\n- M4：迁移 `runners/` 执行器插件注册表（含 15s 轻量心跳钩子）与 `gitops/` 同步层，薄化旧 `runtime/scripts/` 脚本入口并清除 Thin-Repo 硬编码 `.agents/scripts/`。\n- M5：完成整体真实自举验收（0 次手工改账本、0 次命令参数试错、0 次审查轮冗余重跑校验，覆盖 Thin-Repo 与 Vendored/离线路径）、全量单测与 CI 绿灯后，更新版本至 `0.6.0-beta.2` 并合流预发布。",
@@ -9,8 +9,35 @@
   "authorization_boundary": "",
   "must_preserve": [],
   "delegated_decisions": [],
-  "revisions": [],
-  "invalidated_evidence": [],
+  "revisions": [
+    {
+      "revision": 2,
+      "ts": "2027-01-02T14:59:51Z",
+      "actor": "user",
+      "correction": "Incorporate final closure review a6d5zl inside V6B2: (1) complete single source authority migration into src/agateon_forge/ with deterministic generation/sync to runtime/ and .agents/ (plus Git 2.56.1 wildmatch CI fix), and (2) add full end-to-end self-bootstrap lifecycle proof (init-goal -> claim -> implement -> independent review -> driver-settle -> archive) for both Thin-Repo and Vendored/offline paths before v0.6.0-beta.2 release.",
+      "affected_tasks": [
+        "T998",
+        "T999"
+      ],
+      "reopened_tasks": [
+        "T998",
+        "T999"
+      ],
+      "invalidated_evidence": [
+        ".agents/goals/V6B2/evidence/verify-T998.json"
+      ],
+      "authorization_change": ""
+    }
+  ],
+  "invalidated_evidence": [
+    {
+      "path": ".agents/goals/V6B2/evidence/verify-T998.json",
+      "sha256": "f9f9da6e68269a7ac81ba0a04f8accdb4fc54be6a7afa45c9f3dfc305ad0e2db",
+      "quarantined_path": ".agents/goals/V6B2/evidence/.invalidated/verify-T998.json.rev2",
+      "invalidated_at_revision": 2,
+      "reason": "Incorporate final closure review a6d5zl inside V6B2: (1) complete single source authority migration into src/agateon_forge/ with deterministic generation/sync t"
+    }
+  ],
   "created_at": "2027-01-01T02:45:44Z",
-  "updated_at": "2027-01-01T02:45:44Z"
+  "updated_at": "2027-01-02T14:59:51Z"
 }
