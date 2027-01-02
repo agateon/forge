@@ -254,7 +254,7 @@ tasks:
   - id: T107
     milestone: V6B2
     title: "Final closure P1-2: Full end-to-end self-bootstrap lifecycle proof for Thin-Repo and Vendored/offline paths"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V6B2-C5
     context_files:
