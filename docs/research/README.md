@@ -58,3 +58,4 @@ See [consolidation provenance](consolidation-provenance.md) and [experiment arch
 - [`w529-live-mechanics-and-capability-evidence.md`](w529-live-mechanics-and-capability-evidence.md) — Live mechanics & capability verification evidence (`W529`).
 - [`v0.6-beta1-net-gain-and-verification.md`](v0.6-beta1-net-gain-and-verification.md) — `v0.6.0-beta.1` net-gain engineering audit and independent real-host verification evidence (`V6B1` / `V6B1R2`).
 - [`v0.6-beta2-self-bootstrap-acceptance.md`](v0.6-beta2-self-bootstrap-acceptance.md) — `v0.6.0-beta.2` real Thin-Repo and vendored/offline self-bootstrap acceptance, tracked quality targets, and release-policy ordering evidence (`V6B2` / `V6B2-C5`).
+  - Raw quality-target tracking baseline: [`v0.6-beta2-quality-targets.json`](v0.6-beta2-quality-targets.json) (emitted by `scripts/quality_targets.py --write-baseline` and drift-checked by `--check-baseline`).

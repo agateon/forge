@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 import subprocess
@@ -27,6 +28,8 @@ import proto  # noqa: E402
 from forge_lib import fsm_ops, verify_binding  # noqa: E402
 
 RESEARCH_DOC = REPO_ROOT / "docs" / "research" / "v0.6-beta2-self-bootstrap-acceptance.md"
+QUALITY_TARGETS_SCRIPT = REPO_ROOT / "scripts" / "quality_targets.py"
+QUALITY_TARGETS_BASELINE = REPO_ROOT / "docs" / "research" / "v0.6-beta2-quality-targets.json"
 
 
 @pytest.fixture(autouse=True)
@@ -320,15 +323,16 @@ def test_v6b2_c5_quality_targets_tracked_without_quality_loss() -> None:
     assert len(src_files) > 20 and len(runtime_files) > 10
 
     src_line_counts = [len(p.read_text(encoding="utf-8").splitlines()) for p in src_files]
+    runtime_line_counts = [len(p.read_text(encoding="utf-8").splitlines()) for p in runtime_files]
     tracked = {
         "in_target_band": sum(1 for n in src_line_counts if 300 <= n <= 600),
         "below_target": sum(1 for n in src_line_counts if n < 300),
         "above_target": sum(1 for n in src_line_counts if n > 600),
+        "total_files": len(src_line_counts),
     }
-    assert sum(tracked.values()) == len(src_line_counts)
     # Hard redline retained; 300-600 band remains a tracked optimization target, not a mechanical split rule.
     assert max(src_line_counts) <= 2000
-    assert max(len(p.read_text(encoding="utf-8").splitlines()) for p in runtime_files) <= 2000
+    assert max(runtime_line_counts) <= 2000
 
     # Independent review turnaround observation parsed from real Goal PROGRESS records (upper bound incl. queue/claim).
     progress_path = REPO_ROOT / ".agents" / "goals" / "V6B2" / "PROGRESS.jsonl"
@@ -349,13 +353,155 @@ def test_v6b2_c5_quality_targets_tracked_without_quality_loss() -> None:
         if entry.get("action") in {"review_pass", "review_reject"} and task_id in previous_ts:
             gaps.append(max(0.0, (ts - previous_ts[task_id]).total_seconds()))
         previous_ts[task_id] = ts
+
+    # The tracker CLI must emit live tracked metrics matching an independent recomputation.
+    proc = _run(
+        [sys.executable, str(QUALITY_TARGETS_SCRIPT), "--repo-root", str(REPO_ROOT), "--json"],
+        cwd=REPO_ROOT,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    envelope = json.loads(proc.stdout)
+    assert envelope["ok"] is True
+    report = envelope["report"]
+    assert report["targets"] == {
+        "file_size_target_lines": [300, 600],
+        "file_size_hard_redline_lines": 2000,
+        "review_latency_target_seconds": 35.0,
+        "enforcement": "optimization_target_not_mechanical_gate",
+    }
+    observed = report["observed"]
+    assert observed["src_file_count"] == len(src_files)
+    assert observed["runtime_file_count"] == len(runtime_files)
+    assert observed["file_size_distribution"] == tracked
+    assert observed["max_src_lines"] == max(src_line_counts)
+    assert observed["max_runtime_lines"] == max(runtime_line_counts)
+    latency = observed["review_latency"]
+    assert latency["samples"] == len(gaps)
     if gaps:
-        assert median(gaps) >= 0.0
+        assert latency["median_seconds"] == pytest.approx(float(median(gaps)))
+        assert latency["target_met"] is (median(gaps) <= 35.0)
+    else:
+        assert latency["median_seconds"] is None and latency["target_met"] is None
+
+    # The committed baseline must match stable live metrics and pin the optimization thresholds so
+    # drift is falsifiable rather than a tautology.
+    assert QUALITY_TARGETS_BASELINE.is_file(), "quality-target tracking baseline must be committed"
+    baseline = json.loads(QUALITY_TARGETS_BASELINE.read_text(encoding="utf-8"))
+    assert baseline["targets"] == report["targets"]
+    assert baseline["observed"]["file_size_distribution"] == tracked
+    assert baseline["observed"]["max_src_lines"] == max(src_line_counts)
+    assert baseline["observed"]["max_runtime_lines"] == max(runtime_line_counts)
+    base_latency = baseline["observed"]["review_latency"]
+    assert base_latency["target_seconds"] == 35.0
+    assert base_latency["samples"] > 0 and isinstance(base_latency["median_seconds"], float)
+    assert base_latency["median_seconds"] > 0.0
+    assert base_latency["target_met"] is (base_latency["median_seconds"] <= 35.0)
+    assert latency["samples"] >= base_latency["samples"]
+    if latency["samples"] == base_latency["samples"]:
+        assert latency["median_seconds"] == pytest.approx(base_latency["median_seconds"])
+
+    baseline_check = _run(
+        [
+            sys.executable,
+            str(QUALITY_TARGETS_SCRIPT),
+            "--repo-root",
+            str(REPO_ROOT),
+            "--check-baseline",
+            "--json",
+        ],
+        cwd=REPO_ROOT,
+    )
+    assert baseline_check.returncode == 0, baseline_check.stdout + baseline_check.stderr
+    baseline_envelope = json.loads(baseline_check.stdout)
+    assert baseline_envelope["ok"] is True and baseline_envelope["errors"] == []
 
     assert RESEARCH_DOC.is_file(), "quality-target evidence document must exist"
     doc_text = RESEARCH_DOC.read_text(encoding="utf-8")
-    for token in ("300-600", "35", "median", "optimization target"):
+    for token in (
+        "300-600",
+        "35",
+        "median",
+        "optimization target",
+        "scripts/quality_targets.py",
+        "v0.6-beta2-quality-targets.json",
+    ):
         assert token in doc_text, token
+
+
+def _load_quality_targets_module():
+    spec = importlib.util.spec_from_file_location("forge_quality_targets", QUALITY_TARGETS_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.fast
+@pytest.mark.contract
+def test_v6b2_c5_quality_target_tracker_boundaries_are_falsifiable() -> None:
+    # contract: V6B2-C5
+    mod = _load_quality_targets_module()
+    assert (mod.FILE_SIZE_TARGET_MIN, mod.FILE_SIZE_TARGET_MAX) == (300, 600)
+    assert mod.HARD_REDLINE_LINES == 2000
+    assert mod.REVIEW_LATENCY_TARGET_SECONDS == 35.0
+    assert mod.classify_line_counts([299, 300, 600, 601, 601]) == {
+        "in_target_band": 2,
+        "below_target": 1,
+        "above_target": 2,
+        "total_files": 5,
+    }
+    assert mod.compute_review_latency([10.0, 20.0, 30.0]) == {
+        "samples": 3,
+        "median_seconds": 20.0,
+        "target_seconds": 35.0,
+        "target_met": True,
+    }
+    over = mod.compute_review_latency([10.0, 36.0, 100.0])
+    assert over["median_seconds"] == 36.0 and over["target_met"] is False
+    assert mod.compute_review_latency([]) == {
+        "samples": 0,
+        "median_seconds": None,
+        "target_seconds": 35.0,
+        "target_met": None,
+    }
+    baseline = {
+        "schema_version": 1,
+        "goal_id": "V6B2",
+        "targets": {
+            "file_size_target_lines": [300, 600],
+            "file_size_hard_redline_lines": 2000,
+            "review_latency_target_seconds": 35.0,
+            "enforcement": "optimization_target_not_mechanical_gate",
+        },
+        "observed": {
+            "src_file_count": 1,
+            "runtime_file_count": 1,
+            "file_size_distribution": {
+                "in_target_band": 1,
+                "below_target": 0,
+                "above_target": 0,
+                "total_files": 1,
+            },
+            "max_src_lines": 400,
+            "max_runtime_lines": 400,
+            "review_latency": {
+                "samples": 1,
+                "median_seconds": 20.0,
+                "target_seconds": 35.0,
+                "target_met": True,
+            },
+        },
+    }
+    assert mod.compare_with_baseline(baseline, baseline) == []
+    distribution_drift = json.loads(json.dumps(baseline))
+    distribution_drift["observed"]["file_size_distribution"]["above_target"] = 1
+    assert mod.compare_with_baseline(baseline, distribution_drift) != []
+    threshold_drift = json.loads(json.dumps(baseline))
+    threshold_drift["targets"]["review_latency_target_seconds"] = 350.0
+    assert mod.compare_with_baseline(baseline, threshold_drift) != []
+    dishonest_claim = json.loads(json.dumps(baseline))
+    dishonest_claim["observed"]["review_latency"]["target_met"] = False
+    assert mod.compare_with_baseline(baseline, dishonest_claim) != []
 
 
 @pytest.mark.fast

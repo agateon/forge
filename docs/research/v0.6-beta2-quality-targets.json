@@ -1,0 +1,32 @@
+{
+  "goal_id": "V6B2",
+  "observed": {
+    "file_size_distribution": {
+      "above_target": 1,
+      "below_target": 45,
+      "in_target_band": 3,
+      "total_files": 49
+    },
+    "max_runtime_lines": 2000,
+    "max_src_lines": 1116,
+    "review_latency": {
+      "median_seconds": 956.0,
+      "samples": 29,
+      "target_met": false,
+      "target_seconds": 35.0
+    },
+    "runtime_file_count": 44,
+    "src_file_count": 49
+  },
+  "schema_version": 1,
+  "subject": "v0.6.0-beta.2 tracked quality targets",
+  "targets": {
+    "enforcement": "optimization_target_not_mechanical_gate",
+    "file_size_hard_redline_lines": 2000,
+    "file_size_target_lines": [
+      300,
+      600
+    ],
+    "review_latency_target_seconds": 35.0
+  }
+}
