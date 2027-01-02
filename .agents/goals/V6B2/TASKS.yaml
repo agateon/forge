@@ -215,7 +215,7 @@ tasks:
   - id: T999
     milestone: V6B2
     title: Validate the release candidate in the target environment
-    status: TODO
+    status: BLOCKED
     context_files:
       - .agents/goals/V6B2/GOAL.md
       - .agents/RELEASE-ACCEPTANCE.md
@@ -224,6 +224,6 @@ tasks:
     bdd_criteria:
       - All applicable ACCEPTANCE.json obligations have candidate-bound OBSERVED/PASS evidence in RELEASE.json
     depends_on: [T998]
-    fail_count: 0
+    fail_count: 1
     review_rounds: 0
     verify_cmd: python3 .agents/scripts/proto.py check --require-release
