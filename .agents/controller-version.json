@@ -47,7 +47,7 @@
     ".agents/scripts/forge_lib/session_telemetry.py": "ec97565b6a2e30cb84036a4a489f322b017c868f18131c2fb3ab5a3bf2744f8e",
     ".agents/scripts/forge_lib/stage_heartbeat.py": "69cfcdf7a7176b9115a3dd79ceaacaca405e540351f64d08291e34965fa883a0",
     ".agents/scripts/forge_lib/state_store.py": "6c62715bf558af5b9af4cc9549450b1949a6f3619b47a671e47c601155df45fa",
-    ".agents/scripts/forge_lib/user_control.py": "8f3b7cc09c23ae7a16cf6ffc21eb437b62659e5ceec4dcd0ce5a0bf51978972f",
+    ".agents/scripts/forge_lib/user_control.py": "1555d7bf91aec16b71acd0aa93146b1ca23d21a56bd66efc7b843de009376f87",
     ".agents/scripts/forge_lib/verify_binding.py": "57612cbec460f047f5da5f967f078a6e2971abf041f7e8a17d16970894efbd05",
     ".agents/scripts/forge_lib/verify_signals.py": "891aee267fe815508d837698f48c3b8887b75fea9a00bebb0e28cfcb4a9176f0",
     ".agents/scripts/forge_lib/writeback_ops.py": "2701c78acacf04c2e143e4e3a009045382b5d92a9d1a306de9846a259eb7a407",
@@ -56,7 +56,7 @@
     ".agents/scripts/proto.py": "806c09660a275b32090b899cfc9d07871423ec2c44f9763f2e687d6a9960925f",
     ".agents/skills/autodev-protocol/SKILL.md": "8f233544832cfb4b31ac5981059694ec27066f79ffff4db9d02c2311d5d4ee1a"
   },
-  "controller_sha": "4eed7252de7c699d336c6e1e291d99dff0723492",
+  "controller_sha": "907ea9b56c1f19a364d4625bf7c2503986038464",
   "controller_version": "0.6.0-beta.2",
   "schema_version": 1
 }
