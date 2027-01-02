@@ -173,7 +173,7 @@ tasks:
   - id: T104R
     milestone: V6B2
     title: Remediate W531 cross-layout verify-history binding and worker-home retry receipt binding before M5 closure
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V6B2-C3
       - V6B2-C5
