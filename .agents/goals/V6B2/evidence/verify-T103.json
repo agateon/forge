@@ -5,12 +5,12 @@
   "task_id": "T103",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_v6b2_m3_epoch_gates.py && python3 .agents/scripts/proto.py check",
   "exit_code": 0,
-  "head_sha": "d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8",
-  "product_tree_digest": "7e21a687fc0b19cef6f91f3c306193e1287191c4b3ea30b19a52ef75c17a6e84",
-  "env_fingerprint": "381bc1b9ded0f731e8b614e7067ae5dea8d14d29d7286f512ce5efa8e6e7d407",
-  "executed_at": "2027-01-02T09:47:38Z",
-  "owner": "forge-loop-eval-e560",
-  "fencing_token": 561,
+  "head_sha": "d80b794d50fa757725bd9957b755e1ccc9065077",
+  "product_tree_digest": "3989fbb4be6753a87c23bec46e659f773d7696a813b75c77b8e07a9701123626",
+  "env_fingerprint": "6da184f44bf69ab3728e52ec0844cfe34e93773192c71d1592fb8dbadcabcaee",
+  "executed_at": "2027-01-02T11:16:52Z",
+  "owner": "forge-loop-eval-e564",
+  "fencing_token": 565,
   "output_sha256": "1f69f77bd0f39a732fc108b2abb2a5814f59a64dfee96c27cb22bb53022a4a4b",
   "output_truncated": false,
   "stdout_tail": "....................................                                     [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T102 review_rounds=3 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T103 review_rounds=15 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T104 review_rounds=4 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.\n",
@@ -23,9 +23,9 @@
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
   "verify_cmd_digest": "620d293109fecbe812cfa9f689179002863a3ee27436cf3ff34a29d2188b65ab",
-  "verification_input_digest": "5414e59c01203a3e4566a0dd0ca9e2b4f0b4dac8091f94c192f49226aa421bb5",
-  "input_digest": "5414e59c01203a3e4566a0dd0ca9e2b4f0b4dac8091f94c192f49226aa421bb5",
-  "scope_digest": "fcc15373bc511df96b8a27019cf988cda3f4565c088095bd08f5252b24de4aca",
+  "verification_input_digest": "a8b170f448d43d9960b0a051fa63d5482d4b7a06bad2ad5138533430b423f3e1",
+  "input_digest": "a8b170f448d43d9960b0a051fa63d5482d4b7a06bad2ad5138533430b423f3e1",
+  "scope_digest": "4da5eb8b21bdcd6a7ca60213e059995892578926cd4507e2dc21d383c76af18f",
   "scope_paths": [
     ".agents/scripts/**",
     "pyproject.toml",
@@ -38,7 +38,7 @@
   "trusted_controller_sha": "b06cef05a3872f3d48645bc7b64e41f1ab14eb99f156698f1c3f955d415d5a83",
   "obligation_and_contract_digest": "c43d5a08bae4e44030c5d7d86c3d71d1f95fd7a0ab066274daea8c7ed49f1ecd",
   "dep_digests": [],
-  "scoped_product_tree_digest": "0acac12d08bfd25a468d0e1f6849ee8117aca4c5c2ede9b6a46a4a5dc5864790",
+  "scoped_product_tree_digest": "263676641529c4ef6fbfaadb374f4de423d29c8cf36eab08b322b3f10cf0bc05",
   "shared_contract_paths": [
     ".agents/config.json",
     ".agents/current/ACCEPTANCE.json",
@@ -65,7 +65,7 @@
     "tsconfig.json",
     "yarn.lock"
   ],
-  "candidate_sha": "d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8",
+  "candidate_sha": "d80b794d50fa757725bd9957b755e1ccc9065077",
   "claimed_goal_revision": 1,
-  "receipt_sha256": "8c3255a015fa30763643520001a11a16d965c033138734d80418b86b9b87b394"
+  "receipt_sha256": "d0bc5d9d2ad518c886e59aa096e458bf05b5c72340994c21ee0ce05ec46d7118"
 }

@@ -5,12 +5,12 @@
   "task_id": "T105R",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_v6b2_m5_release_acceptance.py && python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 scripts/sync_controller.py --check && python3 .agents/scripts/proto.py check",
   "exit_code": 0,
-  "head_sha": "c2559f046045f2faece6a4fc05119c6d0f6b8af9",
+  "head_sha": "d80b794d50fa757725bd9957b755e1ccc9065077",
   "product_tree_digest": "3989fbb4be6753a87c23bec46e659f773d7696a813b75c77b8e07a9701123626",
-  "env_fingerprint": "f6761526a26ea9b50c11bdd16fd100cd6329767e8416d2e59b060cb74fd92c9a",
-  "executed_at": "2027-01-02T10:29:53Z",
-  "owner": "forge-loop-eval-e562",
-  "fencing_token": 563,
+  "env_fingerprint": "6da184f44bf69ab3728e52ec0844cfe34e93773192c71d1592fb8dbadcabcaee",
+  "executed_at": "2027-01-02T11:28:05Z",
+  "owner": "forge-loop-eval-e564",
+  "fencing_token": 565,
   "output_sha256": "fb0e753d0d0c8d360dfc6e1afe9b9875bc960ad768bccefb23e8008aa2ab8991",
   "output_truncated": false,
   "stdout_tail": "......                                                                   [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n[hygiene] Goal contract clauses: 5/5 mapped to contract tests\n[hygiene] OK (209 Markdown files checked, 0 broken links, 0 stale claims, 0 platform assumptions).\n[sync-controller] OK (OK) sha=4eed7252de7c assets=55\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T102 review_rounds=3 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T103 review_rounds=15 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T104 review_rounds=4 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.\n",
@@ -23,9 +23,9 @@
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
   "verify_cmd_digest": "dd1742c0f65b4a5b6ca96ec8ac61db43b5575c0d294b212b4d3938763098ebb1",
-  "verification_input_digest": "db860e748103020976f559c9930768bd8809f0c21ec2c2c0ddb8db9b6214e5b8",
-  "input_digest": "db860e748103020976f559c9930768bd8809f0c21ec2c2c0ddb8db9b6214e5b8",
-  "scope_digest": "ba029dc38bb35aa00adaf6528ad0ce45e011d64bdbc73d8caeda72fc507406fd",
+  "verification_input_digest": "4a355fbad18c06cadc56ed768fcb22828cc737575f9c2f1f7293a2bf2576e3b4",
+  "input_digest": "4a355fbad18c06cadc56ed768fcb22828cc737575f9c2f1f7293a2bf2576e3b4",
+  "scope_digest": "bc767743b57dde5e089078b5e87c4fe20abde67e3e3b715734c68cae36fc7e92",
   "scope_paths": [
     "CHANGELOG.md",
     "tests/unit/test_v6b2_m5_release_acceptance.py"
@@ -61,7 +61,7 @@
     "tsconfig.json",
     "yarn.lock"
   ],
-  "candidate_sha": "c2559f046045f2faece6a4fc05119c6d0f6b8af9",
+  "candidate_sha": "d80b794d50fa757725bd9957b755e1ccc9065077",
   "claimed_goal_revision": 1,
-  "receipt_sha256": "e7bb3c8a54236694851abebcb1978555a8a8f8627870a5d4f82507e301d6ba60"
+  "receipt_sha256": "89a557aaa80f1cc87878de4b80905dd9a1ab8fdc35c03c11b42d9fe5ce119540"
 }

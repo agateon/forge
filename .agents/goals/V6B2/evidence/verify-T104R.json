@@ -5,12 +5,12 @@
   "task_id": "T104R",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_v053_lifecycle_and_modes.py tests/unit/test_w528_i8stkx_hardening.py tests/unit/test_v6b2_m3_epoch_gates.py && python3 .agents/scripts/proto.py check",
   "exit_code": 0,
-  "head_sha": "d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8",
-  "product_tree_digest": "7e21a687fc0b19cef6f91f3c306193e1287191c4b3ea30b19a52ef75c17a6e84",
-  "env_fingerprint": "381bc1b9ded0f731e8b614e7067ae5dea8d14d29d7286f512ce5efa8e6e7d407",
-  "executed_at": "2027-01-02T09:48:01Z",
-  "owner": "forge-loop-eval-e560",
-  "fencing_token": 561,
+  "head_sha": "d80b794d50fa757725bd9957b755e1ccc9065077",
+  "product_tree_digest": "3989fbb4be6753a87c23bec46e659f773d7696a813b75c77b8e07a9701123626",
+  "env_fingerprint": "6da184f44bf69ab3728e52ec0844cfe34e93773192c71d1592fb8dbadcabcaee",
+  "executed_at": "2027-01-02T11:17:15Z",
+  "owner": "forge-loop-eval-e564",
+  "fencing_token": 565,
   "output_sha256": "ce75feba591cc620581be4f6ab97c4721dc8e8b6b4f86ef5965a3cabfc9597a1",
   "output_truncated": false,
   "stdout_tail": ".....................................................                    [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T102 review_rounds=3 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T103 review_rounds=15 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T104 review_rounds=4 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.\n",
@@ -23,9 +23,9 @@
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
   "verify_cmd_digest": "8ddaf696556fe45744bfa5b2ea5f210e6d7ba50936b42af8e9d7fe00ee9d63ab",
-  "verification_input_digest": "8f9c8c44761edd25adb929ce5a05029a00047e2a390ec9e5e61d43fe0619e4b4",
-  "input_digest": "8f9c8c44761edd25adb929ce5a05029a00047e2a390ec9e5e61d43fe0619e4b4",
-  "scope_digest": "c2d26d17fd82eee71ae83d1a70b0c605b1024ff8f5d5a3daef8c2c845fe111d4",
+  "verification_input_digest": "74e649d8129c07ea7480d902eb8501f03158fbc45c9193f00ca6cf7a90c89f36",
+  "input_digest": "74e649d8129c07ea7480d902eb8501f03158fbc45c9193f00ca6cf7a90c89f36",
+  "scope_digest": "980b9644beae015b495e0eb5696f15d1ab105ddd74eeefa11f0423fc5a0cd523",
   "scope_paths": [
     ".agents/scripts/**",
     "runtime/**",
@@ -36,7 +36,7 @@
   "trusted_controller_sha": "b06cef05a3872f3d48645bc7b64e41f1ab14eb99f156698f1c3f955d415d5a83",
   "obligation_and_contract_digest": "a24cff38d6c10c2bd6fa037e973357c894c1f7afccda9194145f3fa7090eb0ca",
   "dep_digests": [],
-  "scoped_product_tree_digest": "3a23c409919c70b4d12d00feea6d32944db48170322a5e30bc438703ca4406e2",
+  "scoped_product_tree_digest": "f03e0c78ba2edf6269e366eef23b63f436b18a08dd20cbdb50104d89e1f73e07",
   "shared_contract_paths": [
     ".agents/config.json",
     ".agents/current/ACCEPTANCE.json",
@@ -63,7 +63,7 @@
     "tsconfig.json",
     "yarn.lock"
   ],
-  "candidate_sha": "d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8",
+  "candidate_sha": "d80b794d50fa757725bd9957b755e1ccc9065077",
   "claimed_goal_revision": 1,
-  "receipt_sha256": "ad28c30b0d9f29da165e4190c9222de86fadd6ff9a13b522335b5c3107d12abd"
+  "receipt_sha256": "2087f637bd1d6564564547da1cf4bdd0a43915c936b235910d739d996de2ab69"
 }

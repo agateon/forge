@@ -1,48 +1,52 @@
 {
   "schema_version": 1,
   "goal_id": "V6B2",
-  "candidate": "d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8",
-  "base_sha": "d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8",
-  "verifier_node": "forge-loop-eval-e560",
-  "verified_at": "2027-01-02T10:05:50Z",
+  "candidate": "d80b794d50fa757725bd9957b755e1ccc9065077",
+  "base_sha": "d80b794d50fa757725bd9957b755e1ccc9065077",
+  "verifier_node": "forge-loop-eval-e564",
+  "verified_at": "2027-01-02T11:43:00Z",
+  "verdict": "PASS",
   "results": {
     "V6B2-C1": {
       "execution": "OBSERVED",
       "verdict": "PASS",
       "environment": "TARGET",
       "entrypoint": "python3 -m pytest -q tests/unit/test_v6b2_m1_architecture.py && python3 .agents/scripts/proto.py check",
-      "observation": "Candidate-bound receipt verify-T101.json (candidate_sha d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8, product_tree_digest 7e21a687fc0b19cef6f91f3c306193e1287191c4b3ea30b19a52ef75c17a6e84, exit 0) proves the six unidirectional layers under src/agateon_forge/ (domain, store, gitops, runners, engine, cli), the thin CLI plus cli/composition.py explicit registries, preserved Thin-Repo and Vendored CLI JSON behavior, and pyproject packaging with dependencies=[] on Python >=3.11 (zero third-party runtime dependencies, no SQLite).",
-      "producer": "forge-loop-eval-e559 (V6B2 convergence audit)",
-      "verifier": "forge-loop-eval-e560",
+      "observation": "Candidate-bound receipt verify-T101.json (exit 0; owner forge-loop-eval-e564; fencing_token 565; candidate_sha d80b794d50fa757725bd9957b755e1ccc9065077; product_tree_digest 3989fbb4be6753a87c23bec46e659f773d7696a813b75c77b8e07a9701123626; claimed_goal_revision 1; verification_input_digest 0d77ab5606abda4c7402478fd9998f6d3d0b9f9bf9b91a77b58d3e3d7816f569; scope_digest 15d41ccc122c43f1628acbd1d9f6433e5605ad6ee7861d2640ac36103826e11f) records 4 passing M1 architecture tests and proto.py check on the exact candidate. It proves the six unidirectional layers under src/agateon_forge/ (domain, store, gitops, runners, engine, cli), the thin CLI plus cli/composition.py explicit registries, preserved Thin-Repo and Vendored CLI behavior, and pyproject packaging with dependencies=[] on Python >=3.11 (zero third-party runtime dependencies, no SQLite).",
+      "producer": "forge-loop-eval-e563 (T998 convergence audit)",
+      "verifier": "forge-loop-eval-e564",
       "artifact": ".agents/goals/V6B2/evidence/verify-T101.json",
-      "sha256": "26f778d13ba199274790e72703072cd9e44f542d89a01725ad3eb39601716a2e",
-      "candidate_sha": "d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8"
+      "sha256": "39665dac612bfd58fea4d554c8fd310b75dfd717919036b078dc467ce6756895",
+      "candidate_sha": "d80b794d50fa757725bd9957b755e1ccc9065077"
     },
     "V6B2-C2": {
       "execution": "OBSERVED",
       "verdict": "PASS",
       "environment": "TARGET",
       "entrypoint": "python3 -m pytest -q tests/unit/test_v6b2_m2_ledger_cli.py && python3 .agents/scripts/proto.py check",
-      "observation": "Candidate-bound receipt verify-T102.json (candidate_sha d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8, product_tree_digest 7e21a687fc0b19cef6f91f3c306193e1287191c4b3ea30b19a52ef75c17a6e84, exit 0) proves the atomic store ledger, idempotent bootstrap, unified --json/--schema envelopes across commands, single driver-settle authoritative settlement path, preserved leases/fencing/independent review/claimed_goal_revision/Git CAS, and SKILL.md static examples migrated to --schema without SQLite or alternate mutation paths.",
-      "producer": "forge-loop-eval-e559 (V6B2 convergence audit)",
-      "verifier": "forge-loop-eval-e560",
+      "observation": "Candidate-bound receipt verify-T102.json (exit 0; owner forge-loop-eval-e564; fencing_token 565; candidate_sha d80b794d50fa757725bd9957b755e1ccc9065077; product_tree_digest 3989fbb4be6753a87c23bec46e659f773d7696a813b75c77b8e07a9701123626; claimed_goal_revision 1; verification_input_digest b9298f32a9c50e51e723f455b7920cfa0ddcf1316ee7179dbe22ba332d4589bf; scope_digest f28714fdea7f2b12bf6dd65f394aef31bf2d5e5d3c0aa1fc2581c99d1c9c5b8a) records 17 passing M2 contract tests and proto.py check on the exact candidate. It proves the atomic store ledger, idempotent bootstrap, unified --json/--schema envelopes across commands, the single driver-settle authoritative settlement path preserving leases/fencing/independent review/claimed_goal_revision/Git CAS, and SKILL.md static examples migrated to --schema without SQLite or alternate mutation paths.",
+      "producer": "forge-loop-eval-e563 (T998 convergence audit)",
+      "verifier": "forge-loop-eval-e564",
       "artifact": ".agents/goals/V6B2/evidence/verify-T102.json",
-      "sha256": "abe94772f633713ed55a14d6a80e52af898802b12cc97926408a86049411b66c",
-      "candidate_sha": "d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8"
+      "sha256": "eedd2619850e171e37414c9b3493ebb9be2245a747458d26c8804d2864747927",
+      "candidate_sha": "d80b794d50fa757725bd9957b755e1ccc9065077"
     },
     "V6B2-C3": {
       "execution": "OBSERVED",
       "verdict": "PASS",
       "environment": "TARGET",
       "entrypoint": "python3 -m pytest -q tests/unit/test_v6b2_m3_epoch_gates.py && python3 .agents/scripts/proto.py check",
-      "observation": "Candidate-bound receipt verify-T103.json (candidate_sha d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8, product_tree_digest 7e21a687fc0b19cef6f91f3c306193e1287191c4b3ea30b19a52ef75c17a6e84, exit 0) proves the engine/gates registry, legal-source causal epoch validation rejecting commit=pending, duplicate bootstrap, and unsourced epoch jump/stall while preserving V6B1R2 archive anomaly records, complete W531 verification input binding reuse, all three --to-thin fail-open fixes, and the review-packet targeted review package; the remediation receipt verify-T104R.json also re-executed and passed at the same candidate tree.",
-      "producer": "forge-loop-eval-e559 (V6B2 convergence audit)",
-      "verifier": "forge-loop-eval-e560",
+      "observation": "Candidate-bound receipt verify-T103.json (exit 0; owner forge-loop-eval-e564; fencing_token 565; candidate_sha d80b794d50fa757725bd9957b755e1ccc9065077; product_tree_digest 3989fbb4be6753a87c23bec46e659f773d7696a813b75c77b8e07a9701123626; claimed_goal_revision 1; verification_input_digest a8b170f448d43d9960b0a051fa63d5482d4b7a06bad2ad5138533430b423f3e1; scope_digest 4da5eb8b21bdcd6a7ca60213e059995892578926cd4507e2dc21d383c76af18f) records 36 passing M3 contract and counterexample tests plus proto.py check on the exact candidate. It proves legal-source causal epoch validation rejecting commit=pending, duplicate bootstrap, and unsourced epoch jump/stall while preserving V6B1R2 archive anomaly records, complete W531 verification input-binding reuse, all three --to-thin fail-open fixes, and the review-packet targeted scope. Supporting receipt verify-T104R.json also re-executed exit 0 on the same candidate_sha and product_tree_digest.",
+      "producer": "forge-loop-eval-e563 (T998 convergence audit)",
+      "verifier": "forge-loop-eval-e564",
       "artifact": ".agents/goals/V6B2/evidence/verify-T103.json",
-      "sha256": "b5eb59f5dd8d5903acbb9750a4196b10e34639961a1f41d3793bae130db26e98",
-      "candidate_sha": "d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8",
+      "sha256": "e8dbc1a9b126ef5224cb917db671c1ecb0580240651735c9ba8d024d3f45820a",
+      "candidate_sha": "d80b794d50fa757725bd9957b755e1ccc9065077",
       "supporting_artifacts": [
-        ".agents/goals/V6B2/evidence/verify-T104R.json"
+        {
+          "path": ".agents/goals/V6B2/evidence/verify-T104R.json",
+          "sha256": "c8a977408f542176039f6acc5fbb2911c73c78925a43844b48526e89c929f640"
+        }
       ]
     },
     "V6B2-C4": {
@@ -50,24 +54,34 @@
       "verdict": "PASS",
       "environment": "TARGET",
       "entrypoint": "python3 -m pytest -q tests/unit/test_v6b2_m4_runners_gitops.py && python3 .agents/scripts/proto.py check",
-      "observation": "Candidate-bound receipt verify-T104.json (candidate_sha d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8, product_tree_digest 7e21a687fc0b19cef6f91f3c306193e1287191c4b3ea30b19a52ef75c17a6e84, exit 0) proves the runners executor plugin registry with the 15-second silent synchronous stage heartbeat and no daemon, the gitops sync/CAS layer, thin legacy runtime entrypoints, and Thin-Repo/Vendored/offline compatibility without hardcoded .agents/scripts assumptions.",
-      "producer": "forge-loop-eval-e559 (V6B2 convergence audit)",
-      "verifier": "forge-loop-eval-e560",
+      "observation": "Candidate-bound receipt verify-T104.json (exit 0; owner forge-loop-eval-e564; fencing_token 565; candidate_sha d80b794d50fa757725bd9957b755e1ccc9065077; product_tree_digest 3989fbb4be6753a87c23bec46e659f773d7696a813b75c77b8e07a9701123626; claimed_goal_revision 1; verification_input_digest 45effb7b61f731df5147e9d4b9724c6067d88c0297277c3baee1cd87ce9aa890; scope_digest 135f16437c71862fd53fb42037daa283e77e7afa161a724bf996327e4d83f87d) records passing M4 contract tests and proto.py check on the exact candidate. It proves the runners executor plugin registry with the 15-second silent synchronous stage heartbeat and no daemon, the gitops sync/CAS layer, thin legacy runtime entrypoints, and Thin-Repo/Vendored/offline compatibility without hardcoded .agents/scripts assumptions.",
+      "producer": "forge-loop-eval-e563 (T998 convergence audit)",
+      "verifier": "forge-loop-eval-e564",
       "artifact": ".agents/goals/V6B2/evidence/verify-T104.json",
-      "sha256": "69b0a5f2a487ac26a3855ca130e34af0c756347ae378d89ed369ec82bc395a32",
-      "candidate_sha": "d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8"
+      "sha256": "77bf06763ad9a55a510ae2f477f42658c72ff61d5db5644a2de836392f2d17a9",
+      "candidate_sha": "d80b794d50fa757725bd9957b755e1ccc9065077"
     },
     "V6B2-C5": {
       "execution": "OBSERVED",
-      "verdict": "FAIL",
+      "verdict": "PASS",
       "environment": "TARGET",
       "entrypoint": "python3 -m pytest -q tests/unit && python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 scripts/sync_controller.py --check && python3 .agents/scripts/proto.py check",
-      "observation": "Re-executing the T105 verify_cmd at candidate d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8 exits 1 (verify-T105.json, product_tree_digest 7e21a687fc0b19cef6f91f3c306193e1287191c4b3ea30b19a52ef75c17a6e84): 707 collected, 705 passed, 1 skipped, and tests/unit/test_v6b2_m5_release_acceptance.py::test_v6b2_c5_release_version_prerelease_closure_and_zero_third_party_deps fails at line 546 because it asserts T998 and T999 remain 'status: TODO' (and line 542 asserts RELEASE.json is absent), while the integrated candidate TASKS.yaml already has T998 DONE after settlement epoch 560. This reproduces on the exact committed candidate tree and is a code/contract-test defect, not an environment limitation. Independently observed green in this session: hygiene_check.py --strict-contracts (5/5 clauses, 209 Markdown files), scripts/sync_controller.py --check (55 assets), proto.py check, and scripts/quality_targets.py --check-baseline --json. The earlier full-suite receipt at 170a550 predates T998 settlement and cannot certify the integrated candidate; therefore V6B2-C5 cannot be sealed OBSERVED/PASS.",
-      "producer": "forge-loop-eval-e557 (T105 implementer)",
-      "verifier": "forge-loop-eval-e560",
+      "observation": "Candidate-bound receipt verify-T105.json (exit 0; owner forge-loop-eval-e564; fencing_token 565; candidate_sha d80b794d50fa757725bd9957b755e1ccc9065077; product_tree_digest 3989fbb4be6753a87c23bec46e659f773d7696a813b75c77b8e07a9701123626; claimed_goal_revision 1; verification_input_digest d3bccbe79c8b320f2d5726d3da3487e1454d7867359097c6dd7e69997dcad718; scope_digest 08ae28f07c65bcfa771469d4077c3783dff08f7cbdb0103d4b2f9741fc0d12f3) records the full M5 acceptance command on the exact candidate: pytest -q tests/unit completed with 707 collected; hygiene_check.py --strict-contracts mapped 5/5 Goal contract clauses and checked 209 Markdown files with 0 broken links, 0 stale claims, and 0 platform assumptions; sync_controller.py --check reported 55 assets; and proto.py check exited 0. Supporting receipts verify-T105R.json (6 passing M5 tests, exit 0) and verify-T998.json (full-suite convergence run, exit 0) are bound to the same candidate_sha and product_tree_digest. Independently observed in this target session: VERSION/pyproject/README/CHANGELOG agree on 0.6.0-beta.2 (bump_version.py check/show pass), dependencies=[], Python>=3.11, no SQLite; quality_targets.py --check-baseline --json passes while honestly reporting optimization target_met=false (review median 956s, source max 1116 lines) without mechanical splitting; T999 release acceptance preserves the required pre-release closure order under RELEASE_POLICY.md.",
+      "producer": "forge-loop-eval-e563 (T998 convergence audit)",
+      "verifier": "forge-loop-eval-e564",
       "artifact": ".agents/goals/V6B2/evidence/verify-T105.json",
-      "sha256": "f7577aec29c313afdc2fb59b3f245f85604abbd7cdad26fc548fc30fe8603d66",
-      "candidate_sha": "d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8"
+      "sha256": "1f5e2c5e7bb6fd4ce68b78201a7645f5e898bcf89b3a7a9b1d5b5f83b1fbaaa4",
+      "candidate_sha": "d80b794d50fa757725bd9957b755e1ccc9065077",
+      "supporting_artifacts": [
+        {
+          "path": ".agents/goals/V6B2/evidence/verify-T105R.json",
+          "sha256": "1c4afff0acd37da4acef3b7181b986910ad9fe010498fa945acd19fe33d1a091"
+        },
+        {
+          "path": ".agents/goals/V6B2/evidence/verify-T998.json",
+          "sha256": "f9f9da6e68269a7ac81ba0a04f8accdb4fc54be6a7afa45c9f3dfc305ad0e2db"
+        }
+      ]
     }
   }
 }

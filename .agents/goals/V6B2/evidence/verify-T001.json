@@ -5,12 +5,12 @@
   "task_id": "T001",
   "verify_cmd": "python3 .agents/scripts/proto.py check",
   "exit_code": 0,
-  "head_sha": "d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8",
-  "product_tree_digest": "7e21a687fc0b19cef6f91f3c306193e1287191c4b3ea30b19a52ef75c17a6e84",
-  "env_fingerprint": "57abe24c9771a7e31b4e410b42f2426c908060ae41610a409ebc4bdfe7d3e695",
-  "executed_at": "2027-01-02T09:47:13Z",
-  "owner": "forge-loop-eval-e560",
-  "fencing_token": 561,
+  "head_sha": "d80b794d50fa757725bd9957b755e1ccc9065077",
+  "product_tree_digest": "3989fbb4be6753a87c23bec46e659f773d7696a813b75c77b8e07a9701123626",
+  "env_fingerprint": "6da184f44bf69ab3728e52ec0844cfe34e93773192c71d1592fb8dbadcabcaee",
+  "executed_at": "2027-01-02T11:16:29Z",
+  "owner": "forge-loop-eval-e564",
+  "fencing_token": 565,
   "output_sha256": "0d7bf91362340acacff261be85268ed6b72142e91ffca772a0d058f3489b6042",
   "output_truncated": false,
   "stdout_tail": "[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T102 review_rounds=3 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T103 review_rounds=15 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T104 review_rounds=4 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.\n",
@@ -23,9 +23,9 @@
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
   "verify_cmd_digest": "f93fe0b2cbdce48a385f07ef13a25578521dd68880192ae83261749c5370f07d",
-  "verification_input_digest": "fc846af61ad8c41e79a59ae3063736fd558f97905b7a6990c10b35109aad332f",
-  "input_digest": "fc846af61ad8c41e79a59ae3063736fd558f97905b7a6990c10b35109aad332f",
-  "scope_digest": "1f7ab802b9ca910cbcaf74de37589b8806ef1a61c087311bc4b58fc4354dbee4",
+  "verification_input_digest": "7f36dd52dad5814303fa24fdc034ed9a926cc1cf0381b939c5d4ecdd6d0944d9",
+  "input_digest": "7f36dd52dad5814303fa24fdc034ed9a926cc1cf0381b939c5d4ecdd6d0944d9",
+  "scope_digest": "b330ca9f8b46cccc145b48c99bf9c95294ab56baa04b84cd7fdf8a7e1247a37d",
   "scope_paths": [
     ".agents/goals/V6B2/ACCEPTANCE.json",
     ".agents/goals/V6B2/GOAL.md"
@@ -61,7 +61,7 @@
     "tsconfig.json",
     "yarn.lock"
   ],
-  "candidate_sha": "d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8",
+  "candidate_sha": "d80b794d50fa757725bd9957b755e1ccc9065077",
   "claimed_goal_revision": 1,
-  "receipt_sha256": "a50b2a588481cb37146f76502fb65b2d2f4a2d3d09370cb1dc82b9b89bd709e8"
+  "receipt_sha256": "011b927a31b96fb961f10dbb7b27a473becb0f0f15f57f9a28ea0d9bd29d03fe"
 }

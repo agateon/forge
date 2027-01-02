@@ -5,12 +5,12 @@
   "task_id": "T104",
   "verify_cmd": "python3 -m pytest -q tests/unit/test_v6b2_m4_runners_gitops.py && python3 .agents/scripts/proto.py check",
   "exit_code": 0,
-  "head_sha": "d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8",
-  "product_tree_digest": "7e21a687fc0b19cef6f91f3c306193e1287191c4b3ea30b19a52ef75c17a6e84",
-  "env_fingerprint": "381bc1b9ded0f731e8b614e7067ae5dea8d14d29d7286f512ce5efa8e6e7d407",
-  "executed_at": "2027-01-02T09:47:41Z",
-  "owner": "forge-loop-eval-e560",
-  "fencing_token": 561,
+  "head_sha": "d80b794d50fa757725bd9957b755e1ccc9065077",
+  "product_tree_digest": "3989fbb4be6753a87c23bec46e659f773d7696a813b75c77b8e07a9701123626",
+  "env_fingerprint": "6da184f44bf69ab3728e52ec0844cfe34e93773192c71d1592fb8dbadcabcaee",
+  "executed_at": "2027-01-02T11:16:56Z",
+  "owner": "forge-loop-eval-e564",
+  "fencing_token": 565,
   "output_sha256": "eb56479e6831b152bb36b1424d7bf63b32679a865727397546c7acc6fda57561",
   "output_truncated": false,
   "stdout_tail": "................                                                         [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T102 review_rounds=3 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T103 review_rounds=15 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T104 review_rounds=4 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.\n",
@@ -23,9 +23,9 @@
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
   "verify_cmd_digest": "d2ec65682bfe9b04eb708253bfc314f5b37ca5164254a52c155db1cde6d6af3a",
-  "verification_input_digest": "4da55bc3e729781bd30759bf06a8cf7ce1c49e9914055aabc64491e1ebd00e96",
-  "input_digest": "4da55bc3e729781bd30759bf06a8cf7ce1c49e9914055aabc64491e1ebd00e96",
-  "scope_digest": "3171cdc9cca76d21e7cc4ddfa0fecded327559c686d81aff42f2e1e6c8e7b826",
+  "verification_input_digest": "45effb7b61f731df5147e9d4b9724c6067d88c0297277c3baee1cd87ce9aa890",
+  "input_digest": "45effb7b61f731df5147e9d4b9724c6067d88c0297277c3baee1cd87ce9aa890",
+  "scope_digest": "135f16437c71862fd53fb42037daa283e77e7afa161a724bf996327e4d83f87d",
   "scope_paths": [
     ".agents/scripts/**",
     ".agents/skills/**",
@@ -41,7 +41,7 @@
   "trusted_controller_sha": "b06cef05a3872f3d48645bc7b64e41f1ab14eb99f156698f1c3f955d415d5a83",
   "obligation_and_contract_digest": "1076fe19b363d565db0bf318e9c3de604f1f62eb2c4ccb50fb08dfaaa5828a0f",
   "dep_digests": [],
-  "scoped_product_tree_digest": "52fee2b6a9d3ae6b3e3f1ed2a1e7449d5f2dcea90245c976e9019f85ff73cc97",
+  "scoped_product_tree_digest": "8ab6cb3720aeb5bcdb66d5a9163ded0ba84fb0c64c9700a73a8b454a11626379",
   "shared_contract_paths": [
     ".agents/config.json",
     ".agents/current/ACCEPTANCE.json",
@@ -68,7 +68,7 @@
     "tsconfig.json",
     "yarn.lock"
   ],
-  "candidate_sha": "d5b0ec68116a5bbb5cdfe9364e16c47ffd3cfca8",
+  "candidate_sha": "d80b794d50fa757725bd9957b755e1ccc9065077",
   "claimed_goal_revision": 1,
-  "receipt_sha256": "5fbe6a8523629431db811f8bbc0fef6608446a9df2f29732b5c1119ccdd783fb"
+  "receipt_sha256": "5bbcc41ef5f3d0132c2c21660f0cf102af5f88021662b3bb2b1c0ca3908cdf88"
 }
