@@ -98,7 +98,7 @@ def test_forge_lib_modular_stdlib_manifest_and_install_upgrade(tmp_path: Path) -
     assert {"__init__.py", "config_policy.py", "auto_exec.py"}.issubset(names)
 
     # Verify stdlib-only imports across forge_lib
-    stdlib_names = set(sys.stdlib_module_names) | {"forge_lib", "auto_exec", "config_policy"}
+    stdlib_names = set(sys.stdlib_module_names) | {"forge_lib", "auto_exec", "config_policy", "agateon_forge"}
     for pf in py_files:
         assert pf.stat().st_size > 0, f"forge_lib module must be non-empty for install.sh: {pf}"
         tree = ast.parse(pf.read_text(encoding="utf-8"), filename=str(pf))

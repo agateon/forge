@@ -171,7 +171,9 @@ def test_execution_contract_aligned_across_loop_skill_templates_and_adapters() -
     syn = subprocess.run(["sh", "-n", str(FORGE_LOOP_SH)], capture_output=True, text=True)
     assert syn.returncode == 0, syn.stderr
 
-    loop_text = (REPO_ROOT / "runtime/scripts/forge-loop.py").read_text(encoding="utf-8")
+    loop_entry = (REPO_ROOT / "runtime/scripts/forge-loop.py").read_text(encoding="utf-8")
+    loop_text = (REPO_ROOT / "runtime/scripts/forge_lib/forge_loop_impl.py").read_text(encoding="utf-8")
+    assert "forge_loop_impl.py" in loop_entry
     assert "execution_contract" in loop_text
     assert "FORGE_EXECUTION_CONTRACT" in loop_text
     assert "FORGE_LOCK_MODE" in loop_text

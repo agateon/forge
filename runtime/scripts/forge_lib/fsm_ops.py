@@ -1398,7 +1398,7 @@ def cmd_run_verify(
                         and not (
                             (blast_radius_hits or bool(prev_rec.get("blast_radius_hits")) or tid in {"T998", "T999"})
                             and verify_signals.check_invariant_results_complete(
-                                sig_cfg["invariant_cmds"], prev_rec.get("invariant_results"), tid
+                                sig_cfg["invariant_cmds"], prev_rec.get("invariant_results"), tid, repo_root=repo_root
                             )
                         )
                     )
@@ -1494,7 +1494,7 @@ def cmd_run_verify(
                         or bool(other_rec.get("blast_radius_hits"))
                         or tid in {"T998", "T999"}
                     ) and verify_signals.check_invariant_results_complete(
-                        sig_cfg["invariant_cmds"], other_rec.get("invariant_results"), other_tid
+                        sig_cfg["invariant_cmds"], other_rec.get("invariant_results"), other_tid, repo_root=repo_root
                     ):
                         continue
                 now_utc = (now or datetime.now(UTC)).astimezone(UTC)

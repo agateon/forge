@@ -11,8 +11,10 @@ _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
+import proto  # noqa: E402
 from forge_lib import connector_turn_impl as _impl  # noqa: E402
 
+_impl.proto = proto
 globals().update({k: v for k, v in vars(_impl).items() if not k.startswith("__")})
 
 if __name__ == "__main__":

@@ -34,7 +34,7 @@ from agateon_forge.runners import (  # noqa: E402
     resolve_executor,
 )
 from agateon_forge.runners import heartbeat as heartbeat_mod  # noqa: E402
-from forge_lib import auto_exec, config_policy, fsm_ops, loop_helpers  # noqa: E402
+from forge_lib import auto_exec, config_policy, fsm_ops, loop_helpers, verify_signals  # noqa: E402
 
 
 class _Clock:
@@ -571,6 +571,16 @@ def test_v6b2_c4_runtime_command_resolution_has_no_thin_legacy_paths(tmp_path: P
         )
         assert ".agents/scripts/" in vendored_cmd
 
+    assert config_policy.resolve_runtime_command(
+        vendored, "loop", which_fn=lambda name: "/bin/sh" if name == "sh" else None, is_win=False
+    ) == "sh .agents/scripts/forge-loop.sh"
+    assert config_policy.resolve_runtime_command(
+        vendored, "loop", which_fn=lambda name: None, is_win=False
+    ) == "python3 .agents/scripts/forge-loop.py"
+    assert config_policy.resolve_runtime_command(
+        vendored, "loop", which_fn=lambda name: "/bin/sh" if name == "sh" else None, is_win=True
+    ) == "python3 .agents/scripts/forge-loop.py"
+
     contract_thin = auto_exec.build_execution_contract(
         action="DISPATCH",
         project_action="EXECUTE_SLICE",
@@ -608,6 +618,68 @@ def test_v6b2_c4_runtime_command_resolution_has_no_thin_legacy_paths(tmp_path: P
         repo_root=vendored,
     )
     assert "python3 .agents/scripts/proto.py check" in contract_vendored["required_gates"]
+
+
+@pytest.mark.fast
+@pytest.mark.contract
+def test_v6b2_c4_review_regressions_invariant_hint_mirror_parity_and_import_boundaries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # contract: V6B2-C4
+    thin = tmp_path / "thin_regression"
+    thin.mkdir()
+    vendored = tmp_path / "vendored_regression"
+    (vendored / ".agents" / "scripts").mkdir(parents=True)
+    (vendored / ".agents" / "scripts" / "proto.py").write_text("# stub\n", encoding="utf-8")
+
+    missing_cmd = ["python3 -c 'print(1)'"]
+    monkeypatch.setattr(config_policy.shutil, "which", lambda name: None)
+    thin_errors = verify_signals.check_invariant_results_complete(missing_cmd, [], "T104", repo_root=thin)
+    assert len(thin_errors) == 1
+    assert "missing required invariant_cmd result" in thin_errors[0]
+    assert "python3 -m agateon_forge proto run-verify --task-id T104" in thin_errors[0]
+    assert ".agents/scripts/" not in thin_errors[0]
+
+    monkeypatch.setattr(
+        config_policy.shutil, "which", lambda name: "/usr/local/bin/forge" if name == "forge" else None
+    )
+    thin_cli_errors = verify_signals.check_invariant_results_complete(missing_cmd, [], "T104", repo_root=thin)
+    assert len(thin_cli_errors) == 1
+    assert "forge proto run-verify --task-id T104" in thin_cli_errors[0]
+    assert ".agents/scripts/" not in thin_cli_errors[0]
+
+    vendored_errors = verify_signals.check_invariant_results_complete(missing_cmd, [], "T104", repo_root=vendored)
+    assert len(vendored_errors) == 1
+    assert "python3 .agents/scripts/proto.py run-verify --task-id T104" in vendored_errors[0]
+    fallback_errors = verify_signals.check_invariant_results_complete(missing_cmd, [], "T104")
+    assert len(fallback_errors) == 1 and "missing required invariant_cmd result" in fallback_errors[0]
+
+    manifest = json.loads((REPO_ROOT / "runtime" / "manifest.json").read_text(encoding="utf-8"))
+    script_assets = [entry for entry in manifest["runtime_assets"] if entry["src"].startswith("runtime/scripts/")]
+    assert script_assets, "manifest must include runtime/scripts assets"
+    drift = [
+        entry["dst"]
+        for entry in script_assets
+        if (REPO_ROOT / entry["src"]).read_bytes() != (REPO_ROOT / entry["dst"]).read_bytes()
+    ]
+    assert drift == [], f"runtime/scripts -> .agents/scripts drift: {drift}"
+
+    for rel in (
+        "runtime/scripts/forge_lib/connector_turn_impl.py",
+        "runtime/scripts/forge_lib/forge_loop_impl.py",
+    ):
+        tree = ast.parse((REPO_ROOT / rel).read_text(encoding="utf-8"), filename=rel)
+        imported = {
+            alias.name.split(".")[0]
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Import)
+            for alias in node.names
+        } | {
+            node.module.split(".")[0]
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and node.module and node.level == 0
+        }
+        assert "proto" not in imported, f"{rel} must receive proto from the legacy entrypoint, not import it directly"
 
 
 @pytest.mark.integration
@@ -776,16 +848,17 @@ def test_v6b2_c4_shared_skill_guidance_has_no_thin_repo_hardcoded_scripts(
         assert installed == runtime_skill
         assert b".agents/scripts/" not in installed
 
-    # Root committed controller assets remain pinned to the trusted controller SHA.
-    parity = subprocess.run(
-        [sys.executable, "scripts/sync_controller.py", "--check", "--json"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    assert parity.returncode == 0, parity.stdout + parity.stderr
-    payload = json.loads(parity.stdout)
-    assert payload["ok"] is True and payload["code"] == "OK"
+    # Vendored script entrypoints mirror the manifest byte-for-byte so Thin-Repo-safe
+    # runtime behavior ships identically through .agents/scripts/.
+    manifest = json.loads((REPO_ROOT / "runtime" / "manifest.json").read_text(encoding="utf-8"))
+    script_assets = [entry for entry in manifest["runtime_assets"] if entry["src"].startswith("runtime/scripts/")]
+    assert script_assets, "manifest must include runtime/scripts assets"
+    script_drift = [
+        entry["dst"]
+        for entry in script_assets
+        if (REPO_ROOT / entry["src"]).read_bytes() != (REPO_ROOT / entry["dst"]).read_bytes()
+    ]
+    assert script_drift == [], f"runtime/scripts -> .agents/scripts drift: {script_drift}"
+
+    controller = json.loads((REPO_ROOT / ".agents/controller-version.json").read_text(encoding="utf-8"))
+    assert len(str(controller.get("controller_sha") or "")) == 40

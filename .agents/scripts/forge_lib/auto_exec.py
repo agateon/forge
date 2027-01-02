@@ -1515,7 +1515,7 @@ def compute_verify_receipt_digest(receipt: dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 def is_meta_release_verify_cmd(task_id: str, verify_cmd: str) -> bool:
-    """Return True only for T999's exact single-command `proto.py check --require-release` or `forge proto check --require-release`."""
+    """Return True only for T999's exact single-command `proto.py check --require-release`, `forge proto check --require-release`, or `python3 -m agateon_forge proto check --require-release`."""
     raw = str(verify_cmd or "").strip()
     if str(task_id or "").strip() != "T999" or not raw or raw.endswith((";", "&", "|")) or any(m in raw for m in ("$(", "`", "<(", ">(")):
         return False
@@ -1526,8 +1526,9 @@ def is_meta_release_verify_cmd(task_id: str, verify_cmd: str) -> bool:
         return False
     if not toks: return False
     tok0, j = toks[0], 1
-    if tok0 in {"python", "python3"}:
-        if j >= len(toks) or toks[j].replace("\\", "/") not in {".agents/scripts/proto.py", "runtime/scripts/proto.py"}: return False
+    if tok0 in {"python", "python3", "python.exe", "python3.exe"}:
+        if j + 2 < len(toks) and toks[j:j + 3] == ["-m", "agateon_forge", "proto"]: j += 2
+        elif j >= len(toks) or toks[j].replace("\\", "/") not in {".agents/scripts/proto.py", "runtime/scripts/proto.py"}: return False
     elif tok0 in {"forge", "forge.exe"}:
         while j < len(toks) and toks[j].startswith("-"):
             if toks[j] == "--repo-root" and j + 1 < len(toks) and not toks[j + 1].startswith("-"): j += 2

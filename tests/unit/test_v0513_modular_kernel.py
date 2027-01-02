@@ -44,7 +44,7 @@ def test_proto_and_forge_lib_line_count_limits() -> None:
 # contract: V513-C1
 def test_runtime_python_files_use_only_stdlib_imports() -> None:
     stdlib_names = sys.stdlib_module_names
-    local_modules = {p.stem for p in FORGE_LIB_DIR.glob("*.py")} | {"forge_lib", "proto"}
+    local_modules = {p.stem for p in FORGE_LIB_DIR.glob("*.py")} | {"forge_lib", "proto", "agateon_forge"}
 
     violations: list[str] = []
     for py_file in sorted(RUNTIME_DIR.rglob("*.py")):

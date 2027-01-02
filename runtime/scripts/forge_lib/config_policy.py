@@ -730,7 +730,7 @@ def resolve_program_runtime(
         "program_mode": "missing",
         "proto_available": False,
         "proto_cmd": "",
-            "connector_cmd": "",
+        "connector_cmd": "",
         "loop_available": False,
         "loop_rel": loop_py_rel,
         "loop_cmd": "",
@@ -740,11 +740,11 @@ def resolve_program_runtime(
 
 
 def resolve_runtime_command(
-    repo_root: Path,
+    repo_root: Path | str,
     kind: str,
     py_cmd: str = "python3",
     *,
-    which_fn: Callable[[str], str | None] = shutil.which,
+    which_fn: Callable[[str], str | None] | None = None,
     is_win: bool | None = None,
 ) -> str:
     """Resolve a runnable Forge runtime command without hardcoding Thin-Repo legacy paths.
@@ -752,19 +752,23 @@ def resolve_runtime_command(
     Vendored hosts (with ``.agents/scripts/`` present) keep using their local scripts;
     Thin-Repo hosts resolve to the packaged ``forge`` CLI / ``agateon_forge`` module.
     """
+    root = Path(repo_root)
+    resolver = shutil.which if which_fn is None else which_fn
     kind_norm = str(kind or "").strip().lower()
     if kind_norm == "loop":
         py_rel = ".agents/scripts/forge-loop.py"
         sh_rel = ".agents/scripts/forge-loop.sh"
-        has_py = (repo_root / py_rel).is_file()
-        has_sh = (repo_root / sh_rel).is_file()
-        posix_sh = (which_fn("sh") is not None) or (which_fn("bash") is not None)
+        has_py = (root / py_rel).is_file()
+        has_sh = (root / sh_rel).is_file()
+        posix_sh = (resolver("sh") is not None) or (resolver("bash") is not None)
         eff_win = (os.name == "nt") if is_win is None else bool(is_win)
         if has_py and (eff_win or not posix_sh or not has_sh):
             return f"{py_cmd} {py_rel}"
-        if has_sh:
+        if has_sh and (not eff_win or posix_sh):
             return f"sh {sh_rel}"
-        if which_fn("forge") is not None:
+        if has_py:
+            return f"{py_cmd} {py_rel}"
+        if resolver("forge") is not None:
             return "forge loop"
         return f"{py_cmd} -m agateon_forge loop"
 
@@ -777,9 +781,9 @@ def resolve_runtime_command(
     if entry is None:
         raise ValueError(f"Unknown Forge runtime command kind: {kind!r}")
     rel, subcommand = entry
-    if (repo_root / rel).is_file():
+    if (root / rel).is_file():
         return f"{py_cmd} {rel}"
-    if which_fn("forge") is not None:
+    if resolver("forge") is not None:
         return f"forge {subcommand}"
     return f"{py_cmd} -m agateon_forge {subcommand}"
 

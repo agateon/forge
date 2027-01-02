@@ -1612,7 +1612,9 @@ def test_unified_dispatch_forgel_loop_skill_and_gemini_sandbox_lock_commit_push_
     # The native loop uses the same staged commit and CAS instructions from dispatch.
     loop_sh = (REPO_ROOT / "runtime/scripts/forge-loop.sh").read_text(encoding="utf-8")
     assert "forge-loop.py" in loop_sh
-    loop_txt = (REPO_ROOT / "runtime/scripts/forge-loop.py").read_text(encoding="utf-8")
+    loop_entry = (REPO_ROOT / "runtime/scripts/forge-loop.py").read_text(encoding="utf-8")
+    loop_txt = (REPO_ROOT / "runtime/scripts/forge_lib/forge_loop_impl.py").read_text(encoding="utf-8")
+    assert "forge_loop_impl.py" in loop_entry
     assert "proto.cmd_dispatch" in loop_txt
     assert 'get("worker_prompt")' in loop_txt
 

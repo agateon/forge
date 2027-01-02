@@ -598,11 +598,14 @@ def check_invariant_results_complete(
     invariant_cmds: list[str],
     invariant_results: Any,
     task_id: str,
+    repo_root: Path | None = None,
 ) -> list[str]:
     """Verify every required invariant_cmd is present in invariant_results and exited 0."""
     tid = str(task_id or "").strip()
     if not isinstance(invariant_results, list):
         return [f"verify-proof: missing or invalid invariant_results list in verify-{tid}.json"]
+    hint_root = Path(repo_root) if repo_root is not None else Path.cwd()
+    proto_cmd = config_policy.resolve_runtime_command(hint_root, "proto", default_python_cmd())
 
     by_cmd: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
@@ -626,7 +629,7 @@ def check_invariant_results_complete(
         if rc not in by_cmd:
             errors.append(
                 f"verify-proof: missing required invariant_cmd result {rc!r} in verify-{tid}.json "
-                f"(re-run `{config_policy.resolve_runtime_command(repo_root, 'proto', default_python_cmd())} run-verify --task-id {tid}`)"
+                f"(re-run `{proto_cmd} run-verify --task-id {tid}`)"
             )
     return errors
 
@@ -864,7 +867,7 @@ def validate_receipt_signals(
             )
         triggered = (tid in {"T998", "T999"}) or bool(recorded_hits) or bool(expected_hits)
         if triggered:
-            errors.extend(check_invariant_results_complete(invariant_cmds, inv_results, tid))
+            errors.extend(check_invariant_results_complete(invariant_cmds, inv_results, tid, repo_root=repo_root))
         elif isinstance(inv_results, list):
             for entry in inv_results:
                 if isinstance(entry, dict) and entry.get("exit_code") not in (0, None):

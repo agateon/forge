@@ -34,7 +34,6 @@ REPO_ROOT = SCRIPT_DIR.parent.parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-import proto  # noqa: E402
 from forge_lib import auto_exec, config_policy, coordination, liveness_ops, loop_helpers, stage_heartbeat, verify_signals  # noqa: E402
 
 SUPPORTED_NATIVE_HARNESSES = loop_helpers.SUPPORTED_NATIVE_HARNESSES

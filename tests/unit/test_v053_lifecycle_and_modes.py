@@ -171,7 +171,9 @@ def test_unified_init_t999_zero_deadlock_and_archive(tmp_path: Path) -> None:
     """U6-C1: unified init-goal -> T999 deliver-result zero-deadlock + auto ACCEPTED -> archive with zero legacy files."""
     repo = _init_git_repo(tmp_path, unified=True)
     spec_path = tmp_path / "spec.json"
-    spec_path.write_text(json.dumps(_goal_spec("G1"), indent=2), encoding="utf-8")
+    spec = _goal_spec("G1")
+    spec["t998_verify_cmd"] = "python3 -c 'import sys; sys.exit(0)'"
+    spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
 
     # 1. Unified init-goal materializes .agents/goals/G1/* without creating lock.json or current/
     rc = proto.cmd_init_goal(repo, from_json=spec_path, acceptance_mode="bootstrap", unlock=True)
@@ -195,13 +197,6 @@ def test_unified_init_t999_zero_deadlock_and_archive(tmp_path: Path) -> None:
 
     # 2. Mark T000, T101, T998 DONE and produce a valid T998 verify receipt + RELEASE.json
     tasks_path = gdir / "TASKS.yaml"
-    tasks_text = tasks_path.read_text(encoding="utf-8")
-    # Update T998 verify_cmd to a fast self-contained pass command
-    tasks_text = tasks_text.replace(
-        "python3 .agents/scripts/hygiene_check.py --strict-contracts",
-        "python3 -c 'import sys; sys.exit(0)'",
-    )
-    tasks_path.write_text(tasks_text, encoding="utf-8")
     for tid in ("T000", "T101", "T998"):
         proto._set_task_fields_in_yaml(tasks_path, tid, status="DONE")
 

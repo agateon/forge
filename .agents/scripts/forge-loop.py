@@ -13,6 +13,11 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 _SCRIPT_DIR = Path(__file__).resolve().parent
+if str(_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPT_DIR))
+
+import proto  # noqa: E402
+
 _IMPL_PATH = _SCRIPT_DIR / "forge_lib" / "forge_loop_impl.py"
 if not _IMPL_PATH.is_file():
     print(f"[forge:loop] ERROR: Missing implementation {_IMPL_PATH}", file=sys.stderr)

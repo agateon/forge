@@ -26,7 +26,6 @@ sys.dont_write_bytecode = True
 _TRUSTED_SCRIPT_DIR = str(Path(__file__).resolve().parents[1])
 if _TRUSTED_SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _TRUSTED_SCRIPT_DIR)
-import proto
 from forge_lib import coordination, verify_signals
 
 TRUSTED_SCRIPT_DIR = Path(__file__).resolve().parents[1]

@@ -184,7 +184,7 @@ def test_cli_line_budgets_and_stdlib_only() -> None:
     assert router_lines <= 2000, f"cli_router.py too long: {router_lines} lines"
 
     stdlib = sys.stdlib_module_names
-    local_mods = {p.stem for p in (REPO_ROOT / "runtime/scripts/forge_lib").glob("*.py")} | {"forge_lib", "proto"}
+    local_mods = {p.stem for p in (REPO_ROOT / "runtime/scripts/forge_lib").glob("*.py")} | {"forge_lib", "proto", "agateon_forge"}
     for py_file in (REPO_ROOT / "runtime").rglob("*.py"):
         tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
         for node in ast.walk(tree):
