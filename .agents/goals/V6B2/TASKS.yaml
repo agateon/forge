@@ -223,7 +223,7 @@ tasks:
   - id: T106
     milestone: V6B2
     title: "Final closure P1-1: Migrate core forge_lib business modules to src/agateon_forge/ as sole source authority with deterministic runtime sync and Git 2.56.1 wildmatch CI fix"
-    status: IN_REVIEW
+    status: TODO
     clauses:
       - V6B2-C1
       - V6B2-C3
@@ -249,7 +249,7 @@ tasks:
       - "Fix the Git 2.56.1 wildmatch compatibility failure in tests/unit/test_v6b2_m3_epoch_gates.py::test_v6b2_c3_wildmatch_globstar_respects_segment_boundaries (and src/agateon_forge/gitops/attributes.py if applicable) so GitHub Actions unit-tests passes on both older Git and Git 2.56.1"
     depends_on: [T105R]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 -m pytest -q tests/unit/test_v6b2_m1_architecture.py tests/unit/test_v6b2_m2_ledger_cli.py tests/unit/test_v6b2_m3_epoch_gates.py tests/unit/test_v6b2_m5_release_acceptance.py && python3 .agents/scripts/proto.py check
   - id: T107
     milestone: V6B2
