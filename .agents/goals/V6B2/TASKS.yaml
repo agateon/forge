@@ -197,10 +197,33 @@ tasks:
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q tests/unit/test_v053_lifecycle_and_modes.py tests/unit/test_w528_i8stkx_hardening.py tests/unit/test_v6b2_m3_epoch_gates.py && python3 .agents/scripts/proto.py check
+  - id: T105R
+    milestone: V6B2
+    title: Fix M5 release-acceptance contract test assertions for post-T998/T999 convergence and update CHANGELOG beta.2 date
+    status: TODO
+    clauses:
+      - V6B2-C5
+    context_files:
+      - .agents/goals/V6B2/GOAL.md
+      - .agents/goals/V6B2/ACCEPTANCE.json
+      - RELEASE_POLICY.md
+      - tests/unit/test_v6b2_m5_release_acceptance.py
+      - CHANGELOG.md
+    write_scope:
+      - tests/unit/test_v6b2_m5_release_acceptance.py
+      - CHANGELOG.md
+    bdd_criteria:
+      - "Update tests/unit/test_v6b2_m5_release_acceptance.py::test_v6b2_c5_release_version_prerelease_closure_and_zero_third_party_deps so it verifies VERSION/pyproject/CHANGELOG/README pre-release alignment, RELEASE_POLICY.md closure ordering, and zero third-party runtime dependencies without falsely requiring T998/T999 to remain TODO or forbidding RELEASE.json after convergence"
+      - Update CHANGELOG.md v0.6.0-beta.2 heading date from 2026-01-02 to 2027-01-02 to match the actual release date
+      - "Verify tests/unit/test_v6b2_m5_release_acceptance.py, hygiene_check.py --strict-contracts, scripts/sync_controller.py --check, and proto.py check all pass cleanly"
+    depends_on: [T105]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_v6b2_m5_release_acceptance.py && python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 scripts/sync_controller.py --check && python3 .agents/scripts/proto.py check
   - id: T998
     milestone: V6B2
     title: "Goal convergence audit, integration review, and repository hygiene"
-    status: DONE
+    status: TODO
     context_files:
       - .agents/goals/V6B2/GOAL.md
       - .agents/goals/V6B2/ACCEPTANCE.json
@@ -208,7 +231,7 @@ tasks:
     bdd_criteria:
       - "Zero uncovered Goal gaps against original intent, specs, design, and ACCEPTANCE.json obligations (append remediation tasks if gaps exist)"
       - "all unit tests, hygiene_check.py --strict-contracts, and controller sync checks pass on the integrated candidate"
-    depends_on: [T101, T102, T103, T104, T105, T104R]
+    depends_on: [T101, T102, T103, T104, T105, T104R, T105R]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q tests/unit && python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 scripts/sync_controller.py --check && python3 .agents/scripts/proto.py check

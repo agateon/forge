@@ -17,7 +17,7 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 5,
+  "plan_revision": 6,
   "plan_revisions": [
     {
       "goal_id": "V6B2",
@@ -46,6 +46,13 @@
       "reason": "Remove pre-sync controller pin test from T104R verify_cmd so T104R can settle before post-APPROVE sync_controller pin refresh",
       "recorded_at": "2027-01-02T07:02:30Z",
       "revision": 5
+    },
+    {
+      "goal_id": "V6B2",
+      "previous_revision": 5,
+      "reason": "Remediate T999 blocker: fix stale T998/T999/RELEASE.json assertions in test_v6b2_m5_release_acceptance.py and align CHANGELOG beta.2 date",
+      "recorded_at": "2027-01-02T10:18:22Z",
+      "revision": 6
     }
   ],
   "resources": {},
