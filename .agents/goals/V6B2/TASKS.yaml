@@ -200,7 +200,7 @@ tasks:
   - id: T105R
     milestone: V6B2
     title: Fix M5 release-acceptance contract test assertions for post-T998/T999 convergence and update CHANGELOG beta.2 date
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - V6B2-C5
     context_files:

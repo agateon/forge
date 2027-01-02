@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.6.0-beta.2] - 2026-01-02
+## [0.6.0-beta.2] - 2027-01-02
 
 ### Added
 - **Software Architecture & Thin-Repo/Vendored Compatibility (`V6B2-C1`, M1)**: Consolidated the authoritative source under `src/agateon_forge/` with six one-way dependency layers (`domain`, `store`, `gitops`, `runners`, `engine`, `cli`), preserving Thin-Repo, vendored, offline deployment, and existing CI behavior.

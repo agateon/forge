@@ -508,19 +508,31 @@ def test_v6b2_c5_quality_target_tracker_boundaries_are_falsifiable() -> None:
 @pytest.mark.contract
 def test_v6b2_c5_release_version_prerelease_closure_and_zero_third_party_deps() -> None:
     # contract: V6B2-C5
-    assert (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip() == "0.6.0-beta.2"
+    version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    assert version == "0.6.0-beta.2"
+    tag = f"v{version}"
+    pep440_version = "0.6.0b2"
     changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## [0.6.0-beta.2]" in changelog
+    assert "## [0.6.0-beta.2] - 2027-01-02" in changelog
     assert "[0.6.0-beta.2]: https://github.com/agateon/forge/compare/v0.6.0-beta.1...v0.6.0-beta.2" in changelog
     assert "[Unreleased]: https://github.com/agateon/forge/compare/v0.6.0-beta.2...HEAD" in changelog
 
+    show = _run([sys.executable, "scripts/bump_version.py", "show"], cwd=REPO_ROOT)
+    assert show.returncode == 0, show.stdout + show.stderr
+    assert f"version={version}" in show.stdout
+    assert f"tag={tag}" in show.stdout
+    assert f"pep440={pep440_version}" in show.stdout
+    assert "prerelease=true" in show.stdout
     check = _run([sys.executable, "scripts/bump_version.py", "check", "--tag", "v0.6.0-beta.2"], cwd=REPO_ROOT)
     assert check.returncode == 0, check.stdout + check.stderr
     notes = _run([sys.executable, "scripts/bump_version.py", "notes", "0.6.0-beta.2"], cwd=REPO_ROOT)
     assert notes.returncode == 0 and "### Added" in notes.stdout, notes.stdout + notes.stderr
 
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pyproject.get("project", {}).get("dependencies", []) == []
+    project = pyproject.get("project", {})
+    assert project.get("dependencies") == []
+    assert project.get("requires-python") == ">=3.11"
+    assert pyproject.get("tool", {}).get("setuptools", {}).get("dynamic", {}).get("version") == {"file": "VERSION"}
     scanned = sorted((REPO_ROOT / "src" / "agateon_forge").rglob("*.py")) + sorted(
         (REPO_ROOT / "runtime" / "scripts").rglob("*.py")
     )
@@ -530,17 +542,25 @@ def test_v6b2_c5_release_version_prerelease_closure_and_zero_third_party_deps() 
         assert "import sqlite3" not in text and "from sqlite3" not in text, py_file
 
     ci_thin = (REPO_ROOT / "templates" / ".github" / "workflows" / "ci-thin.yml").read_text(encoding="utf-8")
-    assert "v0.6.0-beta.2" in ci_thin and "v0.6.0-beta.1" not in ci_thin
+    assert tag in ci_thin and "v0.6.0-beta.1" not in ci_thin
     for rel in ("README.md", "README.zh-CN.md", "docs/ADOPTION-GUIDE.md"):
         text = (REPO_ROOT / rel).read_text(encoding="utf-8")
-        assert "v0.6.0-beta.2" in text and "0.6.0b2" in text, rel
+        assert tag in text and pep440_version in text, rel
         assert "v0.6.0-beta.1" not in text and "0.6.0b1" not in text, rel
 
-    # Pre-release authorization under RELEASE_POLICY closure ordering: no premature formal release or archive.
+    # Pre-release authorization under RELEASE_POLICY closure ordering.
     policy = (REPO_ROOT / "RELEASE_POLICY.md").read_text(encoding="utf-8")
-    assert "Pre-Releases (`alpha` / `beta` / `rc`)" in policy and "closure in this exact order" in policy
-    assert not (REPO_ROOT / ".agents" / "goals" / "V6B2" / "RELEASE.json").exists()
-    tasks_yaml = (REPO_ROOT / ".agents" / "goals" / "V6B2" / "TASKS.yaml").read_text(encoding="utf-8")
-    for task_id in ("T998", "T999"):
-        block = tasks_yaml.split(f"- id: {task_id}", 1)[1]
-        assert "status: TODO" in block.split("- id:", 1)[0]
+    assert "Pre-Releases (`alpha` / `beta` / `rc`)" in policy
+    assert "MUST NEVER claim formal acceptance completion" in policy
+    assert "prematurely close/archive a Goal" in policy
+    closure = policy.split("closure in this exact order:", 1)[1]
+    ordered_steps = [
+        '**Quality acceptance**: `T999` PASS with `RELEASE.json` `"verdict": "PASS"`',
+        "**`main` integration (`--no-archive`)**",
+        "**Actual release verification**",
+        "**Final trusted archive**",
+    ]
+    positions = [closure.find(step) for step in ordered_steps]
+    assert all(position >= 0 for position in positions), positions
+    assert positions == sorted(positions), positions
+    assert "only after live release verification succeeds" in closure
