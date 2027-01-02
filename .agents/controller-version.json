@@ -21,14 +21,14 @@
     ".agents/scripts/forge_lib/config_policy.py": "492de970385630e8e288121368766246138ba7cecf69900ad1947bdc6763d528",
     ".agents/scripts/forge_lib/connector_turn_impl.py": "3528c4947a3dd6cf594a17723a43d010a4fa8b30ad2296b4791408808af3570e",
     ".agents/scripts/forge_lib/coordination.py": "aee10c8f4a64c017300575c208c4439226eb1a8ed55b8bad79600e3f9847286d",
-    ".agents/scripts/forge_lib/coordination_digest.py": "0f18f45c94cee399a27f450402f737c6d4a33a9f6df6f4efef89195d64f0c4ec",
+    ".agents/scripts/forge_lib/coordination_digest.py": "8cf2325681f13bba77b98d558a095a52e3c86140ec742ba8e7a7c019c3f1ea31",
     ".agents/scripts/forge_lib/coordination_evidence.py": "fff2f1354d9ece805ccd9af1d00574bb2c7e1d0010d89bd652ce0f61978cccb4",
     ".agents/scripts/forge_lib/coordination_goals.py": "651dcf1e093ea459efb4d48a0d3c1b28b284e8f22dc6f1345dfc27c7204e6761",
     ".agents/scripts/forge_lib/coordination_integration.py": "83730328d26d2a47925a6822e6258faeb2cc4478132c983bb90f9d808874892c",
     ".agents/scripts/forge_lib/coordination_leases.py": "dd2f168ef04b1297396529fe4ecc0aa1f266e060a88a6f565191947046cf0082",
     ".agents/scripts/forge_lib/delivery_ops.py": "946812972b5fc8552cb261c1ede9c1207e8454c8e9e4d6bb4428b5e622f8fd1e",
     ".agents/scripts/forge_lib/dispatch_ops.py": "594e659762b1cbf42b30515a8249c1e2e26919674a944029f1f05d9b9b9dc526",
-    ".agents/scripts/forge_lib/driver_ops.py": "3c5627c01d2abf329d7191c77a0346fcf8bcaf2a7d2226ba47aff7d16a3807a2",
+    ".agents/scripts/forge_lib/driver_ops.py": "13684478e93ab4ad0e0ad2b2f09768663c9142d783baac34e44ff2148256634d",
     ".agents/scripts/forge_lib/forge_loop_impl.py": "f0cda5deb9acf9e335683a0c579f842f655aeaf15588aebba1db484af28320ad",
     ".agents/scripts/forge_lib/fsm_ops.py": "4359bd935e6dc4ee53e9e7aa7ccfe3218cfd5ae2a99c1ea7540722262ed62f3d",
     ".agents/scripts/forge_lib/gates_ops.py": "5f5c0e4c9d1255b0c588ce94ed27054830444cc006f5d578436f58e5cf9fde81",
@@ -56,7 +56,7 @@
     ".agents/scripts/proto.py": "806c09660a275b32090b899cfc9d07871423ec2c44f9763f2e687d6a9960925f",
     ".agents/skills/autodev-protocol/SKILL.md": "8f233544832cfb4b31ac5981059694ec27066f79ffff4db9d02c2311d5d4ee1a"
   },
-  "controller_sha": "bcdcc51ed6b4c6a3a27735d91505a37a0ebc9427",
-  "controller_version": "0.6.0-beta.1",
+  "controller_sha": "4eed7252de7c699d336c6e1e291d99dff0723492",
+  "controller_version": "0.6.0-beta.2",
   "schema_version": 1
 }
