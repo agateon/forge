@@ -139,7 +139,7 @@ tasks:
   - id: T105
     milestone: V6B2
     title: "M5: Real self-bootstrap acceptance, full tests/CI, quality targets, v0.6.0-beta.2 pre-release"
-    status: IN_REVIEW
+    status: TODO
     clauses:
       - V6B2-C5
     context_files:
@@ -168,7 +168,7 @@ tasks:
       - version is updated to 0.6.0-beta.2 with pre-release delivery prepared under RELEASE_POLICY.md closure ordering and zero third-party runtime dependencies
     depends_on: [T104]
     fail_count: 0
-    review_rounds: 0
+    review_rounds: 1
     verify_cmd: python3 -m pytest -q tests/unit && python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 scripts/sync_controller.py --check && python3 .agents/scripts/proto.py check
   - id: T998
     milestone: V6B2
