@@ -17,7 +17,7 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 3,
+  "plan_revision": 4,
   "plan_revisions": [
     {
       "goal_id": "V6B2",
@@ -32,6 +32,13 @@
       "reason": "Include pyproject.toml in T103/T104 write_scope so new agateon_forge subpackages (e.g. engine.gates) are packaged in built wheels",
       "recorded_at": "2027-01-01T17:59:10Z",
       "revision": 3
+    },
+    {
+      "goal_id": "V6B2",
+      "previous_revision": 3,
+      "reason": "Add T104R remediation slice for T105 P1 review findings on W531 cross-layout verify-history and worker-home retry receipt binding before controller sync and M5 closure",
+      "recorded_at": "2027-01-02T06:07:20Z",
+      "revision": 4
     }
   ],
   "resources": {},

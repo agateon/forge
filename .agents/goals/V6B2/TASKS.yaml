@@ -166,10 +166,37 @@ tasks:
       - "real self-bootstrap acceptance covers Thin-Repo and Vendored/offline paths with zero manual ledger edits, zero command-argument trial-and-error loops, and zero redundant review-round verification reruns"
       - "full unit tests, hygiene strict-contracts, controller sync, and CI gates are green; 300-600 line file size and <=35s median independent review are tracked as optimization targets without quality loss"
       - version is updated to 0.6.0-beta.2 with pre-release delivery prepared under RELEASE_POLICY.md closure ordering and zero third-party runtime dependencies
-    depends_on: [T104]
+    depends_on: [T104, T104R]
     fail_count: 0
     review_rounds: 1
     verify_cmd: python3 -m pytest -q tests/unit && python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 scripts/sync_controller.py --check && python3 .agents/scripts/proto.py check
+  - id: T104R
+    milestone: V6B2
+    title: Remediate W531 cross-layout verify-history binding and worker-home retry receipt binding before M5 closure
+    status: TODO
+    clauses:
+      - V6B2-C3
+      - V6B2-C5
+    context_files:
+      - .agents/goals/V6B2/GOAL.md
+      - .agents/goals/V6B2/ACCEPTANCE.json
+      - runtime/scripts/forge_lib/coordination_digest.py
+      - runtime/scripts/forge_lib/verify_binding.py
+      - tests/unit/test_v053_lifecycle_and_modes.py
+      - tests/unit/test_w528_i8stkx_hardening.py
+    write_scope:
+      - src/agateon_forge/**
+      - runtime/**
+      - .agents/scripts/**
+      - tests/unit/**
+    bdd_criteria:
+      - "Fix the W531 cross-layout verify-history binding bug in runtime/scripts/forge_lib (and mirror cleanly to .agents/scripts/forge_lib and src/agateon_forge as applicable) so historical legacy and unified commits pass verify_history(base_sha, unified_head) and verify_history(base_sha, rollback_head) without stale verification_input_digest or scope_digest errors"
+      - "Restore the original base_sha->unified_head and base_sha->rollback_head assertions in tests/unit/test_v053_lifecycle_and_modes.py::test_cross_layout_verify_history_migration_rollback_and_delete_rejection"
+      - "Diagnose and fix the deterministic failure in tests/unit/test_w528_i8stkx_hardening.py::test_session_worker_home_persistence_vs_fresh_reviewer_isolation where retry driver-settle rejects with stale product_tree_digest and verification_input_digest bindings, preserving strict W531 binding invariants"
+    depends_on: [T104]
+    fail_count: 0
+    review_rounds: 0
+    verify_cmd: python3 -m pytest -q tests/unit/test_v053_lifecycle_and_modes.py tests/unit/test_w528_i8stkx_hardening.py tests/unit/test_v6b2_m3_epoch_gates.py tests/unit/test_v6b2_m4_runners_gitops.py && python3 .agents/scripts/proto.py check
   - id: T998
     milestone: V6B2
     title: "Goal convergence audit, integration review, and repository hygiene"
@@ -181,7 +208,7 @@ tasks:
     bdd_criteria:
       - "Zero uncovered Goal gaps against original intent, specs, design, and ACCEPTANCE.json obligations (append remediation tasks if gaps exist)"
       - "all unit tests, hygiene_check.py --strict-contracts, and controller sync checks pass on the integrated candidate"
-    depends_on: [T101, T102, T103, T104, T105]
+    depends_on: [T101, T102, T103, T104, T105, T104R]
     fail_count: 0
     review_rounds: 0
     verify_cmd: python3 -m pytest -q tests/unit && python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 scripts/sync_controller.py --check && python3 .agents/scripts/proto.py check
