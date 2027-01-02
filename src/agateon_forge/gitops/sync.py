@@ -1,20 +1,27 @@
-"""GitOps sync facade delegating to the canonical shared implementation.
+"""GitOps sync facade over the generated shared runtime implementation.
 
-The implementation lives in ``src/agateon_forge/engine/forge_lib/gitops_sync.py``
-and is deterministically mirrored into ``runtime/scripts/forge_lib/`` so both the
-packaged CLI and the standalone bundled loop execute identical fast-forward, CAS
-push, branch-resolution, and asset-mirroring semantics. The import is performed
-dynamically because this gitops-layer facade re-exports an engine-layer module
-without introducing a static upward layer dependency.
+The maintainable implementation lives in
+``src/agateon_forge/engine/forge_lib/gitops_sync.py`` and is deterministically
+generated into ``runtime/scripts/forge_lib/`` by ``scripts/sync_controller.py``.
+This lower gitops-layer facade consumes that byte-identical runtime artifact so
+it never imports the higher engine layer while preserving identical
+fast-forward, CAS push, branch-resolution, and asset-mirroring semantics.
 """
 
 from __future__ import annotations
 
 import importlib
+import sys
+
+from agateon_forge.store.runtime_bundle import get_scripts_dir
 
 
 def _load_sync_module():
-    return importlib.import_module("agateon_forge.engine.forge_lib.gitops_sync")
+    scripts_dir = get_scripts_dir()
+    scripts_str = str(scripts_dir)
+    if scripts_str not in sys.path:
+        sys.path.insert(0, scripts_str)
+    return importlib.import_module("forge_lib.gitops_sync")
 
 
 _module = _load_sync_module()

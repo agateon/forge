@@ -223,7 +223,7 @@ tasks:
   - id: T106
     milestone: V6B2
     title: "Final closure P1-1: Migrate core forge_lib business modules to src/agateon_forge/ as sole source authority with deterministic runtime sync and Git 2.56.1 wildmatch CI fix"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - V6B2-C1
       - V6B2-C3

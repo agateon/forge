@@ -28,14 +28,16 @@ from agateon_forge.runners import list_executors  # noqa: E402
 
 LAYERS = ("domain", "store", "gitops", "runners", "engine", "cli")
 LAYER_INDEX = {name: idx for idx, name in enumerate(LAYERS)}
-
-
-def _module_name_for(path: Path) -> str:
-    rel = path.relative_to(SRC_DIR).with_suffix("")
-    parts = list(rel.parts)
-    if parts and parts[-1] == "__init__":
-        parts = parts[:-1]
-    return ".".join(parts)
+DYNAMIC_IMPORT_CALLS = {
+    "__import__",
+    "builtins.__import__",
+    "importlib.find_loader",
+    "importlib.import_module",
+    "importlib.util.find_loader",
+    "importlib.util.find_spec",
+    "importlib.util.spec_from_file_location",
+    "importlib.util.spec_from_loader",
+}
 
 
 def _resolve_from_module(current_module: str, is_package: bool, level: int, module: str | None) -> str:
@@ -71,6 +73,167 @@ def _layer_source_files() -> list[tuple[str, Path]]:
     return files
 
 
+def _dotted_name(node: ast.AST, aliases: dict[str, str]) -> str:
+    if isinstance(node, ast.Name):
+        return aliases.get(node.id, node.id)
+    if isinstance(node, ast.Attribute):
+        base = _dotted_name(node.value, aliases)
+        return f"{base}.{node.attr}" if base else node.attr
+    return ""
+
+
+def _callable_aliases(tree: ast.AST) -> dict[str, str]:
+    aliases = {"builtins": "builtins", "importlib": "importlib"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname:
+                    aliases[alias.asname] = alias.name
+                else:
+                    root = alias.name.split(".")[0]
+                    aliases[root] = root
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            for alias in node.names:
+                if alias.name == "*":
+                    continue
+                aliases[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+    for _ in range(3):
+        changed = False
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Assign):
+                continue
+            resolved = _dotted_name(node.value, aliases)
+            if not resolved:
+                continue
+            for target in node.targets:
+                if not isinstance(target, ast.Name):
+                    continue
+                if resolved in DYNAMIC_IMPORT_CALLS and aliases.get(target.id) != resolved:
+                    aliases[target.id] = resolved
+                    changed = True
+        if not changed:
+            break
+    return aliases
+
+
+def _static_string(node: ast.AST, constants: dict[str, str]) -> tuple[str | None, bool]:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value, True
+    if isinstance(node, ast.Name) and node.id in constants:
+        return constants[node.id], True
+    if isinstance(node, ast.JoinedStr):
+        chunks: list[str] = []
+        complete = True
+        for value in node.values:
+            if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                chunks.append(value.value)
+            else:
+                complete = False
+                break
+        return "".join(chunks), complete
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, left_complete = _static_string(node.left, constants)
+        if left is None:
+            return None, False
+        if not left_complete:
+            return left, False
+        right, right_complete = _static_string(node.right, constants)
+        if right is None:
+            return left, False
+        return left + right, right_complete
+    return None, False
+
+
+def _collect_string_constants(tree: ast.AST) -> dict[str, str]:
+    constants: dict[str, str] = {}
+    for _ in range(3):
+        changed = False
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+                continue
+            target = node.targets[0]
+            if not isinstance(target, ast.Name):
+                continue
+            value, complete = _static_string(node.value, constants)
+            if complete and value is not None and constants.get(target.id) != value:
+                constants[target.id] = value
+                changed = True
+        if not changed:
+            break
+    return constants
+
+
+def _dynamic_import_targets(tree: ast.AST) -> list[tuple[int, str]]:
+    aliases = _callable_aliases(tree)
+    constants = _collect_string_constants(tree)
+    targets: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        callee = _dotted_name(node.func, aliases)
+        if callee not in DYNAMIC_IMPORT_CALLS:
+            continue
+        target_node = node.args[0] if node.args else None
+        if target_node is None:
+            for keyword in node.keywords:
+                if keyword.arg in {"name", "module"}:
+                    target_node = keyword.value
+                    break
+        if target_node is None:
+            continue
+        target, _ = _static_string(target_node, constants)
+        if target:
+            targets.append((node.lineno, target))
+    return targets
+
+
+def _append_layer_violation(
+    violations: list[str], *, rel: str, source_layer: str, target: str, dynamic: bool = False
+) -> None:
+    target_layer = _layer_of(target)
+    if target_layer is None:
+        if dynamic and target.startswith("agateon_forge."):
+            violations.append(f"{rel}: {source_layer} has unresolved dynamic import ({target})")
+        return
+    source_idx = LAYER_INDEX[source_layer]
+    target_idx = LAYER_INDEX[target_layer]
+    verb = "dynamically imports" if dynamic else "imports"
+    if target_idx > source_idx:
+        violations.append(f"{rel}: {source_layer} {verb} upward {target_layer} ({target})")
+    if source_layer == "domain" and target_idx > 0:
+        violations.append(f"{rel}: domain must remain dependency-free ({verb} {target_layer}: {target})")
+
+
+def _architecture_violations(rel: str, source_layer: str, source_text: str) -> list[str]:
+    tree = ast.parse(source_text, filename=rel)
+    module_name = rel.split("src/", 1)[-1].removesuffix(".py").replace("/", ".")
+    is_package = module_name.endswith(".__init__")
+    if is_package:
+        module_name = module_name.removesuffix(".__init__")
+    violations: list[str] = []
+    for node in ast.walk(tree):
+        targets: list[str] = []
+        if isinstance(node, ast.Import):
+            targets = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            resolved = _resolve_from_module(module_name, is_package, node.level, node.module)
+            targets.append(resolved)
+            for alias in node.names:
+                if alias.name and alias.name != "*":
+                    candidate = f"{resolved}.{alias.name}" if resolved else alias.name
+                    if candidate.split(".")[-1].isidentifier():
+                        targets.append(candidate)
+        for target in targets:
+            _append_layer_violation(
+                violations, rel=rel, source_layer=source_layer, target=target
+            )
+    for _lineno, target in _dynamic_import_targets(tree):
+        _append_layer_violation(
+            violations, rel=rel, source_layer=source_layer, target=target, dynamic=True
+        )
+    return violations
+
+
 @pytest.mark.fast
 @pytest.mark.contract
 def test_v6b2_c1_six_layer_layout_and_no_reverse_upward_imports() -> None:
@@ -83,33 +246,55 @@ def test_v6b2_c1_six_layer_layout_and_no_reverse_upward_imports() -> None:
 
     violations: list[str] = []
     for source_layer, py_file in _layer_source_files():
-        source_idx = LAYER_INDEX[source_layer]
-        module_name = _module_name_for(py_file)
-        is_package = py_file.name == "__init__.py"
-        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
-        for node in ast.walk(tree):
-            targets: list[str] = []
-            if isinstance(node, ast.Import):
-                targets = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                resolved = _resolve_from_module(module_name, is_package, node.level, node.module)
-                targets.append(resolved)
-                for alias in node.names:
-                    if alias.name and alias.name != "*":
-                        candidate = f"{resolved}.{alias.name}" if resolved else alias.name
-                        if candidate.split(".")[-1].isidentifier():
-                            targets.append(candidate)
-            for target in targets:
-                target_layer = _layer_of(target)
-                if target_layer is None:
-                    continue
-                target_idx = LAYER_INDEX[target_layer]
-                if target_idx > source_idx:
-                    rel = py_file.relative_to(REPO_ROOT).as_posix()
-                    violations.append(f"{rel}: {source_layer} imports upward {target_layer} ({target})")
-                if source_layer == "domain" and target_idx > 0:
-                    violations.append(f"{py_file}: domain must remain dependency-free ({target})")
+        rel = py_file.relative_to(REPO_ROOT).as_posix()
+        violations.extend(
+            _architecture_violations(rel, source_layer, py_file.read_text(encoding="utf-8"))
+        )
     assert not violations, "Reverse/upward layer imports detected:\n" + "\n".join(violations)
+
+
+@pytest.mark.fast
+@pytest.mark.contract
+def test_v6b2_c1_dynamic_import_detector_rejects_upward_layer_references() -> None:
+    # contract: V6B2-C1
+    gitops_dynamic = (
+        "import importlib\n"
+        "importlib.import_module('agateon_forge.engine.forge_lib.gitops_sync')\n"
+    )
+    runners_dynamic = (
+        "from importlib import import_module as load\n"
+        "load(f'agateon_forge.engine.forge_lib.{name}')\n"
+    )
+    engine_find_spec = (
+        "from importlib.util import find_spec\n"
+        "find_spec('agateon_forge.cli')\n"
+    )
+    aliased_dynamic = (
+        "import importlib\n"
+        "loader = importlib.import_module\n"
+        "target = 'agateon_forge.cli'\n"
+        "loader(target)\n"
+    )
+    same_layer = (
+        "import importlib\n"
+        "importlib.import_module(f'agateon_forge.engine.forge_lib.{name}')\n"
+    )
+
+    assert _architecture_violations(
+        "src/agateon_forge/gitops/sync.py", "gitops", gitops_dynamic
+    )
+    assert _architecture_violations(
+        "src/agateon_forge/runners/bridge.py", "runners", runners_dynamic
+    )
+    assert _architecture_violations(
+        "src/agateon_forge/engine/goal_control.py", "engine", engine_find_spec
+    )
+    assert _architecture_violations(
+        "src/agateon_forge/engine/forge_lib/user_control.py", "engine", aliased_dynamic
+    )
+    assert _architecture_violations(
+        "src/agateon_forge/engine/gates/_runtime_bridge.py", "engine", same_layer
+    ) == []
 
 
 @pytest.mark.fast
@@ -259,12 +444,12 @@ def test_v6b2_t106_forge_lib_package_is_sole_source_authority() -> None:
     )
     assert "agateon_forge.engine.forge_lib" in runtime_bridge_src
     assert 'f"forge_lib.' not in runtime_bridge_src
-    assert "agateon_forge.engine.forge_lib" in (
-        PACKAGE_DIR / "runners" / "bridge.py"
-    ).read_text(encoding="utf-8")
-    assert "agateon_forge.engine.forge_lib" in (
-        PACKAGE_DIR / "gitops" / "sync.py"
-    ).read_text(encoding="utf-8")
+    bridge_src = (PACKAGE_DIR / "runners" / "bridge.py").read_text(encoding="utf-8")
+    sync_src = (PACKAGE_DIR / "gitops" / "sync.py").read_text(encoding="utf-8")
+    assert "get_scripts_dir()" in bridge_src
+    assert "get_scripts_dir()" in sync_src
+    assert 'import_module("forge_lib.user_control")' in bridge_src
+    assert 'import_module("forge_lib.gitops_sync")' in sync_src
 
     from agateon_forge.engine.gates._runtime_bridge import load_forge_lib
     from agateon_forge.gitops import sync as gitops_sync_facade
@@ -273,20 +458,26 @@ def test_v6b2_t106_forge_lib_package_is_sole_source_authority() -> None:
         load_user_control_module,
         render_initial_config_json,
     )
+    from agateon_forge.store.runtime_bundle import get_scripts_dir
 
     assert load_forge_lib("gates_ops").__name__ == "agateon_forge.engine.forge_lib.gates_ops"
     assert load_forge_lib("verify_binding").__name__ == "agateon_forge.engine.forge_lib.verify_binding"
-    assert load_schema_compat().__name__ == "agateon_forge.engine.forge_lib.schema_compat"
-    assert load_user_control_module().__name__ == "agateon_forge.engine.forge_lib.user_control"
-    assert gitops_sync_facade.GitSyncError.__module__ == "agateon_forge.engine.forge_lib.gitops_sync"
+    expected_runtime_lib = (get_scripts_dir() / "forge_lib").resolve()
+    schema_mod = load_schema_compat()
+    user_mod = load_user_control_module()
+    assert Path(schema_mod.__file__).resolve() == expected_runtime_lib / "schema_compat.py"
+    assert Path(user_mod.__file__).resolve() == expected_runtime_lib / "user_control.py"
+    assert gitops_sync_facade.GitSyncError.__module__ == "forge_lib.gitops_sync"
+    sync_mod = sys.modules[gitops_sync_facade.GitSyncError.__module__]
+    assert Path(sync_mod.__file__).resolve() == expected_runtime_lib / "gitops_sync.py"
     rendered = render_initial_config_json("Demo", install_mode="thin", forge_version="0.6.0-beta.2")
     assert isinstance(rendered, str) and json.loads(rendered)["forge_version"] == "0.6.0-beta.2"
 
     controller = _load_sync_controller_module()
     assert controller.check_source_parity(REPO_ROOT) == []
-    check_result = controller.run_sync(REPO_ROOT, check_only=True)
-    assert check_result["ok"] is True and check_result["errors"] == []
-    assert check_result["source_count"] == 40
+    source_sync = controller.sync_source_to_runtime(REPO_ROOT)
+    assert source_sync["ok"] is True and source_sync["errors"] == []
+    assert source_sync["source_count"] == 40
 
 
 @pytest.mark.integration

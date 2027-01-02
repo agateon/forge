@@ -23,6 +23,7 @@ from __future__ import annotations
 import contextlib
 import io
 import importlib
+import importlib.util
 import json
 import os
 import re
@@ -1178,10 +1179,12 @@ def _build_trusted_loop_cmd(
     """Build the trusted continuous target-repo program loop command (`--driver-managed`, never `--once`)."""
     cmd: list[str]
     try:
-        importlib.import_module("agateon_forge.cli")
-
-        cmd = [sys.executable, "-m", "agateon_forge.cli", "--repo-root", str(repo_root), "loop", "--driver-managed"]
-    except ImportError:
+        cli_available = importlib.util.find_spec("agateon_forge") is not None
+    except (ImportError, ValueError):
+        cli_available = False
+    if cli_available:
+        cmd = [sys.executable, "-m", "agateon_forge", "--repo-root", str(repo_root), "loop", "--driver-managed"]
+    else:
         lp = loop_script or (Path(__file__).resolve().parents[1] / "forge-loop.py")
         cmd = [sys.executable, str(lp), "--repo-root", str(repo_root), "--driver-managed"]
 
