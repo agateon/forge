@@ -5,12 +5,12 @@
   "task_id": "T105",
   "verify_cmd": "python3 -m pytest -q tests/unit && python3 .agents/scripts/hygiene_check.py --strict-contracts && python3 scripts/sync_controller.py --check && python3 .agents/scripts/proto.py check",
   "exit_code": 0,
-  "head_sha": "197131422207043617b77c3c1380bd4a583f6e0c",
+  "head_sha": "170a550f1170fd58f762a70c3877b1991590db20",
   "product_tree_digest": "7e21a687fc0b19cef6f91f3c306193e1287191c4b3ea30b19a52ef75c17a6e84",
-  "env_fingerprint": "3a93610540a5b9751d2e3c433506a2fa137b404e02014d3940df4d1808a828dd",
-  "executed_at": "2027-01-02T08:13:52Z",
-  "owner": "forge-loop",
-  "fencing_token": 557,
+  "env_fingerprint": "f6761526a26ea9b50c11bdd16fd100cd6329767e8416d2e59b060cb74fd92c9a",
+  "executed_at": "2027-01-02T08:35:09Z",
+  "owner": "forge-loop-eval-e557",
+  "fencing_token": 558,
   "output_sha256": "1e89391e78e598cfdc252a0fe37c95fda1affc21bfd60e1334e9796b1a0ebb0c",
   "output_truncated": true,
   "stdout_tail": "............................... [ 40%]\n........................................................................ [ 50%]\n........................................................................ [ 61%]\n........................................................................ [ 71%]\n........................................................................ [ 81%]\n........................................................................ [ 91%]\n...........................................................              [100%]\n=============================== warnings summary ===============================\n../../../opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14\n  /opt/spark/local/lib/python3.11/dist-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n[hygiene] Goal contract clauses: 5/5 mapped to contract tests\n[hygiene] OK (209 Markdown files checked, 0 broken links, 0 stale claims, 0 platform assumptions).\n[sync-controller] OK (OK) sha=4eed7252de7c assets=55\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T102 review_rounds=3 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T103 review_rounds=15 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] WARN: .agents/goals/V6B2/TASKS.yaml: task T104 review_rounds=4 exceeds soft threshold 2 (never auto-pass real blockers; prioritize autonomous fix/re-scope, or set BLOCKED if unresolvable)\n[proto] OK: lock.json, TASKS.yaml, and PROGRESS.jsonl hard invariants valid.\n",
@@ -23,9 +23,9 @@
   "invariant_config_sha256": "1042b0469c1b2f80142b643efff834f233a14860194ee44590d4090d2bb991cb",
   "blast_radius_hits": [],
   "verify_cmd_digest": "f21c0ad471b8df676a0e002e53a95e44771031f345b05e7d7708bfb7836805c1",
-  "verification_input_digest": "73a0c6623c86f05195a4dab8ae782b30f2b3bf532da901da49722ec44e943d34",
-  "input_digest": "73a0c6623c86f05195a4dab8ae782b30f2b3bf532da901da49722ec44e943d34",
-  "scope_digest": "086942cfb6707fadd2986fee307a17855dfe191a53f8725c5ae376bafbfb0c3d",
+  "verification_input_digest": "afc8848f857f0aa628ecd84078077a8fe39d28e9763c6ac98435e6db701d5009",
+  "input_digest": "afc8848f857f0aa628ecd84078077a8fe39d28e9763c6ac98435e6db701d5009",
+  "scope_digest": "592b8e3a99f96757e4d3ff4f5c9b367bc0907e930db861fb9debcf909798d0f7",
   "scope_paths": [
     ".agents/scripts/**",
     ".agents/skills/**",
@@ -73,7 +73,7 @@
     "tsconfig.json",
     "yarn.lock"
   ],
-  "candidate_sha": "197131422207043617b77c3c1380bd4a583f6e0c",
+  "candidate_sha": "170a550f1170fd58f762a70c3877b1991590db20",
   "claimed_goal_revision": 1,
-  "receipt_sha256": "4edc7533eee8d3ac3b1a415b489be20f92790161dc0e24ded2b92959b6845a8a"
+  "receipt_sha256": "1b6e47a70be4fbb1b0a958f0d31bbbe54321b7430df09222b4fd5325c8f2fc17"
 }

@@ -139,7 +139,7 @@ tasks:
   - id: T105
     milestone: V6B2
     title: "M5: Real self-bootstrap acceptance, full tests/CI, quality targets, v0.6.0-beta.2 pre-release"
-    status: IN_REVIEW
+    status: DONE
     clauses:
       - V6B2-C5
     context_files:
