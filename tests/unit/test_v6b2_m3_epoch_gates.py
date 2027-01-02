@@ -2446,9 +2446,12 @@ def test_v6b2_c3_gitattributes_later_enabler_does_not_suppress_segment_start_ove
 @pytest.mark.contract
 def test_v6b2_c3_wildmatch_globstar_respects_segment_boundaries(tmp_path: Path) -> None:
     # contract: V6B2-C3
-    # The wildmatch NFA must agree with Git: ``**/`` only starts its suffix at a
-    # directory boundary, trailing ``**`` crosses slashes only under Git's
-    # literal-prefix/segment rules, and leading-slash/no-slash anchoring is exact.
+    # The wildmatch NFA follows Git 2.56's segment-boundary rule: a ``**`` run is
+    # a cross-segment globstar only at the start of a pattern or immediately after
+    # ``/``, never merely because it follows a mid-segment literal prefix. Git
+    # releases before 2.56 kept the old literal-prefix quirk (``a/b**`` also
+    # matched ``a/b/c``), so the live Git cross-check probes that behavior and
+    # accepts either release while the matcher itself enforces the fixed rule.
     assert _pattern_matches("x.json", ".agents/goals/ax.json") is False
     assert _pattern_matches("[a-c].json", ".agents/goals/xa.json") is False
     assert _pattern_matches("x.json", ".agents/goals/x.json") is True
@@ -2456,8 +2459,10 @@ def test_v6b2_c3_wildmatch_globstar_respects_segment_boundaries(tmp_path: Path) 
     assert _pattern_matches(".agents/**/x.json", ".agents/goals/x.json") is True
     assert _pattern_matches(".agents/**/x.json", ".agents/goals/ax.json") is False
     assert _pattern_matches("a/b**/c", "a/b/c") is True
-    assert _pattern_matches("a/b**/c", "a/bc") is True
-    assert _pattern_matches("a/b**", "a/b/c") is True
+    assert _pattern_matches("a/b**/c", "a/bc") is False
+    assert _pattern_matches("a/b**/c", "a/by/c") is True
+    assert _pattern_matches("a/b**", "a/b/c") is False
+    assert _pattern_matches("a/b**", "a/bc") is True
     assert _pattern_matches("x**", "a/x/b") is False
     assert _pattern_matches("x**", "a/xb") is True
     assert _pattern_matches("[a-c]***/b", "a/x/b") is False
@@ -2477,13 +2482,19 @@ def test_v6b2_c3_wildmatch_globstar_respects_segment_boundaries(tmp_path: Path) 
         (repo / rel).write_text("{}\n", encoding="utf-8")
     info_attr = repo / ".git" / "info" / "attributes"
     info_attr.parent.mkdir(parents=True, exist_ok=True)
+    legacy_midsegment_globstar = False
+    info_attr.write_text("a/b**/c eol=crlf\n", encoding="utf-8")
+    if _git(repo, "check-attr", "eol", "--", "a/bc").endswith(": crlf"):
+        legacy_midsegment_globstar = True
     for pattern, path, expected in (
         ("x.json", ".agents/goals/x.json", True),
         ("x.json", ".agents/goals/ax.json", False),
         ("[a-c].json", ".agents/goals/xa.json", False),
         ("a/b**/c", "a/b/c", True),
-        ("a/b**/c", "a/bc", True),
-        ("a/b**", "a/b/c", True),
+        ("a/b**/c", "a/bc", False),
+        ("a/b**/c", "a/by/c", True),
+        ("a/b**", "a/b/c", False),
+        ("a/b**", "a/bc", True),
         ("x**", "a/x/b", False),
         ("x**", "a/xb", True),
         ("[a-c]***/b", "a/x/b", False),
@@ -2495,7 +2506,12 @@ def test_v6b2_c3_wildmatch_globstar_respects_segment_boundaries(tmp_path: Path) 
     ):
         info_attr.write_text(f"{pattern} eol=crlf\n", encoding="utf-8")
         git_line = _git(repo, "check-attr", "eol", "--", path)
-        assert git_line.endswith(": crlf") is expected, (pattern, path, git_line)
+        version_sensitive = (pattern, path) in {
+            ("a/b**/c", "a/bc"),
+            ("a/b**", "a/b/c"),
+        }
+        git_expected = legacy_midsegment_globstar if version_sensitive else expected
+        assert git_line.endswith(": crlf") is git_expected, (pattern, path, git_line)
         assert _pattern_matches(pattern, path) is expected, (pattern, path)
 
     info_attr.write_text("", encoding="utf-8")

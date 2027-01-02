@@ -1,4 +1,4 @@
-"""Goal control operations delegated to the bundled ``forge_lib.user_control`` module."""
+"""Goal control operations delegated to the canonical ``agateon_forge.engine.forge_lib.user_control`` module."""
 
 from __future__ import annotations
 

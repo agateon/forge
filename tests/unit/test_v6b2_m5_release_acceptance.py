@@ -318,10 +318,17 @@ def test_v6b2_c5_zero_redundant_review_round_verification_reruns(tmp_path: Path)
 @pytest.mark.contract
 def test_v6b2_c5_quality_targets_tracked_without_quality_loss() -> None:
     # contract: V6B2-C5
-    src_files = sorted((REPO_ROOT / "src" / "agateon_forge").rglob("*.py"))
+    src_root = REPO_ROOT / "src" / "agateon_forge"
+    all_src_files = sorted(src_root.rglob("*.py"))
+    # Byte-identical migrated runtime modules under engine/forge_lib are tracked once
+    # under runtime_file_count; the source-band distribution tracks hand-authored
+    # source modules while the hard redline still applies to every src file.
+    migrated_root = src_root / "engine" / "forge_lib"
+    src_files = [p for p in all_src_files if migrated_root not in p.parents]
     runtime_files = sorted((REPO_ROOT / "runtime" / "scripts").rglob("*.py"))
-    assert len(src_files) > 20 and len(runtime_files) > 10
+    assert len(all_src_files) > len(src_files) > 20 and len(runtime_files) > 10
 
+    all_src_line_counts = [len(p.read_text(encoding="utf-8").splitlines()) for p in all_src_files]
     src_line_counts = [len(p.read_text(encoding="utf-8").splitlines()) for p in src_files]
     runtime_line_counts = [len(p.read_text(encoding="utf-8").splitlines()) for p in runtime_files]
     tracked = {
@@ -331,7 +338,7 @@ def test_v6b2_c5_quality_targets_tracked_without_quality_loss() -> None:
         "total_files": len(src_line_counts),
     }
     # Hard redline retained; 300-600 band remains a tracked optimization target, not a mechanical split rule.
-    assert max(src_line_counts) <= 2000
+    assert max(all_src_line_counts) <= 2000
     assert max(runtime_line_counts) <= 2000
 
     # Independent review turnaround observation parsed from real Goal PROGRESS records (upper bound incl. queue/claim).

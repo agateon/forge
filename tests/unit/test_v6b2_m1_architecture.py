@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
 import subprocess
 import sys
@@ -220,3 +221,178 @@ def test_v6b2_c1_thin_and_vendored_cli_behavior_json_contract(
     assert upgrade["target_version"] == "0.6.0-beta.2"
     cfg = json.loads((thin_repo / ".agents" / "config.json").read_text(encoding="utf-8"))
     assert cfg["forge_version"] == "0.6.0-beta.2"
+
+
+def _load_sync_controller_module():
+    path = REPO_ROOT / "scripts" / "sync_controller.py"
+    spec = importlib.util.spec_from_file_location("forge_sync_controller_t106", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.fast
+@pytest.mark.contract
+def test_v6b2_t106_forge_lib_package_is_sole_source_authority() -> None:
+    # contract: V6B2-C1
+    src_forge_lib = PACKAGE_DIR / "engine" / "forge_lib"
+    runtime_forge_lib = REPO_ROOT / "runtime" / "scripts" / "forge_lib"
+    agents_forge_lib = REPO_ROOT / ".agents" / "scripts" / "forge_lib"
+    assert src_forge_lib.is_dir() and runtime_forge_lib.is_dir() and agents_forge_lib.is_dir()
+
+    src_names = sorted(p.name for p in src_forge_lib.glob("*.py") if p.is_file())
+    runtime_names = sorted(p.name for p in runtime_forge_lib.glob("*.py") if p.is_file())
+    agents_names = sorted(p.name for p in agents_forge_lib.glob("*.py") if p.is_file())
+    assert len(src_names) == 40
+    assert src_names == runtime_names == agents_names
+    for name in src_names:
+        src_bytes = (src_forge_lib / name).read_bytes()
+        assert (runtime_forge_lib / name).read_bytes() == src_bytes, name
+        assert (agents_forge_lib / name).read_bytes() == src_bytes, name
+
+    data = tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))
+    assert "agateon_forge.engine.forge_lib" in set(data["tool"]["setuptools"]["packages"])
+
+    runtime_bridge_src = (PACKAGE_DIR / "engine" / "gates" / "_runtime_bridge.py").read_text(
+        encoding="utf-8"
+    )
+    assert "agateon_forge.engine.forge_lib" in runtime_bridge_src
+    assert 'f"forge_lib.' not in runtime_bridge_src
+    assert "agateon_forge.engine.forge_lib" in (
+        PACKAGE_DIR / "runners" / "bridge.py"
+    ).read_text(encoding="utf-8")
+    assert "agateon_forge.engine.forge_lib" in (
+        PACKAGE_DIR / "gitops" / "sync.py"
+    ).read_text(encoding="utf-8")
+
+    from agateon_forge.engine.gates._runtime_bridge import load_forge_lib
+    from agateon_forge.gitops import sync as gitops_sync_facade
+    from agateon_forge.runners.bridge import (
+        load_schema_compat,
+        load_user_control_module,
+        render_initial_config_json,
+    )
+
+    assert load_forge_lib("gates_ops").__name__ == "agateon_forge.engine.forge_lib.gates_ops"
+    assert load_forge_lib("verify_binding").__name__ == "agateon_forge.engine.forge_lib.verify_binding"
+    assert load_schema_compat().__name__ == "agateon_forge.engine.forge_lib.schema_compat"
+    assert load_user_control_module().__name__ == "agateon_forge.engine.forge_lib.user_control"
+    assert gitops_sync_facade.GitSyncError.__module__ == "agateon_forge.engine.forge_lib.gitops_sync"
+    rendered = render_initial_config_json("Demo", install_mode="thin", forge_version="0.6.0-beta.2")
+    assert isinstance(rendered, str) and json.loads(rendered)["forge_version"] == "0.6.0-beta.2"
+
+    controller = _load_sync_controller_module()
+    assert controller.check_source_parity(REPO_ROOT) == []
+    check_result = controller.run_sync(REPO_ROOT, check_only=True)
+    assert check_result["ok"] is True and check_result["errors"] == []
+    assert check_result["source_count"] == 40
+
+
+@pytest.mark.integration
+@pytest.mark.contract
+def test_v6b2_t106_sync_controller_generates_runtime_and_agents_from_source(
+    tmp_path: Path,
+) -> None:
+    # contract: V6B2-C1
+    controller = _load_sync_controller_module()
+    repo = tmp_path / "source_sync_repo"
+    src_dir = repo / "src" / "agateon_forge" / "engine" / "forge_lib"
+    src_dir.mkdir(parents=True)
+    for name in ("__init__.py", "alpha.py", "beta.py"):
+        (src_dir / name).write_text(f"# {name}\nVALUE = {len(name)}\n", encoding="utf-8")
+    runtime_dir = repo / "runtime" / "scripts" / "forge_lib"
+    runtime_dir.mkdir(parents=True)
+    (runtime_dir / "stale.py").write_text("stale\n", encoding="utf-8")
+
+    result = controller.sync_source_to_runtime(repo)
+    assert result["ok"] is True and result["code"] == "SOURCE_SYNCED"
+    assert result["source_count"] == 3 and result["runtime_count"] == 3 and result["agents_count"] == 3
+    agents_dir = repo / ".agents" / "scripts" / "forge_lib"
+    expected = {"__init__.py", "alpha.py", "beta.py"}
+    for target in (runtime_dir, agents_dir):
+        assert {p.name for p in target.glob("*.py")} == expected
+        for name in expected:
+            assert (target / name).read_bytes() == (src_dir / name).read_bytes()
+    assert not (runtime_dir / "stale.py").exists()
+    assert controller.check_source_parity(repo) == []
+
+    again = controller.sync_source_to_runtime(repo)
+    assert again["ok"] is True and again["changed"] == [] and again["removed"] == []
+
+    (runtime_dir / "alpha.py").write_text("drifted runtime\n", encoding="utf-8")
+    errors = controller.check_source_parity(repo)
+    assert any("SOURCE_RUNTIME_CONTENT_MISMATCH" in err for err in errors), errors
+    (agents_dir / "beta.py").write_text("drifted agents\n", encoding="utf-8")
+    errors = controller.check_source_parity(repo)
+    assert any("SOURCE_AGENTS_CONTENT_MISMATCH" in err for err in errors), errors
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(REPO_ROOT / "scripts" / "sync_controller.py"),
+            "--repo-root",
+            str(repo),
+            "--sync-source",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["ok"] is True and payload["code"] == "SOURCE_SYNCED"
+    assert (runtime_dir / "alpha.py").read_bytes() == (src_dir / "alpha.py").read_bytes()
+    assert (agents_dir / "beta.py").read_bytes() == (src_dir / "beta.py").read_bytes()
+    assert controller.check_source_parity(repo) == []
+
+    # End-to-end controller sync: default sync generates runtime from source, and
+    # --check rejects live runtime drift even when the pinned archive still matches.
+    ctrl_repo = tmp_path / "controller_repo"
+    ctrl_repo.mkdir()
+    _init_git_repo(ctrl_repo)
+    ctrl_src = ctrl_repo / "src" / "agateon_forge" / "engine" / "forge_lib"
+    ctrl_src.mkdir(parents=True)
+    (ctrl_src / "alpha.py").write_text("VALUE = 1\n", encoding="utf-8")
+    ctrl_runtime = ctrl_repo / "runtime" / "scripts" / "forge_lib"
+    ctrl_runtime.mkdir(parents=True)
+    (ctrl_runtime / "alpha.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (ctrl_repo / "VERSION").write_text("0.6.0-beta.2\n", encoding="utf-8")
+    manifest = {
+        "schema_version": 1,
+        "runtime_assets": [
+            {
+                "src": "runtime/scripts/forge_lib/alpha.py",
+                "dst": ".agents/scripts/forge_lib/alpha.py",
+                "overwrite": True,
+                "executable": False,
+            }
+        ],
+    }
+    (ctrl_repo / "runtime" / "manifest.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+    )
+    ci_dir = ctrl_repo / ".github" / "workflows"
+    ci_dir.mkdir(parents=True)
+    ci_path = ci_dir / "ci.yml"
+    ci_path.write_text(f'env:\n  TRUSTED_CONTROLLER_SHA: "{"0" * 40}"\n', encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=ctrl_repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "controller v1"], cwd=ctrl_repo, check=True, capture_output=True
+    )
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=ctrl_repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+    synced = controller.run_sync(ctrl_repo, from_ref=head)
+    assert synced["ok"] is True and synced["code"] == "SYNCED"
+    assert (ctrl_repo / ".agents" / "scripts" / "forge_lib" / "alpha.py").read_bytes() == (
+        ctrl_src / "alpha.py"
+    ).read_bytes()
+    assert controller.run_sync(ctrl_repo, check_only=True)["ok"] is True
+
+    (ctrl_runtime / "alpha.py").write_text("VALUE = 2\n", encoding="utf-8")
+    drifted = controller.run_sync(ctrl_repo, check_only=True)
+    assert drifted["ok"] is False and drifted["code"] == "PARITY_FAILED"
+    assert any("SOURCE_RUNTIME_CONTENT_MISMATCH" in err for err in drifted["errors"])

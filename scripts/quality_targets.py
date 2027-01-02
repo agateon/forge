@@ -9,6 +9,12 @@ gates:
 - Independent-review median turnaround observed from the Goal PROGRESS ledger
   against the <= 35 second optimization target.
 
+The 40 migrated ``forge_lib`` modules under ``src/agateon_forge/engine/forge_lib/``
+are byte-identical to their ``runtime/scripts/forge_lib/`` mirrors. Counting them
+only once in ``runtime_file_count`` avoids double-counting the same lines in both
+distributions while keeping the committed baseline comparable; the hard 2000-line
+redline still covers every source file.
+
 Zero third-party dependencies (Python 3.11+ stdlib only).
 """
 
@@ -30,6 +36,7 @@ HARD_REDLINE_LINES = 2000
 REVIEW_LATENCY_TARGET_SECONDS = 35.0
 BASELINE_REL_PATH = "docs/research/v0.6-beta2-quality-targets.json"
 GOAL_PROGRESS_REL_PATH = ".agents/goals/V6B2/PROGRESS.jsonl"
+MIGRATED_FORGE_LIB_REL = Path("engine") / "forge_lib"
 
 SCHEMA: dict[str, Any] = {
     "schema_version": 1,
@@ -135,7 +142,9 @@ def collect_report(repo_root: Path) -> dict[str, Any]:
     repo_root = Path(repo_root).resolve()
     src_root = repo_root / "src" / "agateon_forge"
     runtime_root = repo_root / "runtime" / "scripts"
-    src_files = sorted(src_root.rglob("*.py")) if src_root.is_dir() else []
+    all_src_files = sorted(src_root.rglob("*.py")) if src_root.is_dir() else []
+    migrated_root = src_root / MIGRATED_FORGE_LIB_REL
+    src_files = [path for path in all_src_files if migrated_root not in path.parents]
     runtime_files = sorted(runtime_root.rglob("*.py")) if runtime_root.is_dir() else []
     src_counts = [len(path.read_text(encoding="utf-8").splitlines()) for path in src_files]
     runtime_counts = [len(path.read_text(encoding="utf-8").splitlines()) for path in runtime_files]

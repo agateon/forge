@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Deterministic controller sync, pin, and parity checker for Forge (`runtime/` -> `.agents/`).
+"""Deterministic source/controller sync, pin, and parity checker for Forge.
 
 Stdlib-only CLI supporting:
+- `--sync-source`: deterministically generate `runtime/scripts/forge_lib/*.py` from
+  the sole source authority `src/agateon_forge/engine/forge_lib/*.py` and mirror the
+  same bytes to `.agents/scripts/forge_lib/*.py` (removing stale runtime copies).
 - Default sync mode: extract `runtime_assets` from `--from-ref` into `.agents/`, update
   `.agents/controller-version.json` and `.github/workflows/ci.yml` (`TRUSTED_CONTROLLER_SHA`),
   and verify 100% byte-for-byte parity.
@@ -9,7 +12,9 @@ Stdlib-only CLI supporting:
   then update `controller_sha` in `.agents/controller-version.json` and `TRUSTED_CONTROLLER_SHA`
   in `.github/workflows/ci.yml`.
 - `--check`: read-only parity check across `.agents/`, `.agents/controller-version.json`,
-  `.github/workflows/ci.yml` `TRUSTED_CONTROLLER_SHA`, and `git archive <controller_sha> runtime`.
+  `.github/workflows/ci.yml` `TRUSTED_CONTROLLER_SHA`, `git archive <controller_sha> runtime`,
+  and (when the source tree is present) source-to-runtime and runtime-to-`.agents` parity
+  for `forge_lib/*.py`.
 """
 
 from __future__ import annotations
@@ -30,9 +35,142 @@ from typing import Any
 TRUSTED_SHA_RE = re.compile(r'(TRUSTED_CONTROLLER_SHA:\s*")([0-9a-f]{40})(")')
 HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 
+SOURCE_PACKAGE_REL = Path("src") / "agateon_forge"
+SOURCE_FORGE_LIB_REL = SOURCE_PACKAGE_REL / "engine" / "forge_lib"
+RUNTIME_FORGE_LIB_REL = Path("runtime") / "scripts" / "forge_lib"
+AGENTS_SCRIPTS_REL = Path(".agents") / "scripts"
+AGENTS_FORGE_LIB_REL = AGENTS_SCRIPTS_REL / "forge_lib"
+
 
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _has_source_tree(repo_root: Path) -> bool:
+    return (repo_root / SOURCE_PACKAGE_REL).is_dir()
+
+
+def _forge_lib_py_files(directory: Path) -> dict[str, Path]:
+    if not directory.is_dir():
+        return {}
+    return {path.name: path for path in sorted(directory.glob("*.py")) if path.is_file()}
+
+
+def check_source_parity(repo_root: Path) -> list[str]:
+    """Return source->runtime and source->.agents forge_lib parity errors.
+
+    Legacy controller repositories without a ``src/agateon_forge`` tree are skipped so
+    the archived runtime-asset sync contract remains backward compatible.
+    """
+    if not _has_source_tree(repo_root):
+        return []
+    src_dir = repo_root / SOURCE_FORGE_LIB_REL
+    if not src_dir.is_dir():
+        return [f"MISSING_SOURCE_FORGE_LIB: {SOURCE_FORGE_LIB_REL.as_posix()}"]
+    src_files = _forge_lib_py_files(src_dir)
+    if not src_files:
+        return [f"EMPTY_SOURCE_FORGE_LIB: {SOURCE_FORGE_LIB_REL.as_posix()}"]
+    errors: list[str] = []
+
+    runtime_dir = repo_root / RUNTIME_FORGE_LIB_REL
+    if not runtime_dir.is_dir():
+        errors.append(f"MISSING_RUNTIME_FORGE_LIB: {RUNTIME_FORGE_LIB_REL.as_posix()}")
+    else:
+        runtime_files = _forge_lib_py_files(runtime_dir)
+        for name in sorted(set(src_files) - set(runtime_files)):
+            errors.append(
+                f"SOURCE_RUNTIME_MISSING: {(RUNTIME_FORGE_LIB_REL / name).as_posix()}"
+            )
+        for name in sorted(set(runtime_files) - set(src_files)):
+            errors.append(
+                f"SOURCE_RUNTIME_EXTRA: {(RUNTIME_FORGE_LIB_REL / name).as_posix()}"
+            )
+        for name in sorted(set(src_files) & set(runtime_files)):
+            if runtime_files[name].read_bytes() != src_files[name].read_bytes():
+                errors.append(
+                    "SOURCE_RUNTIME_CONTENT_MISMATCH: "
+                    f"{(RUNTIME_FORGE_LIB_REL / name).as_posix()} != "
+                    f"{(SOURCE_FORGE_LIB_REL / name).as_posix()}"
+                )
+
+    agents_dir = repo_root / AGENTS_FORGE_LIB_REL
+    if agents_dir.is_dir() or (repo_root / AGENTS_SCRIPTS_REL).is_dir():
+        if not agents_dir.is_dir():
+            errors.append(
+                f"MISSING_AGENTS_FORGE_LIB: {AGENTS_FORGE_LIB_REL.as_posix()}"
+            )
+        else:
+            agents_files = _forge_lib_py_files(agents_dir)
+            for name in sorted(set(src_files) - set(agents_files)):
+                errors.append(
+                    f"SOURCE_AGENTS_MISSING: {(AGENTS_FORGE_LIB_REL / name).as_posix()}"
+                )
+            for name in sorted(set(agents_files) - set(src_files)):
+                errors.append(
+                    f"SOURCE_AGENTS_EXTRA: {(AGENTS_FORGE_LIB_REL / name).as_posix()}"
+                )
+            for name in sorted(set(src_files) & set(agents_files)):
+                if agents_files[name].read_bytes() != src_files[name].read_bytes():
+                    errors.append(
+                        "SOURCE_AGENTS_CONTENT_MISMATCH: "
+                        f"{(AGENTS_FORGE_LIB_REL / name).as_posix()} != "
+                        f"{(SOURCE_FORGE_LIB_REL / name).as_posix()}"
+                    )
+    return errors
+
+
+def sync_source_to_runtime(repo_root: Path) -> dict[str, Any]:
+    """Deterministically generate runtime and .agents forge_lib copies from source."""
+    src_dir = repo_root / SOURCE_FORGE_LIB_REL
+    if not src_dir.is_dir():
+        return {
+            "ok": False,
+            "code": "MISSING_SOURCE_FORGE_LIB",
+            "mode": "sync-source",
+            "errors": [f"MISSING_SOURCE_FORGE_LIB: {SOURCE_FORGE_LIB_REL.as_posix()}"],
+        }
+    src_files = _forge_lib_py_files(src_dir)
+    if not src_files:
+        return {
+            "ok": False,
+            "code": "EMPTY_SOURCE_FORGE_LIB",
+            "mode": "sync-source",
+            "errors": [f"EMPTY_SOURCE_FORGE_LIB: {SOURCE_FORGE_LIB_REL.as_posix()}"],
+        }
+    changed: list[str] = []
+    removed: list[str] = []
+    for target_dir in (
+        repo_root / RUNTIME_FORGE_LIB_REL,
+        repo_root / AGENTS_FORGE_LIB_REL,
+    ):
+        target_dir.mkdir(parents=True, exist_ok=True)
+        existing = _forge_lib_py_files(target_dir)
+        for name, src_path in sorted(src_files.items()):
+            data = src_path.read_bytes()
+            dst_path = target_dir / name
+            if not dst_path.is_file() or dst_path.read_bytes() != data:
+                dst_path.write_bytes(data)
+                changed.append(dst_path.relative_to(repo_root).as_posix())
+            mode = stat.S_IMODE(src_path.stat().st_mode)
+            if stat.S_IMODE(dst_path.stat().st_mode) != mode:
+                os.chmod(dst_path, mode)
+        for name in sorted(set(existing) - set(src_files)):
+            stale = existing[name]
+            stale.unlink()
+            removed.append(stale.relative_to(repo_root).as_posix())
+    errors = check_source_parity(repo_root)
+    result: dict[str, Any] = {
+        "ok": not errors,
+        "code": "SOURCE_SYNCED" if not errors else "SOURCE_PARITY_FAILED",
+        "mode": "sync-source",
+        "source_count": len(src_files),
+        "runtime_count": len(src_files),
+        "agents_count": len(src_files),
+        "changed": sorted(changed),
+        "removed": sorted(removed),
+        "errors": errors,
+    }
+    return result
 
 
 def _git_bytes(repo_root: Path, *args: str) -> bytes:
@@ -173,9 +311,14 @@ def run_sync(
     from_ref: str = "",
     pin_only: bool = False,
     check_only: bool = False,
+    sync_source: bool = False,
 ) -> dict[str, Any]:
+    if sync_source:
+        return sync_source_to_runtime(repo_root)
+
     cv_path = repo_root / ".agents" / "controller-version.json"
     ci_path = repo_root / ".github" / "workflows" / "ci.yml"
+    source_tree_present = _has_source_tree(repo_root)
 
     if check_only:
         if not cv_path.is_file():
@@ -193,10 +336,12 @@ def run_sync(
         archive_files = _read_archive_runtime_files(repo_root, pinned_sha)
         mismatches, hashes = _verify_parity(repo_root, assets, archive_files)
         errors.extend(mismatches)
+        if source_tree_present:
+            errors.extend(check_source_parity(repo_root))
         declared_assets = cv.get("assets") if isinstance(cv.get("assets"), dict) else {}
         if declared_assets != hashes:
             errors.append("ASSET_HASH_MAP_MISMATCH: .agents/controller-version.json assets map differs from manifest archive")
-        return {
+        result: dict[str, Any] = {
             "ok": len(errors) == 0,
             "code": "OK" if not errors else "PARITY_FAILED",
             "mode": "check",
@@ -205,6 +350,11 @@ def run_sync(
             "asset_count": len(hashes),
             "errors": errors,
         }
+        if source_tree_present:
+            result["source_count"] = len(
+                _forge_lib_py_files(repo_root / SOURCE_FORGE_LIB_REL)
+            )
+        return result
 
     if not from_ref:
         return {"ok": False, "code": "MISSING_FROM_REF", "errors": ["--from-ref is required for sync and --pin-only modes"]}
@@ -215,6 +365,8 @@ def run_sync(
 
     if pin_only:
         mismatches, hashes = _verify_parity(repo_root, assets, archive_files)
+        if source_tree_present:
+            mismatches.extend(check_source_parity(repo_root))
         if mismatches:
             return {
                 "ok": False,
@@ -237,6 +389,16 @@ def run_sync(
         }
 
     # Default sync mode: extract runtime_assets deterministically into .agents/
+    if source_tree_present:
+        source_result = sync_source_to_runtime(repo_root)
+        if not source_result.get("ok"):
+            return {
+                "ok": False,
+                "code": str(source_result.get("code") or "SOURCE_PARITY_FAILED"),
+                "mode": "sync",
+                "controller_sha": target_sha,
+                "errors": list(source_result.get("errors") or []),
+            }
     hashes: dict[str, str] = {}
     synced_count = 0
     for entry in assets:
@@ -263,6 +425,8 @@ def run_sync(
         synced_count += 1
 
     mismatches, verified_hashes = _verify_parity(repo_root, assets, archive_files)
+    if source_tree_present:
+        mismatches.extend(check_source_parity(repo_root))
     if mismatches:
         return {
             "ok": False,
@@ -275,7 +439,7 @@ def run_sync(
     version = _read_version_at_commit(repo_root, target_sha)
     _update_controller_version(cv_path, sha=target_sha, version=version, asset_hashes=verified_hashes)
     ci_updated = _update_ci_trusted_sha(ci_path, target_sha)
-    return {
+    result = {
         "ok": True,
         "code": "SYNCED",
         "mode": "sync",
@@ -284,6 +448,9 @@ def run_sync(
         "asset_count": synced_count,
         "ci_updated": ci_updated,
     }
+    if source_tree_present:
+        result["source_count"] = len(_forge_lib_py_files(repo_root / SOURCE_FORGE_LIB_REL))
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -291,6 +458,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo-root", default=".", help="Repository root path (default: .)")
     parser.add_argument("--from-ref", default="", help="Source commit ref/SHA containing runtime/manifest.json")
     mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument(
+        "--sync-source",
+        action="store_true",
+        help="Deterministically generate runtime/scripts/forge_lib and .agents/scripts/forge_lib from src/agateon_forge/engine/forge_lib",
+    )
     mode_group.add_argument("--pin-only", action="store_true", help="Verify parity and pin controller SHA only")
     mode_group.add_argument("--check", action="store_true", help="Read-only parity check against pinned controller SHA")
     parser.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
@@ -303,6 +475,7 @@ def main(argv: list[str] | None = None) -> int:
             from_ref=str(args.from_ref or "").strip(),
             pin_only=bool(args.pin_only),
             check_only=bool(args.check),
+            sync_source=bool(args.sync_source),
         )
     except Exception as exc:
         result = {"ok": False, "code": "ERROR", "errors": [str(exc)]}

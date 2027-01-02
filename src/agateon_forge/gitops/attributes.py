@@ -255,10 +255,10 @@ def _tokens_for_pattern(pattern: str) -> list[tuple[str, object]]:
         return []
     if not anchored and "/" not in pat:
         pat = "**/" + pat
-    literal_prefix_end = next(
-        (idx for idx, ch in enumerate(pat) if ch in "*?[\\"),
-        len(pat),
-    )
+    # Git 2.56 tightened match_pathname prefix handling: a ``**`` run is a
+    # cross-segment globstar only at the start of a pattern or immediately
+    # after ``/``, never merely because it follows the literal prefix at a
+    # mid-segment position (e.g. ``a/b**`` no longer matches ``a/b/c``).
     tokens: list[tuple[str, object]] = []
     i = 0
     n = len(pat)
@@ -279,7 +279,7 @@ def _tokens_for_pattern(pattern: str) -> list[tuple[str, object]]:
             run_len = j - i
             at_segment_end = j >= n or pat[j] == "/"
             globstar_capable = at_segment_end and (
-                i == literal_prefix_end or (i > 0 and pat[i - 1] == "/")
+                i == 0 or (i > 0 and pat[i - 1] == "/")
             )
             if run_len >= 2 and globstar_capable:
                 if j < n and pat[j] == "/":

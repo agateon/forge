@@ -30,6 +30,7 @@ packages = [
     "agateon_forge.runners",
     "agateon_forge.engine",
     "agateon_forge.engine.gates",
+    "agateon_forge.engine.forge_lib",
     "agateon_forge.cli",
     "agateon_forge.cli.commands",
     "agateon_forge._runtime",
