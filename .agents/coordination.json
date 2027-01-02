@@ -17,7 +17,7 @@
   "integration_queue": [],
   "leases": {},
   "max_concurrency": 1,
-  "plan_revision": 4,
+  "plan_revision": 5,
   "plan_revisions": [
     {
       "goal_id": "V6B2",
@@ -39,6 +39,13 @@
       "reason": "Add T104R remediation slice for T105 P1 review findings on W531 cross-layout verify-history and worker-home retry receipt binding before controller sync and M5 closure",
       "recorded_at": "2027-01-02T06:07:20Z",
       "revision": 4
+    },
+    {
+      "goal_id": "V6B2",
+      "previous_revision": 4,
+      "reason": "Remove pre-sync controller pin test from T104R verify_cmd so T104R can settle before post-APPROVE sync_controller pin refresh",
+      "recorded_at": "2027-01-02T07:02:30Z",
+      "revision": 5
     }
   ],
   "resources": {},

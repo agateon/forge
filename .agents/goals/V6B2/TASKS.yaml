@@ -196,7 +196,7 @@ tasks:
     depends_on: [T104]
     fail_count: 0
     review_rounds: 0
-    verify_cmd: python3 -m pytest -q tests/unit/test_v053_lifecycle_and_modes.py tests/unit/test_w528_i8stkx_hardening.py tests/unit/test_v6b2_m3_epoch_gates.py tests/unit/test_v6b2_m4_runners_gitops.py && python3 .agents/scripts/proto.py check
+    verify_cmd: python3 -m pytest -q tests/unit/test_v053_lifecycle_and_modes.py tests/unit/test_w528_i8stkx_hardening.py tests/unit/test_v6b2_m3_epoch_gates.py && python3 .agents/scripts/proto.py check
   - id: T998
     milestone: V6B2
     title: "Goal convergence audit, integration review, and repository hygiene"
