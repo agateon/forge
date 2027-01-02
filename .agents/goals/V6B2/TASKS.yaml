@@ -110,7 +110,7 @@ tasks:
   - id: T104
     milestone: V6B2
     title: "M4: Runners plugin registry with 15s heartbeat hook, gitops sync layer, thin legacy script entrypoints"
-    status: TODO
+    status: IN_REVIEW
     clauses:
       - V6B2-C4
     context_files:

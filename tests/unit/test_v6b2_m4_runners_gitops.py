@@ -712,3 +712,80 @@ def test_v6b2_c4_thin_repo_runtime_resolution_and_entrypoints_compat(
         check=False,
     )
     assert hygiene_proc.returncode == 0, hygiene_proc.stdout + hygiene_proc.stderr
+
+
+@pytest.mark.fast
+@pytest.mark.contract
+def test_v6b2_c4_thin_t999_module_form_verify_command_is_meta_release(tmp_path: Path) -> None:
+    # contract: V6B2-C4
+    thin = _init_repo(tmp_path / "thin_t999")
+    proto_cmd = config_policy.resolve_runtime_command(
+        thin, "proto", which_fn=lambda name: None, is_win=False
+    )
+    assert proto_cmd == "python3 -m agateon_forge proto"
+    generated = f"{proto_cmd} check --require-release"
+    assert generated == "python3 -m agateon_forge proto check --require-release"
+    assert auto_exec.is_meta_release_verify_cmd("T999", generated) is True
+    for cmd in (
+        "python -m agateon_forge proto check --require-release",
+        "python3 -m agateon_forge proto check --require-release --allow-pending-release-task --json",
+        "python.exe -m agateon_forge proto check --require-release",
+        "forge proto check --require-release",
+        "python3 .agents/scripts/proto.py check --require-release",
+    ):
+        assert auto_exec.is_meta_release_verify_cmd("T999", cmd) is True, cmd
+    for bad_task, cmd in (
+        ("T998", generated),
+        ("T999", "python3 -m agateon_forge check --require-release"),
+        ("T999", "python3 -m other_forge proto check --require-release"),
+        ("T999", "python3 -m agateon_forge proto check"),
+        ("T999", f"{generated} --evil"),
+        ("T999", f"{generated}; true"),
+    ):
+        assert auto_exec.is_meta_release_verify_cmd(bad_task, cmd) is False, cmd
+
+
+@pytest.mark.fast
+@pytest.mark.contract
+def test_v6b2_c4_shared_skill_guidance_has_no_thin_repo_hardcoded_scripts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # contract: V6B2-C4
+    runtime_skill = (REPO_ROOT / "runtime/skills/autodev-protocol/SKILL.md").read_bytes()
+    assert len(runtime_skill) <= 12089
+    text = runtime_skill.decode("utf-8")
+    assert ".agents/scripts/" not in text
+    for token in (
+        "forge proto",
+        "forge loop",
+        "proto.py probe-capabilities",
+        "project-decide",
+        "init.sh",
+    ):
+        assert token in text, token
+
+    # setup-host installs the bundled Thin-Repo-safe guidance globally.
+    home = tmp_path / "host-home"
+    assert cli.main(["setup-host", "--home", str(home), "--json"]) == 0
+    capsys.readouterr()
+    for rel in (
+        ".claude/skills/autodev-protocol/SKILL.md",
+        ".codex/skills/autodev-protocol/SKILL.md",
+    ):
+        installed = (home / rel).read_bytes()
+        assert installed == runtime_skill
+        assert b".agents/scripts/" not in installed
+
+    # Root committed controller assets remain pinned to the trusted controller SHA.
+    parity = subprocess.run(
+        [sys.executable, "scripts/sync_controller.py", "--check", "--json"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    assert parity.returncode == 0, parity.stdout + parity.stderr
+    payload = json.loads(parity.stdout)
+    assert payload["ok"] is True and payload["code"] == "OK"
